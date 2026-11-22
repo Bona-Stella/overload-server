@@ -7,6 +7,7 @@ UI 구현·Mock 시연·사용자 승인 순서는 [Frontend 기본 UI 개발 �
 | 환경 | 용도와 경계 |
 | --- | --- |
 | UI Mock 미리보기 | PWA의 개발 전용 화면에서 합성 데이터로 배치·조작을 검토한다. Backend·DB 준비 전에 사용할 수 있다. |
+| 로컬 4173 PWA 검수 | 기본 브라우저 검수 환경이다. 기존 격리 V37 Spring·PostgreSQL과 전용 검수 계정에서 더미 루틴으로 실제 운동 START·저장·이어하기를 검증한다. [프런트엔드 실행과 검수 절차](../../../overload-pwa/docs/engineering/frontend.md#review-4173) |
 | 보존된 홈·루틴 검토 환경 | 실제 Spring Boot·Vite·PostgreSQL과 검토 계정 데이터의 역사적 통합 환경이다. named volume과 PC 덤프를 보존한다. 마지막 DB 직접 확인은 V24였으며 최신 API 연동에는 버전 호환성 확인이 필요하다. |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25, Gradle Wrapper와 Docker Desktop Linux 엔진이 필요하다. `integrationTest`는 `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용한다. 빈 DB V1~V35 적용, 기존 스키마 전환, 서버 API와 합성 GIF의 Nginx 접근 제어를 검증한다. |
 | 일회용 V35 브라우저 검증 | Backend test-classpath 진입점이 전용 DB, 실제 Spring API, 합성 계정·표본을 준비한다. 최신 PWA 프로덕션 빌드를 loopback에서 사용한다. |
@@ -15,6 +16,24 @@ UI 구현·Mock 시연·사용자 승인 순서는 [Frontend 기본 UI 개발 �
 | 운영 | 별도의 HTTPS 배포 및 운영 계정·DB다. 테스트 seed, 미리보기, 테스트 인증, 실험적 DB 적용은 격리 환경에서만 수행한다. |
 
 로컬 개발의 `compose.yaml`, `.env.example`, `application-local.yaml`과 `docker compose ps`, `.\gradlew.bat --no-daemon bootRun --args='--spring.profiles.active=local'`은 로컬 개발용이다. 설정 키는 `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`다. `bootRun`은 연결 대상에 대기 migration을 적용할 수 있으므로, 격리 환경을 확인하기 위해 실행부터 하지 않는다. 로컬 실행 및 종료 명령은 기존 안내를 참조한다. [로컬 PostgreSQL·Flyway](local-postgresql.md)
+
+<a id="review-4173-backend"></a>
+
+## 로컬 4173 PWA 검수의 Backend와 데이터
+
+- PWA 저장소의 `logs/workout-api-review/recovery-current.json`이 가리키는 기존 실행을 사용한다. 그 실행의 `backend.json`에서 Spring loopback·제어 포트, 전용 PostgreSQL 컨테이너·named volume, `overload_v22_isolated`, Flyway V1~V37, 검수 계정 식별자를 확인한다. 4173 게이트웨이의 소유권 검사를 통과한 뒤 `/api/v1/health`, 전용 계정의 루틴·일정 및 ACTIVE 조회, 실제 START·저장을 확인한다. 현행 LAN 주소의 IndexedDB 편집 잠금과 기기 구분은 프런트엔드 검수 빌드에 적용된다. [4173 PWA 검수](../../../overload-pwa/docs/engineering/frontend.md#review-4173)
+- 이미 Spring에 연결된다면 프런트엔드만 빌드한다. 기존 검수 Spring 재시작이 필요한 경우 같은 실행의 로그와 리스너를 확인하고, 정확한 전용 컨테이너와 기존 named volume을 재사용한다. 마운트·loopback 바인딩과 실패 이력 없는 V1~V37 적용을 확인한다. 기존 실행이 종료된 것을 확인한 뒤, 그 실행의 오래된 `backend.json` 및 존재하는 `stop-backend`·`backend-stopped`는 해당 로컬 실행 폴더에 이름을 바꿔 보관한다. 로컬 출력물 `build/workout-api-review/<run-id>/backend.args`에는 기존 검수 런타임과 같은 사본을 여는 옵션이 들어 있다. 아래 명령은 Backend 저장소의 검수 전용 셸에서 실행한다. 검수 셸에는 개인·운영용 `SPRING_*`, `OTP_*`, `RESEND_*`, `GOOGLE_*`, `AUTH_*`, `OVERLOAD_*` 설정을 상속하지 않는다.
+
+```powershell
+$reviewState = Get-Content -Raw -LiteralPath '../overload-pwa/logs/workout-api-review/recovery-current.json' | ConvertFrom-Json
+$reviewArgs = (Resolve-Path -LiteralPath "build/workout-api-review/$($reviewState.runId)/backend.args").Path
+& (Join-Path $env:JAVA_HOME 'bin/java.exe') "@$reviewArgs"
+```
+
+- 실행에는 JDK 25, 기존 클래스 산출물과 전용 `runtime.private.json`이 필요하다. `WORKOUT_API_REVIEW_READY`와 새 `backend.json`으로 동일 실행의 소유권·Health를 다시 확인한다. Spring이나 LAN IP가 바뀌면 실행 정보를 다시 읽는 기존 게이트웨이 스크립트로 4173을 시작한다. 초기화나 시드 추가는 정상 실행의 선행조건이 아니다.
+- 2026-11-22에 같은 원본과 데이터 지문이 일치하는 중지된 **V37 검수 사본**에서 더미 루틴 12개와 11월 13일 종료 운동 13건(웨이트 수행 111개·유산소 9건)을 복구했다. 원본 볼륨을 읽기 전용으로 마운트하고 네트워크가 없는 임시 PostgreSQL 복제본에서 자료를 추출했다. 현재 검수 계정·세대에서 충돌 여부를 롤백 검증한 뒤 FK가 적용되는 단일 트랜잭션으로 추가했다. 기존 `Test` 루틴과 활성 일정은 유지했고, 복구한 일정은 두 번째 프리셋으로 추가했다. 예전 일정 버전이 현행 버전과 충돌하는 종료 운동은 연결 값을 비워 보존했다. [루틴·세션 계약](../api/workout-sessions.md)
+- 추가 복구가 필요하면 PWA의 `logs/workout-api-review/validation-current.json`에 기록된 중지 V37 사본과 그 실행의 `recovery-after.json`을 확인한다. 현재 실행과 검수 계정이 일치하는지 먼저 대조하고, 루틴·종료 이력·수행·프리셋만 복구 대상으로 확인한다. 보존 사본에는 당시 자료까지만 있으므로 현재 4173의 추가 기록은 그대로 보존한다.
+- 이후 UI 검수에는 이 데이터를 재사용한다. 새 운동 검증에 만든 ID만 기록하고 종료하며, 필요할 때 해당 시험용 기록을 앱에서 논리 삭제한다. 검수 전후 ACTIVE와 두 번째 탭의 읽기 전용 동작을 각각 확인하고, 일상 검수가 끝난 뒤 공유 더미데이터·기존 세션·보존 볼륨을 유지한다.
 
 ## Mock 미리보기
 
@@ -65,6 +84,8 @@ COMMIT;
 ```
 
 ## 실제 브라우저 연동 검증
+
+로컬 PWA의 운동 흐름은 위 [4173 기본 검수 환경](#review-4173-backend)에서 실제 START까지 확인한다. 아래 일반 Vite·일회용 검증은 별도 API 연동 시나리오에 적용한다.
 
 1. 승인된 Backend의 loopback origin에서 `GET /api/v1/health`의 HTTP 200과 `status=UP`를 확인한다. Health는 HTTP 응답 확인이고, DB 이력과 인증된 데이터 조회는 별도 검증한다.
 2. 일회용 V35 fixture나 확인된 loopback Backend에 일반 Vite를 연결할 때는 PWA 루트의 별도 셸에서 `OVERLOAD_DEV_API_TARGET`을 확인된 Backend origin으로 지정한 뒤 `npm run dev -- --host 127.0.0.1`를 실행한다. 프록시는 같은 origin의 `/api`와 Google 인증 경로를 전달한다. 다른 서비스가 이미 포트를 사용하면 그대로 두고 `--port`로 검증 전용 포트를 지정한다. `VITE_HOME_REVIEW`를 켜지 않은 상태에서 `/`의 실제 계정 경로를 분리된 테스트 브라우저 프로필로 연다.
