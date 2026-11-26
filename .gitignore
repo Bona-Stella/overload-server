@@ -66,3 +66,9 @@ out/
 .env
 .env.*
 !.env.example
+
+# macOS metadata
+.DS_Store
+.AppleDouble/
+.LSOverride
+._*
