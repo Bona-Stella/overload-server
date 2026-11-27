@@ -2005,6 +2005,61 @@ class WorkoutSessionIntegrationTests {
         assertThat(save(2,measuredState(base,true,List.of(a,a))).statusCode()).isEqualTo(400);
         error(finish(2,measuredState(base,true,List.of(new WeightInterval(a.startedAt(),Instant.parse("2026-10-31T16:11:00Z"))))),422,"CLOCK_CONTEXT_INVALID");
     }
+
+    @ParameterizedTest
+    @ValueSource(longs = {3500, 5000})
+    void weightTimingSavesAndFinishesWithBoundedClientClockSkew(long skewMillis) throws Exception {
+        var serverNow = SCENARIO_START.plusSeconds(30);
+        var intervalEnd = serverNow.plusMillis(skewMillis);
+        var value = measuredSetAt(serverNow, intervalEnd);
+
+        var saved = node(save(1, value));
+        assertThat(saved.get("acceptedLocalRevision").asString()).isEqualTo("1");
+        var body = finishBody(2, value);
+        body.put("endedAt", intervalEnd.minusMillis(1).toString());
+        error(sendFinish(body), 422, "CLOCK_CONTEXT_INVALID");
+        assertThat(row().get("local_revision")).isEqualTo(1L);
+        assertThat(row().get("status")).isEqualTo("ACTIVE");
+
+        body.put("endedAt", intervalEnd.toString());
+        var finished = node(sendFinish(body));
+        assertThat(finished.get("status").asString()).isEqualTo("FINISHED");
+        assertThat(finished.get("endedAt").asString()).isEqualTo(intervalEnd.toString());
+        var detail = node(browser.get(path())).get("snapshot").get("state");
+        assertThat(JSON.treeToValue(detail.get("weightTiming"), WeightTiming.class)).isEqualTo(value.weightTiming());
+        assertThat(JSON.treeToValue(detail.get("performedSets").get(0), SetValue.class)).isEqualTo(value.performedSets().getFirst());
+        assertThat(node(sendFinish(body)).get("duplicate").asBoolean()).isTrue();
+        assertThat(count("performed_sets")).isEqualTo(1);
+    }
+
+    @Test
+    void weightTimingRejectsFutureIntervalsOutsideTheClockSkewLimit() throws Exception {
+        var serverNow = SCENARIO_START.plusSeconds(30);
+        var intervalEnd = serverNow.plusMillis(5001);
+        var value = measuredSetAt(serverNow, intervalEnd);
+
+        error(save(1, value), 422, "CLOCK_CONTEXT_INVALID");
+        var body = finishBody(1, value);
+        body.put("endedAt", intervalEnd.toString());
+        error(sendFinish(body), 422, "CLOCK_CONTEXT_INVALID");
+        assertThat(row().get("local_revision")).isEqualTo(0L);
+        assertThat(row().get("status")).isEqualTo("ACTIVE");
+        assertThat(count("performed_sets")).isZero();
+    }
+
+    private State measuredSetAt(Instant serverNow, Instant intervalEnd) throws Exception {
+        setClock(serverNow);
+        var start = startBody();
+        start.put("startedAt", SCENARIO_START.toString());
+        start.put("workoutDate", "2026-11-08");
+        var base = JSON.treeToValue(node(start(start)).get("snapshot").get("state"), State.class);
+        var exerciseId = base.appliedPlan().weightExercises().getFirst().sessionExerciseId();
+        var set = new SetValue(UUID.randomUUID(), exerciseId, 1, "60.123456", 8, intervalEnd.minusMillis(2),
+                new Context("TODAY_ONLY", null), null, null);
+        return measuredState(state(base, List.of(set), List.of(), List.of(), List.of(), List.of()),
+                true, List.of(new WeightInterval(SCENARIO_START.plusSeconds(4), intervalEnd)));
+    }
+
     @Test void eighthFinalApprovalStoresManualValueInsteadOfRecommendation()throws Exception{
         node(finish(1,confirmed(initialState(),new int[]{10,10,10},new Context("INITIAL_APPROVED",null))));
         var view=node(browser.get(path()+"/weight-review"));var item=view.get("frozen").get("exercises").get(0);

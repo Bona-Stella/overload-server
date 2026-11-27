@@ -20,6 +20,8 @@ import static com.overload.overload_server.workoutsession.WorkoutSessionFailure.
 
 @Service
 public class WorkoutSnapshotService {
+    private static final Duration WEIGHT_TIMING_CLOCK_SKEW = Duration.ofSeconds(5);
+
     private final WorkoutSessionRepository sessions;
     private final WorkoutSnapshotRepository data;
     private final RoutineRepository routines;
@@ -517,8 +519,12 @@ public class WorkoutSnapshotService {
 
 
     private void validateWeightTiming(WorkoutSession session,WeightTiming next){
-        Instant now=clock.instant();
-        for(var row:next.intervals())if(row.startedAt().isBefore(session.startedAt)||row.endedAt().isAfter(now))throw failure(CLOCK_CONTEXT_INVALID);
+        // Compare the device's measured interval with a bounded allowance on the server clock.
+        Instant latestAllowedEnd = clock.instant().plus(WEIGHT_TIMING_CLOCK_SKEW);
+        for (var interval : next.intervals()) {
+            afterStart(session, interval.startedAt());
+            if (interval.endedAt().isAfter(latestAllowedEnd)) throw failure(CLOCK_CONTEXT_INVALID);
+        }
         if(session.weightTiming==null)return;
         var old=JSON.readValue(session.weightTiming,WeightTiming.class);
         if(!old.complete()&&next.complete()||next.intervals().size()<old.intervals().size())throw failure(INVALID_SNAPSHOT);
