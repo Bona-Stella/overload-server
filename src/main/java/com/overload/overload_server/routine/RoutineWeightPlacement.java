@@ -3,6 +3,7 @@ package com.overload.overload_server.routine;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -13,8 +14,8 @@ public class RoutineWeightPlacement {
 	@Column(name = "data_generation", nullable = false, updatable = false) long dataGeneration;
 	@Column(name = "routine_id", nullable = false, updatable = false) UUID routineId;
 	@Column(name = "standard_exercise_id", nullable = false, updatable = false) UUID standardExerciseId;
-	@Column(name = "manufacturer_id") UUID manufacturerId;
-	@Column(name = "load_type", columnDefinition = "text") String loadType;
+	@Column(name = "manufacturer_id", updatable = false) UUID manufacturerId;
+	@Column(name = "load_type", columnDefinition = "text", updatable = false) String loadType;
 	@Column(nullable = false) int position;
 	@Column(name = "set_count", nullable = false) int setCount;
 	@Column(name = "min_reps", nullable = false) int minReps;
@@ -31,17 +32,19 @@ public class RoutineWeightPlacement {
 		value.id = input.id(); value.userId = routine.userId; value.dataGeneration = routine.dataGeneration;
 		value.routineId = routine.id; value.standardExerciseId = input.standardExerciseId();
 		value.initialWeight = input.initialWeightKg(); value.approvedWeight = input.initialWeightKg();
+		value.manufacturerId = input.manufacturerId(); value.loadType = input.loadType();
 		value.createdAt = now; value.apply(input, position, now);
 		return value;
 	}
 	boolean differs(RoutineRequests.Weight input, int order) {
 		return deletedAt != null || position != order || setCount != input.setCount()
-				|| minReps != input.minReps() || maxReps != input.maxReps()
-				|| !java.util.Objects.equals(manufacturerId, input.manufacturerId()) || !java.util.Objects.equals(loadType, input.loadType());
+				|| minReps != input.minReps() || maxReps != input.maxReps();
+	}
+	boolean matchesEquipment(RoutineRequests.Weight input) {
+		return Objects.equals(manufacturerId, input.manufacturerId()) && Objects.equals(loadType, input.loadType());
 	}
 	void apply(RoutineRequests.Weight input, int order, Instant now) {
 		position = order; setCount = input.setCount(); minReps = input.minReps(); maxReps = input.maxReps();
-		manufacturerId = input.manufacturerId(); loadType = input.loadType();
 		deletedAt = null; updatedAt = now;
 	}
 }

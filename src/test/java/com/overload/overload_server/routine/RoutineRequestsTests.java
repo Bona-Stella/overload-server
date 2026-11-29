@@ -41,9 +41,11 @@ class RoutineRequestsTests {
 	static String json(Object value) { return JSON.writeValueAsString(value); }
 	static Stream<Arguments> invalidWeights() {
 		var cases = new ArrayList<Arguments>();
-		for (Object value : Arrays.asList("-1", "-0", "+1", "01", "1e3", "NaN", "Infinity", "0.0000001", "100000000000000", "60.0", " 60", "", 60, true, null)) cases.add(Arguments.of("initialWeightKg", value));
+		for (Object value : Arrays.asList("-1", "-0", "+1", "01", "1e3", "NaN", "Infinity", "0.0000001", "1000.000001", "100000000000000", "60.0", " 60", "", 60, true, null)) cases.add(Arguments.of("initialWeightKg", value));
 		for (String field : List.of("setCount", "minReps", "maxReps")) for (Object value : Arrays.asList(0, -1, 1.5, 1.0, 2147483648L, "3", true, null)) cases.add(Arguments.of(field, value));
 		cases.add(Arguments.of("minReps", 11));
+		cases.add(Arguments.of("setCount", 101));
+		cases.add(Arguments.of("maxReps", 1000));
 		return cases.stream();
 	}
 	@ParameterizedTest @MethodSource("invalidWeights")
@@ -66,9 +68,10 @@ class RoutineRequestsTests {
 		assertThatThrownBy(() -> RoutineRequests.create(json(create(List.of(), List.of(Map.of("id", ID, "plan", plan)))))).isInstanceOf(RoutineFailure.class);
 	}
 	@Test void acceptsExactLimitsNamesAndBikeFractionalResistanceWithoutCoercion() {
-		var weight = weight(); weight.put("setCount", Integer.MAX_VALUE); weight.put("minReps", Integer.MAX_VALUE); weight.put("maxReps", Integer.MAX_VALUE); weight.put("initialWeightKg", "99999999999999.999999");
+		var weight = weight(); weight.put("setCount", 100); weight.put("minReps", 1); weight.put("maxReps", 999); weight.put("initialWeightKg", "1000");
 		var result = RoutineRequests.create(json(create(List.of(weight), List.of())));
-		assertThat(result.name()).isEqualTo("  Ω 루틴  "); assertThat(result.weightPlacements().getFirst().setCount()).isEqualTo(Integer.MAX_VALUE);
+		assertThat(result.name()).isEqualTo("  Ω 루틴  "); assertThat(result.weightPlacements().getFirst().setCount()).isEqualTo(100);
+		assertThat(result.weightPlacements().getFirst().initialWeightKg()).isEqualByComparingTo("1000");
 		var plan = plan(); plan.put("kind", "BIKE"); plan.put("inclinePercent", null); plan.put("resistance", "1.000001");
 		assertThat(RoutineRequests.create(json(create(List.of(), List.of(Map.of("id", ID, "plan", plan))))).cardioPlacements().getFirst().plan().resistance()).isEqualByComparingTo("1.000001");
 	}

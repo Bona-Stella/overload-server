@@ -759,8 +759,8 @@ class WorkoutSessionIntegrationTests {
 
     @Test void startSharesOneReadCommittedJpaJdbcTransactionWithoutMaterializingPlannedSets() throws Exception {
         var update = updateRoutine();
-        update.put("weightPlacements", List.of(equipment(Map.of("mode", "EXISTING", "id", placement, "setCount", Integer.MAX_VALUE,
-                "minReps", Integer.MAX_VALUE, "maxReps", Integer.MAX_VALUE))));
+        update.put("weightPlacements", List.of(equipment(Map.of("mode", "EXISTING", "id", placement, "setCount", 100,
+                "minReps", 1, "maxReps", 999))));
         assertThat(browser.send("PUT", routinePath(), json(update), csrf).statusCode()).isEqualTo(200);
         var backends = new HashSet<Integer>(); var transactions = new HashSet<Long>();
         WorkoutReadFixtures.observer = event -> {
@@ -777,7 +777,7 @@ class WorkoutSessionIntegrationTests {
         try { plan = node(start(startBody())).get("initialPlan"); } finally { WorkoutReadFixtures.observer = null; }
         assertThat(backends).hasSize(1); assertThat(transactions).hasSize(1);
         assertThat(plan.get("weightExercises").size()).isEqualTo(1);
-        assertThat(plan.get("weightExercises").get(0).get("setCount").asInt()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(plan.get("weightExercises").get(0).get("setCount").asInt()).isEqualTo(100);
         assertThat(row().get("initial_plan_snapshot").toString().length()).isLessThan(2000);
     }
 
@@ -1702,6 +1702,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(node(finish(3,value)).get("completionAssessment")).isEqualTo(assessment);
         UUID past=session;session=UUID.randomUUID();base=initialStateAt("2026-10-31T17:00:00Z");
         var next=confirmed(planEquipment(base,null,"BODYWEIGHT"),new int[]{8,8,8},new Context("INITIAL_APPROVED",null));
+        next=state(next,next.performedSets().stream().map(set -> bodyweight(set, new BodyweightLoad("0"))).toList(), List.of(), List.of(), List.of(), List.of());
         var body=finishBody(1,next);body.put("endedAt","2026-10-31T17:10:00Z");
         var compared=node(sendFinish(body)).get("completionAssessment").get("exercises").get(0);
         assertThat(compared.get("benchmarkEvidence").get("sessionId").asString()).isEqualTo(past.toString());
@@ -1734,7 +1735,7 @@ class WorkoutSessionIntegrationTests {
         var local=planEquipment(base,b,"STACK");node(save(1,local));assertThat(routineVersion()).isEqualTo(1);
         assertThat(row().get("last_workout_synced_at")).isNotEqualTo(before);
         var change=updateRoutine();change.put("expectedVersion","1");
-        var weight=equipment(Map.of("mode","EXISTING","id",placement,"setCount",3,"minReps",6,"maxReps",10));weight.put("manufacturerId",b);weight.put("loadType","STACK");change.put("weightPlacements",List.of(weight));
+        var weight=equipment(Map.of("mode","NEW","id",UUID.randomUUID(),"standardExerciseId",exercise,"initialWeightKg","60","setCount",3,"minReps",6,"maxReps",10));weight.put("manufacturerId",b);weight.put("loadType","STACK");change.put("weightPlacements",List.of(weight));
         error(browser.send("PUT",routinePath(),json(change),csrf),409,"ACTIVE_SESSION_EXISTS");
         var approval=approval(base,1,null,1,"60","65");
         var value=state(local,List.of(equipmentSet(set(base,UUID.randomUUID(),1,"60",8,new Context("INITIAL_APPROVED",null)),a,"PLATE")),List.of(),List.of(),List.of(),List.of(approval));
@@ -1872,30 +1873,61 @@ class WorkoutSessionIntegrationTests {
         var result=node(browser.get(path())).get("snapshot").get("state").get("cardioResults").get(0).get("result");assertThat(result.get("distanceKm").isNull()).isTrue();assertThat(result.has("measurement")).isFalse();
         node(finish(1,value));var stats=node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));assertThat(stats.get("cardioByKind").get(0).get("distanceKm").isNull()).isTrue();assertThat(stats.get("cardioByKind").get(0).get("recordsWithoutDistance").asString()).isEqualTo("1");
     }
-    @Test void bodyweightLegacyNumbersStayUnknownAndOldSnapshotReplayKeepsItsHash() throws Exception {
-        routineEquipment(null,"BODYWEIGHT",0);var base=initialState();
-        var legacy=bodyweight(set(base,UUID.randomUUID(),1,"80",8,new Context("TODAY_ONLY",null)),null);
-        var value=state(base,List.of(legacy),List.of(),List.of(),List.of(),List.of());String frozen=json(saveBody(1,value));
-        assertThat(frozen).doesNotContain("bodyweightLoad");node(browser.send("PUT",path()+"/snapshot",frozen,csrf));var before=row();
-        assertThat(node(browser.send("PUT",path()+"/snapshot",frozen,csrf)).get("duplicate").asBoolean()).isTrue();assertThat(row()).isEqualTo(before);
-        assertThat(jdbc.queryForObject("SELECT bodyweight_load IS NULL FROM performed_sets WHERE id=?",Boolean.class,legacy.id())).isTrue();
-        node(finish(1,value));var stats=bodyweightStatistics();assertThat(stats.get("volumeLoadKg").isNull()).isTrue();assertThat(stats.get("completedSets").asString()).isEqualTo("1");assertThat(stats.get("reps").asString()).isEqualTo("8");
+    @Test void snapshotBoundsCountCompletedSetsAndAllowGapsInSetOrdinals() throws Exception {
+        var base = initialState();
+        var sets = new ArrayList<SetValue>();
+        for (int ordinal = 2; ordinal <= 101; ordinal++) {
+            sets.add(set(base, UUID.randomUUID(), ordinal, "999.999999", 999, new Context("TODAY_ONLY", null)));
+        }
+        var over = new ArrayList<>(sets);
+        over.add(set(base, UUID.randomUUID(), 102, "1000", 1, new Context("TODAY_ONLY", null)));
+        error(save(1, state(base, over, List.of(), List.of(), List.of(), List.of())), 400, "INVALID_REQUEST");
+        assertThat(count("performed_sets")).isZero();
+        node(save(1, state(base, sets, List.of(), List.of(), List.of(), List.of())));
+        assertThat(count("performed_sets")).isEqualTo(100);
+        assertThat(jdbc.queryForObject("SELECT max(ordinal) FROM performed_sets WHERE session_id=?", Integer.class, session)).isEqualTo(101);
     }
-    @Test void bodyweightAdditionalLoadSurvivesOldClientsAndExplicitClearWithoutChangingApprovalOrClosure() throws Exception {
-        routineEquipment(null,"BODYWEIGHT",0);var base=initialState();
-        var extra=bodyweight(set(base,UUID.randomUUID(),1,"60",8,new Context("INITIAL_APPROVED",null)),new BodyweightLoad("10"));
-        var value=state(base,List.of(extra),List.of(),List.of(),List.of(),List.of());node(save(1,value));
-        // Old clients can still edit reps, but omitting the extension cannot erase explicit evidence.
-        var oldClient=bodyweight(extra,null);node(save(2,state(base,List.of(oldClient),List.of(),List.of(),List.of(),List.of())));
-        assertThat(jdbc.queryForObject("SELECT bodyweight_load->>'additionalWeightKg' FROM performed_sets WHERE id=?",String.class,extra.id())).isEqualTo("10");
-        node(finish(2,state(base,List.of(oldClient),List.of(),List.of(),List.of(),List.of())));var sealed=closureFacts();
-        assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("80");
-        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(extra.id(),"60",9)),List.of(),List.of(),List.of()));assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("90");
-        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(extra.id(),"60",9,new BodyweightLoad("12.5"))),List.of(),List.of(),List.of()));assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("112.5");
-        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(extra.id(),"60",9,new BodyweightLoad(null))),List.of(),List.of(),List.of()));assertThat(bodyweightStatistics().get("volumeLoadKg").isNull()).isTrue();
-        assertThat(node(browser.get(path()+"/record-change-events")).get("events").size()).isEqualTo(3);
-        assertThat(closureFacts()).isEqualTo(sealed);assertThat(eventCount()).isZero();assertThat(routineVersion()).isEqualTo(1L);
-        assertThat(jdbc.queryForObject("SELECT approval_state_at_recording FROM performed_sets WHERE id=?",String.class,extra.id())).isEqualTo("INITIAL_APPROVED");
+
+    @Test void bodyweightRequiresAdditionalLoadForSnapshotAndFinishAndReplaysExplicitZero() throws Exception {
+        routineEquipment(null,"BODYWEIGHT",0);
+        var base = initialState();
+        var performed = set(base, UUID.randomUUID(), 1, "80", 999, new Context("TODAY_ONLY", null));
+        var invalid = Arrays.asList(null, new BodyweightLoad(null), new BodyweightLoad("-1"), new BodyweightLoad("1000.000001"));
+        for (var extra : invalid) {
+            var value = state(base, List.of(bodyweight(performed, extra)), List.of(), List.of(), List.of(), List.of());
+            error(save(1, value), 400, "INVALID_REQUEST");
+            error(finish(1, value), 400, "INVALID_REQUEST");
+        }
+        assertThat(count("performed_sets")).isZero();
+        var value = state(base, List.of(bodyweight(performed, new BodyweightLoad("0"))), List.of(), List.of(), List.of(), List.of());
+        node(save(1, value));
+        assertThat(node(save(1, value)).get("duplicate").asBoolean()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT bodyweight_load->>'additionalWeightKg' FROM performed_sets WHERE id=?",String.class,performed.id())).isEqualTo("0");
+        assertThatThrownBy(() -> jdbc.update("UPDATE performed_sets SET bodyweight_load=NULL WHERE id=?", performed.id()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        node(finish(1, value));
+        assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("0");
+    }
+
+    @Test void bodyweightCorrectionPreservesOmittedLoadAndRejectsExplicitNullWithoutChangingClosure() throws Exception {
+        routineEquipment(null,"BODYWEIGHT",0);
+        var base = initialState();
+        var extra = bodyweight(set(base,UUID.randomUUID(),1,"60",8,new Context("INITIAL_APPROVED",null)),new BodyweightLoad("10"));
+        var value = state(base,List.of(extra),List.of(),List.of(),List.of(),List.of());
+        node(finish(1,value));
+        var sealed = closureFacts();
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(extra.id(),"60",9)),List.of(),List.of(),List.of()));
+        assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("90");
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(extra.id(),"60",9,new BodyweightLoad("1000"))),List.of(),List.of(),List.of()));
+        assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("9000");
+        for (var correction : List.of(new WorkoutRecordData.SetCorrection(extra.id(),"60",9,new BodyweightLoad(null)),
+                new WorkoutRecordData.SetCorrection(extra.id(),"1000.000001",9), new WorkoutRecordData.SetCorrection(extra.id(),"60",1000))) {
+            error(patchRecords(List.of(correction), List.of(), List.of(), List.of()), 400, "INVALID_REQUEST");
+        }
+        assertThat(node(browser.get(path()+"/record-change-events")).get("events").size()).isEqualTo(2);
+        assertThat(closureFacts()).isEqualTo(sealed);
+        assertThat(eventCount()).isZero();
+        assertThat(routineVersion()).isEqualTo(1L);
     }
     @Test void bodyweightExtraOnlyCorrectionKeepsApprovedWeightAssessmentEligibleAndUnchanged() throws Exception {
         routineEquipment(null,"BODYWEIGHT",0);var base=initialState();
@@ -1912,7 +1944,7 @@ class WorkoutSessionIntegrationTests {
         node(recover(List.of(missing),List.of()));assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo(decimal(new java.math.BigDecimal(amount).multiply(java.math.BigDecimal.valueOf(8))));
         assertThat(node(recover(List.of(missing),List.of())).get("changed").asBoolean()).isFalse();
         error(recover(List.of(bodyweight(missing,new BodyweightLoad("6"))),List.of()),409,"RECORD_ID_CONFLICT");
-        error(recover(List.of(bodyweight(missing,null)),List.of()),409,"RECORD_ID_CONFLICT");
+        error(recover(List.of(bodyweight(missing,null)),List.of()),400,"INVALID_REQUEST");
         node(patchRecords(List.of(),List.of(),List.of(missing.id()),List.of()));assertThat(bodyweightStatistics().get("volumeLoadKg").isNull()).isTrue();
         assertThat(bodyweightStatistics().get("completedSets").asString()).isEqualTo("0");error(recover(List.of(missing),List.of()),422,"RECORD_DELETED");
         assertThat(closureFacts()).isEqualTo(sealed);assertThat(eventCount()).isZero();
@@ -1951,9 +1983,11 @@ class WorkoutSessionIntegrationTests {
 
     void routineEquipment(UUID manufacturer,String load,long version) throws Exception {
         var input=updateRoutine();input.put("expectedVersion",Long.toString(version));input.put("name","session source");
-        var weight=equipment(Map.of("mode","EXISTING","id",placement,"setCount",3,"minReps",6,"maxReps",10));
+        var nextPlacement = UUID.randomUUID();
+        var weight=equipment(Map.of("mode","NEW","id",nextPlacement,"standardExerciseId",exercise,"initialWeightKg","60","setCount",3,"minReps",6,"maxReps",10));
         weight.put("manufacturerId",manufacturer);weight.put("loadType",load);input.put("weightPlacements",List.of(weight));
         assertThat(browser.send("PUT",routinePath(),json(input),csrf).statusCode()).isEqualTo(200);
+        placement = nextPlacement;
     }
     static State planEquipment(State value,UUID manufacturer,String load) {
         var weights=value.appliedPlan().weightExercises().stream().map(p->new WeightPlan(p.sessionExerciseId(),p.setCount(),p.minReps(),p.maxReps(),manufacturer,load)).toList();
@@ -2064,6 +2098,10 @@ class WorkoutSessionIntegrationTests {
         node(finish(1,confirmed(initialState(),new int[]{10,10,10},new Context("INITIAL_APPROVED",null))));
         var view=node(browser.get(path()+"/weight-review"));var item=view.get("frozen").get("exercises").get(0);
         var id=UUID.fromString(item.get("sessionExerciseId").asString());
+        for (String invalid : List.of("-1", "1000.000001", "0.0000001")) {
+            error(browser.send("POST",path()+"/weight-review-approvals",json(finalReviewBody(view,id,"60",invalid,UUID.randomUUID())),csrf),400,"INVALID_REQUEST");
+        }
+        assertThat(eventCount()).isZero();
         var saved=node(browser.send("POST",path()+"/weight-review-approvals",json(finalReviewBody(view,id,"60","61.5",UUID.randomUUID())),csrf));
         assertThat(saved.get("approvals").get(0).get("nextWeightKg").asString()).isEqualTo("61.5");
         assertThat(saved.get("frozen")).isEqualTo(view.get("frozen"));assertThat(jdbc.queryForObject("SELECT approved_weight FROM routine_weight_placements WHERE id=?",BigDecimal.class,placement)).isEqualByComparingTo("61.5");

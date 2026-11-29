@@ -1,6 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
 import com.overload.overload_server.routine.RoutineRepository;
+import com.overload.overload_server.workout.WorkoutInputLimits;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,7 +44,7 @@ public class WorkoutReviewService {
         var b=parseBody(raw);fields(b,"dataGeneration","expectedVersion","expectedRoutineVersion","confirm","approvals");
         if(!b.get("confirm").isBoolean()||!b.get("confirm").asBoolean())throw invalid();
         var choices=new ArrayList<Choice>();
-        for(var v:array(b,"approvals")){fields(v,"id","sessionExerciseId","previousWeightKg","nextWeightKg");choices.add(new Choice(uuid(v,"id"),uuid(v,"sessionExerciseId"),decimal(v,"previousWeightKg"),decimal(v,"nextWeightKg")));}
+        for(var v:array(b,"approvals")){fields(v,"id","sessionExerciseId","previousWeightKg","nextWeightKg");choices.add(new Choice(uuid(v,"id"),uuid(v,"sessionExerciseId"),weightKg(v,"previousWeightKg"),weightKg(v,"nextWeightKg")));}
         if(choices.isEmpty())throw invalid();unique(choices.stream().map(Choice::id).toList());unique(choices.stream().map(Choice::sessionExerciseId).toList());
         return new Approve(counter(b,"dataGeneration"),counter(b,"expectedVersion"),counter(b,"expectedRoutineVersion"),List.copyOf(choices));
     }
@@ -59,7 +60,9 @@ public class WorkoutReviewService {
             String next=null;
             if(g.referenceWeightKg()!=null&&(g.advice().equals("INCREASE")||g.advice().equals("DECREASE"))){
                 var step=Set.of("PLATE","STACK").contains(Objects.toString(p.loadType(),""))?new BigDecimal("5"):new BigDecimal("2");
-                var value=new BigDecimal(g.referenceWeightKg());next=WorkoutSnapshotData.decimal((g.advice().equals("INCREASE")?value.add(step):value.subtract(step)).max(BigDecimal.ZERO));
+                var value = new BigDecimal(g.referenceWeightKg());
+                var recommended = (g.advice().equals("INCREASE") ? value.add(step) : value.subtract(step)).max(BigDecimal.ZERO);
+                if (recommended.compareTo(WorkoutInputLimits.MAX_WEIGHT_KG) <= 0) next = WorkoutSnapshotData.decimal(recommended);
             }
             rows.add(new Item(p.sessionExerciseId(),p.sourcePlacementId(),p.standardExerciseId(),p.exerciseName(),p.loadType(),next,g));
         }

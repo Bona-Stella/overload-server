@@ -199,6 +199,7 @@ class RoutineIntegrationTests {
 	@Test void approvalFailureRollsBackPreviouslyFlushedNameOrderPlanAndWeights() throws Exception {
 		create(); var before = snapshot(); var input = updateBody(0); input.put("name", "must roll back");
 		input.put("weightPlacements", List.of(weight(second, "EXISTING", 5), weight(first, "EXISTING", 3)));
+		input.put("cardioPlacements", List.of(cardio(cardio, "EXISTING")));
 		input.put("weightApprovals", List.of(approval(first, "62.5")));
 		var observed = new AtomicBoolean();
 		WorkoutReadFixtures.observer = event -> {
@@ -247,12 +248,12 @@ class RoutineIntegrationTests {
 		assertThat(events().size()).isLessThanOrEqualTo(1);
 	}
 	@Test void maxPlannedCountsAndWeightPrecisionAreStoredWithoutMaterializingSets() throws Exception {
-		var body = createBody(); var weight = newWeight(first, "99999999999999.999999");
-		weight.put("setCount", Integer.MAX_VALUE); weight.put("minReps", Integer.MAX_VALUE); weight.put("maxReps", Integer.MAX_VALUE);
+		var body = createBody(); var weight = newWeight(first, "999.999999");
+		weight.put("setCount", 100); weight.put("minReps", 1); weight.put("maxReps", 999);
 		body.put("weightPlacements", List.of(weight)); body.put("cardioPlacements", List.of());
 		org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(8), () -> assertThat(browser.send("POST", "/api/v1/routines", json(body), csrf).statusCode()).isEqualTo(201));
-		assertThat(weightRow(first).get("set_count")).isEqualTo(Integer.MAX_VALUE);
-		assertThat(node(browser.get(path())).get("weightPlacements").get(0).get("initialWeightKg").asString()).isEqualTo("99999999999999.999999");
+		assertThat(weightRow(first).get("set_count")).isEqualTo(100);
+		assertThat(node(browser.get(path())).get("weightPlacements").get(0).get("initialWeightKg").asString()).isEqualTo("999.999999");
 	}
 	@ParameterizedTest @ValueSource(strings = {"weightPlacements", "cardioPlacements", "weightApprovals", "name", "expectedVersion", "dataGeneration"})
 	void missingFullPutFieldIsRejectedWithoutImplicitDeletion(String missing) throws Exception {
@@ -378,20 +379,75 @@ class RoutineIntegrationTests {
 		var reused = newWeight(first, "65"); reused.put("mode", "NEW"); input.put("weightPlacements", List.of(reused)); error(put(input), 409, "PLACEMENT_ID_CONFLICT");
 		assertThat(weightRow(first).get("approved_weight").toString()).isEqualTo("60.000000"); assertThat(events()).isEmpty();
 	}
-	@Test void equipmentChangesKeepPlacementAndWeightsAndOnlyActualChangesAdvanceRoutineVersion() throws Exception {
-		create(); var input=updateBody(0); input.put("weightApprovals",List.of(approval(first,"65"))); put(input);
-		UUID manufacturer=CatalogFixtures.manufacturer(jdbc);var facts=events();
-		var weight=weight(first,"EXISTING",3);weight.put("manufacturerId",manufacturer);weight.put("loadType","PLATE");
-		input=updateBody(1);input.put("weightPlacements",List.of(weight,weight(second,"EXISTING",3)));
-		var updated=node(put(input));assertThat(updated.get("version").asString()).isEqualTo("2");
-		var row=weightRow(first);assertThat(row).containsEntry("id",first).containsEntry("standard_exercise_id",exercise).containsEntry("manufacturer_id",manufacturer).containsEntry("load_type","PLATE");
-		assertThat(row.get("initial_weight").toString()).isEqualTo("60.000000");assertThat(row.get("approved_weight").toString()).isEqualTo("65.000000");assertThat(events()).isEqualTo(facts);
-		input.put("expectedVersion","2");var before=snapshot();assertThat(node(put(input)).get("version").asString()).isEqualTo("2");assertThat(snapshot()).isEqualTo(before);
-		jdbc.update("UPDATE manufacturer SET is_active=false WHERE id=?",manufacturer);
+	@Test void combinationChangesRequireNewPlacementAndRestoreKeepsItsOwnApprovalHistory() throws Exception {
+		create();
+		var input = updateBody(0);
+		input.put("weightApprovals", List.of(approval(first, "65")));
+		node(put(input));
+		var facts = events();
+		var before = snapshot();
+		var manufacturer = CatalogFixtures.manufacturer(jdbc);
+		for (var changedField : List.of("manufacturerId", "loadType", "standardExerciseId")) {
+			var existing = weight(first, "EXISTING", 3);
+			existing.put(changedField, changedField.equals("loadType") ? "PLATE" : manufacturer);
+			var rejected = updateBody(1);
+			rejected.put("weightPlacements", List.of(existing));
+			error(put(rejected), 400, "INVALID_REQUEST");
+			assertThat(snapshot()).isEqualTo(before);
+		}
+		UUID freshId = UUID.randomUUID();
+		var fresh = newWeight(freshId, "20");
+		fresh.put("mode", "NEW");
+		fresh.put("manufacturerId", manufacturer);
+		fresh.put("loadType", "PLATE");
+		input = updateBody(1);
+		input.put("weightPlacements", List.of(fresh, weight(second, "EXISTING", 3)));
 		assertThat(node(put(input)).get("version").asString()).isEqualTo("2");
-		weight.put("manufacturerId",null);weight.put("loadType","BODYWEIGHT");
-		assertThat(node(put(input)).get("version").asString()).isEqualTo("3");assertThat(events()).isEqualTo(facts);
+		assertThat(weightRow(first).get("deleted_at")).isNotNull();
+		assertThat(weightRow(freshId)).containsEntry("manufacturer_id", manufacturer).containsEntry("load_type", "PLATE");
+		assertThat(weightRow(freshId).get("approved_weight").toString()).isEqualTo("20.000000");
+		assertThat(events()).isEqualTo(facts);
+		input = updateBody(2);
+		var restore = weight(first, "RESTORE", 3);
+		input.put("weightPlacements", List.of(restore));
+		restore.put("loadType", "BODYWEIGHT");
+		before = snapshot();
+		error(put(input), 400, "INVALID_REQUEST");
+		assertThat(snapshot()).isEqualTo(before);
+		restore.put("loadType", null);
+		assertThat(node(put(input)).get("version").asString()).isEqualTo("3");
 		assertThat(weightRow(first).get("approved_weight").toString()).isEqualTo("65.000000");
+		assertThat(events()).isEqualTo(facts);
+	}
+
+	@ParameterizedTest @ValueSource(strings = {"last", "first", "middle"})
+	void removesAndRestoresCardioWithMixedReorderAndOnePlanVersion(String removed) throws Exception {
+		var body = createBody();
+		var third = UUID.randomUUID();
+		var original = removed.equals("last") ? List.of(cardio, otherCardio) : List.of(cardio, otherCardio, third);
+		body.put("cardioPlacements", original.stream().map(id -> cardio(id, null)).toList());
+		node(browser.send("POST", "/api/v1/routines", json(body), csrf));
+		var removedId = original.get(removed.equals("first") ? 0 : 1);
+		var kept = original.reversed().stream().filter(id -> !id.equals(removedId)).toList();
+		var input = updateBody(0);
+		input.put("weightPlacements", List.of(weight(second, "EXISTING", 4), weight(first, "EXISTING", 3)));
+		input.put("cardioPlacements", kept.stream().map(id -> cardio(id, "EXISTING")).toList());
+		assertThat(node(put(input)).get("version").asString()).isEqualTo("1");
+		assertThat(activeCardioIds()).isEqualTo(kept);
+		assertThat(node(browser.get(path() + "/removed-placements")).get("cardioPlacements").get(0).get("id").asString()).isEqualTo(removedId.toString());
+		var before = snapshot();
+		error(put(input), 409, "ROUTINE_VERSION_CONFLICT");
+		assertThat(snapshot()).isEqualTo(before);
+		input.put("expectedVersion", "1");
+		input.put("cardioPlacements", original.stream().map(id -> cardio(id, id.equals(removedId) ? "RESTORE" : "EXISTING")).toList());
+		assertThat(node(put(input)).get("version").asString()).isEqualTo("2");
+		assertThat(activeCardioIds()).isEqualTo(original);
+		assertThat(jdbc.queryForList("SELECT routine_version FROM routine_plan_history WHERE routine_id=? ORDER BY routine_version", Long.class, routine))
+				.containsExactly(0L, 1L, 2L);
+	}
+
+	List<UUID> activeCardioIds() {
+		return jdbc.queryForList("SELECT id FROM routine_cardio_placements WHERE routine_id=? AND deleted_at IS NULL ORDER BY position", UUID.class, routine);
 	}
 	@Test void personalDefinitionCannotIdentifyNewRoutineAndInvalidEquipmentRollsBackWholeEdit() throws Exception {
 		create();var before=snapshot();var input=updateBody(0);var weight=weight(first,"EXISTING",3);weight.put("manufacturerId",UUID.randomUUID());
@@ -449,6 +505,7 @@ class RoutineIntegrationTests {
 	List<String> events() { return jdbc.queryForList("SELECT to_jsonb(e)::text FROM progress_change_events e WHERE routine_id=? ORDER BY id", String.class, routine); }
 	Map<String, List<String>> snapshot() {
 		var result = new LinkedHashMap<String, List<String>>();
+		result.put("routine_plan_history", jdbc.queryForList("SELECT to_jsonb(h)::text FROM routine_plan_history h WHERE user_id=? ORDER BY routine_id,routine_version", String.class, owner.id()));
 		for (String table : List.of("routines", "routine_weight_placements", "routine_cardio_placements", "progress_change_events")) result.put(table, jdbc.queryForList("SELECT to_jsonb(t)::text FROM " + table + " t WHERE user_id=? ORDER BY id", String.class, owner.id()));
 		return result;
 	}

@@ -3,7 +3,6 @@ package com.overload.overload_server.workoutsession;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -38,9 +37,9 @@ class WorkoutRecordServiceTests {
         service=new WorkoutRecordService(sessions,data,mock(WorkoutAssessment.class),clocks.getBeanProvider(Clock.class),manager);
     }
 
-    @ParameterizedTest @NullSource @ValueSource(strings={"0","0.000001","5","CLEAR"})
+    @ParameterizedTest @ValueSource(strings={"0","0.000001","5","1000"})
     void identicalExistingRecoveryPreservesLoadAndReturnsUnchangedAck(String amount) {
-        var load=amount==null?null:new BodyweightLoad(amount.equals("CLEAR")?null:amount);
+        var load=new BodyweightLoad(amount);
         var submitted=value(load,new Context("TODAY_ONLY",null));var old=spy(new PerformedSet(session.id,submitted));
         when(data.sets(session.id)).thenReturn(List.of(old));var stored=old.bodyweightLoad;
         var result=service.recover(session.userId,session.id,recovery(submitted));

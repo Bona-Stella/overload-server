@@ -1,5 +1,6 @@
 package com.overload.overload_server.routine;
 
+import com.overload.overload_server.workout.WorkoutInputLimits;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -66,7 +67,7 @@ public final class RoutineRequests {
 			if (!seen.add(id) || weights.stream().noneMatch(weight -> weight.id().equals(id) && weight.mode() != Mode.NEW)) throw invalid();
 			String time = text(item, "occurredAt");
 			if (!time.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z") || time.startsWith("0000")) throw invalid();
-			try { approvals.add(new Approval(id, decimal(item, "nextApprovedWeightKg"), Instant.parse(time))); }
+			try { approvals.add(new Approval(id, weightKg(item, "nextApprovedWeightKg"), Instant.parse(time))); }
 			catch (java.time.DateTimeException failure) { throw invalid(); }
 		}
 		return new Update(counter(body, "dataGeneration"), counter(body, "expectedVersion"), name(body, "name"), weights, cardio, List.copyOf(approvals),tag(body),body.has("tag"));
@@ -109,15 +110,20 @@ public final class RoutineRequests {
 		if (!value.matches("0|[1-9][0-9]{0,18}")) throw invalid();
 		try { return Long.parseLong(value); } catch (NumberFormatException failure) { throw invalid(); }
 	}
-	private static int count(JsonNode node, String field) {
+	private static int count(JsonNode node, String field, int maximum) {
 		var value = node.get(field);
-		if (value == null || !value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1) throw invalid();
+		if (!WorkoutInputLimits.positiveInteger(value, maximum)) throw invalid();
 		return value.intValue();
+	}
+	private static BigDecimal weightKg(JsonNode node, String field) {
+		String value = text(node, field);
+		if (!WorkoutInputLimits.weightKg(value)) throw invalid();
+		return new BigDecimal(value).stripTrailingZeros();
 	}
 	private static BigDecimal decimal(JsonNode node, String field) {
 		String value = text(node, field);
 		// At most 14 integral and 6 fractional digits. Canonical decimal strings cannot round on persistence.
-		if (!value.matches("(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{0,5}[1-9])?")) throw invalid();
+		if (!WorkoutInputLimits.canonicalDecimal(value)) throw invalid();
 		return new BigDecimal(value).stripTrailingZeros();
 	}
 	private static BigDecimal optionalDecimal(JsonNode node, String field, String low, String high) {
@@ -136,10 +142,10 @@ public final class RoutineRequests {
 			if (create) fields(item, "id", "standardExerciseId", "manufacturerId", "loadType", "setCount", "minReps", "maxReps", "initialWeightKg");
 			else if (mode == Mode.NEW) fields(item, "mode", "id", "standardExerciseId", "manufacturerId", "loadType", "setCount", "minReps", "maxReps", "initialWeightKg");
 			else fields(item, "mode", "id", "manufacturerId", "loadType", "setCount", "minReps", "maxReps");
-			int min = count(item, "minReps"), max = count(item, "maxReps"); if (max < min) throw invalid();
+			int min = count(item, "minReps", WorkoutInputLimits.MAX_REPS), max = count(item, "maxReps", WorkoutInputLimits.MAX_REPS); if (max < min) throw invalid();
 			result.add(new Weight(mode, uuid(text(item, "id")), mode == Mode.NEW ? uuid(text(item, "standardExerciseId")) : null,
 					nullableUuid(item, "manufacturerId"), loadType(item),
-					count(item, "setCount"), min, max, mode == Mode.NEW ? decimal(item, "initialWeightKg") : null));
+					count(item, "setCount", WorkoutInputLimits.MAX_SETS), min, max, mode == Mode.NEW ? weightKg(item, "initialWeightKg") : null));
 		}
 		return List.copyOf(result);
 	}
@@ -172,7 +178,7 @@ public final class RoutineRequests {
 		fields(plan, keys.toArray(String[]::new));
 		String kind = text(plan, "kind"), name = name(plan, "name");
 		if (!Set.of("TREADMILL", "BIKE", "OUTDOOR", "STAIRS", "OTHER").contains(kind) || name.length() > 100) throw invalid();
-		int seconds = count(plan, "targetSeconds"); if (seconds > 86400) throw invalid();
+		int seconds = count(plan, "targetSeconds", 86400);
 		var distance = optionalDecimal(plan, "targetDistanceKm", "0.001", "1000");
 		var incline = optionalDecimal(plan, "inclinePercent", "0", "50");
 		var resistance = optionalDecimal(plan, "resistance", "1", "100");

@@ -79,12 +79,14 @@ class WorkoutWriteIntegrationTests {
 
 	@Test void restUpdatesAllValuesAtomicallyAndUsesExactExistingGetContract() throws Exception {
 		var before = snapshot(owner.id());
-		String body = rest("0", 1, 29, Integer.MAX_VALUE);
+		String body = rest("0", 1, 29, 3600);
 		var response = browser.send("PATCH", SETTINGS, body, csrf);
 		assertThat(response.statusCode()).isEqualTo(200); headers(response);
 		assertThat(JSON.readTree(response.body()).size()).isEqualTo(5);
 		assertThat(JSON.readTree(browser.get("/api/v1/workout-settings").body())).isEqualTo(JSON.readTree(response.body()));
 		var after = snapshot(owner.id());
+		for (int invalid : new int[]{0, -1, 3601})
+			error(browser.send("PATCH", SETTINGS, rest("0", 1, 29, invalid), csrf), 400, "INVALID_REQUEST");
 		assertThat(browser.send("PATCH", SETTINGS, body, csrf).statusCode()).isEqualTo(200);
 		assertThat(snapshot(owner.id())).isEqualTo(after);
 		assertThat(after.get("exercises")).isEqualTo(before.get("exercises"));

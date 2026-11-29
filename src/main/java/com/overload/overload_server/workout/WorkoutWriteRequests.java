@@ -38,7 +38,7 @@ public final class WorkoutWriteRequests {
 
 	private static int seconds(JsonNode body, String field) {
 		var value = body.get(field);
-		if (value == null || !value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) throw invalid();
+		if (!WorkoutInputLimits.positiveInteger(value, WorkoutInputLimits.MAX_REST_SECONDS)) throw invalid();
 		return value.intValue();
 	}
 

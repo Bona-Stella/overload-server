@@ -1,6 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
 import com.overload.overload_server.routine.RoutineRequests;
+import com.overload.overload_server.workout.WorkoutInputLimits;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,9 +41,9 @@ final class WorkoutSnapshotRequests {
         var cardioPlans = new ArrayList<CardioPlan>();
         for (var p:array(plan, "weightExercises")) {
             fields(p, "sessionExerciseId", "setCount", "minReps", "maxReps", "manufacturerId", "loadType");
-            int min = count(p, "minReps"), max = count(p, "maxReps");
+            int min = count(p, "minReps", WorkoutInputLimits.MAX_REPS), max = count(p, "maxReps", WorkoutInputLimits.MAX_REPS);
             if (min>max) throw invalid();
-            weights.add(new WeightPlan(uuid(p, "sessionExerciseId"), count(p, "setCount"), min, max, nullableUuid(p, "manufacturerId"), loadType(p)));
+            weights.add(new WeightPlan(uuid(p, "sessionExerciseId"), count(p, "setCount", WorkoutInputLimits.MAX_SETS), min, max, nullableUuid(p, "manufacturerId"), loadType(p)));
         }
         for (var p:array(plan, "cardioActivities")) {
             fields(p, "sessionActivityId", "plan");
@@ -52,7 +53,12 @@ final class WorkoutSnapshotRequests {
         }
         if (weights.isEmpty()&&cardioPlans.isEmpty()) throw invalid();
         var sets = new ArrayList<SetValue>();
-        for (var p:array(s, "performedSets")) sets.add(set(p,false));
+        var setCounts = new HashMap<UUID, Integer>();
+        for (var p:array(s, "performedSets")) {
+            var value = set(p, false);
+            countCompletedSet(setCounts, value.sessionExerciseId());
+            sets.add(value);
+        }
         var cardio = new ArrayList<Cardio>();
         for (var p:array(s, "cardioResults")) cardio.add(cardio(p));
         var approvals = new ArrayList<Approval>();
@@ -71,6 +77,10 @@ final class WorkoutSnapshotRequests {
             new State(List.copyOf(identities), new Plan(2, List.copyOf(weights), List.copyOf(cardioPlans)), List.copyOf(sets), List.copyOf(cardio), ids(s, "deletedPerformedSetIds"), ids(s, "deletedCardioResultIds"), List.copyOf(approvals),weightTiming(s)));
     }
 
+    static void countCompletedSet(Map<UUID, Integer> counts, UUID exerciseId) {
+        if (counts.merge(exerciseId, 1, Integer::sum) > WorkoutInputLimits.MAX_SETS) throw invalid();
+    }
+
     static SetValue set(JsonNode p,boolean recovery) {
         optionalFields(p,"bodyweightLoad", "id", "sessionExerciseId", "ordinal", "weightKg", "reps", "completedAt", "weightContext", "manufacturerId", "loadType");
         var context = p.get("weightContext");
@@ -80,15 +90,15 @@ final class WorkoutSnapshotRequests {
         if (!(Set.of("INITIAL_APPROVED", "APPROVAL_REQUEST", "TODAY_ONLY").contains(kind)||recovery&&kind.equals("UNVERIFIED"))||(kind.equals("APPROVAL_REQUEST")!=(request!=null))) throw invalid();
         var extra=bodyweightLoad(p);String load=loadType(p);
         validateBodyweightLoad(load,extra);
-        return new SetValue(uuid(p, "id"), uuid(p, "sessionExerciseId"), count(p, "ordinal"), decimal(p, "weightKg"), count(p, "reps"), time(p, "completedAt"), new Context(kind, request), nullableUuid(p, "manufacturerId"), load,extra);
+        return new SetValue(uuid(p, "id"), uuid(p, "sessionExerciseId"), count(p, "ordinal"), weightKg(p, "weightKg"), count(p, "reps", WorkoutInputLimits.MAX_REPS), time(p, "completedAt"), new Context(kind, request), nullableUuid(p, "manufacturerId"), load,extra);
     }
     static BodyweightLoad bodyweightLoad(JsonNode p) {
-        if(!p.has("bodyweightLoad")||p.get("bodyweightLoad").isNull())return null;
+        if (!p.has("bodyweightLoad")) return null;
         var value=p.get("bodyweightLoad");fields(value,"additionalWeightKg");
-        return new BodyweightLoad(value.get("additionalWeightKg").isNull()?null:decimal(value,"additionalWeightKg"));
+        return new BodyweightLoad(weightKg(value, "additionalWeightKg"));
     }
     static void validateBodyweightLoad(String load,BodyweightLoad extra){
-        if(extra!=null&&!"BODYWEIGHT".equals(load))throw invalid();
+        if ("BODYWEIGHT".equals(load) != (extra != null)) throw invalid();
     }
     static Cardio cardio(JsonNode p) {
         fields(p, "id", "sessionActivityId", "status", "startedAt", "occurredAt", "result");
@@ -137,7 +147,7 @@ final class WorkoutSnapshotRequests {
             fields(n, "id", "sequence", "expectedRoutineVersion", "previousApprovedWeightKg", "nextApprovedWeightKg");
             long seq = counter(n, "sequence");
             if (seq==0) throw invalid();
-            next = new Approval(uuid(n, "id"), exercise, seq, null, counter(n, "expectedRoutineVersion"), decimal(n, "previousApprovedWeightKg"), decimal(n, "nextApprovedWeightKg"), occurred);
+            next = new Approval(uuid(n, "id"), exercise, seq, null, counter(n, "expectedRoutineVersion"), weightKg(n, "previousApprovedWeightKg"), weightKg(n, "nextApprovedWeightKg"), occurred);
         }
         else if (!decision.equals("KEEP_CURRENT")||!n.isNull()) throw invalid();
         return next;
@@ -147,7 +157,7 @@ final class WorkoutSnapshotRequests {
         fields(p, "id", "sessionExerciseId", "sequence", "previousRequestId", "expectedRoutineVersion", "previousApprovedWeightKg", "nextApprovedWeightKg", "occurredAt");
         long seq = counter(p, "sequence");
         if (seq==0) throw invalid();
-        return new Approval(uuid(p, "id"), uuid(p, "sessionExerciseId"), seq, nullableUuid(p, "previousRequestId"), counter(p, "expectedRoutineVersion"), decimal(p, "previousApprovedWeightKg"), decimal(p, "nextApprovedWeightKg"), time(p, "occurredAt"));
+        return new Approval(uuid(p, "id"), uuid(p, "sessionExerciseId"), seq, nullableUuid(p, "previousRequestId"), counter(p, "expectedRoutineVersion"), weightKg(p, "previousApprovedWeightKg"), weightKg(p, "nextApprovedWeightKg"), time(p, "occurredAt"));
     }
 
     static JsonNode parse(String raw) {
@@ -229,8 +239,12 @@ final class WorkoutSnapshotRequests {
     }
 
     static int count(JsonNode p, String n) {
+        return count(p, n, Integer.MAX_VALUE);
+    }
+
+    static int count(JsonNode p, String n, int maximum) {
         var v = p.get(n);
-        if (v==null||!v.isIntegralNumber()||!v.canConvertToInt()||v.intValue()<1)throw invalid();
+        if (!WorkoutInputLimits.positiveInteger(v, maximum)) throw invalid();
         return v.intValue();
     }
 
@@ -240,9 +254,15 @@ final class WorkoutSnapshotRequests {
         return v.longValue();
     }
 
+    static String weightKg(JsonNode p, String n) {
+        String value = text(p, n);
+        if (!WorkoutInputLimits.weightKg(value)) throw invalid();
+        return value;
+    }
+
     static String decimal(JsonNode p, String n) {
         String s = text(p, n);
-        if (!s.matches("(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{0,5}[1-9])?"))throw invalid();
+        if (!WorkoutInputLimits.canonicalDecimal(s)) throw invalid();
         return s;
     }
 

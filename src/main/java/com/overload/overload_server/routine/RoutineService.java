@@ -112,6 +112,7 @@ public class RoutineService {
 			if (input.mode() == RoutineRequests.Mode.NEW) {
 				available(input.id()); definitions.add(input.standardExerciseId()); changedWeights.add(input.id());
 			} else {
+				if (!old.matchesEquipment(input)) throw new RoutineFailure(INVALID_REQUEST);
 				definitions.add(old.standardExerciseId);
 				if (old.differs(input, i)) changedWeights.add(input.id());
 			}
@@ -132,7 +133,7 @@ public class RoutineService {
 		for (var input : weights) {
 			if (input.mode() == RoutineRequests.Mode.NEW && !exercises.get(input.standardExerciseId()).isSelectableForSetsReps()) throw new RoutineFailure(EXERCISE_NOT_FOUND);
 			var old = weightById.get(input.id());
-			if (input.manufacturerId() != null && !repository.manufacturerAvailable(input.manufacturerId(), old != null && input.manufacturerId().equals(old.manufacturerId))) throw new RoutineFailure(INVALID_REQUEST);
+			if (input.manufacturerId() != null && !repository.manufacturerAvailable(input.manufacturerId(), old != null)) throw new RoutineFailure(INVALID_REQUEST);
 		}
 		var weightIds = weights.stream().map(RoutineRequests.Weight::id).collect(Collectors.toSet());
 		var cardioIds = cardio.stream().map(RoutineRequests.Cardio::id).collect(Collectors.toSet());
@@ -143,6 +144,7 @@ public class RoutineService {
 		if (changed) repository.requireEditableSource(routine.userId,routine.dataGeneration,routine.id);
 		for (var value : oldWeights) if (value.deletedAt == null && !weightIds.contains(value.id)) { value.deletedAt = now; value.updatedAt = now; }
 		for (var value : oldCardio) if (value.deletedAt == null && !cardioIds.contains(value.id)) { value.deletedAt = now; value.updatedAt = now; }
+		if (removed) repository.flush();
 		if (changed) {
 			// Vacate final positions before inserts/restores/swaps. Deleted rows do not occupy the partial index.
 			stageWeights(oldWeights, weights.size()); stageCardio(oldCardio, cardio.size()); repository.flush();

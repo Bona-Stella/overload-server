@@ -1,11 +1,17 @@
 package com.overload.overload_server.account;
 
+import com.overload.overload_server.workout.WorkoutInputLimits;
+
 public record WorkoutSettings(int restLowSeconds, int restMediumSeconds, int restHighSeconds) {
 
 	public WorkoutSettings {
-		if (restLowSeconds <= 0 || restMediumSeconds <= 0 || restHighSeconds <= 0) {
-			throw new IllegalArgumentException("Rest durations must be positive seconds");
+		if (!validRest(restLowSeconds) || !validRest(restMediumSeconds) || !validRest(restHighSeconds)) {
+			throw new IllegalArgumentException("Rest durations must be between 1 and " + WorkoutInputLimits.MAX_REST_SECONDS + " seconds");
 		}
+	}
+
+	private static boolean validRest(int seconds) {
+		return seconds >= 1 && seconds <= WorkoutInputLimits.MAX_REST_SECONDS;
 	}
 
 	public int restSecondsFor(int maximumReps) {

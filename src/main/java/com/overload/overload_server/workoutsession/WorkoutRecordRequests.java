@@ -1,6 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
 import java.util.*;
+import com.overload.overload_server.workout.WorkoutInputLimits;
 import tools.jackson.databind.JsonNode;
 import static com.overload.overload_server.workoutsession.WorkoutSnapshotRequests.*;
 import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
@@ -15,7 +16,7 @@ final class WorkoutRecordRequests {
         var b=parse(raw);fields(b,"dataGeneration","expectedVersion","setCorrections","cardioCorrections","deletedPerformedSetIds","deletedCardioResultIds");
         var sets=new ArrayList<SetCorrection>();var cardio=new ArrayList<CardioCorrection>();
         for(var p:array(b,"setCorrections")) {
-            optionalFields(p,"bodyweightLoad","id","weightKg","reps");sets.add(new SetCorrection(uuid(p,"id"),decimal(p,"weightKg"),count(p,"reps"),bodyweightLoad(p)));
+            optionalFields(p,"bodyweightLoad","id","weightKg","reps");sets.add(new SetCorrection(uuid(p,"id"),weightKg(p,"weightKg"),count(p,"reps",WorkoutInputLimits.MAX_REPS),bodyweightLoad(p)));
         }
         for(var p:array(b,"cardioCorrections")) {
             optionalFields(p,"measurement","id","activeMs","corrected","distanceKm","averageBpm");

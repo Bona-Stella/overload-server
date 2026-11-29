@@ -36,8 +36,11 @@ public class WorkoutRecordService {
             var sets=index(data.sets(id),s->s.id);var cardio=index(data.cardio(id),c->c.id);
             for(var correction:input.setCorrections()) {
                 var row=present(sets,correction.id());alive(row.deletedAt);
-                WorkoutSnapshotRequests.validateBodyweightLoad(row.loadType,correction.bodyweightLoad());
-                var before=row.value();var after=new SetValue(row.id,row.exerciseId,row.ordinal,correction.weightKg(),correction.reps(),row.completedAt,before.weightContext(),row.manufacturerId,row.loadType,correction.bodyweightLoad()).preserveOmittedLoad(before);
+                var before = row.value();
+                var load = correction.bodyweightLoad() == null ? before.bodyweightLoad() : correction.bodyweightLoad();
+                WorkoutSnapshotRequests.validateBodyweightLoad(row.loadType, load);
+                var after = new SetValue(row.id, row.exerciseId, row.ordinal, correction.weightKg(), correction.reps(),
+                        row.completedAt, before.weightContext(), row.manufacturerId, row.loadType, load);
                 if(!before.equals(after)) {
                     audit(session,"SET",row.id,"CORRECTED",before,after,null,events);row.apply(after);
                 }
@@ -74,7 +77,12 @@ public class WorkoutRecordService {
                     ||epoch==session.writerEpoch&&!input.origin().editorDeviceId().equals(session.editorDeviceId))throw failure(INVALID_RECOVERY_ORIGIN);
             var items=index(data.exercises(id),e->e.id);var sets=index(data.sets(id),s->s.id);var cardio=index(data.cardio(id),c->c.id);
             var requests=index(data.approvals(id),r->r.id);
-            var slots=new HashSet<String>();sets.values().stream().filter(s->s.deletedAt==null).forEach(s->slots.add(s.exerciseId+":"+s.ordinal));
+            var slots = new HashSet<String>();
+            var setCounts = new HashMap<UUID, Integer>();
+            for (var set : sets.values()) if (set.deletedAt == null) {
+                slots.add(set.exerciseId + ":" + set.ordinal);
+                WorkoutSnapshotRequests.countCompletedSet(setCounts, set.exerciseId);
+            }
             var activities=cardio.values().stream().filter(c->c.deletedAt==null).map(c->c.activityId).collect(Collectors.toSet());
             var recoveredClaims=new HashMap<UUID,Context>();
             for(var event:data.changes(id))if(event.recordKind.equals("SET")&&event.changeKind.equals("RECOVERED")) {
@@ -93,6 +101,7 @@ public class WorkoutRecordService {
                 }
                 available("performed_sets",value.id());
                 if(!slots.add(value.sessionExerciseId()+":"+value.ordinal()))throw failure(RECORD_SLOT_CONFLICT);
+                WorkoutSnapshotRequests.countCompletedSet(setCounts, value.sessionExerciseId());
                 var row=new PerformedSet(id,value);recoverContext(session,row,requests);
                 data.insert(row);added.add(row.id);
                 var details=Map.of("origin",input.origin(),"claimedWeightContext",value.weightContext());
