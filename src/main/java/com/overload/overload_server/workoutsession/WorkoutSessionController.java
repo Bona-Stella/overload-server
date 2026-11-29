@@ -26,11 +26,6 @@ public class WorkoutSessionController {
             @RequestBody String body,HttpServletRequest request) {
         validate(request,false);return ok(records.edit(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutRecordRequests.edit(body)));
     }
-    @PostMapping(value="/{id}/recoveries",consumes="application/json")
-    ResponseEntity<WorkoutRecordData.Ack> recover(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,
-            @RequestBody String body,HttpServletRequest request) {
-        validate(request,false);return ok(records.recover(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutRecordRequests.recover(body)));
-    }
     @DeleteMapping(value="/{id}",consumes="application/json")
     ResponseEntity<WorkoutRecordData.Ack> delete(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,
             @RequestBody String body,HttpServletRequest request) {
@@ -45,9 +40,9 @@ public class WorkoutSessionController {
     ResponseEntity<WorkoutRecordData.ProgressAssessment> progressAssessment(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,HttpServletRequest request) {
         validate(request,true);return ok(records.progressAssessment(principal.userId(),WorkoutSessionRequests.uuid(id)));
     }
-    @GetMapping("/{id}/assessment")
-    ResponseEntity<WorkoutRecordData.Assessment> assessment(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,HttpServletRequest request) {
-        validate(request,true);return ok(records.assessment(principal.userId(),WorkoutSessionRequests.uuid(id)));
+    @GetMapping("/{id}/benchmarks")
+    ResponseEntity<WorkoutBenchmarks.View> benchmarks(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,HttpServletRequest request) {
+        validate(request,true);return ok(records.benchmarks(principal.userId(),WorkoutSessionRequests.uuid(id)));
     }
     @GetMapping("/{id}/record-change-events")
     ResponseEntity<WorkoutRecordData.Changes> changes(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,HttpServletRequest request) {

@@ -40,10 +40,6 @@ public class WorkoutSessionRepository {
         if(page.beforeId()!=null)query.setParameter("at",page.beforeClosedAt()).setParameter("id",page.beforeId());
         return query.getResultList();
     }
-    List<WorkoutSession> finishedBefore(WorkoutSession current) {
-        return entityManager.createQuery("select s from WorkoutSession s where s.userId=:u and s.dataGeneration=:g and s.deloadPeriodId is null and s.status='FINISHED' and s.deletedAt is null and s.id<>:id and s.endedAt<=:start order by s.id",WorkoutSession.class)
-                .setParameter("u",current.userId).setParameter("g",current.dataGeneration).setParameter("id",current.id).setParameter("start",current.startedAt).getResultList();
-    }
     List<ExpiryCandidate> expiryCandidates(Instant cutoff) {
         // No row locks here. Every candidate transaction locks its owner before its session.
         return jdbc.query("SELECT user_id,data_generation,id FROM workout_sessions WHERE status='ACTIVE' AND last_workout_synced_at<=? ORDER BY last_workout_synced_at,id LIMIT 1000",

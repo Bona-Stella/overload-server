@@ -20,14 +20,15 @@ import static com.overload.overload_server.workoutsession.WorkoutSessionFailure.
 @Service
 public class WorkoutReviewService {
     public record Item(UUID sessionExerciseId,UUID sourcePlacementId,UUID standardExerciseId,String name,String loadType,
-                       String recommendedWeightKg,WorkoutAssessment.ReviewExercise guidance) { }
+                       String recommendedWeightKg,UUID approvalEventId,WorkoutAssessment.ReviewExercise guidance) { }
     public record Frozen(int schemaVersion,String sessionVersion,Instant assessedAt,List<Item> exercises) { }
     public record Applied(UUID id,UUID eventId,UUID sessionExerciseId,UUID sourcePlacementId,String previousWeightKg,
                           String nextWeightKg,Instant occurredAt,Instant recordedAt,String source) { }
-    public record Current(UUID sessionExerciseId,String approvedWeightKg,boolean available) { }
+    private record CurrentPlacement(BigDecimal weight,int sets,int min,int max) { }
+    public record Current(UUID sessionExerciseId,String approvedWeightKg,UUID approvalEventId,boolean available) { }
     public record View(UUID userId,String dataGeneration,UUID sessionId,String version,Frozen frozen,
                        String routineVersion,List<Current> current,List<Applied> approvals) { }
-    record Choice(UUID id,UUID sessionExerciseId,String previousWeightKg,String nextWeightKg) { }
+    record Choice(UUID id,UUID sessionExerciseId,String previousWeightKg,String nextWeightKg,UUID expectedApprovalEventId) { }
     record Approve(long generation,long expectedVersion,long expectedRoutineVersion,List<Choice> approvals) { }
     private final WorkoutSessionRepository sessions;
     private final WorkoutSnapshotRepository data;
@@ -44,19 +45,18 @@ public class WorkoutReviewService {
         var b=parseBody(raw);fields(b,"dataGeneration","expectedVersion","expectedRoutineVersion","confirm","approvals");
         if(!b.get("confirm").isBoolean()||!b.get("confirm").asBoolean())throw invalid();
         var choices=new ArrayList<Choice>();
-        for(var v:array(b,"approvals")){fields(v,"id","sessionExerciseId","previousWeightKg","nextWeightKg");choices.add(new Choice(uuid(v,"id"),uuid(v,"sessionExerciseId"),weightKg(v,"previousWeightKg"),weightKg(v,"nextWeightKg")));}
+        for(var v:array(b,"approvals")){fields(v,"id","sessionExerciseId","previousWeightKg","nextWeightKg","expectedApprovalEventId");choices.add(new Choice(uuid(v,"id"),uuid(v,"sessionExerciseId"),weightKg(v,"previousWeightKg"),weightKg(v,"nextWeightKg"),nullableUuid(v,"expectedApprovalEventId")));}
         if(choices.isEmpty())throw invalid();unique(choices.stream().map(Choice::id).toList());unique(choices.stream().map(Choice::sessionExerciseId).toList());
         return new Approve(counter(b,"dataGeneration"),counter(b,"expectedVersion"),counter(b,"expectedRoutineVersion"),List.copyOf(choices));
     }
     private static tools.jackson.databind.JsonNode parseBody(String raw){return WorkoutSnapshotRequests.parse(raw);}
-    static Frozen freeze(WorkoutSession session,WorkoutAssessment.WeightReview review){
-        var initial=InitialPlan.read(session.initialPlan);var applied=JSON.readValue(session.appliedPlan,Plan.class);
-        boolean changed=initial.weightExercises().stream().anyMatch(p->applied.weightExercises().stream().noneMatch(a->a.sessionExerciseId().equals(p.sessionExerciseId())&&Objects.equals(a.manufacturerId(),p.manufacturerId())&&Objects.equals(a.loadType(),p.loadType())));
+    static Frozen freeze(WorkoutSession session,WorkoutAssessment.WeightReview review,RoutineRepository.ApprovalScope scope){
+        var initial=InitialPlan.read(session.initialPlan);
         var rows=new ArrayList<Item>();
         for(var original:review.exercises()){
             var g=original;var exerciseId=g.sessionExerciseId();
             var p=initial.weightExercises().stream().filter(v->v.sessionExerciseId().equals(exerciseId)).findFirst().orElseThrow();
-            if(session.deload()||changed)g=new WorkoutAssessment.ReviewExercise(g.sessionExerciseId(),"UNAVAILABLE",List.of(session.deload()?"DELOAD_SESSION":"SESSION_COMBINATION_CHANGED"),null,g.plannedSetCount(),g.completedSetCount(),g.minReps(),g.maxReps(),g.incomplete(),g.sets());
+            if(session.deload()||session.originalCombinationChanged)g=new WorkoutAssessment.ReviewExercise(g.sessionExerciseId(),"UNAVAILABLE",List.of(session.deload()?"DELOAD_SESSION":"SESSION_COMBINATION_CHANGED"),null,g.plannedSetCount(),g.completedSetCount(),g.minReps(),g.maxReps(),g.incomplete(),g.sets());
             String next=null;
             if(g.referenceWeightKg()!=null&&(g.advice().equals("INCREASE")||g.advice().equals("DECREASE"))){
                 var step=Set.of("PLATE","STACK").contains(Objects.toString(p.loadType(),""))?new BigDecimal("5"):new BigDecimal("2");
@@ -64,7 +64,7 @@ public class WorkoutReviewService {
                 var recommended = (g.advice().equals("INCREASE") ? value.add(step) : value.subtract(step)).max(BigDecimal.ZERO);
                 if (recommended.compareTo(WorkoutInputLimits.MAX_WEIGHT_KG) <= 0) next = WorkoutSnapshotData.decimal(recommended);
             }
-            rows.add(new Item(p.sessionExerciseId(),p.sourcePlacementId(),p.standardExerciseId(),p.exerciseName(),p.loadType(),next,g));
+            rows.add(new Item(p.sessionExerciseId(),p.sourcePlacementId(),p.standardExerciseId(),p.exerciseName(),p.loadType(),next,scope==null?null:scope.approvalEventId(p.sourcePlacementId()),g));
         }
         return new Frozen(1,review.sessionVersion(),review.assessedAt(),List.copyOf(rows));
     }
@@ -79,7 +79,7 @@ public class WorkoutReviewService {
         for(var c:input.approvals()){
             var old=requests.stream().filter(a->a.id.equals(c.id())).findFirst().orElse(null);
             if(old==null){duplicate=false;continue;}
-            if(!old.finalReview||!old.exerciseId.equals(c.sessionExerciseId())||old.previousWeight.compareTo(new BigDecimal(c.previousWeightKg()))!=0||old.nextWeight.compareTo(new BigDecimal(c.nextWeightKg()))!=0||old.expectedVersion!=input.expectedRoutineVersion())throw fail(APPROVAL_REQUEST_ID_CONFLICT);
+            if(!old.finalReview||!old.exerciseId.equals(c.sessionExerciseId())||old.previousWeight.compareTo(new BigDecimal(c.previousWeightKg()))!=0||old.nextWeight.compareTo(new BigDecimal(c.nextWeightKg()))!=0||old.expectedVersion!=input.expectedRoutineVersion()||!Objects.equals(old.expectedApprovalEventId,c.expectedApprovalEventId()))throw fail(APPROVAL_REQUEST_ID_CONFLICT);
         }
         if(duplicate)return view(session);
         if(session.deletedAt!=null)throw fail(SESSION_DELETED);
@@ -99,13 +99,15 @@ public class WorkoutReviewService {
             var g=item.guidance();
             if(item.recommendedWeightKg()==null||!g.reasonCodes().isEmpty()||!scope.matches(p.sourcePlacementId(),p.standardExerciseId(),p.manufacturerId(),p.loadType(),p.setCount(),p.minReps(),p.maxReps()))throw fail(SOURCE_NOT_APPROVABLE);
             if(requests.stream().anyMatch(a->a.exerciseId.equals(c.sessionExerciseId())&&(a.finalReview||a.status.equals("PENDING"))))throw fail(RESOLUTION_CONFLICT);
+            if(!Objects.equals(c.expectedApprovalEventId(),item.approvalEventId())
+                    || !Objects.equals(c.expectedApprovalEventId(),scope.approvalEventId(p.sourcePlacementId()))) throw fail(RESOLUTION_CONFLICT);
             var previous=new BigDecimal(c.previousWeightKg());var next=new BigDecimal(c.nextWeightKg());
             if(scope.weight(p.sourcePlacementId()).compareTo(previous)!=0||previous.compareTo(new BigDecimal(g.referenceWeightKg()))!=0||previous.compareTo(next)==0)throw fail(RESOLUTION_CONFLICT);
             if(requests.stream().anyMatch(a->a.exerciseId.equals(c.sessionExerciseId())&&a.occurredAt.isAfter(now)))throw fail(CLOCK_CONTEXT_INVALID);
             long sequence=requests.stream().filter(a->a.exerciseId.equals(c.sessionExerciseId())).mapToLong(a->a.sequence).max().orElse(0);
             if(sequence==Long.MAX_VALUE)throw fail(WRITE_CONFLICT);
             var row=new WeightApprovalRequest(id,new Approval(c.id(),c.sessionExerciseId(),sequence+1,null,input.expectedRoutineVersion(),c.previousWeightKg(),c.nextWeightKg(),now));
-            row.finalReview=true;row.createdAfterClosure=true;row.status="APPLIED";row.versionBefore=scope.version();row.versionAfter=scope.version();
+            row.expectedApprovalEventId=c.expectedApprovalEventId();row.finalReview=true;row.createdAfterClosure=true;row.status="APPLIED";row.versionBefore=scope.version();row.versionAfter=scope.version();
             data.insert(row);added.add(row);
             scope.apply(p.sourcePlacementId(),id,p.sessionExerciseId(),row.id,initial.routineName(),p.exerciseName(),next,now,now);
         }
@@ -117,10 +119,14 @@ public class WorkoutReviewService {
         var frozen=session.completionWeightReview==null?null:JSON.readValue(session.completionWeightReview,Frozen.class);
         var versions=jdbc.query("SELECT version FROM routines WHERE id=? AND user_id=? AND data_generation=? AND deleted_at IS NULL",(r,i)->r.getLong(1),session.sourceRoutineId,session.userId,session.dataGeneration);
         var current=new ArrayList<Current>();
-        if(frozen!=null)for(var item:frozen.exercises()){
-            var p=InitialPlan.read(session.initialPlan).weightExercises().stream().filter(v->v.sessionExerciseId().equals(item.sessionExerciseId())).findFirst().orElseThrow();
-            var weights=jdbc.query("SELECT approved_weight FROM routine_weight_placements WHERE id=? AND routine_id=? AND deleted_at IS NULL AND standard_exercise_id=? AND manufacturer_id IS NOT DISTINCT FROM ? AND load_type IS NOT DISTINCT FROM ? AND set_count=? AND min_reps=? AND max_reps=?",(r,i)->r.getBigDecimal(1),item.sourcePlacementId(),session.sourceRoutineId,item.standardExerciseId(),p.manufacturerId(),p.loadType(),p.setCount(),p.minReps(),p.maxReps());
-            current.add(new Current(item.sessionExerciseId(),weights.isEmpty()?null:WorkoutSnapshotData.decimal(weights.getFirst()),!versions.isEmpty()&&!weights.isEmpty()&&!session.deload()&&session.deletedAt==null));
+        for(var p:InitialPlan.read(session.initialPlan).weightExercises()){
+            var weights=jdbc.query("SELECT approved_weight,set_count,min_reps,max_reps FROM routine_weight_placements WHERE id=? AND routine_id=? AND deleted_at IS NULL AND standard_exercise_id=? AND manufacturer_id IS NOT DISTINCT FROM ? AND load_type IS NOT DISTINCT FROM ?",(r,i)->new CurrentPlacement(r.getBigDecimal(1),r.getInt(2),r.getInt(3),r.getInt(4)),p.sourcePlacementId(),session.sourceRoutineId,p.standardExerciseId(),p.manufacturerId(),p.loadType());
+            var placement=weights.isEmpty()?null:weights.getFirst();
+            var eventId=placement==null?null:routines.approvalEventId(session.userId,session.dataGeneration,session.sourceRoutineId,p.sourcePlacementId());
+            var saved=frozen==null?null:frozen.exercises().stream().filter(i->i.sessionExerciseId().equals(p.sessionExerciseId())).findFirst().orElse(null);
+            current.add(new Current(p.sessionExerciseId(),placement==null?null:decimal(placement.weight()),eventId,
+                    !versions.isEmpty()&&placement!=null&&placement.sets()==p.setCount()&&placement.min()==p.minReps()&&placement.max()==p.maxReps()&&!session.deload()&&session.deletedAt==null
+                    && saved!=null && Objects.equals(saved.approvalEventId(),eventId)));
         }
         var approvals=jdbc.query("SELECT a.id,a.session_exercise_id,e.id,e.placement_id,e.previous_weight,e.next_weight,e.occurred_at,e.recorded_at,a.final_review,a.created_after_closure FROM session_weight_approval_requests a JOIN progress_change_events e ON e.approval_request_id=a.id AND e.session_id=a.session_id AND e.session_exercise_id=a.session_exercise_id WHERE a.session_id=? AND a.status='APPLIED' AND e.user_id=? AND e.data_generation=? ORDER BY e.recorded_at,e.id",(r,i)->new Applied(r.getObject(1,UUID.class),r.getObject(3,UUID.class),r.getObject(2,UUID.class),r.getObject(4,UUID.class),WorkoutSnapshotData.decimal(r.getBigDecimal(5)),WorkoutSnapshotData.decimal(r.getBigDecimal(6)),r.getTimestamp(7).toInstant(),r.getTimestamp(8).toInstant(),r.getBoolean(9)?"WORKOUT_REVIEW":r.getBoolean(10)?"CLOSED_PENDING_RESOLUTION":"WORKOUT"),session.id,session.userId,session.dataGeneration);
         return new View(session.userId,Long.toString(session.dataGeneration),session.id,Long.toString(session.version),frozen,versions.isEmpty()?null:Long.toString(versions.getFirst()),List.copyOf(current),approvals);

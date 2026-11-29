@@ -20,9 +20,9 @@ class DeloadSessionDomainTests {
         assertThat(initial.deloadOrigin().get("initialSource").get("sourceRoutineIds").size()).isEqualTo(2);assertThat(initial.weightExercises().getFirst().sessionExerciseId()).isNotEqualTo(w.id());
     }
     @Test void deloadAssessmentNeverRequestsGeneralBenchmarksOrReturnsWeightAdvice() {
-        var sessions=mock(WorkoutSessionRepository.class);var records=mock(WorkoutSnapshotRepository.class);var session=new WorkoutSession();session.id=UUID.randomUUID();session.deloadPeriodId=UUID.randomUUID();session.initialPlan=new InitialPlan(2,null,"deload","0",List.of(new InitialPlan.Weight(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),"lift",null,null,1,1,1,"50",null)),List.of()).json();
-        when(records.sets(session.id)).thenReturn(List.of());var result=new WorkoutAssessment(sessions,records).assess(session,Instant.EPOCH);
-        assertThat(result.overallWeightPlanComplete()).isNull();assertThat(result.exercises().getFirst().eligible()).isFalse();assertThat(result.exercises().getFirst().reasonCodes()).containsExactly("DELOAD_SESSION");assertThat(result.exercises().getFirst().advice()).isEqualTo("UNAVAILABLE");verify(sessions,never()).finishedBefore(any());
+        var sessions=mock(WorkoutBenchmarks.class);var records=mock(WorkoutSnapshotRepository.class);var session=new WorkoutSession();session.id=UUID.randomUUID();session.deloadPeriodId=UUID.randomUUID();session.initialPlan=new InitialPlan(2,null,"deload","0",List.of(new InitialPlan.Weight(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),"lift",null,null,1,1,1,"50",null)),List.of()).json();
+        when(records.sets(session.id)).thenReturn(List.of());var result=new WorkoutAssessment(sessions,records).assess(session,Instant.EPOCH,null);
+        assertThat(result.overallWeightPlanComplete()).isNull();assertThat(result.exercises().getFirst().eligible()).isFalse();assertThat(result.exercises().getFirst().reasonCodes()).containsExactly("DELOAD_SESSION");assertThat(result.exercises().getFirst().advice()).isEqualTo("UNAVAILABLE");verifyNoInteractions(sessions);
     }
     @Test void deloadSetCannotClaimInitialOrRequestedNormalApproval() {
         var session=new WorkoutSession();session.deloadPeriodId=UUID.randomUUID();

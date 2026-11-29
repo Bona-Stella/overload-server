@@ -5,21 +5,21 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
+import com.overload.overload_server.routine.RoutineRepository.ApprovalScope;
 import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
 
 /** Pure domain evaluation plus scoped historical evidence lookup. Never changes approval or performance. */
 @Service
 public class WorkoutAssessment {
-    public static final String RULE_VERSION="task009-completion-v1";
-    static final int HISTORY_BATCH_SIZE=100;
-    private final WorkoutSessionRepository sessions;
+    public static final String RULE_VERSION="task009-completion-v2";
+    private final WorkoutBenchmarks benchmarks;
     private final WorkoutSnapshotRepository records;
 
-    WorkoutAssessment(WorkoutSessionRepository sessions,WorkoutSnapshotRepository records) {
-        this.sessions=sessions;this.records=records;
+    WorkoutAssessment(WorkoutBenchmarks benchmarks,WorkoutSnapshotRepository records) {
+        this.benchmarks=benchmarks;this.records=records;
     }
 
-    public record Context(UUID routineId,UUID sourcePlacementId,UUID standardExerciseId,int plannedSetCount,
+    public record Context(UUID routineId,UUID sourcePlacementId,UUID standardExerciseId,UUID manufacturerId,String loadType,int plannedSetCount,
             int minReps,int maxReps,String approvedWeightKg,String unit) { }
     public record Benchmark(UUID sessionId,String sessionVersion,Instant endedAt,List<UUID> performedSetIds,
             List<Integer> reps,String repsSum,String ruleVersion) { }
@@ -27,58 +27,61 @@ public class WorkoutAssessment {
             List<UUID> evaluatedPerformedSetIds,List<Integer> evaluatedReps,String repsSum,
             Benchmark benchmarkEvidence,String advice,String adviceReason) { }
     public record Result(int schemaVersion,String ruleVersion,Instant assessedAt,String sessionVersion,
-            Boolean overallWeightPlanComplete,List<ExerciseResult> exercises) { }
+            Boolean overallWeightPlanComplete,List<ExerciseResult> exercises,List<PendingApproval> pendingApprovals) { }
+    public record Combination(UUID standardExerciseId,UUID manufacturerId,String loadType) { }
+    public record PendingApproval(UUID sessionExerciseId,List<UUID> requestIds,UUID sourcePlacementId,Combination combination,UUID approvalEventId) { }
     record Evaluation(Boolean complete,List<ExerciseResult> exercises) { }
 
-    Result assess(WorkoutSession session,Instant assessedAt) {
+    Result assess(WorkoutSession session,Instant assessedAt,ApprovalScope scope) {
         if(session.deload()) {
             var all=records.sets(session.id);var results=new ArrayList<ExerciseResult>();
             for(var w:InitialPlan.read(session.initialPlan).weightExercises()){var actual=all.stream().filter(v->v.deletedAt==null&&v.exerciseId.equals(w.sessionExerciseId())).toList();results.add(new ExerciseResult(w.sessionExerciseId(),false,List.of("DELOAD_SESSION"),null,actual.stream().map(v->v.id).toList(),actual.stream().map(v->v.reps).toList(),Long.toString(actual.stream().mapToLong(v->v.reps).sum()),null,"UNAVAILABLE","DELOAD_SESSION"));}
-            sessions.flush();return new Result(2,"deload-record-only-v1",assessedAt,Long.toString(session.version),null,List.copyOf(results));
+            return new Result(2,"deload-record-only-v1",assessedAt,Long.toString(session.version),null,List.copyOf(results),List.of());
         }
-        var current=evaluate(InitialPlan.read(session.initialPlan),JSON.readValue(session.appliedPlan,Plan.class),records.sets(session.id),true);
-        var benchmarks=new HashMap<Context,Benchmark>();
-        if (current.exercises().stream().anyMatch(ExerciseResult::eligible)) {
-            var contexts=current.exercises().stream().filter(ExerciseResult::eligible).map(ExerciseResult::comparisonContext).collect(Collectors.toSet());
-            var past=sessions.finishedBefore(session);
-            // Bound each query's UUID parameters and temporary result lists; retain JPA-managed entities.
-            for (int offset=0;offset<past.size();offset+=HISTORY_BATCH_SIZE) {
-                var batch=past.subList(offset,Math.min(offset+HISTORY_BATCH_SIZE,past.size()));
-                var sets=records.setsForSessions(batch.stream().map(s->s.id).toList()).stream().collect(Collectors.groupingBy(s->s.sessionId));
-                for (var candidate:batch) {
-                    var previous=evaluate(InitialPlan.read(candidate.initialPlan),JSON.readValue(candidate.appliedPlan,Plan.class),sets.getOrDefault(candidate.id,List.of()),true);
-                    for (var prior:previous.exercises()) {
-                        if (!prior.eligible()||!contexts.contains(prior.comparisonContext())) continue;
-                        var evidence=new Benchmark(candidate.id,Long.toString(candidate.version),candidate.endedAt,prior.evaluatedPerformedSetIds(),
-                                prior.evaluatedReps(),prior.repsSum(),RULE_VERSION);
-                        benchmarks.merge(prior.comparisonContext(),evidence,(a,b)->benchmarkOrder(a,b)<=0?a:b);
-                    }
-                }
+        var initial=InitialPlan.read(session.initialPlan);
+        var applied=JSON.readValue(session.appliedPlan,Plan.class);
+        var current=evaluate(initial,applied,records.sets(session.id),true,session.originalCombinationChanged);
+        var evidence=benchmarks.find(session,current.exercises().stream().filter(ExerciseResult::eligible)
+                .map(ExerciseResult::comparisonContext).toList());
+        var exercises=current.exercises().stream().map(item->new ExerciseResult(item.sessionExerciseId(),item.eligible(),
+                item.reasonCodes(),item.comparisonContext(),item.evaluatedPerformedSetIds(),item.evaluatedReps(),item.repsSum(),
+                item.eligible()?evidence.get(item.comparisonContext()):null,item.advice(),item.adviceReason())).toList();
+        var requests=records.approvals(session.id).stream().filter(r->r.status.equals("PENDING"))
+                .collect(Collectors.groupingBy(r->r.exerciseId,Collectors.mapping(r->r.id,Collectors.toList())));
+        var pending=new ArrayList<PendingApproval>();
+        for(var original:initial.weightExercises()) {
+            var ids=requests.get(original.sessionExerciseId());
+            if(ids!=null && scope!=null && scope.matchesCombination(original.sourcePlacementId(),original.standardExerciseId(),original.manufacturerId(),original.loadType()) && sameCombination(original,applied)) {
+                pending.add(new PendingApproval(original.sessionExerciseId(),List.copyOf(ids),original.sourcePlacementId(),
+                        combination(original),scope.approvalEventId(original.sourcePlacementId())));
             }
-        } else {
-            // The history query also flushes pending FINISH session changes before result construction.
-            sessions.flush();
         }
-        var exercises=new ArrayList<ExerciseResult>();
-        for (var item:current.exercises()) {
-            Benchmark benchmark=item.eligible()?benchmarks.get(item.comparisonContext()):null;
-            exercises.add(new ExerciseResult(item.sessionExerciseId(),item.eligible(),item.reasonCodes(),item.comparisonContext(),
-                    item.evaluatedPerformedSetIds(),item.evaluatedReps(),item.repsSum(),benchmark,item.advice(),item.adviceReason()));
-        }
-        return new Result(2,RULE_VERSION,assessedAt,Long.toString(session.version),current.complete(),List.copyOf(exercises));
+        return new Result(2,RULE_VERSION,assessedAt,Long.toString(session.version),current.complete(),exercises,List.copyOf(pending));
     }
 
-    static int benchmarkOrder(Benchmark a,Benchmark b) {
-        int sum=Long.compare(Long.parseLong(b.repsSum()),Long.parseLong(a.repsSum()));
-        if (sum!=0) return sum;
-        int time=b.endedAt().compareTo(a.endedAt());
-        return time!=0?time:a.sessionId().toString().compareTo(b.sessionId().toString());
+    static Combination combination(InitialPlan.Weight original) {
+        return new Combination(original.standardExerciseId(),original.manufacturerId(),original.loadType());
+    }
+
+    static boolean sameCombination(InitialPlan.Weight original,Plan applied) {
+        return applied.weightExercises().stream().anyMatch(plan->plan.sessionExerciseId().equals(original.sessionExerciseId())
+                && Objects.equals(plan.manufacturerId(),original.manufacturerId()) && Objects.equals(plan.loadType(),original.loadType()));
+    }
+
+    static boolean combinationChanged(InitialPlan initial,Plan applied,List<Exercise> exercises) {
+        var originals=initial.weightExercises().stream().map(InitialPlan.Weight::sessionExerciseId).collect(Collectors.toSet());
+        var identities=exercises.stream().filter(e->e.kind().equals("WEIGHT")).collect(Collectors.toMap(Exercise::id,Exercise::standardExerciseId));
+        boolean removed=initial.weightExercises().stream().anyMatch(w->applied.weightExercises().stream().noneMatch(p->p.sessionExerciseId().equals(w.sessionExerciseId())));
+        boolean added=applied.weightExercises().stream().anyMatch(p->!originals.contains(p.sessionExerciseId()));
+        return removed&&added || initial.weightExercises().stream().anyMatch(w->applied.weightExercises().stream().anyMatch(p->
+                p.sessionExerciseId().equals(w.sessionExerciseId()) && (!Objects.equals(p.manufacturerId(),w.manufacturerId())
+                || !Objects.equals(p.loadType(),w.loadType()) || !Objects.equals(identities.get(w.sessionExerciseId()),w.standardExerciseId()))));
     }
 
     /** Active exercise guidance uses the same facts/range rules, without claiming whole-plan completion. */
     Result progress(WorkoutSession session,Instant assessedAt) {
-        var current=evaluate(InitialPlan.read(session.initialPlan),JSON.readValue(session.appliedPlan,Plan.class),records.sets(session.id),false);
-        return new Result(2,RULE_VERSION,assessedAt,Long.toString(session.version),current.complete(),current.exercises());
+        var current=evaluate(InitialPlan.read(session.initialPlan),JSON.readValue(session.appliedPlan,Plan.class),records.sets(session.id),false,session.originalCombinationChanged);
+        return new Result(2,RULE_VERSION,assessedAt,Long.toString(session.version),current.complete(),current.exercises(),List.of());
     }
 
     public record ReviewSet(UUID performedSetId,int ordinal,int reps,boolean contributes) { }
@@ -92,7 +95,7 @@ public class WorkoutAssessment {
                 records.sets(session.id),Long.toString(session.version),assessedAt);
     }
     static WeightReview review(InitialPlan initial,Plan applied,List<PerformedSet> stored,String version,Instant at) {
-        var evaluation=evaluate(initial,applied,stored,false);
+        var evaluation=evaluate(initial,applied,stored,false,false);
         var items=new ArrayList<ReviewExercise>();
         for(var original:initial.weightExercises()) {
             var facts=stored.stream().filter(s->s.deletedAt==null&&s.exerciseId.equals(original.sessionExerciseId()))
@@ -119,7 +122,7 @@ public class WorkoutAssessment {
         return new WeightReview(1,"workout-weight-review-v1",version,at,List.copyOf(items));
     }
 
-    static Evaluation evaluate(InitialPlan initial,Plan applied,List<PerformedSet> stored,boolean requireWholePlan) {
+    static Evaluation evaluate(InitialPlan initial,Plan applied,List<PerformedSet> stored,boolean requireWholePlan,boolean combinationChanged) {
         var valid=new HashMap<UUID,List<PerformedSet>>();
         for (var set:stored) if (set.deletedAt==null) valid.computeIfAbsent(set.exerciseId,ignored->new ArrayList<>()).add(set);
         valid.values().forEach(list->list.sort(Comparator.comparingInt((PerformedSet s)->s.ordinal).thenComparing(s->s.id.toString())));
@@ -129,6 +132,7 @@ public class WorkoutAssessment {
         var results=new ArrayList<ExerciseResult>();
         for (var original:initial.weightExercises()) {
             var reasons=new LinkedHashSet<String>();
+            if (combinationChanged) reasons.add("SESSION_COMBINATION_CHANGED");
             if (requireWholePlan&&!Boolean.TRUE.equals(complete)) reasons.add("INCOMPLETE_INITIAL_WEIGHT_PLAN");
             var plan=plans.get(original.sessionExerciseId());
             if (plan==null) reasons.add("INITIAL_EXERCISE_REMOVED");
@@ -141,11 +145,14 @@ public class WorkoutAssessment {
             if (selected.size()<original.setCount()) reasons.add("INSUFFICIENT_PERFORMED_SETS");
             BigDecimal weight=null;
             for (var set:selected) {
+                var actualWeight="BODYWEIGHT".equals(set.loadType) && set.bodyweightLoad!=null
+                        ? new BigDecimal(JSON.readValue(set.bodyweightLoad,BodyweightLoad.class).additionalWeightKg()) : set.weight;
+                if (!Objects.equals(original.manufacturerId(),set.manufacturerId) || !Objects.equals(original.loadType(),set.loadType)) reasons.add("COMPARISON_CONTEXT_MISMATCH");
                 if (set.contextKind.equals("TODAY_ONLY")) reasons.add("TEMPORARY_WEIGHT");
                 if (!Set.of("INITIAL_APPROVED","APPLIED").contains(set.approvalState)||set.approvedWeight==null) reasons.add("NO_APPROVED_CONTEXT");
-                else if (set.weight.compareTo(set.approvedWeight)!=0) reasons.add("MIXED_WEIGHT");
-                if (weight!=null&&weight.compareTo(set.weight)!=0) reasons.add("MIXED_WEIGHT");
-                weight=set.weight;
+                else if (actualWeight.compareTo(set.approvedWeight)!=0) reasons.add("MIXED_WEIGHT");
+                if (weight!=null&&weight.compareTo(actualWeight)!=0) reasons.add("MIXED_WEIGHT");
+                weight=actualWeight;
             }
             boolean eligible=reasons.isEmpty();
             var reps=selected.stream().map(s->s.reps).toList();
@@ -155,7 +162,7 @@ public class WorkoutAssessment {
                 else if (reps.stream().allMatch(r->r>=original.maxReps())) { advice="INCREASE";adviceReason="ALL_AT_OR_ABOVE_MAX_REPS"; }
                 else { advice="MAINTAIN";adviceReason="TARGET_NOT_EXCEEDED_BY_ALL_SETS"; }
             }
-            Context context=eligible?new Context(initial.routineId(),original.sourcePlacementId(),original.standardExerciseId(),
+            Context context=eligible?new Context(initial.routineId(),original.sourcePlacementId(),original.standardExerciseId(),original.manufacturerId(),original.loadType(),
                     original.setCount(),original.minReps(),original.maxReps(),decimal(weight),"KG"):null;
             results.add(new ExerciseResult(original.sessionExerciseId(),eligible,List.copyOf(reasons),context,
                     selected.stream().map(s->s.id).toList(),reps,Long.toString(reps.stream().mapToLong(Integer::longValue).sum()),null,advice,adviceReason));

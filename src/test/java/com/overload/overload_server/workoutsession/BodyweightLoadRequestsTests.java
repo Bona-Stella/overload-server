@@ -9,7 +9,7 @@ import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
 class BodyweightLoadRequestsTests {
     static final String ID="11111111-1111-4111-8111-111111111111";
     static final String BASE="{\"id\":\""+ID+"\",\"sessionExerciseId\":\""+ID+"\",\"ordinal\":1,\"weightKg\":\"80\",\"reps\":8,\"completedAt\":\"2026-11-01T00:00:00Z\",\"weightContext\":{\"kind\":\"TODAY_ONLY\",\"requestId\":null},\"manufacturerId\":null,\"loadType\":\"BODYWEIGHT\"}";
-    SetValue parse(String extension){return WorkoutSnapshotRequests.set(JSON.readTree(BASE.substring(0,BASE.length()-1)+extension+"}"),false);}
+    SetValue parse(String extension){return WorkoutSnapshotRequests.set(JSON.readTree(BASE.substring(0,BASE.length()-1)+extension+"}"));}
     @Test void omissionIsRejectedForBodyweight() {
         assertThatThrownBy(() -> parse("")).isInstanceOf(WorkoutSessionFailure.class);
     }
@@ -24,7 +24,7 @@ class BodyweightLoadRequestsTests {
     @Test void otherEquipmentAndUnknownLoadCannotAcquireBodyweightEvidence(){
         for(String load:new String[]{"null","\"PLATE\"","\"STACK\"","\"DUMBBELL\""}){
             String raw=JSON.writeValueAsString(parse(",\"bodyweightLoad\":{\"additionalWeightKg\":\"5\"}")).replace("\"loadType\":\"BODYWEIGHT\"","\"loadType\":"+load);
-            assertThatThrownBy(()->WorkoutSnapshotRequests.set(JSON.readTree(raw),false)).isInstanceOf(WorkoutSessionFailure.class);
+            assertThatThrownBy(()->WorkoutSnapshotRequests.set(JSON.readTree(raw))).isInstanceOf(WorkoutSessionFailure.class);
         }
     }
 }

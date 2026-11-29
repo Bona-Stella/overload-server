@@ -59,6 +59,7 @@ class WeightApprovalRequest {
     @Column(name = "resolved_by_request_id") UUID resolvedBy;
     @Column(name = "created_after_closure", updatable = false) boolean createdAfterClosure;
     @Column(name="final_review",updatable=false) boolean finalReview;
+    @Column(name="expected_approval_event_id",updatable=false) UUID expectedApprovalEventId;
     protected WeightApprovalRequest() {
     }
     WeightApprovalRequest(UUID session, WorkoutSnapshotData.Approval input) {

@@ -25,7 +25,12 @@ final class WorkoutSnapshotRequests {
         long revision = counter(body, "localRevision");
         if (revision==0) throw invalid();
         var s = body.get("snapshot");
-        optionalFields(s,"weightTiming", "sessionExercises", "appliedPlan", "performedSets", "cardioResults", "deletedPerformedSetIds", "deletedCardioResultIds", "approvalRequests");
+        var required = List.of("sessionExercises", "appliedPlan", "performedSets", "cardioResults", "deletedPerformedSetIds", "deletedCardioResultIds", "approvalRequests");
+        var allowed = new HashSet<>(required);
+        allowed.addAll(List.of("weightTiming", "originalCombinationChanged"));
+        if (!s.isObject() || required.stream().anyMatch(n->!s.has(n))) throw invalid();
+        for (var n:s.propertyNames()) if (!allowed.contains(n)) throw invalid();
+        if (s.has("originalCombinationChanged") && !s.get("originalCombinationChanged").isBoolean()) throw invalid();
         var identities = new ArrayList<Exercise>();
         for (var p:array(s, "sessionExercises")) {
             fields(p, "id", "kind", "standardExerciseId");
@@ -55,7 +60,7 @@ final class WorkoutSnapshotRequests {
         var sets = new ArrayList<SetValue>();
         var setCounts = new HashMap<UUID, Integer>();
         for (var p:array(s, "performedSets")) {
-            var value = set(p, false);
+            var value = set(p);
             countCompletedSet(setCounts, value.sessionExerciseId());
             sets.add(value);
         }
@@ -74,20 +79,20 @@ final class WorkoutSnapshotRequests {
         cardio.sort(Comparator.comparing(p -> p.id().toString()));
         approvals.sort(Comparator.comparing((Approval p) -> p.sessionExerciseId().toString()).thenComparingLong(Approval::sequence));
         return new Save(counter(body, "dataGeneration"), uuid(body, "editorDeviceId"), counter(body, "writerEpoch"), revision,
-            new State(List.copyOf(identities), new Plan(2, List.copyOf(weights), List.copyOf(cardioPlans)), List.copyOf(sets), List.copyOf(cardio), ids(s, "deletedPerformedSetIds"), ids(s, "deletedCardioResultIds"), List.copyOf(approvals),weightTiming(s)));
+            new State(List.copyOf(identities), new Plan(2, List.copyOf(weights), List.copyOf(cardioPlans)), List.copyOf(sets), List.copyOf(cardio), ids(s, "deletedPerformedSetIds"), ids(s, "deletedCardioResultIds"), List.copyOf(approvals),weightTiming(s),s.path("originalCombinationChanged").asBoolean(false)?Boolean.TRUE:null));
     }
 
     static void countCompletedSet(Map<UUID, Integer> counts, UUID exerciseId) {
         if (counts.merge(exerciseId, 1, Integer::sum) > WorkoutInputLimits.MAX_SETS) throw invalid();
     }
 
-    static SetValue set(JsonNode p,boolean recovery) {
+    static SetValue set(JsonNode p) {
         optionalFields(p,"bodyweightLoad", "id", "sessionExerciseId", "ordinal", "weightKg", "reps", "completedAt", "weightContext", "manufacturerId", "loadType");
         var context = p.get("weightContext");
         fields(context, "kind", "requestId");
         String kind = text(context, "kind");
         UUID request = nullableUuid(context, "requestId");
-        if (!(Set.of("INITIAL_APPROVED", "APPROVAL_REQUEST", "TODAY_ONLY").contains(kind)||recovery&&kind.equals("UNVERIFIED"))||(kind.equals("APPROVAL_REQUEST")!=(request!=null))) throw invalid();
+        if (!(Set.of("INITIAL_APPROVED", "APPROVAL_REQUEST", "TODAY_ONLY").contains(kind))||(kind.equals("APPROVAL_REQUEST")!=(request!=null))) throw invalid();
         var extra=bodyweightLoad(p);String load=loadType(p);
         validateBodyweightLoad(load,extra);
         return new SetValue(uuid(p, "id"), uuid(p, "sessionExerciseId"), count(p, "ordinal"), weightKg(p, "weightKg"), count(p, "reps", WorkoutInputLimits.MAX_REPS), time(p, "completedAt"), new Context(kind, request), nullableUuid(p, "manufacturerId"), load,extra);

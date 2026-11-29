@@ -26,21 +26,23 @@ public class WorkoutSnapshotService {
     private final WorkoutSnapshotRepository data;
     private final RoutineRepository routines;
     private final WorkoutAssessment assessments;
+    private final WorkoutBenchmarks benchmarks;
     private final Clock clock;
     private final TransactionTemplate writes;
-    WorkoutSnapshotService(WorkoutSessionRepository sessions, WorkoutSnapshotRepository data, RoutineRepository routines, WorkoutAssessment assessments,ObjectProvider<Clock> clocks,
+    WorkoutSnapshotService(WorkoutSessionRepository sessions, WorkoutSnapshotRepository data, RoutineRepository routines, WorkoutAssessment assessments,WorkoutBenchmarks benchmarks,ObjectProvider<Clock> clocks,
         @Qualifier("workoutTransactionManager") PlatformTransactionManager manager) {
         this.sessions = sessions;
         this.data = data;
         this.routines = routines;
         this.assessments=assessments;
+        this.benchmarks=benchmarks;
         clock = clocks.getIfAvailable(Clock::systemUTC);
         writes = new TransactionTemplate(manager);
     }
 
     Ack save(UUID owner, UUID id, Save input) {
         var result=TransactionExecution.execute(writes, () -> {
-            var locked=lock(owner,id,input);
+            var locked=lock(owner,id,input,false);
             var session=locked.session();
             if (expired(session)) return null;
             guard(session,input.editorDeviceId(),input.writerEpoch());
@@ -54,7 +56,7 @@ public class WorkoutSnapshotService {
     FinishAck finish(UUID owner,UUID id,Finish input) {
         var result=TransactionExecution.execute(writes, ()->{
             Save state=input.state();
-            var locked=lock(owner,id,state);var session=locked.session();
+            var locked=lock(owner,id,state,true);var session=locked.session();
             // Original FINISH confirmation is read-only even after explicit record deletion.
             if (!session.status.equals("FINISHED")&&expired(session)) return null;
             if (session.writerEpoch!=state.writerEpoch()||!session.editorDeviceId.equals(state.editorDeviceId())) throw failure(EDITOR_OWNERSHIP_LOST);
@@ -73,10 +75,13 @@ public class WorkoutSnapshotService {
             for (var cardio:data.cardio(id)) if (cardio.deletedAt==null&&cardio.occurredAt.isAfter(input.endedAt())) throw failure(CLOCK_CONTEXT_INVALID);
             if (duplicateSnapshot) { incrementable(session);session.version++; }
             Instant now=clock.instant().truncatedTo(ChronoUnit.MICROS);session.updatedAt=now;
-            session.completionAssessment=json(assessments.assess(session,now));
-            session.completionWeightReview=json(WorkoutReviewService.freeze(session,assessments.weightReview(session,now)));
+            var assessment=assessments.assess(session,now,locked.scope());
+            session.completionAssessment=json(assessment);
+            session.completionWeightReview=json(WorkoutReviewService.freeze(session,assessments.weightReview(session,now),locked.scope()));
             session.endedAt=input.endedAt();session.closedAt=now;session.status="FINISHED";
-            data.flush();return finishAck(session,false);
+            data.flush();
+            benchmarks.publish(session,assessment);
+            return finishAck(session,false);
         });
         if (result==null) throw failure(SESSION_AUTO_CLOSED);
         return result;
@@ -92,11 +97,11 @@ public class WorkoutSnapshotService {
     private record Locked(WorkoutSession session, RoutineRepository.ApprovalScope scope,
             Map<UUID,com.overload.overload_server.catalog.StandardExercise> definitions) { }
 
-    private Locked lock(UUID owner,UUID id,Save input) {
+    private Locked lock(UUID owner,UUID id,Save input,boolean finish) {
         owner(owner,input.dataGeneration());
         UUID source=data.source(owner,input.dataGeneration(),id);
         if(source==null&&!input.snapshot().approvalRequests().isEmpty())throw failure(DELOAD_APPROVAL_FORBIDDEN);
-        var scope=input.snapshot().approvalRequests().isEmpty()?null:routines.lockForWorkoutApproval(owner,input.dataGeneration(),source);
+        var scope=source==null || !finish && input.snapshot().approvalRequests().isEmpty()?null:routines.lockForWorkoutApproval(owner,input.dataGeneration(),source);
         var definitions=data.definitions(owner,input.dataGeneration(),input.snapshot().sessionExercises().stream()
                 .filter(e->e.kind().equals("WEIGHT")).map(Exercise::standardExerciseId).distinct().toList());
         return new Locked(find(owner,input.dataGeneration(),id),scope,definitions);
@@ -159,8 +164,12 @@ public class WorkoutSnapshotService {
             }
         }
         validatePlan(input.snapshot().appliedPlan(), items);
+        if (!session.originalCombinationChanged) {
+            session.originalCombinationChanged=Boolean.TRUE.equals(input.snapshot().originalCombinationChanged()) || WorkoutAssessment.combinationChanged(
+                    InitialPlan.read(session.initialPlan),input.snapshot().appliedPlan(),items.values().stream().map(SessionExercise::value).toList());
+        }
         var approvals = index(data.approvals(id), r -> r.id);
-        var applied = approvals(session, input.snapshot().approvalRequests(), items, approvals, scope, false);
+        var applied = approvals(session, input.snapshot().approvalRequests(), items, approvals, scope, input.snapshot().appliedPlan(), false,null);
         boolean changed = facts(session, input.snapshot(), items, approvals);
         if(input.snapshot().weightTiming()!=null){validateWeightTiming(session,input.snapshot().weightTiming());session.weightTiming=json(input.snapshot().weightTiming());}
         if (!oldPlan.equals(input.snapshot().appliedPlan())) {
@@ -211,7 +220,7 @@ public class WorkoutSnapshotService {
             if (session.expireIfDue(clock.instant())) { data.flush(); return null; }
             if (session.status.equals("AUTO_CLOSED")) return null;
             guard(session, input.editorDeviceId(), input.writerEpoch());
-            return resolveLocked(session,input,scope);
+            return resolveLocked(session,input,scope,null);
         });
         if (result==null) throw failure(SESSION_AUTO_CLOSED);
         return result;
@@ -222,19 +231,26 @@ public class WorkoutSnapshotService {
             owner(owner,input.scope().dataGeneration());
             UUID source=data.source(owner,input.scope().dataGeneration(),id);
             if(source==null)throw failure(DELOAD_APPROVAL_FORBIDDEN);
-            var scope=input.newApprovalRequest()==null?null:routines.lockForWorkoutApproval(owner,input.scope().dataGeneration(),source);
+            var scope=routines.lockForWorkoutApproval(owner,input.scope().dataGeneration(),source);
             var session=find(owner,input.scope().dataGeneration(),id);
-            WorkoutRecordService.closed(session,input.scope().expectedVersion());
+            if(session.status.equals("ACTIVE")) throw failure(SESSION_NOT_CLOSED);
+            var sealed=session.completionAssessment==null?null:JSON.readValue(session.completionAssessment,WorkoutAssessment.Result.class);
+            var pending=sealed==null||sealed.pendingApprovals()==null?null:sealed.pendingApprovals().stream()
+                    .filter(p->p.sessionExerciseId().equals(input.sessionExerciseId())).findFirst().orElse(null);
+            if(session.status.equals("FINISHED") && (pending==null || !new HashSet<>(pending.requestIds()).equals(new HashSet<>(input.pendingRequestIds())))) throw failure(RESOLUTION_CONFLICT);
+            var original=initialWeight(session,input.sessionExerciseId());
+            if(original==null || pending!=null && (!pending.sourcePlacementId().equals(original.sourcePlacementId())
+                    || !pending.combination().equals(WorkoutAssessment.combination(original)))) throw failure(RESOLUTION_CONFLICT);
             long before=session.version;
-            var request=new Resolve(input.scope().dataGeneration(),session.editorDeviceId,session.writerEpoch,session.version,
+            var request=new Resolve(input.scope().dataGeneration(),session.editorDeviceId,session.writerEpoch,input.scope().expectedVersion(),
                     session.localRevision,input.sessionExerciseId(),input.pendingRequestIds(),input.decision(),input.occurredAt(),input.newApprovalRequest());
-            var result=resolveLocked(session,request,scope);
+            var result=resolveLocked(session,request,scope,input);
             return new WorkoutRecordData.ResolutionAck(owner,Long.toString(session.dataGeneration),id,session.status,
                     Long.toString(session.version),before!=session.version,result.approvalResults());
         });
     }
 
-    private Resolution resolveLocked(WorkoutSession session,Resolve input,RoutineRepository.ApprovalScope scope) {
+    private Resolution resolveLocked(WorkoutSession session,Resolve input,RoutineRepository.ApprovalScope scope,WorkoutRecordData.ClosedResolve closed) {
         UUID id=session.id;
         var requests = index(data.approvals(id), r -> r.id);
         var selected = new ArrayList<WeightApprovalRequest>();
@@ -250,10 +266,12 @@ public class WorkoutSnapshotService {
         if (confirmed) {
             if (input.newApprovalRequest()!=null) {
                 var row = requests.get(input.newApprovalRequest().id());
-                if (row==null||!row.value().equals(input.newApprovalRequest()))throw failure(APPROVAL_REQUEST_ID_CONFLICT);
+                if (row==null||!row.value().equals(input.newApprovalRequest())
+                        || closed!=null && !Objects.equals(row.expectedApprovalEventId,closed.expectedApprovalEventId()))throw failure(APPROVAL_REQUEST_ID_CONFLICT);
             }
             return resolution(session);
         }
+        if(closed!=null) WorkoutRecordService.closed(session,closed.scope().expectedVersion());
         sessions.requireSessionWrite(session);
         if (session.version!=input.expectedSessionVersion()||session.localRevision!=input.expectedLocalRevision())throw failure(RESOLUTION_CONFLICT);
         var pending = requests.values().stream().filter(r -> r.exerciseId.equals(input.sessionExerciseId())&&r.status.equals("PENDING")).map(r -> r.id).collect(Collectors.toSet());
@@ -263,9 +281,12 @@ public class WorkoutSnapshotService {
         for (var row:selected)if (input.occurredAt().isBefore(row.occurredAt))throw failure(CLOCK_CONTEXT_INVALID);
         if (input.newApprovalRequest()!=null) {
             var initial = initialWeight(session, input.sessionExerciseId());
-            if (initial==null||!scope.available(initial.sourcePlacementId()))throw failure(SOURCE_NOT_APPROVABLE);
+            if (initial==null||!scope.matchesCombination(initial.sourcePlacementId(),initial.standardExerciseId(),initial.manufacturerId(),initial.loadType())
+                    || !WorkoutAssessment.sameCombination(initial,JSON.readValue(session.appliedPlan,Plan.class)))throw failure(SOURCE_NOT_APPROVABLE);
+            if (closed!=null && !Objects.equals(closed.expectedApprovalEventId(),scope.approvalEventId(initial.sourcePlacementId()))) throw failure(RESOLUTION_CONFLICT);
             if (scope.version()!=input.newApprovalRequest().expectedRoutineVersion()
-                ||scope.weight(initial.sourcePlacementId()).compareTo(new BigDecimal(input.newApprovalRequest().previousApprovedWeightKg()))!=0)throw failure(RESOLUTION_CONFLICT);
+                ||scope.weight(initial.sourcePlacementId()).compareTo(new BigDecimal(input.newApprovalRequest().previousApprovedWeightKg()))!=0
+                || closed!=null && new BigDecimal(input.newApprovalRequest().previousApprovedWeightKg()).compareTo(new BigDecimal(input.newApprovalRequest().nextApprovedWeightKg()))==0)throw failure(RESOLUTION_CONFLICT);
         }
         for (var row:selected) {
             row.status = "NOT_APPLIED";
@@ -274,7 +295,7 @@ public class WorkoutSnapshotService {
             row.resolvedBy = input.newApprovalRequest()==null?null:input.newApprovalRequest().id();
         }
         if (input.newApprovalRequest()!=null) {
-            var added = approvals(session, List.of(input.newApprovalRequest()), index(data.exercises(id), e -> e.id), requests, scope, true);
+            var added = approvals(session, List.of(input.newApprovalRequest()), index(data.exercises(id), e -> e.id), requests, scope, JSON.readValue(session.appliedPlan,Plan.class), true,closed==null?null:closed.expectedApprovalEventId());
             if (added.size()!=1)throw failure(RESOLUTION_CONFLICT);
             completeApprovals(scope, added);
         }
@@ -285,7 +306,7 @@ public class WorkoutSnapshotService {
     }
 
     private List<WeightApprovalRequest> approvals(WorkoutSession session, List<Approval> inputs, Map<UUID, SessionExercise> items,
-        Map<UUID, WeightApprovalRequest> requests, RoutineRepository.ApprovalScope scope, boolean resolution) {
+        Map<UUID, WeightApprovalRequest> requests, RoutineRepository.ApprovalScope scope, Plan plan, boolean resolution,UUID expectedApprovalEventId) {
         long before = scope==null?0:scope.version();
         var applied = new ArrayList<WeightApprovalRequest>();
         for (var input:inputs) {
@@ -308,10 +329,12 @@ public class WorkoutSnapshotService {
             if (previous!=null&&input.occurredAt().isBefore(previous.occurredAt))throw failure(CLOCK_CONTEXT_INVALID);
             var row = new WeightApprovalRequest(session.id, input);
             row.createdAfterClosure=!session.status.equals("ACTIVE");
+            row.expectedApprovalEventId=expectedApprovalEventId;
             var initial = initialWeight(session, row.exerciseId);
             String reason = null;
             if (initial==null)reason = "NO_SOURCE_PLACEMENT";
-            else if (scope==null||!scope.available(initial.sourcePlacementId()))reason = "SOURCE_REMOVED";
+            else if (scope==null||!scope.matchesCombination(initial.sourcePlacementId(),initial.standardExerciseId(),initial.manufacturerId(),initial.loadType()))reason = "SOURCE_REMOVED";
+            else if (!WorkoutAssessment.sameCombination(initial,plan))reason = "SESSION_COMBINATION_CHANGED";
             else if (previous!=null&&!previous.status.equals("APPLIED"))reason = previous.status.equals("PENDING")?"PREDECESSOR_PENDING":"PREDECESSOR_NOT_APPLIED";
             else if (requests.values().stream().anyMatch(r -> r.exerciseId.equals(row.exerciseId)&&r.status.equals("PENDING")))reason = "PREDECESSOR_PENDING";
             else if (!ownVersionPath(input.expectedRoutineVersion(), before, requests.values()))reason = "ROUTINE_CHANGED";

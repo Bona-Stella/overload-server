@@ -116,10 +116,6 @@ class DeloadHistoricalRecalculationIntegrationTests {
         var body=scope(s);body.put("setCorrections",sets);body.put("cardioCorrections",cardio);body.put("deletedPerformedSetIds",deletedSets);body.put("deletedCardioResultIds",deletedCardio);
         return ok(browser.send("PATCH","/api/v1/workout-sessions/"+s.id()+"/records",JSON.writeValueAsString(body),browser.csrf()));
     }
-    JsonNode recover(Session s,List<WorkoutSnapshotData.SetValue> sets,List<WorkoutSnapshotData.Cardio> cardio)throws Exception {
-        var body=scope(s);body.put("confirm",true);body.put("origin",Map.of("editorDeviceId",jdbc.queryForObject("SELECT started_device_id FROM workout_sessions WHERE id=?",UUID.class,s.id()),"writerEpoch","0","localRevision","0"));body.put("performedSets",sets);body.put("cardioResults",cardio);
-        return ok(browser.send("POST","/api/v1/workout-sessions/"+s.id()+"/recoveries",JSON.writeValueAsString(body),browser.csrf()));
-    }
     JsonNode ok(HttpResponse<String> response) {assertThat(response.statusCode()).as(response.body()).isEqualTo(200);return JSON.readTree(response.body());}
     WorkoutSnapshotData.SetValue missing(Session s,int ordinal) {
         var start=jdbc.queryForObject("SELECT started_at FROM workout_sessions WHERE id=?",Timestamp.class,s.id()).toInstant();
@@ -137,7 +133,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
     @Test void recoveryChangesResetToAddAndReplaysFourPointSevenFiveThenDeletionRestoresReset()throws Exception {
         fullWeeks(3);var changed=half(21);half(22);weight(28,1,1);weight(29,1,1);due(5);
         assertThat(finalizer.runBatch()).isEqualTo(4);assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));
-        var immutable=frozen(changed);var extra=other(changed);recover(changed,List.of(extra),List.of());
+        var immutable=frozen(changed);var extra=other(changed);HistoricalWorkoutFacts.seed(jdbc,changed.id(),List.of(extra),List.of());
         assertThat(frozen(changed)).isEqualTo(immutable);assertThat(finalizer.accumulated(owner,0).blockedAt()).isEqualTo(monday.plusWeeks(3));assertThat(total()).isEqualTo(ExactFraction.of(3,1));
         assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(total()).isEqualTo(ExactFraction.of(19,4));
         assertThat(weeklyRows().get(3).contribution()).isEqualTo(ExactFraction.of(3,4));
@@ -146,7 +142,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
         assertThat(frozen(changed)).isEqualTo(immutable);assertThat(finalizer.runBatch()).isZero();
     }
     @Test void correctedAddUsesExactSevenTenthsAndNoOpAckDoesNotInvalidate()throws Exception {
-        for(int i=0;i<3;i++)weight(i,1,1);var s=half(3);weight(4,4,1);var extra=other(s);recover(s,List.of(extra),List.of());
+        for(int i=0;i<3;i++)weight(i,1,1);var s=half(3);weight(4,4,1);var extra=other(s);HistoricalWorkoutFacts.seed(jdbc,s.id(),List.of(extra),List.of());
         assertThat(finish().confirmed()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(4,5));
         edit(s,List.of(),List.of(),List.of(extra.id()),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(7,10));
         var row=weeklyRows().getFirst();var ack=edit(s,List.of(new WorkoutRecordData.SetCorrection(s.sets().getFirst(),"60",10)),List.of(),List.of(),List.of());
@@ -155,13 +151,11 @@ class DeloadHistoricalRecalculationIntegrationTests {
     }
     @Test void initiallyEmptyWeekAcceptsLateClosedRecordAndLastDeletionReturnsNormalZero()throws Exception {
         var a=weight(0,1,0);var b=weight(1,1,0);var frozen=frozen(a);assertThat(finish().confirmed()).isEqualTo(1);assertThat(weeklyRows().getFirst().n()).isZero();
-        var aa=missing(a,1);var bb=missing(b,1);recover(a,List.of(aa),List.of());recover(b,List.of(bb),List.of());
+        var aa=missing(a,1);var bb=missing(b,1);HistoricalWorkoutFacts.seed(jdbc,a.id(),List.of(aa),List.of());HistoricalWorkoutFacts.seed(jdbc,b.id(),List.of(bb),List.of());
         assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));
         edit(a,List.of(),List.of(),List.of(aa.id()),List.of());edit(b,List.of(),List.of(),List.of(bb.id()),List.of());
         assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(weeklyRows().getFirst().n()).isZero();assertThat(total()).isEqualTo(ExactFraction.ZERO);assertThat(frozen(a)).isEqualTo(frozen);
-        var body=scope(a);body.put("confirm",true);body.put("origin",Map.of("editorDeviceId",jdbc.queryForObject("SELECT started_device_id FROM workout_sessions WHERE id=?",UUID.class,a.id()),"writerEpoch","0","localRevision","0"));body.put("performedSets",List.of(aa));body.put("cardioResults",List.of());
-        assertThat(browser.send("POST","/api/v1/workout-sessions/"+a.id()+"/recoveries",JSON.writeValueAsString(body),browser.csrf()).statusCode()).isEqualTo(422);
-        var replacement=missing(a,1);recover(a,List.of(replacement),List.of());assertThat(replacement.id()).isNotEqualTo(aa.id());assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM performed_sets WHERE id=?",Boolean.class,aa.id())).isTrue();
+        var replacement=missing(a,1);HistoricalWorkoutFacts.seed(jdbc,a.id(),List.of(replacement),List.of());assertThat(replacement.id()).isNotEqualTo(aa.id());assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM performed_sets WHERE id=?",Boolean.class,aa.id())).isTrue();
     }
     @Test void cardioCorrectionUnknownDeletionAndNewIdentityRecoveryPreserveOriginalPlan()throws Exception {
         weight(0,1,1);var s=seed(owner,0,1,at(1),0,0,"FINISHED",true,false);cardio(s,"COMPLETED",100000,"1",false);
@@ -172,7 +166,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
         edit(s,List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,100000,true,"1",null)),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));
         edit(s,List.of(),List.of(),List.of(),List.of(id));assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(weeklyRows().getFirst().n()).isEqualTo(1);
         var started=at(1);var recovered=new WorkoutSnapshotData.Cardio(UUID.randomUUID(),s.item(),"COMPLETED",started,started.plusSeconds(100),new WorkoutSnapshotData.CardioValue(100000L,100000L,false,"1",null));
-        recover(s,List.of(),List.of(recovered));assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));assertThat(frozen(s)).isEqualTo(original);
+        HistoricalWorkoutFacts.seed(jdbc,s.id(),List.of(),List.of(recovered));assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));assertThat(frozen(s)).isEqualTo(original);
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM cardio_results WHERE id=?",Boolean.class,id)).isTrue();
     }
     @Test void unchangedFlagClearsWithoutRewritingScoreInputOrConfirmationTime() {
@@ -231,7 +225,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
         // Seed a confirmed G3 MISS for the initially empty session; a subsequent real recovery changes only its current state.
         jdbc.update("UPDATE daily_training_assessments SET state='MISSED',needs_recheck=false WHERE user_id=? AND workout_date=?",owner,monday);
         assertThat(finish().confirmed()).isEqualTo(1);assertThat(weeklyRows().getFirst().n()).isEqualTo(2);assertThat(total()).isEqualTo(ExactFraction.ZERO);
-        recover(s,List.of(missing(s,1)),List.of());g3.reviewBatch();
+        HistoricalWorkoutFacts.seed(jdbc,s.id(),List.of(missing(s,1)),List.of());g3.reviewBatch();
         assertThat(jdbc.queryForObject("SELECT state FROM daily_training_assessments WHERE user_id=? AND workout_date=?",String.class,owner,monday)).isEqualTo("PERFORMED");
         assertThat(jdbc.queryForObject("SELECT needs_recheck FROM daily_training_assessments WHERE user_id=? AND workout_date=?",Boolean.class,owner,monday)).isFalse();
         assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(weeklyRows().getFirst().operation()).isEqualTo("RESET");assertThat(finalizer.runBatch()).isEqualTo(1);
@@ -274,7 +268,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
         var stamp=jdbc.queryForObject("SELECT confirmed_at FROM deload_weekly_assessments WHERE user_id=? AND week_start=?",Timestamp.class,owner,row.week());
         transaction().executeWithoutResult(tx->{repo().lock(owner,0,false);repo().markSuffix(owner,0,0,monday.minusWeeks(1),monday,EmailOtpFixtures.CLOCK.instant());});
         assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(jdbc.queryForObject("SELECT confirmed_at FROM deload_weekly_assessments WHERE user_id=? AND week_start=?",Timestamp.class,owner,row.week())).isEqualTo(stamp);
-        var recovered=missing(early,1);recover(early,List.of(recovered),List.of());assertThat(finalizer.runBatch()).isEqualTo(2);
+        var recovered=missing(early,1);HistoricalWorkoutFacts.seed(jdbc,early.id(),List.of(recovered),List.of());assertThat(finalizer.runBatch()).isEqualTo(2);
         row=weeklyRows().getFirst();assertThat(row.status()).isEqualTo("CONFIRMED");assertThat(row.n()).isEqualTo(1);assertThat(row.operation()).isEqualTo("RESET");assertThat(total()).isEqualTo(ExactFraction.of(1,1));
         edit(early,List.of(),List.of(),List.of(recovered.id()),List.of());assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(weeklyRows().getFirst().status()).isEqualTo("EXCLUDED");
         assertThat(frozen(early)).isEqualTo(original);assertThat(weeklyRows()).hasSize(2);assertThat(finalizer.runBatch()).isZero();

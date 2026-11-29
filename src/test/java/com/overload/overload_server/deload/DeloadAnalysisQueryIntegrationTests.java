@@ -114,10 +114,6 @@ class DeloadAnalysisQueryIntegrationTests {
         var body=scope(s);body.put("setCorrections",sets);body.put("cardioCorrections",cardio);body.put("deletedPerformedSetIds",deletedSets);body.put("deletedCardioResultIds",deletedCardio);
         return ok(browser.send("PATCH","/api/v1/workout-sessions/"+s.id()+"/records",JSON.writeValueAsString(body),browser.csrf()));
     }
-    JsonNode recover(Session s,List<WorkoutSnapshotData.SetValue> sets,List<WorkoutSnapshotData.Cardio> cardio)throws Exception {
-        var body=scope(s);body.put("confirm",true);body.put("origin",Map.of("editorDeviceId",jdbc.queryForObject("SELECT started_device_id FROM workout_sessions WHERE id=?",UUID.class,s.id()),"writerEpoch","0","localRevision","0"));body.put("performedSets",sets);body.put("cardioResults",cardio);
-        return ok(browser.send("POST","/api/v1/workout-sessions/"+s.id()+"/recoveries",JSON.writeValueAsString(body),browser.csrf()));
-    }
     JsonNode ok(HttpResponse<String> response) {assertThat(response.statusCode()).as(response.body()).isEqualTo(200);return JSON.readTree(response.body());}
     WorkoutSnapshotData.SetValue missing(Session s,int ordinal) {
         var start=jdbc.queryForObject("SELECT started_at FROM workout_sessions WHERE id=?",Timestamp.class,s.id()).toInstant();
@@ -167,7 +163,7 @@ class DeloadAnalysisQueryIntegrationTests {
         edit(early,List.of(),List.of(),List.of(early.sets().getFirst()),List.of());var blocked=api();status(blocked,"RECALCULATING");assertThat(blocked.get("confirmedWeeks").isNull()).isTrue();
         assertThat(finalizer.runBatch()).isEqualTo(3);var value=api();status(value,"CONFIRMED");fraction(value,"confirmedWeeks",2,1);through(value,monday.plusWeeks(1));
         assertThat(value.get("confirmedFrom").asString()).isEqualTo(monday.minusWeeks(1).toString());assertThat(weeklyRows().getFirst().status()).isEqualTo("EXCLUDED");
-        recover(early,List.of(missing(early,1)),List.of());status(api(),"RECALCULATING");assertThat(finalizer.runBatch()).isEqualTo(3);fraction(api(),"confirmedWeeks",2,1);
+        HistoricalWorkoutFacts.seed(jdbc,early.id(),List.of(missing(early,1)),List.of());status(api(),"RECALCULATING");assertThat(finalizer.runBatch()).isEqualTo(3);fraction(api(),"confirmedWeeks",2,1);
     }
     @Test void dirtyRevisionIsDetectedBeforeJobAndUnknownStopsAtTrustedPrefix()throws Exception {
         fullWeeks(1);weight(7,1,1);var s=seed(owner,0,8,at(8),0,0,"FINISHED",true,false);cardio(s,"COMPLETED",100000,"1",false);weight(14,1,1);weight(15,1,1);due(3);assertThat(finalizer.runBatch()).isEqualTo(3);
@@ -191,7 +187,7 @@ class DeloadAnalysisQueryIntegrationTests {
     }
     @Test void fourPointSevenFiveHistoricalRepairIsReturnedThroughActualGet()throws Exception {
         fullWeeks(3);var s=half(21);half(22);weight(28,1,1);weight(29,1,1);due(5);assertThat(finalizer.runBatch()).isEqualTo(4);assertThat(finalizer.runBatch()).isEqualTo(1);fraction(api(),"confirmedWeeks",1,1);
-        recover(s,List.of(other(s)),List.of());var value=api();status(value,"RECALCULATING");fraction(value,"confirmedWeeks",3,1);through(value,monday.plusWeeks(2));
+        HistoricalWorkoutFacts.seed(jdbc,s.id(),List.of(other(s)),List.of());var value=api();status(value,"RECALCULATING");fraction(value,"confirmedWeeks",3,1);through(value,monday.plusWeeks(2));
         assertThat(finalizer.runBatch()).isEqualTo(2);value=api();status(value,"CONFIRMED");fraction(value,"confirmedWeeks",19,4);through(value,monday.plusWeeks(4));
     }
     @Test void offHidesAccumulationAndReactivationDoesNotImportOldEpoch()throws Exception {

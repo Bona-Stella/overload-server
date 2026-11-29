@@ -31,10 +31,14 @@ public class RoutineRepository {
 		private final Map<UUID,RoutineWeightPlacement> placements=new HashMap<>();
 		private boolean changed;
 		private ApprovalScope(Routine r){routine=r;weights(r).forEach(p->placements.put(p.id,p));}
-		public long version(){return routine.version;}
+        public UUID approvalEventId(UUID placement) {
+            return RoutineRepository.this.approvalEventId(routine.userId,routine.dataGeneration,routine.id,placement);
+        }
+        public long version(){return routine.version;}
 		public boolean available(UUID id){var p=placements.get(id);return routine.deletedAt==null&&p!=null&&p.deletedAt==null;}
 		public java.math.BigDecimal weight(UUID id){return placements.get(id).approvedWeight;}
-		public boolean matches(UUID id,UUID exercise,UUID manufacturer,String load,int sets,int min,int max){var p=placements.get(id);return available(id)&&p.standardExerciseId.equals(exercise)&&Objects.equals(p.manufacturerId,manufacturer)&&Objects.equals(p.loadType,load)&&p.setCount==sets&&p.minReps==min&&p.maxReps==max;}
+		public boolean matchesCombination(UUID id,UUID exercise,UUID manufacturer,String load){var p=placements.get(id);return available(id)&&p.standardExerciseId.equals(exercise)&&Objects.equals(p.manufacturerId,manufacturer)&&Objects.equals(p.loadType,load);}
+        public boolean matches(UUID id,UUID exercise,UUID manufacturer,String load,int sets,int min,int max){var p=placements.get(id);return matchesCombination(id,exercise,manufacturer,load)&&p.setCount==sets&&p.minReps==min&&p.maxReps==max;}
 		public boolean changed(){return changed;}
 		public void apply(UUID placement,UUID session,UUID exercise,UUID request,String routineName,String exerciseName,
 				java.math.BigDecimal next,java.time.Instant occurred,java.time.Instant now){
@@ -46,6 +50,14 @@ public class RoutineRepository {
 		}
 		public void complete(java.time.Instant now){if(changed){routine.changed(now);entityManager.flush();history.record(planForHistory(routine),now,false);}}
 	}
+
+    public UUID approvalEventId(UUID owner,long generation,UUID routine,UUID placement) {
+        return jdbc.query("""
+                SELECT id FROM progress_change_events
+                WHERE user_id=? AND data_generation=? AND routine_id=? AND placement_id=?
+                ORDER BY approval_order DESC NULLS LAST,recorded_at DESC,id DESC LIMIT 1
+                """,(r,i)->r.getObject(1,UUID.class),owner,generation,routine,placement).stream().findFirst().orElse(null);
+    }
 
 	RoutineResponses.Detail schedulePlan(UUID owner, long generation, UUID id) {
 		var routine = find(owner, generation, id, false);

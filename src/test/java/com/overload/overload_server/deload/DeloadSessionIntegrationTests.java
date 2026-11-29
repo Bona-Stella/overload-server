@@ -159,7 +159,7 @@ class DeloadSessionIntegrationTests {
     @Test void partialFinishKeepsFactsAndNeverApprovesOrEvaluatesNormalGrowth()throws Exception {
         begin(7);var s=session(todayPlan());var original=originals();var state=withSets(s,1);var ack=ok(save(s,1,state));assertThat(ok(save(s,1,state)).get("duplicate").asBoolean()).isTrue();assertThat(ack.get("acceptedLocalRevision").asString()).isEqualTo("1");
         var result=finish(s,2,state);assertThat(result.get("completionAssessment").get("overallWeightPlanComplete").isNull()).isTrue();assertThat(result.get("completionAssessment").get("exercises").get(0).get("reasonCodes").toString()).contains("DELOAD_SESSION");
-        var assessment=ok(browser.get("/api/v1/workout-sessions/"+s.get("id").asString()+"/assessment"));assertThat(assessment.get("currentAssessment").get("state").asString()).isEqualTo("EXCLUDED");
+        var assessment=detail(s).get("completionAssessment");assertThat(assessment.get("ruleVersion").asString()).isEqualTo("deload-record-only-v1");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM progress_change_events WHERE session_id=?",Integer.class,UUID.fromString(s.get("id").asString()))).isZero();assertThat(current().hasActivity()).isTrue();assertThat(original).isNotEmpty();
         assertThat(ok(browser.get("/api/v1/workout-sessions/deload/"+current().id())).get("sessions").size()).isEqualTo(1);
         var statistics = ok(browser.get("/api/v1/statistics/overview?fromDate=2026-11-08&toDateExclusive=2026-11-09")).get("statistics");
@@ -243,13 +243,6 @@ class DeloadSessionIntegrationTests {
         assertThat(current().hasActivity()).isTrue();assertThat(jdbc.queryForObject("SELECT first_deload_activity_at FROM workout_sessions WHERE id=?",Timestamp.class,id)).isEqualTo(marker);
         var latest=detail(s);var abandon=Map.of("dataGeneration","0","expectedVersion",latest.get("version").asString(),"editorDeviceId",latest.get("editorDeviceId").asString(),"writerEpoch",latest.get("writerEpoch").asString(),"localRevision",latest.get("localRevision").asString(),"confirm",true);assertThat(browser.send("POST","/api/v1/workout-sessions/"+id+"/abandon",JSON.writeValueAsString(abandon),browser.csrf()).statusCode()).isEqualTo(409);
     }
-    @Test void recoveryAndCurrentAssessmentRemainExcludedFromApprovalAndGrowth()throws Exception {
-        begin(7);var s=session(todayPlan());var initial=state(s);finish(s,1,initial);var id=s.get("id").asString();var v=withSets(s,1).performedSets().getFirst();
-        var recovery=new LinkedHashMap<String,Object>();recovery.put("dataGeneration","0");recovery.put("expectedVersion",detail(s).get("version").asString());recovery.put("confirm",true);recovery.put("origin",Map.of("editorDeviceId",s.get("editorDeviceId").asString(),"writerEpoch","0","localRevision","1"));recovery.put("cardioResults",List.of());
-        var forbidden=new WorkoutSnapshotData.SetValue(v.id(),v.sessionExerciseId(),v.ordinal(),v.weightKg(),v.reps(),v.completedAt(),new WorkoutSnapshotData.Context("INITIAL_APPROVED",null),v.manufacturerId(),v.loadType());recovery.put("performedSets",List.of(forbidden));assertThat(browser.send("POST","/api/v1/workout-sessions/"+id+"/recoveries",JSON.writeValueAsString(recovery),browser.csrf()).statusCode()).isEqualTo(409);assertThat(current().hasActivity()).isFalse();
-        recovery.put("performedSets",List.of(v));ok(browser.send("POST","/api/v1/workout-sessions/"+id+"/recoveries",JSON.writeValueAsString(recovery),browser.csrf()));assertThat(current().hasActivity()).isTrue();assertThat(ok(browser.get("/api/v1/workout-sessions/"+id+"/assessment")).get("currentAssessment").get("state").asString()).isEqualTo("EXCLUDED");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM progress_change_events WHERE session_id=?",Integer.class,UUID.fromString(id))).isZero();
-    }
     @Test void actualDeloadVolumeAndMusclesAreIncludedWhileGeneralPlanningAndG4CandidatesExcludeIt()throws Exception {
         begin(7);var url="/api/v1/statistics/overview?fromDate=2026-11-02&toDateExclusive=2026-11-09";var before=ok(browser.get(url));var s=session(todayPlan());finish(s,1,withSets(s,1));var after=ok(browser.get(url));
         assertThat(new BigDecimal(after.get("statistics").get("summary").get("volumeLoadKg").asString()).subtract(new BigDecimal(before.get("statistics").get("summary").get("volumeLoadKg").asString()))).isEqualByComparingTo("400");assertThat(after.get("statistics").get("muscles").size()).isGreaterThan(0);
@@ -263,7 +256,7 @@ class DeloadSessionIntegrationTests {
     }
     @Test void approvalsAreRejectedAtSnapshotClosedResolutionAndDatabaseBoundaries()throws Exception {
         begin(7);var s=session(todayPlan());var base=withSets(s,1);var approval=new WorkoutSnapshotData.Approval(UUID.randomUUID(),base.performedSets().getFirst().sessionExerciseId(),1,null,0,"50","60",Instant.parse(s.get("startedAt").asString()));var state=new WorkoutSnapshotData.State(base.sessionExercises(),base.appliedPlan(),base.performedSets(),List.of(),List.of(),List.of(),List.of(approval));assertThat(save(s,1,state).statusCode()).isEqualTo(409);assertThat(current().hasActivity()).isFalse();
-        finish(s,1,base);var body=new LinkedHashMap<String,Object>(Map.of("dataGeneration","0","expectedVersion",detail(s).get("version").asString(),"sessionExerciseId",approval.sessionExerciseId(),"pendingRequestIds",List.of(approval.id()),"decision","KEEP_CURRENT","occurredAt","2026-11-08T03:03:00Z"));body.put("newApprovalRequest",null);var rejected=browser.send("POST","/api/v1/workout-sessions/"+s.get("id").asString()+"/closed-approval-resolutions",JSON.writeValueAsString(body),browser.csrf());assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);assertThat(JSON.readTree(rejected.body()).get("code").asString()).isEqualTo("DELOAD_APPROVAL_FORBIDDEN");
+        finish(s,1,base);var body=new LinkedHashMap<String,Object>(Map.of("dataGeneration","0","expectedVersion",detail(s).get("version").asString(),"sessionExerciseId",approval.sessionExerciseId(),"pendingRequestIds",List.of(approval.id()),"decision","KEEP_CURRENT","occurredAt","2026-11-08T03:03:00Z"));body.put("newApprovalRequest",null);body.put("expectedApprovalEventId",null);var rejected=browser.send("POST","/api/v1/workout-sessions/"+s.get("id").asString()+"/closed-approval-resolutions",JSON.writeValueAsString(body),browser.csrf());assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);assertThat(JSON.readTree(rejected.body()).get("code").asString()).isEqualTo("DELOAD_APPROVAL_FORBIDDEN");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM session_weight_approval_requests WHERE session_id=?",Integer.class,UUID.fromString(s.get("id").asString()))).isZero();
         assertThatThrownBy(()->jdbc.update("INSERT INTO session_weight_approval_requests(id,session_id,session_exercise_id,sequence,expected_routine_version,previous_weight,next_weight,occurred_at,status,reason) VALUES (?,?,?,1,0,50,60,now(),'PENDING','FIXTURE')",UUID.randomUUID(),UUID.fromString(s.get("id").asString()),approval.sessionExerciseId())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
@@ -283,10 +276,12 @@ class DeloadSessionIntegrationTests {
         jdbc.update("INSERT INTO weekly_schedule_versions(user_id,data_generation,version,recorded_at,effective_from,time_zone,assignments) VALUES (?,0,1,?,?,'Asia/Seoul',?::jsonb)",owner,Timestamp.from(EmailOtpFixtures.CLOCK.instant()),monday,JSON.writeValueAsString(assignments));jdbc.update("INSERT INTO workout_calendar_control VALUES (?,0,'Asia/Seoul',1,?,?)",owner,monday,monday.minusDays(1));
         var count=jdbc.queryForObject("SELECT count(*) FROM routines WHERE user_id=?",Integer.class,owner);start(new Choice(Method.TWO,Split.EQUAL,List.of()));var s=session(todayPlan());var origins=s.get("initialPlan").get("deloadOrigin").get("initialSource").get("weights");var ids=new HashSet<String>();origins.forEach(w->ids.add(w.get("sourceRoutineId").asString()));assertThat(ids).hasSize(2);assertThat(jdbc.queryForObject("SELECT count(*) FROM routines WHERE user_id=?",Integer.class,owner)).isEqualTo(count);assertThat(s.get("initialPlan").get("routineId").isNull()).isTrue();
     }
-    @Test void autoCloseAndTakeoverReuseWriterEpochAndPermitExplicitOfflineRecovery()throws Exception {
+    @Test void autoCloseAndTakeoverReuseWriterEpochAndPreserveSavedState()throws Exception {
         begin(7);var s=session(todayPlan());var oldState=withSets(s,1);var newDevice=UUID.randomUUID();var takeover=ok(browser.send("POST","/api/v1/workout-sessions/"+s.get("id").asString()+"/takeover",JSON.writeValueAsString(Map.of("dataGeneration","0","editorDeviceId",newDevice,"expectedWriterEpoch","0")),browser.csrf()));assertThat(takeover.get("writerEpoch").asString()).isEqualTo("1");assertThat(save(s,1,oldState).statusCode()).isEqualTo(409);ok(save(takeover,1,withSets(takeover,1)));
-        clock("2026-11-09T04:00:00Z");var closed=detail(takeover);assertThat(closed.get("status").asString()).isEqualTo("AUTO_CLOSED");var base=withSets(takeover,1).performedSets().getFirst();var second=new WorkoutSnapshotData.SetValue(UUID.randomUUID(),base.sessionExerciseId(),2,base.weightKg(),base.reps(),Instant.parse("2026-11-08T03:02:00Z"),base.weightContext(),base.manufacturerId(),base.loadType());
-        var body=Map.of("dataGeneration","0","expectedVersion",closed.get("version").asString(),"confirm",true,"origin",Map.of("editorDeviceId",newDevice,"writerEpoch","1","localRevision","2"),"performedSets",List.of(second),"cardioResults",List.of());ok(browser.send("POST","/api/v1/workout-sessions/"+s.get("id").asString()+"/recoveries",JSON.writeValueAsString(body),browser.csrf()));assertThat(detail(s).get("status").asString()).isEqualTo("AUTO_CLOSED");assertThat(current().hasActivity()).isTrue();
+        clock("2026-11-09T04:00:00Z");
+        var closed=detail(takeover);
+        assertThat(closed.get("status").asString()).isEqualTo("AUTO_CLOSED");
+        assertThat(detail(s).get("writerEpoch").asString()).isEqualTo("1");
     }
     @Test void startAndPlanCommandsEnforceAuthenticationCsrfStrictFieldsAndGeneration()throws Exception {
         begin(7);var plan=todayPlan();var body=startBody(plan,UUID.randomUUID(),UUID.randomUUID());try(var fresh=new Browser()){assertThat(fresh.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(body),fresh.csrf()).statusCode()).isEqualTo(401);}
@@ -421,7 +416,7 @@ class DeloadSessionIntegrationTests {
         assertThat(detail(workout).get("initialPlan")).isEqualTo(workout.get("initialPlan"));
     }
 
-    @Test void overdueActiveRemainsGatedAndLateRecoveryRemainsDeloadAfterSafeAutoClose() throws Exception {
+    @Test void overdueActiveRemainsGatedAndHistoryRetainsDeloadAfterSafeAutoClose() throws Exception {
         begin(7,3,4);
         var period=current();
         var plan=todayPlan();
@@ -440,12 +435,7 @@ class DeloadSessionIntegrationTests {
         var done=service().detail(owner,period.id()).period();
         assertThat(done.closedDate()).isEqualTo(LocalDate.of(2026,11,17));
         assertThat(done.processedAt()).isEqualTo(Instant.parse("2026-11-19T16:00:00Z"));
-        var payload=Map.of("dataGeneration","0","expectedVersion",expired.get("version").asString(),"confirm",true,
-            "origin",Map.of("editorDeviceId",workout.get("editorDeviceId").asString(),"writerEpoch","0","localRevision","1"),
-            "performedSets",facts.performedSets(),"cardioResults",List.of());
-        var path="/api/v1/workout-sessions/"+workout.get("id").asString()+"/recoveries";
-        ok(browser.send("POST",path,JSON.writeValueAsString(payload),browser.csrf()));
-        assertThat(service().detail(owner,period.id()).period().hasActivity()).isTrue();
+        assertThat(service().detail(owner,period.id()).period().hasActivity()).isFalse();
         assertThat(detail(workout).get("deloadPeriodId").asString()).isEqualTo(period.id().toString());
         review.reviewBatch();
         assertThat(jdbc.queryForObject("""

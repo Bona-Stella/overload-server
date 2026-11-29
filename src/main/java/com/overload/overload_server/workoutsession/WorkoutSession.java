@@ -44,6 +44,8 @@ public class WorkoutSession {
     @Column(name="deload_plan_id",updatable=false) UUID deloadPlanId;
     @Column(name="first_deload_activity_at",insertable=false,updatable=false) Instant firstDeloadActivityAt;
     @Column(name="abandoned_at") Instant abandonedAt;
+    @Column(name = "original_combination_changed") boolean originalCombinationChanged;
+
     boolean deload(){return deloadPeriodId!=null;}
     protected WorkoutSession() { }
 

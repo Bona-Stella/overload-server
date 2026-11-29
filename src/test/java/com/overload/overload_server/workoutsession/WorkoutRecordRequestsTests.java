@@ -28,15 +28,4 @@ class WorkoutRecordRequestsTests {
         assertThatThrownBy(()->WorkoutRecordRequests.edit(edit().replace("[{\"id\":\""+ID+"\",\"weightKg\":\"62.5\",\"reps\":8}]","[]"))).isInstanceOf(WorkoutSessionFailure.class);
         assertThatThrownBy(()->WorkoutRecordRequests.edit(edit().replace("\"reps\":8","\"reps\":0"))).isInstanceOf(WorkoutSessionFailure.class);
     }
-    @Test void recoveryRequiresConfirmationAndRetainsOriginalOrigin() {
-        String body="""
-                {"dataGeneration":"0","expectedVersion":"7","confirm":true,
-                 "origin":{"editorDeviceId":"%s","writerEpoch":"0","localRevision":"12"},
-                 "performedSets":[{"id":"%s","sessionExerciseId":"%s","ordinal":4,"weightKg":"60","reps":8,
-                  "completedAt":"2026-10-31T16:03:00Z","weightContext":{"kind":"UNVERIFIED","requestId":null},"manufacturerId":null,"loadType":null}],"cardioResults":[]}
-                """.formatted(ID,ID,ID);
-        assertThat(WorkoutRecordRequests.recover(body).origin().localRevision()).isEqualTo("12");
-        assertThatThrownBy(()->WorkoutRecordRequests.recover(body.replace("\"confirm\":true","\"confirm\":false"))).isInstanceOf(WorkoutSessionFailure.class);
-        assertThatThrownBy(()->WorkoutRecordRequests.recover(body.replace("\"writerEpoch\":\"0\"","\"writerEpoch\":0"))).isInstanceOf(WorkoutSessionFailure.class);
-    }
 }
