@@ -1891,7 +1891,7 @@ class WorkoutSessionIntegrationTests {
     @Test void bodyweightRequiresAdditionalLoadForSnapshotAndFinishAndReplaysExplicitZero() throws Exception {
         routineEquipment(null,"BODYWEIGHT",0);
         var base = initialState();
-        var performed = set(base, UUID.randomUUID(), 1, "80", 999, new Context("TODAY_ONLY", null));
+        var performed = set(base, UUID.randomUUID(), 1, "0", 999, new Context("TODAY_ONLY", null));
         var invalid = Arrays.asList(null, new BodyweightLoad(null), new BodyweightLoad("-1"), new BodyweightLoad("1000.000001"));
         for (var extra : invalid) {
             var value = state(base, List.of(bodyweight(performed, extra)), List.of(), List.of(), List.of(), List.of());
@@ -1905,8 +1905,19 @@ class WorkoutSessionIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT bodyweight_load->>'additionalWeightKg' FROM performed_sets WHERE id=?",String.class,performed.id())).isEqualTo("0");
         assertThatThrownBy(() -> jdbc.update("UPDATE performed_sets SET bodyweight_load=NULL WHERE id=?", performed.id()))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        node(finish(1, value));
-        assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("0");
+        var next = bodyweight(set(base, UUID.randomUUID(), 2, "2.500001", 8, new Context("TODAY_ONLY", null)), new BodyweightLoad("2.500001"));
+        var changed = state(base, List.of(value.performedSets().getFirst(), next), List.of(), List.of(), List.of(), List.of());
+        node(save(2, changed));
+        var restored = node(browser.get(path())).get("snapshot").get("state").get("performedSets");
+        var loads = new TreeMap<Integer, String>();
+        for (var performedSet : restored) {
+            var load = performedSet.get("bodyweightLoad").get("additionalWeightKg").asString();
+            assertThat(performedSet.get("weightKg").asString()).isEqualTo(load);
+            loads.put(performedSet.get("ordinal").asInt(), load);
+        }
+        assertThat(loads).containsExactlyEntriesOf(new TreeMap<>(Map.of(1, "0", 2, "2.500001")));
+        node(finish(2, changed));
+        assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("20.000008");
     }
 
     @Test void bodyweightCorrectionPreservesOmittedLoadAndRejectsExplicitNullWithoutChangingClosure() throws Exception {
