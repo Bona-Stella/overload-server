@@ -1556,7 +1556,7 @@ Flyway가 실행 이력을 관리한다.
 - START는 계정·세대와 원본 루틴 또는 디로딩 임시 계획을 확인해 클라이언트가 보낸 세션 ID, 최초 계획, 시작 기기·날짜·시간대, 일정 출처를 저장한다. 같은 ID로 같은 START를 재시도하면 기존 세션을 확인한다. 부분 고유 인덱스는 계정당 ACTIVE 하나와 포기 처리 전 임시 계획당 세션 하나를 강제한다. START 근거와 계획은 이후 편집·정정과 분리한다.
 - snapshot은 편집 기기, `writer_epoch`, `local_revision`과 정규화한 `last_snapshot_hash`를 사용해 재시도와 충돌을 구별한다. FINISH는 최종 스냅샷·종료 시각·최초 평가를 보존해 동일 요청을 확인할 수 있다. 기간이 끝나거나 기록이 논리 삭제된 뒤에도 이미 확정된 FINISH 확인 경로를 유지한다. 마지막 실제 운동 동기화 이후 24시간이 지난 ACTIVE는 AUTO_CLOSED 대상이다. 현행 멱등성의 근거는 세션과 수행·승인·변경 이력에 있다.
 - 완료 세트는 당시 장비·승인 문맥을 보존한다. V22의 선택 `bodyweight_load`는 명시한 추가 중량이며 기존 BODYWEIGHT 중량을 재해석하지 않는다. V21의 선택 `measurement`는 실제 속도와 거리 출처를 저장한다. 기존 기록의 알 수 없는 거리 출처는 비워 둔다. 두 선택 필드는 기존 확정 JSON 및 해시의 의미를 바꾸지 않는다.
-- 종료 후 정정·삭제는 현재 행과 `record_change_events`의 전후 값을 남긴다. 미전송 수행의 명시 복구는 세션 버전과 저장된 출처를 확인하고 기존 최초 평가·종료 확인 정보를 보존한다. 공식 승인 사건은 `progress_change_events`에 저장되며 일반 배치의 승인 중량을 나타낸다. 디로딩 세션의 일반 승인과 승인 사건은 서버 및 V28 제약 트리거에서 차단한다.
+- 종료 후 정정·삭제는 현재 행과 `record_change_events`의 전후 값을 남긴다. [폐기 예정인 기존 복구 API](../api/workout-sessions.md#누락-완료-수행-복구)는 최초 평가·종료 확인 정보를 보존하며, 기존 복구 수행과 변경 이력은 데이터 보존 대상이다. 공식 승인 사건은 `progress_change_events`에 저장되며 일반 배치의 승인 중량을 나타낸다. 디로딩 세션의 일반 승인과 승인 사건은 서버 및 V28 제약 트리거에서 차단한다.
 
 [WorkoutSessionService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionService.java) · [WorkoutSnapshotService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSnapshotService.java) · [WorkoutRecordService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutRecordService.java) · [세션 API](../api/workout-sessions.md) · [유산소 실제 측정](../api/cardio-actual-measurements.md) · [맨몸 추가 부하](../api/bodyweight-additional-load.md)
 

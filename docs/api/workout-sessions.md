@@ -1,5 +1,9 @@
 # 운동 세션 API — Task 009 / 표준 운동 V17
 
+> **2026-11-29 제품 정책 확정:** [FRONT 최종 승인](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-record-detail-final)은 종료 당시 평가·권고 및 승인 사건을 보존하고, 사후 정정·삭제에 따른 새로운 중량 평가를 폐기한다. 아래의 `GET assessment` 및 현재 평가 설명은 전환 전 실제 서버 계약이다. 실제 수행과 통계 갱신은 계속 적용한다. [후속 범위](../engineering/backend.md#workout-record-server-follow-up)
+
+> **제품 정책과 HTTP 계약:** [오프라인 운동 데이터 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)은 권한 상실 또는 종료 확인 뒤 로컬 상태를 폐기하고, 종료 세션에 이전 로컬 수행·종료 요청을 재제출하는 기능을 지원 범위에서 제외한다. V15 복구 경로는 현행 서버에 남아 있는 폐기 예정 계약이다. 이 정책 반영으로 요청·응답·DB 계약을 변경하지 않는다.
+
 ## 2026-11-16 확정 정책과 현행 코드의 차이
 
 [최신 결정 10.25절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계)의 정책 3-1~3-8을 적용한다. 정책 확정이 현재 HTTP 구현 완료를 뜻하지 않는다.
@@ -26,7 +30,7 @@
 
 현행 유산소 실제 속도·거리 보완은 [2D 측정 계약](cardio-actual-measurements.md)을 따른다. 선택 measurement와 V21은 기존5필드 JSON·고정 요청/hash를 보존하며, 아래 과거 본문보다 이 확장 설명이 우선한다. 개인 DB는 승인된 V17 상태이고 V18~V21은 미적용이다.
 
-상태: START·조회·takeover·snapshot·승인 요청/해결, FINISH·최초 평가 봉인·24시간 AUTO_CLOSED, 종료 후 수행 정정·삭제·명시 복구·현재 평가·승인 해결 구현. V12~V15 격리 검증 후 2026-11-01 사용자 명시 승인으로 개인 개발 DB도 V1~V15 신규 구성을 완료했다. [실제 재구성 보고서](../tasks/task-009-dev-v15-rebuild-report.md)를 따르며 다른 DB·후속 파괴적 작업에는 별도 승인이 필요하다.
+상태: START·조회·takeover·snapshot·승인 요청/해결, FINISH·최초 평가 봉인·24시간 AUTO_CLOSED, 종료 후 수행 정정·삭제·현재 평가·승인 해결 구현. 기존 명시 복구는 폐기 대상이며 동작은 아래에 기록한다. V12~V15 격리 검증 후 2026-11-01 사용자 명시 승인으로 개인 개발 DB도 V1~V15 신규 구성을 완료했다. [실제 재구성 보고서](../tasks/task-009-dev-v15-rebuild-report.md)를 따르며 다른 DB·후속 파괴적 작업에는 별도 승인이 필요하다.
 기준: [현행 설계와 후속 승인 보완](../tasks/task-009-redesign-v1.0.md), [루틴 계약](routine-management.md), 기존 인증·CSRF·Task 008 영속성 경계.
 
 V17 Backend는 [표준 운동 설계](../tasks/standard-exercise-catalog-design-analysis.md)의 단일 UUID·장비 계약을 구현한다. 아래 문서의 운동 계획/평가 schemaVersion은2다. Frontend/IndexedDB3·local schema2 전환과 당시 V17 개발 DB 연동은 [4단계 보고서](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 기록돼 있다. 6A에서는 개인 DB를 조회하지 않았으며 최신 조합의 종합 검증은6B에 남아 있다.
@@ -114,7 +118,7 @@ weightTiming = {schemaVersion:1,complete:boolean,
 
 V12는 `workout_sessions`를 추가한다. InitialPlan은 `initial_plan_snapshot` JSONB 하나가 유일한 원본이다.
 V13은 현재 AppliedPlan과 수행·승인·정정 사실을 추가한다. V14는 명시 종료 시각·서버 종료 시각·최초 평가만 추가한다. 예정 세트 수만큼 수행 행이나 객체를 생성하지 않는다.
-V15는 기존 테이블의 논리 삭제·복구 이력·승인 문맥만 확장한다. Frontend/IndexedDB의 종료·사후 정정·선택 복구 연결은 [Frontend 5D 보고서](../../../overload-pwa/docs/tasks/task-009-frontend-5d-report.md)를 따른다. 종료된 세션의 ACTIVE 쓰기나 자동 재개는 제공하지 않는다.
+V15는 기존 테이블의 논리 삭제·복구 이력·승인 문맥만 확장한다. 종료·사후 정정과 이전 선택 복구 연결의 당시 근거는 [Frontend 5D 보고서](../../../overload-pwa/docs/tasks/task-009-frontend-5d-report.md)를 따른다. 종료된 세션의 ACTIVE 쓰기나 자동 재개는 제공하지 않는다.
 
 ## HTTP·인증
 
@@ -136,7 +140,7 @@ JSON 중복 키·추가 필드·필수 필드 누락·명시적으로 허용하�
 | POST | /api/v1/workout-sessions/{id}/approval-resolutions | 200, 미해결 승인 명시 해결 또는 결과 재확인 |
 | POST | /api/v1/workout-sessions/{id}/finish | 200, 최종 snapshot·최초 평가·종료 또는 동일 종료 재확인 |
 | PATCH | /api/v1/workout-sessions/{id}/records | 200, 종료 후 선택 수행 정정·명시 삭제 |
-| POST | /api/v1/workout-sessions/{id}/recoveries | 200, 종료 후 선택한 누락 완료 수행 복구 |
+| POST | /api/v1/workout-sessions/{id}/recoveries | **폐기 예정** · 기존 서버는 200 및 선택 복구 결과를 반환 |
 | DELETE | /api/v1/workout-sessions/{id} | 200, 종료 세션 전체 논리 삭제 |
 | POST | /api/v1/workout-sessions/{id}/closed-approval-resolutions | 200, 종료 후 PENDING 해결 |
 | GET | /api/v1/workout-sessions/{id}/progress-assessment | 200, ACTIVE 종목별 잠정 평가 |
@@ -166,7 +170,7 @@ takeover의 모든 필드:
 현재 epoch가 기대값이면 이전 기기 승인 없이 writerEpoch/version을 각각1 올리고 새 기기를 지정하며 localRevision=0으로 한다.
 현재 epoch가 기대값+1이고 대상 기기가 같다면 직전 인수 응답 유실의 재확인으로200, 추가 변경 없음이다.
 다른 인수가 끼어든 오래된 요청은409 EDITOR_OWNERSHIP_LOST다. Counter overflow도409이며 전체 롤백한다.
-takeover는 lastWorkoutSyncedAt을 갱신하지 않는다. 별도 heartbeat·주기 송신은 없다.
+새 권한은 서버의 마지막 확정 상태를 사용한다. 이전 권한의 로컬 상태는 인계 대상에서 제외되며, 이전 기기는 권한 상실 확인 뒤 폐기한다. takeover는 lastWorkoutSyncedAt을 갱신하지 않는다. 별도 heartbeat·주기 송신은 없다.
 
 ## 응답·불변 계획
 
@@ -469,9 +473,10 @@ START·snapshot·종료의 서버 저장 메타 시각은 PostgreSQL과 동일�
 - 높은 revision은 V13과 같이 검증·저장한다. 현재 revision과 동일하고 canonical snapshot hash가 같아도 최초 finish로 종료할 수 있다. 낮은 revision이나 같은 revision의 다른 snapshot은 기존409를 유지한다.
 - START/takeover 직후 revision 0은 아직 확인된 snapshot hash가 없다. 최초 FINISH는 종료 선택이라는 새 로컬 확정 변경의 높은 revision을 사용한다. 재시도 때 revision을 새로 발급하지 않는다.
 - FINISHED의 동일 `owner/generation/device/epoch/revision/canonical snapshot hash/endedAt`은200 duplicate=true다. 최초 평가·승인·수행·version·시각을 다시 저장하지 않는다.
+- 위 중복 응답은 현재 서버의 멱등 처리 계약이다. 클라이언트는 종료 확정 뒤 보존 중이던 이전 FINISH 또는 스냅샷을 다시 보내지 않는다.
 - 종료 식별에는 기존 snapshot hash·epoch·revision과 endedAt을 사용한다. 별도 finish 요청 ID·영구 영수증·추가 fingerprint 컬럼은 없다.
 - 다른 내용·종료 시각·revision의 finish는409 FINISH_REQUEST_MISMATCH, 구 기기/epoch는409 EDITOR_OWNERSHIP_LOST다. 동일 종료 재확인은 24시간 이후에도 최초 결과를 반환한다.
-- FINISHED 이후 일반 snapshot·takeover·ACTIVE 승인 해결은409 SESSION_NOT_ACTIVE다. 종료 후 승인 해결/수행 복구에는 별도 온라인 API를 사용한다. 논리 삭제된 세션의 일반 쓰기는409 SESSION_DELETED다.
+- FINISHED 이후 일반 snapshot·takeover·ACTIVE 승인 해결은409 SESSION_NOT_ACTIVE다. 종료 후 승인 해결은 별도 온라인 API를 사용한다. 수행 복구 API는 아래 폐기 예정 항목에 기록한다. 논리 삭제된 세션의 일반 쓰기는409 SESSION_DELETED다.
 - AUTO_CLOSED에는 성공한 명시 finish가 없으므로409 SESSION_AUTO_CLOSED이며 허위 finish ACK를 만들지 않는다.
 
 ## 최초 공식 평가 — 확정 규칙
@@ -569,7 +574,11 @@ cardioCorrections의 항목은 `{id,activeMs,corrected,distanceKm,averageBpm}`�
 배열 네 개는 필수이며 적어도 한 대상을 지정한다. 같은 종류의 UUID를 정정/삭제 양쪽에 넣지 않는다. 누락된 수행은 변경하지 않는다. UUID·종목·ordinal·실제 완료 시각·원래 weightContext·최초 승인 상태/중량과 유산소 status/시작·완료 시각/timerMs는 변경하지 않는다.
 각 변경은 before/after 이력을 저장하고 논리 삭제는 deleted_at을 기록한다. 같은 값 정정이나 이미 삭제된 ID의 삭제 확인은 expectedVersion이 현재일 때 changed=false이며 이력·version을 추가하지 않는다. tombstone의 값 정정은422 RECORD_DELETED다.
 
+복수 웨이트·유산소 정정과 양쪽의 삭제 배열은 한 요청에 함께 전달할 수 있다. `WorkoutRecordService.edit`는 동일 세션 락과 버전에서 전체를 처리하며, 검증 실패 시 변경과 감사 행을 모두 롤백한다. 실제 변경 전후 행은 같은 새 `changeContext.sessionVersion`을 사용하고, 세션 버전은 한 번 증가한다. FRONT는 이 버전을 근거로 일괄 변경을 한 이력으로 표시한다.
+
 ### 누락 완료 수행 복구
+
+**폐기 예정 · 현재 서버 계약.** 아래 요청과 검증은 서버에 남아 있는 경로를 설명한다. 최종 승인된 FRONT는 이 API를 호출하지 않는다. 제품은 수동 복구, 복구 사본 선택 및 이전 권한이나 종료 세션의 수행 추가를 지원 범위에서 제외한다. 이미 서버에 확정된 과거 복구 수행과 감사·공식 평가 이력은 보존한다. 전용 API·서비스 제거는 후속 작업이며 DB 테이블·컬럼·이력의 물리적 제거는 별도 승인 대상이다.
 
 POST recoveries의 정확한 필드:
 
@@ -644,7 +653,7 @@ V33 유산소 Plan은 기존 optional activityId와 새 optional standardExercis
 
 V24의 nullable schedule_version_at_start는 신규 START에서만 설정한다. 당시 시각의 구/신 버전 경계와 저장된 workoutDate의 요일로 예정 여부를 확인하며, 첫 예정 START의 세션 참조를 날짜별로 고정한다. 기존 null·InitialPlan/요청 JSON/날짜/시간대/hash는 backfill하지 않는다. 미수행이 먼저 확정된 날짜에 늦은 START가 와도 최초 미수행 근거를 교체하지 않는다.
 
-원본 세션 상태/삭제 및 실제 수행의 변경에 대한 전용 DB trigger가 동일 workoutTransactionManager 트랜잭션에서 날짜를 dirty로 만든다. 동일 FINISH/snapshot ACK·GET·단순 높은 revision no-op은 일별 재검사나 원본 시각을 늘리지 않는다. 기존24시간 만료와 종료 후 정정/삭제/명시 누락 복구도 같은 방식으로 재검사 대상이 되며 새로운 운동 쓰기/오프라인 시스템을 도입하지 않는다. 자동 검사는 [일정·일별 계약](weekly-schedule.md)을 따르며 디로딩 소속 사실과 보호 날짜는 일반 G3 판정에서 제외한다.
+원본 세션 상태/삭제 및 실제 수행의 변경에 대한 전용 DB trigger가 동일 workoutTransactionManager 트랜잭션에서 날짜를 dirty로 만든다. 동일 FINISH/snapshot ACK·GET·단순 높은 revision no-op은 일별 재검사나 원본 시각을 늘리지 않는다. 기존 24시간 만료와 종료 후 정정·삭제도 같은 방식으로 재검사한다. 서버에 남아 있는 폐기 예정 복구 API로 이미 확정된 기록은 재검사 원본에 포함한다. 자동 검사는 [일정·일별 계약](weekly-schedule.md)을 따르며 디로딩 소속 사실과 보호 날짜는 일반 G3 판정에서 제외한다.
 
 ### 현행 정책과 적용 범위
 
@@ -652,7 +661,7 @@ V24의 nullable schedule_version_at_start는 신규 START에서만 설정한다.
 
 ### 다중 프리셋 자동 순환 연동
 
-자동 전환은 START와 같은 사용자 행 잠금을 사용하고 ACTIVE 세션이 있으면 보류한다. 정상 FINISH 또는 마지막 실제 운동 동기화 기준 24시간 AUTO_CLOSED 이후의 tick에서 현재 로컬 주차를 계산한다. 최초 START·InitialPlan·일정 출처는 유지한다. 전환 전 실제 START와 뒤늦게 도착한 동기화는 원래 세션의 근거로 처리한다. AUTO_CLOSED 뒤 기록은 위 만료·정정·복구 계약을 사용한다. 새 오프라인 START를 추가하지 않는다. [자동 순환 적용과 세션 보호](weekly-schedule.md#자동-순환-적용과-세션-보호)
+자동 전환은 START와 같은 사용자 행 잠금을 사용하고 ACTIVE 세션이 있으면 보류한다. 정상 FINISH 또는 마지막 실제 운동 동기화 기준 24시간 AUTO_CLOSED 이후의 tick에서 현재 로컬 주차를 계산한다. 최초 START·InitialPlan·일정 출처는 유지한다. 전환 전 실제 START와 유효한 ACTIVE 권한으로 확정된 동기화는 원래 세션의 근거로 처리한다. AUTO_CLOSED 뒤 기록은 위 만료·정정·논리 삭제 계약을 사용한다. 새 오프라인 START를 추가하지 않는다. [자동 순환 적용과 세션 보호](weekly-schedule.md#자동-순환-적용과-세션-보호)
 
 ## G5-1 ACTIVE 기간 보호
 
@@ -674,7 +683,7 @@ V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴
 
 ### 공통 진행, 평가와 이력
 
-기존 snapshot·FINISH·takeover·AUTO_CLOSED·record 정정·논리 삭제·명시 복구를 그대로 사용한다. 디로딩 세트 문맥은 `TODAY_ONLY`만 사용하며 `approvalRequests`는 빈 배열이다. 일반 승인 문맥 및 승인 해결 시도는409 DELOAD_APPROVAL_FORBIDDEN이다. 편집 기기/epoch/revision·고정 요청 재전송·원본 장비/완료시각·종료 뒤 version 경계를 유지한다.
+기존 snapshot·FINISH·takeover·AUTO_CLOSED·record 정정·논리 삭제를 그대로 사용한다. 이전 명시 복구 경로는 공통 폐기 대상이다. 디로딩 세트 문맥은 `TODAY_ONLY`만 사용하며 `approvalRequests`는 빈 배열이다. 일반 승인 문맥 및 승인 해결 시도는409 DELOAD_APPROVAL_FORBIDDEN이다. 편집 기기/epoch/revision·고정 요청 재전송·원본 장비/완료시각·종료 뒤 version 경계를 유지한다.
 
 부분 수행도 FINISH 가능하다. 최초 평가 ruleVersion=`deload-record-only-v1`, `overallWeightPlanComplete=null`, 종목 advice=`UNAVAILABLE`, `DELOAD_SESSION` 사유다. 사후 평가 역시 일반 평가에서 제외한다. 실제 세트/유산소·근육 통계·전체 이력은 유지하며 일반 승인/성장 사건·일반 비교 후보·G3/G4 일반 계획에는 넣지 않는다.
 
@@ -684,7 +693,7 @@ V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴
 
 `POST /api/v1/workout-sessions/{id}/abandon`은 기간을 취소하지 않는다. 현재 편집 기기의 `dataGeneration`, `expectedVersion`, `editorDeviceId`, `writerEpoch`, `localRevision`, `confirm:true`가 일치하는 디로딩 세션에만 적용한다. 서버에 한 번이라도 실제 수행이 저장됐다면 논리삭제 이후에도409 DELOAD_ACTIVITY_RECORDED다. 성공 시 무수행 세션을 이력에서 제외하고 계획 잠금을 풀지만 봉인 출처를 지우지 않는다. 아직 ACTIVE면 AUTO_CLOSED로 정리하고 이미 종료됐다면 기존 FINISH/AUTO_CLOSED 사실은 유지한다. 동일 요청 재시도는 버전이나 시각을 다시 바꾸지 않는다.
 
-클라이언트는 이 API 전 자신이 아는 미동기화 수행·고정 요청을 확인하고 정리 ACK가 오기 전 로컬 원본을 제거하지 않아야 한다. 서버는 아직 전송되지 않은 타 기기 사실을 추정하지 않는다. 동시 snapshot과 정리는 기존 owner 잠금/버전으로 직렬화한다. 24시간 AUTO_CLOSED는 공통 세션 정책이며 기간 종료는 별도 상태 전이다. 기간 자동 완료는 ACTIVE 세션이 있으면 기다린다. 기존 FINISH ACK와 명시적 복구는 기간 종료 후에도 유지된다.
+클라이언트는 이 API 전 자신이 아는 미동기화 수행·고정 요청을 확인하고 정리 ACK가 오기 전 로컬 원본을 제거하지 않아야 한다. 서버는 아직 전송되지 않은 타 기기 사실을 추정하지 않는다. 동시 snapshot과 정리는 기존 owner 잠금/버전으로 직렬화한다. 24시간 AUTO_CLOSED는 공통 세션 정책이며 기간 종료는 별도 상태 전이다. 기간 자동 완료는 ACTIVE 세션이 있으면 기다린다. 기존 FINISH ACK의 서버 멱등 계약은 기간 종료 후에도 적용된다. 종료 확인 뒤 로컬 상태를 폐기한다.
 
 실제 수행 표식 `first_deload_activity_at`은 유효 웨이트 세트 또는 양의 COMPLETED 유산소와 같은 트랜잭션에서 한 번 저장한다. START·SKIPPED·무수행 종료만으로는 설정하지 않는다. 정정·논리삭제·복구·종료 이후에도 처음 저장한 표식을 바꾸지 않는다. 기록 저장이 롤백되면 표식도 롤백된다. 기간 `hasActivity`는 이 표식의 존재이며 현재 화면의 세트 개수와 별개다.
 
