@@ -30,8 +30,8 @@ Task 007의 확정 정책과 구현 단계는 [Task 006 최종 설계 v0.3.1](..
 Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 계약은 유지합니다. 개인 운동 GET과 전용 Entity·Repository는 3단계 승인 정리에서 제거했으며 DB·Flyway 이력은 보존합니다.
 현재 온라인 휴식 설정 변경과 개인 운동 POST/PATCH 차단·내부 구현 제거 상태는 [온라인 쓰기 API 계약](../api/workout-online-write.md)을 따릅니다.
 웨이트·유산소 루틴 관리 및 명시적 승인 중량 변경은 [루틴 온라인 계약](../api/routine-management.md)을 따릅니다.
-세션 START·조회·takeover·snapshot·승인 해결·FINISH·최초 평가·AUTO_CLOSED와 종료 후 정정/명시 복구/논리 삭제/현재 평가/승인 해결은 [세션 계약](../api/workout-sessions.md)을 따릅니다. 개인 개발 DB는 2026-11-01 사용자 명시 승인으로 테스트 데이터를 폐기하고 V1~V15를 신규 적용했습니다. [재구성 보고서](../tasks/task-009-dev-v15-rebuild-report.md)를 확인하며 다른 DB·후속 파괴적 작업은 별도 승인합니다.
-개인 개발 DB의 2026-11-02 승인 적용과 당시 Frontend/IndexedDB3·PWA 검증은 [V16·V17 적용 기록](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 있습니다. 최신 확인 범위는 [1.1절](#11-현재-개발-현황)을 참고합니다. 만료 요청은 자동 종료를 커밋한 뒤 오류로 변환하며, 트랜잭션 안의 예외로 정상 만료를 롤백하지 않습니다. 종료 후 편집은 expectedVersion을 사용하고 확인 불가 복구 문맥은 UNVERIFIED로 보존합니다.
+세션 START·조회·takeover·snapshot·승인 해결·FINISH·최초 평가·AUTO_CLOSED와 종료 후 정정·논리 삭제·현재 평가·승인 해결은 [세션 계약](../api/workout-sessions.md)을 따릅니다. 개인 개발 DB는 2026-11-01 사용자 명시 승인으로 테스트 데이터를 폐기하고 V1~V15를 신규 적용했습니다. [재구성 보고서](../tasks/task-009-dev-v15-rebuild-report.md)를 확인하며 다른 DB·후속 파괴적 작업은 별도 승인합니다.
+개인 개발 DB의 2026-11-02 승인 적용과 당시 Frontend/IndexedDB3·PWA 검증은 [V16·V17 적용 기록](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 있습니다. 최신 확인 범위는 [1.1절](#11-현재-개발-현황)을 참고합니다. 만료 요청은 자동 종료를 커밋한 뒤 오류로 변환하며, 트랜잭션 안의 예외로 정상 만료를 롤백하지 않습니다. 종료 후 편집은 expectedVersion을 사용합니다. 기존 복구로 확정된 수행과 UNVERIFIED 문맥은 보존합니다.
 
 본 문서는 다음 항목에 집중합니다.
 
@@ -956,12 +956,25 @@ Authorized Data Access
 
 ### 12.2 편집 권한과 24시간 보존
 
+[오프라인 운동 데이터 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)을 적용합니다. 기기 인계 뒤 새 권한은 서버 확정 상태에서 시작하고, 구 epoch의 쓰기는 기존 검증으로 차단합니다.
+
 - 세대와 무관하게 사용자별 ACTIVE 하나를 DB 제약으로 보장합니다. deviceId는 인증 수단이 아니며 별도 editorProof·기기 비밀 토큰은 도입하지 않습니다.
 - 명시적 편집 권한 인수 시 epoch를 증가시키고 revision을 0으로 초기화하며 서버 확정 상태를 반환합니다. 이전 기기의 승인은 필요 없습니다.
 - START와 실제 확정 운동 상태 저장 후 24시간이면 AUTO_CLOSED로 마지막 서버 완료 기록을 보존합니다. takeover·조회·중복·무변경 snapshot·승인 해결은 기한을 연장하지 않습니다. 만료 시각을 실제 운동 종료 시각으로 사용하지 않습니다. V14와 요청/예약 작업의 만료 처리로 구현합니다.
 - START/GET/TAKEOVER/SNAPSHOT/FINISH에서도 만료를 확인합니다. 늦은 스냅샷으로 자동 종료 기록을 다시 열거나 덮어쓰지 않습니다.
 
 ### 12.3 데이터 무결성과 구현 경계
+
+[종료 후 누락 수행 복구 API](../api/workout-sessions.md#누락-완료-수행-복구)와 전용 서비스는 폐기 예정입니다. 최종 승인된 FRONT에서 복구 요청 경로를 제거했습니다. BACKEND 후속은 해당 HTTP 경로와 복구 전용 검증·서비스를 정리하고 기록 조회·정정·삭제, 소유권 및 저장·종료·인계 경합 보호의 회귀를 확인합니다. 기존 서버 동작과 보존 이력은 세션 계약에 기록합니다. 제품 정책은 기존 운동 기록·평가·정정 및 과거 복구 이력을 보존합니다. DB의 물리적 정리는 참조 관계와 데이터 보존 필요를 확인한 뒤 별도 승인을 받습니다.
+
+<a id="workout-record-server-follow-up"></a>
+
+### 운동 기록 정정 최종 승인 이후 서버 후속 범위 — 2026-11-29
+
+- **현행 지원.** [세션 정정 계약](../api/workout-sessions.md#선택-수행-정정삭제)은 웨이트·유산소 복수 정정과 수행 삭제를 한 PATCH 및 단일 트랜잭션으로 처리한다. 한 요청의 실제 변경 행은 동일한 새 세션 버전을 사용한다. 이 두 기능은 별도 신규 작업 대상에서 제외한다.
+- **중량 평가 전환.** [최종 제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-record-detail-final)에 따라 종료 당시 평가·봉인된 권고·공식 승인 중량 및 승인 사건을 보존한다. 현재 `WorkoutRecordService.assessment`는 조회 때 유효 수행의 현재 평가를 계산한다. 후속에서는 조회 계약과 `WorkoutAssessment`의 Benchmark 후보 및 진행 운동의 공식 기준 조회 의존성을 조사해 사후 재평가를 제거한다. 과거 저장 근거가 없는 세션에 평가를 합성하지 않는다. 기존 PENDING 명시 해결·승인 조건에 미치는 영향과 이전 권고 승인 가능 범위는 별도로 검토한다.
+- **실제 경사도.** 유산소 실제 측정에 허용 장비·범위·정밀도 검증과 저장·정정·감사를 추가할 범위를 확정한다. 계획 경사도와 원본 타이머는 유지한다.
+- **누락 수행 복구.** 폐기된 POST recoveries와 전용 서비스·검증·계약·테스트를 정리한다. 확정 수행과 RECOVERED 감사 이력, 최초 평가, 승인 기록은 보존한다. 정상 오프라인 진행·동기화·기기 인계, 정정 응답 유실 확인, 논리 삭제 및 실제 수행 기반 운동량·달성률·통계 갱신은 유지한다. DB의 물리적 변경은 별도 승인 범위다.
 
 - PostgreSQL을 단일 서버 원본으로 사용하고 불변 계획·승인 사건·최초 종료 평가는 보존합니다.
 - IndexedDB는 이미 시작한 운동의 로컬 복원용입니다. 새 운동의 오프라인 시작·자동 병합·Redis·주기적 heartbeat는 도입하지 않습니다.
@@ -1391,7 +1404,7 @@ AI 에이전트는 변경 범위를 이해하고,
 
 ## 일반 운동 PWA 연결 마감 — 2026-11-13
 
-WorkoutSessionController/WorkoutRecordService/WorkoutAssessment의 현행 계약으로 START, ACTIVE/상세/종료 목록, 전체 snapshot, FINISH, 종료 정정/논리 삭제/선택 복구/변경 이력을 제공한다. 세션 쿠키의 principal, 현재 dataGeneration 및 쓰기의 CSRF/버전/기기 epoch를 그대로 검증한다. FINISH 요청 고정·동일 재확인으로 중복 종료를 방지하며 최초 completionAssessment는 정정·복구 후에도 보존한다. [세션 HTTP·DTO·오류](../api/workout-sessions.md)
+WorkoutSessionController/WorkoutRecordService/WorkoutAssessment의 현행 계약으로 START, ACTIVE/상세/종료 목록, 전체 snapshot, FINISH, 종료 정정·논리 삭제·변경 이력을 제공한다. 종료 후 선택 복구는 실제 서버에 남아 있는 폐기 대상이다. 세션 쿠키의 principal, 현재 dataGeneration 및 쓰기의 CSRF/버전/기기 epoch를 그대로 검증한다. FINISH 요청 고정·동일 재확인으로 중복 종료를 방지하며 최초 completionAssessment와 이미 확정된 변경 이력은 보존한다. [세션 HTTP·DTO·오류](../api/workout-sessions.md)
 
 진행 종목의 잠정 평가는 progress-assessment GET, 종료 화면 권고는 기존 assessment GET의 필수 nullable weightReview다. 둘 다 읽기 전용 repeatable-read다. weightReview의 미완료 감량은 화면 권고이며 공식 기준 자격·벤치마크·승인 중량을 바꾸지 않는다. weightReview는 별도 테이블/저장 스냅샷이 아니다. 메모 DTO/컬럼/API와 장비 모델 선택 계약은 없다.
 

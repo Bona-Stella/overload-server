@@ -19,7 +19,7 @@
 | `PUT /api/v1/workout-sessions/{id}/snapshot` | `snapshot.performedSets[]` |
 | `POST /api/v1/workout-sessions/{id}/finish` | `snapshot.performedSets[]` |
 | `PATCH /api/v1/workout-sessions/{id}/records` | `setCorrections[]` |
-| `POST /api/v1/workout-sessions/{id}/recoveries` | `performedSets[]` |
+| [기존 누락 수행 복구 API](workout-sessions.md#누락-완료-수행-복구) · 폐기 예정 | `performedSets[]` |
 | `GET /api/v1/workout-sessions/{id}` | `snapshot.state.performedSets[]` |
 | `GET /api/v1/workout-sessions/{id}/record-change-events` | SET 변경의 `before`/`after` |
 
@@ -38,7 +38,7 @@
 - 기존 세트의 snapshot·FINISH·사후 정정에서 필드 생략/null은 저장된 추가 중량을 유지한다. 구버전 클라이언트가 기존 weight/reps를 수정해도 새 근거를 삭제하지 않는다. 삭제하려면 `bodyweightLoad:{additionalWeightKg:null}`을 명시한다.
 - `weightKg`, reps, context의 원래 평가 규칙은 변경하지 않는다. 추가 중량은 승인 사건이나 자동 증량을 만들지 않고 공식 승인 중량 성장선에도 합치지 않는다. 최초/현재 승인 평가의 비교 입력은 기존 중량 그대로다.
 - 정정은 기존 expectedVersion·세션 잠금·트랜잭션/감사 이력을 사용한다. 추가 중량만 바뀌어도 before/after를 남긴다. 잘못된 형식/비BODYWEIGHT 확장은 400 INVALID_REQUEST이며 원래 인증·소유자/세대·CSRF·편집권·충돌/삭제 오류 경계를 유지한다.
-- 명시적 누락 복구는 원래 UUID·장비·시각·중량과 추가 중량 근거를 함께 보존한다. 이미 존재하는 동일 UUID에서 추가 부하가 다르거나 생략된 복구 주장은 RECORD_ID_CONFLICT다. 삭제 UUID는 RECORD_DELETED로 유지하며 복구로 되살리지 않는다. 확인 불가 승인 문맥은 기존 UNVERIFIED 규칙을 따른다.
+- 폐기 예정인 기존 누락 복구 API는 원래 UUID·장비·시각·중량과 추가 중량 근거를 함께 보존한다. 이미 존재하는 동일 UUID에서 추가 부하가 다르거나 생략된 복구 주장은 RECORD_ID_CONFLICT다. 삭제 UUID는 RECORD_DELETED로 유지하며 복구로 되살리지 않는다. 확인 불가 승인 문맥은 기존 UNVERIFIED 규칙을 따른다.
 
 ## 집계와 표시
 
@@ -56,7 +56,7 @@
 
 `PerformedSet`·`RecordEdit.setCorrections`에 optional `BodyweightLoad`를 추가한다. `SetDraft.additionalWeight?:string`은 정확한 입력 텍스트를 저장하며 완료 시 기존 decimal 정규화만 적용한다. BODYWEIGHT 세트에 별도 빈 선택 입력란을 보여 주고 기존 weight/체중/승인값/이전 세트에서 자동 채우지 않는다. 일반 웨이트 입력·평가/승인 제어는 그대로다.
 
-사후 정정은 추가 중량란을 건드렸을 때만 확장 필드를 보낸다. 비우면 명시적 null 객체를 보내며 반복만 고치는 경우 기존 근거를 유지한다. 취소 원본·초안·재완료, 복구 충돌 비교, 감사 이력과 응답 유실 확인에도 추가 부하를 포함한다. 구조화된 감사 객체를 참조 동일성이 아닌 값으로 비교한다.
+사후 정정은 추가 중량란을 건드렸을 때만 확장 필드를 보낸다. 비우면 명시적 null 객체를 보내며 반복만 고치는 경우 기존 근거를 유지한다. 취소 원본·초안·재완료, 감사 이력과 응답 유실 확인에도 추가 부하를 포함한다. 폐기 예정인 기존 복구 API의 충돌 비교에도 같은 형식을 사용한다. 구조화된 감사 객체를 참조 동일성이 아닌 값으로 비교한다.
 
 IndexedDB 버전3/local schema2는 유지한다. 기존 문서를 백필/정규화하거나 `pendingSnapshot.requestJson`·FINISH/사후 쓰기의 고정 요청 원문을 재작성하지 않는다. 확장 필드 없는 구버전 문서/요청도 그대로 허용하고 신규 문서는 실제 명시적 입력만 선택적으로 포함한다. 오프라인 재시작·전송 ACK 유실 시 동일 원문 재전송·같은 UUID·단일 원격 기록의 기존 계약을 유지한다.
 
