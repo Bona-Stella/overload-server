@@ -36,7 +36,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records", "activity-statistics", "overview", "equipment-memos");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records", "activity-statistics", "overview", "equipment-memos", "rest-alerts");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -101,6 +101,7 @@ final class CommonReviewScenarios {
                     case "activity-statistics" -> seed.activityStatistics();
                     case "overview" -> seed.overview();
                     case "equipment-memos" -> seed.equipmentMemos();
+                    case "rest-alerts" -> seed.restAlerts();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -170,6 +171,15 @@ final class CommonReviewScenarios {
                                     Map.of("dayOfWeek", 3, "routineId", reorder), Map.of("dayOfWeek", 5, "routineId", mixed))), 200);
         }
         finish("mixed-history", mixed, date.minusDays(4), List.of(10, 9, 8), false);
+    }
+
+    private void restAlerts() throws Exception {
+        classifiedReviewExercises();
+        routine("rest-alerts", "휴식 알림 검수 · 4구간", List.of(
+                weight("rest-alerts/1-5", BENCH, null, "PLATE", "40", 3).put("minReps", 3).put("maxReps", 5),
+                weight("rest-alerts/6-10", ROW, null, "STACK", "30", 3),
+                weight("rest-alerts/11-12", BENCH, null, "DUMBBELL", "15", 3).put("minReps", 11).put("maxReps", 12),
+                weight("rest-alerts/13-plus", PULLUP, null, "BODYWEIGHT", "0", 3).put("minReps", 13).put("maxReps", 15)), List.of());
     }
 
     private void equipmentMemos() throws Exception {

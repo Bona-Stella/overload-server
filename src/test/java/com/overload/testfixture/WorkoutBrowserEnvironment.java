@@ -60,7 +60,7 @@ public final class WorkoutBrowserEnvironment {
 				write("ready.json", Map.of("backendOrigin", origin, "containerId", postgres.getContainerId(), "postgresVersion", jdbc.queryForObject("SHOW server_version", String.class),
 						"initialUsers", 0, "clockType", clockType, "migrations", jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class)));
 				System.out.println("ISOLATED_BROWSER_BACKEND_READY " + origin);
-				Map<UUID, Map<String, Object>> savedSettings = new HashMap<>();
+				Map<UUID, String> savedSettings = new HashMap<>();
 				while (!stop.get()) {
 					var command = DIRECTORY.resolve("command.json");
 					if (!Files.exists(command)) { Thread.sleep(150); continue; }
@@ -74,17 +74,16 @@ public final class WorkoutBrowserEnvironment {
 							case "decorate-owner" -> {
 								Objects.requireNonNull(userId);
 								jdbc.update("UPDATE exercise_definitions SET name='격리 검증 A 전용 종목' WHERE id=(SELECT id FROM exercise_definitions WHERE user_id=? ORDER BY id LIMIT 1)", userId);
-								jdbc.update("UPDATE user_workout_settings SET rest_low_seconds=17,rest_medium_seconds=29,rest_high_seconds=43 WHERE user_id=?", userId);
+								jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=17,reps6_to10_seconds=23,reps11_to12_seconds=29,reps13_plus_seconds=43 WHERE user_id=?", userId);
 							}
 							case "remove-settings" -> {
 								Objects.requireNonNull(userId);
-								savedSettings.put(userId, jdbc.queryForMap("SELECT * FROM user_workout_settings WHERE user_id=?", userId));
+								savedSettings.put(userId, jdbc.queryForObject("SELECT to_jsonb(s)::text FROM user_workout_settings s WHERE user_id=?", String.class, userId));
 								jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", userId);
 							}
 							case "restore-settings" -> {
 								var row = Objects.requireNonNull(savedSettings.remove(userId));
-								jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,rest_low_seconds,rest_medium_seconds,rest_high_seconds,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
-										row.get("user_id"), row.get("data_generation"), row.get("rest_low_seconds"), row.get("rest_medium_seconds"), row.get("rest_high_seconds"), row.get("created_at"), row.get("updated_at"));
+								jdbc.update("INSERT INTO user_workout_settings SELECT * FROM jsonb_populate_record(NULL::user_workout_settings, ?::jsonb)", row);
 							}
 							case "disconnect-next-read" -> {
 								var killed = new AtomicBoolean();
@@ -129,7 +128,7 @@ public final class WorkoutBrowserEnvironment {
 		});
 		return Map.of("users", jdbc.queryForList("SELECT id::text AS id,data_generation::text AS generation FROM users ORDER BY id"),
 				"exercises", jdbc.queryForList("SELECT id::text,user_id::text,data_generation::text,name,created_at::text,updated_at::text FROM exercise_definitions ORDER BY user_id,id"),
-				"settings", jdbc.queryForList("SELECT user_id::text,data_generation::text,rest_low_seconds,rest_medium_seconds,rest_high_seconds,created_at::text,updated_at::text FROM user_workout_settings ORDER BY user_id"),
+				"settings", jdbc.queryForList("SELECT to_jsonb(s)::text FROM user_workout_settings s ORDER BY user_id"),
 				"identities", jdbc.queryForList("SELECT id::text,user_id::text,provider FROM auth_identities ORDER BY user_id,id"), "sessions", sessions);
 	}
 

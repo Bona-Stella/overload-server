@@ -53,13 +53,9 @@ class AccountRepository {
 	}
 
 	void insertInitialWorkoutData(Account account) {
-		var settings = AccountSeed.WORKOUT_SETTINGS;
 		jdbc.update("""
-				INSERT INTO user_workout_settings
-				(user_id, data_generation, rest_low_seconds, rest_medium_seconds, rest_high_seconds)
-				VALUES (?, ?, ?, ?, ?)
-				""", account.id(), account.dataGeneration(), settings.restLowSeconds(),
-				settings.restMediumSeconds(), settings.restHighSeconds());
+				INSERT INTO user_workout_settings (user_id, data_generation) VALUES (?, ?)
+				""", account.id(), account.dataGeneration());
 		analysis.initializeNewAccount(account.id(), account.dataGeneration());
 		var presetId = UUID.randomUUID();
 		jdbc.update("""

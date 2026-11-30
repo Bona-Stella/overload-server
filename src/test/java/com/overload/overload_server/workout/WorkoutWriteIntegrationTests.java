@@ -205,17 +205,30 @@ class WorkoutWriteIntegrationTests {
         if (outcome != null) assertThat(view.get("outcome").asString()).isEqualTo(outcome);
     }
 
-	@Test void restUpdatesAllValuesAtomicallyAndUsesExactExistingGetContract() throws Exception {
+	@Test void settingsPatchPreservesOmittedFieldsAndNoOpVersion() throws Exception {
 		var before = snapshot(owner.id());
-		String body = rest("0", 1, 29, 3600);
+		String body = """
+				{"dataGeneration":"0","expectedVersion":"0","rest":{"reps1To5Seconds":0,"reps13PlusSeconds":3600},
+				 "alerts":{"visual":"OFF","top":false,"middleSound":true,"middleAtSeconds":60,"volume":100}}
+				""";
 		var response = browser.send("PATCH", SETTINGS, body, csrf);
 		assertThat(response.statusCode()).isEqualTo(200); headers(response);
-		assertThat(JSON.readTree(response.body()).size()).isEqualTo(5);
+		var saved = JSON.readTree(response.body());
+		assertThat(saved.size()).isEqualTo(5);
+		assertThat(saved.get("version").asString()).isEqualTo("1");
+		assertThat(saved.get("rest")).isEqualTo(JSON.readTree("""
+				{"reps1To5Seconds":0,"reps6To10Seconds":150,"reps11To12Seconds":120,"reps13PlusSeconds":3600}
+				"""));
+		assertThat(saved.get("alerts")).isEqualTo(JSON.readTree("""
+				{"visual":"OFF","top":false,"bottom":true,"thresholdSeconds":5,"endSound":true,
+				 "middleSound":true,"middleAtSeconds":60,"volume":100}
+				"""));
 		assertThat(JSON.readTree(browser.get("/api/v1/workout-settings").body())).isEqualTo(JSON.readTree(response.body()));
 		var after = snapshot(owner.id());
-		for (int invalid : new int[]{0, -1, 3601})
+		for (int invalid : new int[]{-1, 3601})
 			error(browser.send("PATCH", SETTINGS, rest("0", 1, 29, invalid), csrf), 400, "INVALID_REQUEST");
-		assertThat(browser.send("PATCH", SETTINGS, body, csrf).statusCode()).isEqualTo(200);
+		error(browser.send("PATCH", SETTINGS, body, csrf), 409, "WRITE_CONFLICT");
+		assertThat(browser.send("PATCH", SETTINGS, body.replace("\"expectedVersion\":\"0\"", "\"expectedVersion\":\"1\""), csrf).statusCode()).isEqualTo(200);
 		assertThat(snapshot(owner.id())).isEqualTo(after);
 		assertThat(after.get("exercises")).isEqualTo(before.get("exercises"));
 		assertThat(jdbc.queryForObject("SELECT version FROM user_workout_settings WHERE user_id=?", Long.class, owner.id())).isEqualTo(1L);
@@ -251,11 +264,11 @@ class WorkoutWriteIntegrationTests {
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
 		WeeklyPresetFixtures.clear(jdbc, owner.id());
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); jdbc.update("UPDATE users SET data_generation=? WHERE id=?", generation, owner.id());
-		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,rest_low_seconds,rest_medium_seconds,rest_high_seconds) VALUES (?,?,180,120,90)", owner.id(), generation);
+		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,reps1_to5_seconds,reps11_to12_seconds,reps13_plus_seconds) VALUES (?,?,180,120,90)", owner.id(), generation);
 		var before = snapshot(owner.id());
 		error(changeSettings(), 409, "DATA_GENERATION_MISMATCH");
 		assertThat(snapshot(owner.id())).isEqualTo(before);
-		String current = rest("0",31,47,59).replace("\"0\"", "\""+generation+"\"");
+		String current = rest(Long.toString(generation),31,47,59);
 		var result = browser.send("PATCH", SETTINGS, current, csrf);
 		assertThat(result.statusCode()).isEqualTo(200);
 		assertThat(JSON.readTree(result.body()).get("dataGeneration").asString()).isEqualTo(Long.toString(generation));
@@ -264,9 +277,15 @@ class WorkoutWriteIntegrationTests {
 	static Stream<String> invalidBodies() {
 		String valid = rest("0", 31, 47, 59);
 		var bodies = new ArrayList<String>();
-		for (String value : List.of("0", "-1", "1.5", "1.0", "2147483648", "\"30\"", "true", "null")) bodies.add(valid.replace("\"restLowSeconds\":31", "\"restLowSeconds\":" + value));
+		for (String value : List.of("-1", "1.5", "1.0", "2147483648", "\"30\"", "true", "null")) bodies.add(valid.replace("\"reps1To5Seconds\":31", "\"reps1To5Seconds\":" + value));
 		for (String value : List.of("0", "null", "\"-1\"", "\"01\"", "\"9223372036854775808\"")) bodies.add(valid.replace("\"dataGeneration\":\"0\"", "\"dataGeneration\":" + value));
-		for (String value : List.of("{}", "[]", "null", "{bad", valid.replace("}", ",\"userId\":\"spoof\"}"))) bodies.add(value);
+		for (String value : List.of("{}", "[]", "null", "{bad", valid.replaceFirst("\\{", "{\"userId\":\"spoof\","))) bodies.add(value);
+		for (String groups : List.of("", ",\"rest\":null", ",\"alerts\":{}", ",\"alerts\":null",
+				",\"alerts\":{\"volume\":101}", ",\"alerts\":{\"volume\":null}", ",\"alerts\":{\"top\":1}",
+				",\"alerts\":{\"visual\":\"flash\"}", ",\"alerts\":{\"thresholdSeconds\":20}",
+				",\"alerts\":{\"middleAtSeconds\":10}")) {
+			bodies.add("{\"dataGeneration\":\"0\",\"expectedVersion\":\"0\"" + groups + "}");
+		}
 		return bodies.stream();
 	}
 	@ParameterizedTest @MethodSource("invalidBodies")
@@ -288,7 +307,7 @@ class WorkoutWriteIntegrationTests {
 		var barrier = new CyclicBarrier(2);
 		WorkoutReadFixtures.observer = event -> {
 			String sql = event.sql().toLowerCase(Locale.ROOT);
-			if (!event.before() && sql.startsWith("select") && sql.contains("from user_workout_settings")) {
+			if (event.before() && sql.startsWith("select") && sql.contains("from user_workout_settings")) {
 				try { barrier.await(8, TimeUnit.SECONDS); } catch (Exception failure) { throw new IllegalStateException(failure); }
 			}
 		};
@@ -361,7 +380,7 @@ class WorkoutWriteIntegrationTests {
 	}
 
 	HttpResponse<String> changeSettings() throws Exception { return browser.send("PATCH", SETTINGS, rest("0",31,47,59), csrf); }
-	static String rest(String generation, int low, int medium, int high) { return JSON.writeValueAsString(Map.of("dataGeneration",generation,"restLowSeconds",low,"restMediumSeconds",medium,"restHighSeconds",high)); }
+	static String rest(String generation, int low, int medium, int high) { return JSON.writeValueAsString(Map.of("dataGeneration", generation, "expectedVersion", "0", "rest", Map.of("reps1To5Seconds", low, "reps11To12Seconds", medium, "reps13PlusSeconds", high))); }
 	static boolean domainDml(String sql) { String value=sql.toLowerCase(Locale.ROOT); return (value.startsWith("update")||value.startsWith("insert")) && value.contains("user_workout_settings"); }
 	static JdbcTemplate independent() { return new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword())); }
 	static Map<String,Object> snapshot(UUID user) {

@@ -154,7 +154,7 @@ class EmailOtpIntegrationTests {
 		jdbc.update("INSERT INTO exercise_definitions (id, user_id, data_generation, name) VALUES (?, ?, 7, '개인 종목')",
 				definition, email.id());
 		jdbc.update("""
-				INSERT INTO user_workout_settings (user_id, data_generation, rest_low_seconds, rest_medium_seconds, rest_high_seconds)
+				INSERT INTO user_workout_settings (user_id, data_generation, reps1_to5_seconds, reps11_to12_seconds, reps13_plus_seconds)
 				VALUES (?, 7, 77, 66, 55)
 				""", email.id());
 		var csrf = token();
@@ -166,7 +166,7 @@ class EmailOtpIntegrationTests {
 		assertThat(me.get("data_generation").asLong()).isEqualTo(7);
 		assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id = ?", String.class, email.id())).isEqualTo("보존할 닉네임");
 		assertThat(jdbc.queryForObject("SELECT id FROM exercise_definitions WHERE user_id = ?", UUID.class, email.id())).isEqualTo(definition);
-		assertThat(jdbc.queryForObject("SELECT rest_low_seconds FROM user_workout_settings WHERE user_id = ?", Integer.class, email.id()))
+		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?", Integer.class, email.id()))
 				.isEqualTo(77);
 		assertCounts(2, 2, 1, 2);
 	}

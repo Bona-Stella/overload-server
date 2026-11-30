@@ -2,7 +2,6 @@ package com.overload.overload_server.database;
 
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.account.AccountProvisioningService;
-import com.overload.overload_server.account.AccountSeed;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.workoutsettings.UserWorkoutSettingsRepository;
 import com.overload.testfixture.MixedPersistenceAssertions;
@@ -48,7 +47,7 @@ class V9MigrationCompatibilityTests {
 		var users = jdbc.queryForList("SELECT * FROM users ORDER BY id");
 		var identities = jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id");
 		var exercises = jdbc.queryForList("SELECT id,user_id,data_generation,name,created_at,updated_at FROM exercise_definitions ORDER BY id");
-		var settings = jdbc.queryForList("SELECT user_id,data_generation,rest_low_seconds,rest_medium_seconds,rest_high_seconds,created_at,updated_at FROM user_workout_settings");
+		var settings = jdbc.queryForList("SELECT user_id,data_generation,created_at,updated_at FROM user_workout_settings");
 		var v9 = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("9").load();
 		v9.migrate();
 		assertThat(v9.info().current().getVersion().toString()).isEqualTo("9");
@@ -60,15 +59,15 @@ class V9MigrationCompatibilityTests {
 						"--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false", "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
 			MixedPersistenceAssertions.verify(app);
 			var flyway = app.getBean(Flyway.class);
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("37");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("50");
 			assertThat(Arrays.stream(flyway.info().applied()).limit(8).map(value -> value.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(jdbc.queryForList("SELECT * FROM users ORDER BY id")).isEqualTo(users);
 			assertThat(jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id")).isEqualTo(identities);
 			assertThat(jdbc.queryForList("SELECT id,user_id,data_generation,name,created_at,updated_at FROM exercise_definitions ORDER BY id")).isEqualTo(exercises);
-			assertThat(jdbc.queryForList("SELECT user_id,data_generation,rest_low_seconds,rest_medium_seconds,rest_high_seconds,created_at,updated_at FROM user_workout_settings")).isEqualTo(settings);
+			assertThat(jdbc.queryForList("SELECT user_id,data_generation,created_at,updated_at FROM user_workout_settings")).isEqualTo(settings);
 			assertThat(jdbc.queryForList("SELECT version FROM exercise_definitions WHERE user_id=?",Long.class,owner)).containsOnly(0L);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=? AND deleted_at IS NOT NULL",Integer.class,owner)).isZero();
-			assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow().getRestLowSeconds()).isEqualTo(17);
+			assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow().getRest().reps1To5Seconds()).isEqualTo(180);
 			var provisioning = app.getBean(AccountProvisioningService.class);
 			assertThat(provisioning.provision(identity, null).id()).isEqualTo(owner);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=?", Integer.class, owner)).isEqualTo(2);
@@ -77,7 +76,7 @@ class V9MigrationCompatibilityTests {
 					.isEmpty();
 			assertThat(jdbc.queryForList("SELECT version FROM exercise_definitions WHERE user_id=?", Long.class, fresh.id())).isEmpty();
 			var freshSettings = app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(fresh.id(), 0).orElseThrow();
-			assertThat(java.util.List.of(freshSettings.getRestLowSeconds(), freshSettings.getRestMediumSeconds(), freshSettings.getRestHighSeconds())).containsExactly(180, 120, 90);
+			assertThat(freshSettings.getRest()).isEqualTo(new com.overload.overload_server.workoutsettings.UserWorkoutSettings.Rest(180, 150, 120, 90));
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
 		}
 	}

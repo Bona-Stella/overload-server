@@ -32,8 +32,7 @@ public class WorkoutReadService {
 			long generation = generation(userId);
 			var value = settings.findByUserIdAndDataGeneration(userId, generation)
 					.orElseThrow(() -> new WorkoutReadFailure(WorkoutReadFailure.Reason.WORKOUT_SETTINGS_MISSING));
-			return new WorkoutSettingsResponse(userId, generation, value.getRestLowSeconds(),
-					value.getRestMediumSeconds(), value.getRestHighSeconds());
+			return WorkoutSettingsResponse.from(value);
 		});
 	}
 

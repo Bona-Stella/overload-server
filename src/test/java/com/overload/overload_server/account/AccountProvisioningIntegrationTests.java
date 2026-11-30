@@ -78,8 +78,8 @@ class AccountProvisioningIntegrationTests {
 				SELECT table_name FROM information_schema.tables
 				WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
 				""", String.class)).containsExactly("auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments", "deload_analysis_versions", "deload_periods", "deload_temporary_plans", "deload_weekly_assessments", "email_otp_challenges", "email_otp_limits",
-				"email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_db_v1_candidate", "exercise_definitions", "exercise_gif_access", "exercise_muscle", "exercise_source",
-				"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets", "progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise", "user_reauthentication_emails", "user_workout_settings", "users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_calendar_control", "workout_sessions");
+				"email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers", "exercise_combination_memos", "exercise_db_v1_candidate", "exercise_definitions", "exercise_gif_access", "exercise_muscle", "exercise_source",
+				"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets", "progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise", "user_reauthentication_emails", "user_workout_settings", "users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control", "workout_sessions");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_versions",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM routine_plan_history",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_calendar_control", Integer.class)).isZero();
@@ -95,12 +95,12 @@ class AccountProvisioningIntegrationTests {
 		var ids = exerciseIds(first);
 		jdbc.update("UPDATE exercise_definitions SET name = '개인 편집' WHERE id = ? AND user_id = ?",
 				ids.getFirst(), first.id());
-		jdbc.update("UPDATE user_workout_settings SET rest_low_seconds = 77 WHERE user_id = ?", first.id());
+		jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds = 77 WHERE user_id = ?", first.id());
 		var again = service.provision(VerifiedIdentity.email("First.Last+Tag@example.com"), "새 닉네임");
 		assertThat(again).isEqualTo(first);
 		assertThat(presetId(again)).isEqualTo(initialPreset);
 		assertThat(exerciseIds(again)).containsExactlyElementsOf(ids);
-		assertThat(jdbc.queryForObject("SELECT rest_low_seconds FROM user_workout_settings WHERE user_id = ?",
+		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?",
 				Integer.class, first.id())).isEqualTo(77);
 		assertThat(jdbc.queryForObject("SELECT name FROM exercise_definitions WHERE id = ?", String.class,
 				ids.getFirst())).isEqualTo("개인 편집");
@@ -120,7 +120,7 @@ class AccountProvisioningIntegrationTests {
 				exerciseId, userId);
 		jdbc.update("""
 				INSERT INTO user_workout_settings
-				(user_id, data_generation, rest_low_seconds, rest_medium_seconds, rest_high_seconds)
+				(user_id, data_generation, reps1_to5_seconds, reps11_to12_seconds, reps13_plus_seconds)
 				VALUES (?, 7, 100, 80, 60)
 				""", userId);
 		var account = service.provision(VerifiedIdentity.email("existing@example.com"), "덮어쓰면 안 됨");
@@ -129,7 +129,7 @@ class AccountProvisioningIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_state", Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Integer.class,userId)).isZero();
 		assertThat(exerciseIds(account)).containsExactly(exerciseId);
-		assertThat(jdbc.queryForObject("SELECT rest_low_seconds FROM user_workout_settings WHERE user_id = ?",
+		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?",
 				Integer.class, userId)).isEqualTo(100);
 		assertCounts(1, 1, 1, 1);
 	}
@@ -267,16 +267,16 @@ class AccountProvisioningIntegrationTests {
 				INSERT INTO auth_identities (id, user_id, provider, issuer, subject)
 				VALUES (?, ?, 'email', 'overload:email', 'unknown@example.com')
 				""", UUID.randomUUID(), UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
-		for (var column : List.of("rest_low_seconds", "rest_medium_seconds", "rest_high_seconds")) {
-			for (var invalid : new String[]{"0", "-1", "NULL"}) {
+		for (var column : List.of("reps1_to5_seconds", "reps6_to10_seconds", "reps11_to12_seconds", "reps13_plus_seconds")) {
+			for (var invalid : new String[]{"-1", "3601", "NULL"}) {
 				assertThatThrownBy(() -> jdbc.update("UPDATE user_workout_settings SET " + column + " = "
 						+ invalid + " WHERE user_id = ?", first.id())).isInstanceOf(DataIntegrityViolationException.class);
 			}
 		}
 		assertThat(jdbc.queryForList("""
 				SELECT data_type FROM information_schema.columns WHERE table_name = 'user_workout_settings'
-				AND column_name IN ('rest_low_seconds', 'rest_medium_seconds', 'rest_high_seconds')
-				""", String.class)).containsExactly("integer", "integer", "integer");
+				AND column_name IN ('reps1_to5_seconds', 'reps6_to10_seconds', 'reps11_to12_seconds', 'reps13_plus_seconds')
+				""", String.class)).containsOnly("integer").hasSize(4);
 		assertCounts(2, 2, 0, 2);
 	}
 
@@ -348,16 +348,18 @@ class AccountProvisioningIntegrationTests {
 				SELECT name FROM exercise_definitions WHERE user_id = ? AND data_generation = ?
 				""", String.class, account.id(), account.dataGeneration()))
 				.isEmpty();
-		var settings = jdbc.queryForObject("""
-				SELECT rest_low_seconds, rest_medium_seconds, rest_high_seconds FROM user_workout_settings
-				WHERE user_id = ? AND data_generation = ?
-				""", (row, index) -> new WorkoutSettings(row.getInt(1), row.getInt(2), row.getInt(3)),
-				account.id(), account.dataGeneration());
-		assertThat(settings).isEqualTo(new WorkoutSettings(180, 120, 90));
-		assertThat(settings.restSecondsFor(10)).isEqualTo(180);
-		assertThat(settings.restSecondsFor(11)).isEqualTo(120);
-		assertThat(settings.restSecondsFor(12)).isEqualTo(120);
-		assertThat(settings.restSecondsFor(13)).isEqualTo(90);
+		var settings = jdbc.queryForMap("""
+				SELECT reps1_to5_seconds, reps6_to10_seconds, reps11_to12_seconds, reps13_plus_seconds,
+					visual, top, bottom, threshold_seconds, end_sound, middle_sound, middle_at_seconds, volume, version
+				FROM user_workout_settings WHERE user_id = ? AND data_generation = ?
+				""", account.id(), account.dataGeneration());
+		assertThat(settings).containsExactlyInAnyOrderEntriesOf(java.util.Map.ofEntries(
+				java.util.Map.entry("reps1_to5_seconds", 180), java.util.Map.entry("reps6_to10_seconds", 150),
+				java.util.Map.entry("reps11_to12_seconds", 120), java.util.Map.entry("reps13_plus_seconds", 90),
+				java.util.Map.entry("visual", "FLASH"), java.util.Map.entry("top", true), java.util.Map.entry("bottom", true),
+				java.util.Map.entry("threshold_seconds", 5), java.util.Map.entry("end_sound", true),
+				java.util.Map.entry("middle_sound", false), java.util.Map.entry("middle_at_seconds", 30),
+				java.util.Map.entry("volume", 70), java.util.Map.entry("version", 0L)));
 	}
 
 	private void assertCounts(int users, int identities, int exercises, int settings) {

@@ -17,9 +17,9 @@ public class WorkoutWriteController {
 
 	@PatchMapping("/api/v1/workout-settings")
 	ResponseEntity<WorkoutSettingsResponse> settings(@AuthenticationPrincipal SessionPrincipal principal,
-			@RequestBody WorkoutWriteRequests.ChangeRest body, HttpServletRequest request) {
+			@RequestBody WorkoutWriteRequests.ChangeSettings body, HttpServletRequest request) {
 		validate(request);
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.changeRest(principal.userId(), body));
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.changeSettings(principal.userId(), body));
 	}
 
 	private static void validate(HttpServletRequest request) {

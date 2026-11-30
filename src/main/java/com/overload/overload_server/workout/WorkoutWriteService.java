@@ -25,15 +25,17 @@ public class WorkoutWriteService {
 		this.transaction = new TransactionTemplate(manager);
 	}
 
-	public WorkoutSettingsResponse changeRest(UUID userId, WorkoutWriteRequests.ChangeRest request) {
+	public WorkoutSettingsResponse changeSettings(UUID userId, WorkoutWriteRequests.ChangeSettings request) {
 		return TransactionExecution.execute(transaction, () -> {
 			owner(userId, request.dataGeneration());
-			var value = settings.findByUserIdAndDataGeneration(userId, request.dataGeneration())
+			var value = settings.lockByOwner(userId, request.dataGeneration())
 					.orElseThrow(() -> new WorkoutWriteFailure(WorkoutWriteFailure.Reason.WORKOUT_SETTINGS_MISSING));
-			value.changeRest(request.restLowSeconds(), request.restMediumSeconds(), request.restHighSeconds(), Instant.now());
+			if (value.getVersion() != request.expectedVersion()) {
+				throw new WorkoutWriteFailure(WorkoutWriteFailure.Reason.WRITE_CONFLICT);
+			}
+			value.change(request.mergeRest(value.getRest()), request.mergeAlerts(value.getAlerts()), Instant.now());
 			settings.flush();
-			return new WorkoutSettingsResponse(userId, request.dataGeneration(), value.getRestLowSeconds(),
-					value.getRestMediumSeconds(), value.getRestHighSeconds());
+			return WorkoutSettingsResponse.from(value);
 		});
 	}
 
