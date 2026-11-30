@@ -12,8 +12,13 @@ public final class CatalogFixtures {
         return id;
     }
     public static UUID reviewedExercise(JdbcTemplate jdbc) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO standard_exercise(id,name,muscle_targets_reviewed,splits_reviewed) VALUES (?,'test standard',true,true)", id);
+        return reviewedExercise(jdbc, UUID.randomUUID(), "test standard");
+    }
+    static UUID reviewedExercise(JdbcTemplate jdbc, UUID id, String name) {
+        jdbc.update("""
+                INSERT INTO standard_exercise(id,name,muscle_targets_reviewed,splits_reviewed) VALUES (?,?,true,true)
+                ON CONFLICT (id) DO NOTHING
+                """, id, name);
         return id;
     }
 
@@ -21,17 +26,22 @@ public final class CatalogFixtures {
     public static final UUID OUTDOOR = UUID.fromString("ca000000-0000-4000-8000-000000000002");
 
     public static UUID reviewedCardio(JdbcTemplate jdbc, String name, UUID activityId) {
-        UUID id = UUID.randomUUID();
+        return reviewedCardio(jdbc, UUID.randomUUID(), name, activityId);
+    }
+    static UUID reviewedCardio(JdbcTemplate jdbc, UUID id, String name, UUID activityId) {
         jdbc.update("""
                 INSERT INTO standard_exercise(id,name,exercise_type,record_method,cardio_activity_id,muscle_targets_reviewed,splits_reviewed)
                 VALUES (?,?,'CARDIO','CARDIO',?,true,true)
+                ON CONFLICT (id) DO NOTHING
                 """, id, name, activityId);
         return id;
     }
 
     public static UUID manufacturer(JdbcTemplate jdbc) {
-        UUID id=UUID.randomUUID();
-        jdbc.update("INSERT INTO manufacturer(id,name) VALUES (?,'test manufacturer')",id);
+        return manufacturer(jdbc, UUID.randomUUID(), "test manufacturer");
+    }
+    static UUID manufacturer(JdbcTemplate jdbc, UUID id, String name) {
+        jdbc.update("INSERT INTO manufacturer(id,name) VALUES (?,?) ON CONFLICT (id) DO NOTHING", id, name);
         return id;
     }
     private static final java.util.List<String> LEGACY_PERSONAL_NAMES = java.util.List.of(

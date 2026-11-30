@@ -30,7 +30,8 @@ public final class HomeReviewEnvironment {
         @Override public ZoneId getZone() { return ZoneOffset.UTC; }
         @Override public Clock withZone(ZoneId zone) { return Clock.fixed(instant(), zone); }
         @Override public Instant instant() { return fixed == null ? Instant.now() : fixed; }
-        void at(LocalDate day, int hour) { fixed = day.atTime(hour, 0).atZone(ZONE).toInstant(); }
+        void at(LocalDate day, int hour) { at(day.atTime(hour, 0).atZone(ZONE).toInstant()); }
+        void at(Instant instant) { fixed = instant; }
         void live() { fixed = null; }
     }
 

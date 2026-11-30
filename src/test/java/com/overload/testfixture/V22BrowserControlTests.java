@@ -39,6 +39,32 @@ class V22BrowserControlTests {
         }
     }
 
+    @Test void commonReviewDeliveryRequiresItsKeyAndConsumesOnlyItsLoginCode() throws Exception {
+        var sender = new EmailOtpFixtures.FakeSender();
+        var jdbc = mock(JdbcTemplate.class);
+        String email = "review@example.invalid";
+        String key = UUID.randomUUID().toString();
+        UUID allowed = UUID.randomUUID(), foreign = UUID.randomUUID();
+        sender.messages.put(allowed, new OtpEmailSender.Message(allowed, email, "123456", OtpPurpose.LOGIN));
+        sender.messages.put(foreign, new OtpEmailSender.Message(foreign, "other@example.invalid", "123456", OtpPurpose.LOGIN));
+        try (var control = new V22BrowserControl(sender, jdbc, java.util.Map.of(), email, key);
+             var client = HttpClient.newHttpClient()) {
+            var uri = URI.create(control.origin() + "/otp");
+            var request = HttpRequest.newBuilder(uri).POST(HttpRequest.BodyPublishers.ofString("{\"issuanceId\":\"" + allowed + "\"}"));
+            assertThat(client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+            var authenticated = request.header("X-Review-Key", key).build();
+            assertThat(client.send(authenticated, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+            assertThat(client.send(authenticated, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
+            var foreignRequest = HttpRequest.newBuilder(uri).header("X-Review-Key", key)
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"issuanceId\":\"" + foreign + "\"}")).build();
+            assertThat(client.send(foreignRequest, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
+            var expiry = HttpRequest.newBuilder(URI.create(control.origin() + "/expire-session")).header("X-Review-Key", key)
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"userId\":\"" + allowed + "\"}")).build();
+            assertThat(client.send(expiry, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+            verifyNoInteractions(jdbc);
+        }
+    }
+
     @Test void expiryFixtureChangesLastAccessAsWellAsTheCleanupIndex() throws Exception {
         var jdbc = mock(JdbcTemplate.class);
         UUID user = UUID.randomUUID();

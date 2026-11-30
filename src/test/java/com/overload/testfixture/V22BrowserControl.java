@@ -12,6 +12,11 @@ import java.util.UUID;
 final class V22BrowserControl implements AutoCloseable {
     private final HttpServer server;
     V22BrowserControl(EmailOtpFixtures.FakeSender sender, JdbcTemplate jdbc, Map<String, String> identity) throws Exception {
+        this(sender, jdbc, identity, null, null);
+    }
+
+    V22BrowserControl(EmailOtpFixtures.FakeSender sender, JdbcTemplate jdbc, Map<String, String> identity,
+                      String reviewEmail, String reviewKey) throws Exception {
         var json = JsonMapper.builder().build();
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
@@ -25,13 +30,21 @@ final class V22BrowserControl implements AutoCloseable {
                     exchange.sendResponseHeaders(204, -1);
                     return;
                 }
+                if (reviewKey != null && (!"/otp".equals(exchange.getRequestURI().getPath())
+                        || !reviewKey.equals(exchange.getRequestHeaders().getFirst("X-Review-Key")))) {
+                    exchange.sendResponseHeaders(403, -1); return;
+                }
                 try {
                     var input = json.readTree(exchange.getRequestBody().readNBytes(1024));
                     Object result;
                     switch (exchange.getRequestURI().getPath()) {
                         case "/otp" -> {
-                            var message = sender.messages.get(UUID.fromString(input.get("issuanceId").asString()));
-                            if (message == null) { exchange.sendResponseHeaders(404, -1); return; }
+                            var id = UUID.fromString(input.get("issuanceId").asString());
+                            var message = reviewKey == null ? sender.messages.get(id) : sender.messages.remove(id);
+                            if (message == null || reviewEmail != null && (!reviewEmail.equals(message.recipient())
+                                    || !"LOGIN".equals(message.purpose().name()))) {
+                                exchange.sendResponseHeaders(404, -1); return;
+                            }
                             result = Map.of("code", message.code());
                         }
                         case "/expire-session" -> {

@@ -3,6 +3,10 @@
 
 # Log file
 *.log
+.local-backups/
+*.dump
+*.pgdump
+*.sql.gz
 
 # BlueJ files
 *.ctxt
