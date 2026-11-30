@@ -36,7 +36,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records", "activity-statistics");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -98,6 +98,7 @@ final class CommonReviewScenarios {
                     case "achievement" -> seed.achievement();
                     case "recent-performance" -> seed.recentPerformance();
                     case "closed-records" -> seed.closedRecords();
+                    case "activity-statistics" -> seed.activityStatistics();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -538,6 +539,39 @@ final class CommonReviewScenarios {
         finish("closed-records/current", current, date.minusDays(1), List.of(10), false);
     }
 
+    private void activityStatistics() throws Exception {
+        UUID bench = id("catalog/statistics-bench");
+        UUID pullup = id("catalog/statistics-pullup");
+        UUID approval = id("catalog/statistics-approval");
+        CatalogFixtures.reviewedExercise(jdbc, bench, "검수 통계 벤치 프레스");
+        CatalogFixtures.reviewedExercise(jdbc, pullup, "검수 통계 맨몸 풀업");
+        CatalogFixtures.reviewedExercise(jdbc, approval, "검수 통계 승인 로우");
+        addClassification(bench, "FRONT", "PUSH", "CHEST", List.of(2), List.of(12,23));
+        addClassification(pullup, "BACK", "PULL", "BACK", List.of(5), List.of(20));
+        addClassification(approval, "BACK", "PULL", "BACK", List.of(5), List.of(20));
+        jdbc.update("INSERT INTO exercise_alias VALUES (?,'통계 플랫 프레스','통계 플랫 프레스') ON CONFLICT DO NOTHING", bench);
+        jdbc.update("INSERT INTO exercise_alias VALUES (?,'통계 승인 전용','통계 승인 전용') ON CONFLICT DO NOTHING", approval);
+        UUID pressRoutine = routine("activity-statistics/press", "통계 검수 · 벤치 참여 세트",
+                List.of(weight("activity-statistics/press", bench, null, "PLATE", "50", 4)), List.of());
+        UUID pullRoutine = routine("activity-statistics/pull", "통계 검수 · 맨몸 풀업",
+                List.of(weight("activity-statistics/pull", pullup, null, "BODYWEIGHT", "0", 2)), List.of());
+        UUID approvalRoutine = routine("activity-statistics/approval", "통계 검수 · 승인 이력만 있음",
+                List.of(weight("activity-statistics/approval", approval, null, null, "40", 3)), List.of());
+        finish("activity-statistics/press", pressRoutine, date, List.of(8,8,8,8), false, 10);
+        finish("activity-statistics/pull", pullRoutine, date.atTime(11,0).atZone(ZONE).toInstant(),
+                List.of(8,8), false, false, true, "0");
+        clock.at(date, 12);
+        var detail = get(ROUTINES + "/" + approvalRoutine);
+        var source = detail.get("weightPlacements").get(0);
+        if ("40".equals(source.get("approvedWeightKg").asString())) {
+            call("PUT", ROUTINES + "/" + approvalRoutine, Map.of("dataGeneration", generation,
+                    "expectedVersion", detail.get("version").asString(), "name", detail.get("name").asString(),
+                    "weightPlacements", List.of(retain(source, "EXISTING")), "cardioPlacements", List.of(),
+                    "weightApprovals", List.of(Map.of("placementId", source.get("id").asString(),
+                            "nextApprovedWeightKg", "42.5", "occurredAt", clock.instant().toString()))), 200);
+        }
+    }
+
     private JsonNode finish(String sample, UUID routine, LocalDate day, List<Integer> reps, boolean approve) throws Exception {
         return finish(sample, routine, day, reps, approve, 18);
     }
@@ -553,6 +587,11 @@ final class CommonReviewScenarios {
 
     private JsonNode finish(String sample, UUID routine, Instant started, List<Integer> reps, boolean approve,
                             boolean withTimeline, boolean perform) throws Exception {
+        return finish(sample, routine, started, reps, approve, withTimeline, perform, "5");
+    }
+
+    private JsonNode finish(String sample, UUID routine, Instant started, List<Integer> reps, boolean approve,
+                            boolean withTimeline, boolean perform, String bodyweightAdditionalKg) throws Exception {
         UUID session = key(sample);
         UUID device = key("seed-device");
         String path = SESSIONS + "/" + session;
@@ -582,7 +621,7 @@ final class CommonReviewScenarios {
             for (int i = 0; i < exercise.get("setCount").asInt(); i++) {
                 sets.add(new SetValue(key(sample + "/set/" + sets.size()), exerciseId, i + 1, weight, reps.get(i),
                         started.plusSeconds(60L * (sets.size() + 1)), context, maker, load,
-                        "BODYWEIGHT".equals(load) ? new BodyweightLoad("5") : null));
+                        "BODYWEIGHT".equals(load) ? new BodyweightLoad(bodyweightAdditionalKg) : null));
             }
         }
         var results = new ArrayList<Cardio>();

@@ -11,7 +11,7 @@ record GrowthQuery(String period,String timeZone,String search,int offset,String
         if(!allowed.containsAll(values.keySet())||values.values().stream().anyMatch(v->v.size()!=1))throw StatisticsQuery.invalid();
         String period=values.getFirst("period"),zone=values.getFirst("timeZone"),q=values.getFirst("q");
         if(!Set.of("1","3","6","all").contains(period==null?"":period)||zone==null||!ZoneId.getAvailableZoneIds().contains(zone))throw StatisticsQuery.invalid();
-        q=q==null?"":q.strip();if(q.length()>100)throw StatisticsQuery.invalid();
+        q=ActivityQuery.term(q);
         String raw=values.getFirst("offset");int offset=0;
         if(raw!=null){if(!raw.matches("0|[1-9][0-9]{0,9}"))throw StatisticsQuery.invalid();try{offset=Integer.parseInt(raw);if(offset>Integer.MAX_VALUE-101)throw StatisticsQuery.invalid();}catch(NumberFormatException failure){throw StatisticsQuery.invalid();}}
         String group=values.getFirst("groupCode");if(group!=null&&!Set.of("CHEST","BACK","SHOULDERS","ARMS","LEGS","CORE","CARDIO","OTHER").contains(group))throw StatisticsQuery.invalid();

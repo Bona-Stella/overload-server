@@ -1,6 +1,7 @@
 package com.overload.overload_server.statistics;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.overload.overload_server.workoutsession.PerformedFacts;
 import org.springframework.stereotype.Repository;
 import java.sql.*;
 import java.time.*;
@@ -19,30 +20,37 @@ class GrowthRepository {
           CROSS JOIN bounds b WHERE e.user_id=b.owner AND e.data_generation=b.generation
           AND e.source IN ('ROUTINE_EDITOR','WORKOUT') AND e.occurred_at<b.until AND (b.since IS NULL OR e.occurred_at>=b.since)
         ), performed AS (
-          SELECT se.standard_exercise_id,coalesce(se.name_at_addition,
-            (SELECT item->>'exerciseName' FROM jsonb_array_elements(ws.initial_plan_snapshot->'weightExercises') item
-             WHERE item->>'sessionExerciseId'=se.id::text LIMIT 1),s.name) name,ws.started_at FROM session_exercises se
-          JOIN workout_sessions ws ON (ws.id,ws.user_id,ws.data_generation)=(se.session_id,se.user_id,se.data_generation)
-          JOIN standard_exercise s ON s.id=se.standard_exercise_id CROSS JOIN bounds b
-          WHERE ws.user_id=b.owner AND ws.data_generation=b.generation AND ws.status IN ('FINISHED','AUTO_CLOSED') AND ws.deleted_at IS NULL
+          SELECT se.standard_exercise_id, %s AS name,ws.started_at FROM workout_sessions ws
+          JOIN session_exercises se ON %s CROSS JOIN bounds b
+          WHERE ws.user_id=b.owner AND ws.data_generation=b.generation AND %s
           AND ws.workout_date<b.to_day AND (b.from_day IS NULL OR ws.workout_date>=b.from_day)
-          AND EXISTS(SELECT 1 FROM performed_sets ps WHERE ps.session_id=ws.id AND ps.session_exercise_id=se.id AND ps.deleted_at IS NULL AND ps.kind='WEIGHT')
+          AND EXISTS(SELECT 1 FROM performed_sets ps WHERE %s AND %s)
         )
-        """;
+        """.formatted(PerformedFacts.WEIGHT_LABEL, PerformedFacts.EXERCISE_SESSION, PerformedFacts.CLOSED,
+            PerformedFacts.WEIGHT_EXERCISE, PerformedFacts.WEIGHT);
     List<GrowthResponse.Exercise> search(UUID owner,long generation,GrowthQuery query,GrowthQuery.Range range) {
-        var args=args(owner,generation,range);args.add(query.search());args.add(query.groupCode());args.add(query.groupCode());args.add(query.groupCode());args.add(query.offset());
+        var args=args(owner,generation,range);
+        args.add(query.search());args.add(query.groupCode());args.add(query.offset());
         return jdbc.query(EVIDENCE+"""
-            , facts AS (
+            , filter AS (SELECT normalize_workout_record_name(?) term, ?::text region),
+            facts AS (
               SELECT standard_exercise_id,name,started_at performed_at,NULL::timestamptz approval_at FROM performed
               UNION ALL SELECT standard_exercise_id,exercise_name,NULL,occurred_at FROM approvals
             ), grouped AS (
-              SELECT standard_exercise_id,string_agg(name,' ') aliases,max(performed_at) last_performed_at,max(approval_at) last_approval_at
-              FROM facts GROUP BY standard_exercise_id
-            ) SELECT s.id,s.name,g.last_performed_at,g.last_approval_at FROM grouped g JOIN standard_exercise s ON s.id=g.standard_exercise_id
-            WHERE strpos(lower(s.name||' '||g.aliases),lower(?))>0
-            AND (?::text IS NULL OR EXISTS(SELECT 1 FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id WHERE em.standard_exercise_id=s.id AND em.role='PRIMARY' AND m.group_code=?) OR (?='OTHER' AND NOT EXISTS(SELECT 1 FROM exercise_muscle em WHERE em.standard_exercise_id=s.id AND em.role='PRIMARY')))
-            ORDER BY g.last_performed_at DESC NULLS LAST,g.last_approval_at DESC NULLS LAST,s.id LIMIT 51 OFFSET ?
-            """,(r,i)->new GrowthResponse.Exercise(r.getObject(1,UUID.class),r.getString(2),instant(r,3),instant(r,4)),args.toArray());
+              SELECT standard_exercise_id,max(performed_at) last_performed_at,max(approval_at) last_approval_at,
+                bool_or(strpos(normalize_workout_record_name(name), b.term)>0) AS matches
+              FROM facts CROSS JOIN filter b GROUP BY standard_exercise_id
+            )
+            SELECT e.id,e.name,coalesce(aliases.names,ARRAY[]::text[]) AS aliases,e.reviewed_region_code,
+            """ + StatisticsRepository.HAS_MUSCLES + """
+               AS has_muscles,g.last_performed_at,g.last_approval_at
+            FROM grouped g JOIN standard_exercise e ON e.id=g.standard_exercise_id CROSS JOIN filter b
+            """ + StatisticsRepository.ALIASES + """
+            WHERE (b.term='' OR g.matches OR aliases.matches OR strpos(normalize_workout_record_name(e.name), b.term)>0)
+              AND (b.region IS NULL OR e.reviewed_region_code=b.region OR (b.region='OTHER' AND e.reviewed_region_code IS NULL))
+            ORDER BY g.last_performed_at DESC NULLS LAST,g.last_approval_at DESC NULLS LAST,e.id LIMIT 51 OFFSET ?
+            """,(r,i)->new GrowthResponse.Exercise(r.getObject(1,UUID.class),r.getString(2),
+                StatisticsRepository.aliases(r.getArray(3)),r.getString(4),r.getBoolean(5),instant(r,6),instant(r,7)),args.toArray());
     }
     String knownExercise(UUID owner,long generation,UUID standard) {
         // Ownership evidence may be outside the selected range; an empty range is still a valid empty chart.

@@ -20,6 +20,22 @@ public class StatisticsController {
         if(request.getContentLengthLong()>0||request.getHeader("Transfer-Encoding")!=null)throw StatisticsQuery.invalid();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.overview(principal.userId(),StatisticsQuery.parse(query)));
     }
+    @GetMapping("/api/v1/statistics/performed-exercises")
+    ResponseEntity<ActivityResponse.Candidates> performed(@AuthenticationPrincipal SessionPrincipal principal,
+            @RequestParam MultiValueMap<String, String> query, HttpServletRequest request) {
+        noBody(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.performed(principal.userId(), ActivityQuery.candidates(query)));
+    }
+
+    @GetMapping("/api/v1/statistics/trend")
+    ResponseEntity<ActivityResponse.Trend> trend(@AuthenticationPrincipal SessionPrincipal principal,
+            @RequestParam MultiValueMap<String, String> query, HttpServletRequest request) {
+        noBody(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.trend(principal.userId(), ActivityQuery.trend(query)));
+    }
+
     @GetMapping("/api/v1/statistics/weekly-muscle-plan")
     ResponseEntity<ClassifiedSets.Plan> weeklyMusclePlan(@AuthenticationPrincipal SessionPrincipal principal,
             @RequestParam MultiValueMap<String, String> query, HttpServletRequest request) {

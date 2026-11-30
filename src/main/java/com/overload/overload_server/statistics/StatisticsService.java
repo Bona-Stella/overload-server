@@ -18,6 +18,45 @@ public class StatisticsService {
         this.catalog = catalog;
     }
 
+    ActivityResponse.Candidates performed(UUID owner, ActivityQuery.Candidates query) {
+        long generation = repository.generation(owner);
+        String term = repository.normalizeSearch(query.term());
+        var rows = repository.performed(owner, generation, query, term, query.position(owner, generation, term));
+        var items = rows.stream().limit(query.limit()).toList();
+        String cursor = null;
+        if (rows.size() > query.limit()) {
+            var last = items.getLast();
+            cursor = query.bookmark(owner, generation, term, new ActivityQuery.Position(last.lastPerformedAt(), last.key()));
+        }
+        return new ActivityResponse.Candidates(owner, Long.toString(generation), query.range(), items, cursor);
+    }
+
+    ActivityResponse.Trend trend(UUID owner, ActivityQuery.Trend query) {
+        long generation = repository.generation(owner);
+        var rows = repository.trend(owner, generation, query);
+        var period = query.range();
+        var byDate = new HashMap<java.time.LocalDate, StatisticsRepository.DayVolume>();
+        long sets = 0;
+        java.math.BigDecimal volume = null;
+        for (var row : rows) {
+            byDate.put(row.date(), row);
+            sets = Math.addExact(sets, row.sets());
+            if (row.volume() != null) volume = volume == null ? row.volume() : volume.add(row.volume());
+        }
+        String totalVolume = decimal(volume);
+        var days = period.fromDate().datesUntil(period.toDateExclusive()).map(date -> {
+            var row = byDate.get(date);
+            return row == null ? new ActivityResponse.Day(date, "0", totalVolume == null ? null : "0")
+                    : new ActivityResponse.Day(date, Long.toString(row.sets()), decimal(row.volume()));
+        }).toList();
+        return new ActivityResponse.Trend(owner, Long.toString(generation), period, query.dimension(), query.target(), days,
+                new ActivityResponse.Totals(Long.toString(sets), totalVolume));
+    }
+
+    private static String decimal(java.math.BigDecimal value) {
+        return value == null ? null : value.stripTrailingZeros().toPlainString();
+    }
+
     ClassifiedSets.Plan weeklyMusclePlan(UUID owner, UUID presetId) {
         long generation = repository.generation(owner);
         var rows = repository.presetPlacements(owner, generation, presetId);

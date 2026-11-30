@@ -171,7 +171,16 @@ class WorkoutSessionIntegrationTests {
         var two = set(base, UUID.randomUUID(), 2, "60", 8, new Context("INITIAL_APPROVED", null));
         var measured = completedCardio(base, UUID.randomUUID());
         node(finish(1, state(base, List.of(one, two), List.of(measured), List.of(), List.of(), List.of())));
+        var candidates = node(browser.get("/api/v1/statistics/performed-exercises?kind=CARDIO&groupBy=COMBINATION&q=run"));
+        assertThat(candidates.get("items").size()).isOne();
+        assertThat(candidates.at("/items/0/standardExerciseId").asString()).isEqualTo(cardioStandard.toString());
+        assertThat(candidates.at("/items/0/cardioActivityId").asString()).isEqualTo(CatalogFixtures.TREADMILL.toString());
+        assertThat(candidates.at("/items/0/lastPerformedAt").asString()).isEqualTo(measured.occurredAt().toString());
+        assertThat(node(browser.get("/api/v1/statistics/performed-exercises?kind=ALL")).get("items").size()).isEqualTo(2);
         var detail = node(browser.get(path()));
+        String trend = "/api/v1/statistics/trend?fromDate=2026-11-01&toDateExclusive=2026-11-02&dimension=EXERCISE&target="
+                + detail.at("/initialPlan/weightExercises/0/standardExerciseId").asString();
+        assertThat(node(browser.get(trend)).at("/totals/completedSets").asString()).isEqualTo("2");
         node(renameRoutine());
         session = UUID.randomUUID();
         var plannedOnly = session.toString();
@@ -219,6 +228,8 @@ class WorkoutSessionIntegrationTests {
                 "cardioCorrections", List.of(), "deletedPerformedSetIds", List.of(one.id(), two.id()),
                 "deletedCardioResultIds", List.of())), csrf));
         assertThat(node(browser.get(exerciseSearch + "&q=" + URLEncoder.encode(weight, java.nio.charset.StandardCharsets.UTF_8))).get("sessions").size()).isZero();
+        assertThat(node(browser.get(trend)).at("/totals/completedSets").asString()).isEqualTo("0");
+        assertThat(node(browser.get(path())).get("completionAssessment")).isEqualTo(detail.get("completionAssessment"));
         var corrected = node(browser.get(exerciseSearch + "&q=run"));
         assertThat(corrected.get("sessions").size()).isOne();
         assertThat(corrected.at("/sessions/0/recordCorrected").asBoolean()).isTrue();
@@ -1108,8 +1119,13 @@ class WorkoutSessionIntegrationTests {
         base = new State(items, new Plan(2, weights, base.appliedPlan().cardioActivities()), List.of(), List.of(), List.of(), List.of(), List.of());
         var request = new Approval(UUID.randomUUID(), added, 1, null, 0, "60", "65", java.time.Instant.parse("2026-10-31T16:01:00Z"));
         var set = new SetValue(UUID.randomUUID(), added, 1, "65", 8, java.time.Instant.parse("2026-10-31T16:02:00Z"), new Context("APPROVAL_REQUEST", request.id()),null,null);
-        var result = node(save(1, state(base, List.of(set), List.of(), List.of(), List.of(), List.of(request))));
+        var actual = state(base, List.of(set), List.of(), List.of(), List.of(), List.of(request));
+        var result = node(save(1, actual));
         assertThat(result.get("approvalResults").get(0).get("reason").asString()).isEqualTo("NO_SOURCE_PLACEMENT");
+        node(finish(1, actual));
+        var trend = node(browser.get("/api/v1/statistics/trend?fromDate=2026-11-01&toDateExclusive=2026-11-02&dimension=EXERCISE&target="+exercise));
+        assertThat(trend.at("/totals/completedSets").asString()).isEqualTo("1");
+        assertThat(trend.at("/totals/volumeKg").asString()).isEqualTo("520");
         assertThat(count("performed_sets")).isEqualTo(1); assertThat(routineVersion()).isZero(); assertThat(eventCount()).isZero();
     }
 
@@ -2002,6 +2018,9 @@ class WorkoutSessionIntegrationTests {
         assertThat(detail.at("/achievementDetails/0/sessionExerciseId").asString()).isEqualTo(second.toString());
         assertThat(detail.at("/snapshot/state/cardioResults/0/result/distanceKm").isNull()).isTrue();
         assertThat(node(browser.get(BASE + "/closed?view=ALL")).at("/sessions/0/achievement")).isEqualTo(detail.get("achievement"));
+        String trend = "/api/v1/statistics/trend?fromDate=2026-11-01&toDateExclusive=2026-11-02&dimension=EXERCISE&target=";
+        assertThat(node(browser.get(trend+standard)).at("/totals/completedSets").asString()).isEqualTo("3");
+        assertThat(node(browser.get(trend+exercise)).at("/totals/completedSets").asString()).isEqualTo("0");
 
         var changed = node(patchRecords(List.of(), List.of(), List.of(sets.getLast().id()), List.of()));
         assertThat(changed.at("/achievement/displayStatus").asString()).isEqualTo("PARTIAL");

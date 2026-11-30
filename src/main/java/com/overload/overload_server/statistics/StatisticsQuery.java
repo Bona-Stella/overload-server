@@ -9,8 +9,11 @@ record StatisticsQuery(LocalDate fromDate, LocalDate toDateExclusive) {
     static StatisticsQuery parse(MultiValueMap<String, String> query) {
         if (!query.keySet().equals(Set.of("fromDate", "toDateExclusive"))
                 || query.values().stream().anyMatch(v -> v.size() != 1)) throw invalid();
-        var from = date(query.getFirst("fromDate"));
-        var to = date(query.getFirst("toDateExclusive"));
+        return range(query.getFirst("fromDate"), query.getFirst("toDateExclusive"));
+    }
+    static StatisticsQuery range(String fromDate, String toDateExclusive) {
+        var from = date(fromDate);
+        var to = date(toDateExclusive);
         long days = ChronoUnit.DAYS.between(from, to);
         if (days < 1 || days > 366) throw invalid();
         return new StatisticsQuery(from, to);
