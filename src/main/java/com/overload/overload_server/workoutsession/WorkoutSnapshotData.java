@@ -36,7 +36,7 @@ public final class WorkoutSnapshotData {
         }
     }
 
-    public record CardioMeasurement(String actualSpeedKmh,String distanceSource) { }
+    public record CardioMeasurement(String actualSpeedKmh, String distanceSource, String actualInclinePercent) { }
     public record CardioValue(Long timerMs, Long activeMs, Boolean corrected, String distanceKm, Integer averageBpm,
             @JsonInclude(JsonInclude.Include.NON_NULL) CardioMeasurement measurement) {
         public CardioValue(Long timerMs,Long activeMs,Boolean corrected,String distanceKm,Integer averageBpm){this(timerMs,activeMs,corrected,distanceKm,averageBpm,null);}

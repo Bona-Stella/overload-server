@@ -51,7 +51,7 @@ public class DeloadTemporaryPlans {
         var p=lock(owner,input.generation(),id);String hash=DeloadPeriodService.hash(Arrays.asList("EDIT",input));if(retry(p,input.version(),input.request(),hash))return view(owner,input.generation());
         var item=item(id,input.plan());unstarted(item);var r=input.content();
         var weights=r.weightPlacements().stream().map(w->new RoutineResponses.Weight(w.id(),w.standardExerciseId(),"",w.manufacturerId(),w.loadType(),w.setCount(),w.minReps(),w.maxReps(),w.initialWeightKg().toPlainString(),null,null)).toList();
-        var cardio=r.cardioPlacements().stream().map(c->{var v=c.plan();return new RoutineResponses.Cardio(c.id(),new RoutineResponses.Plan(v.kind(),v.name(),v.targetSeconds(),decimal(v.targetDistanceKm()),v.intensityMode()==null?null:new RoutineResponses.Intensity(v.intensityMode(),decimal(v.intensityValue())),decimal(v.inclinePercent()),decimal(v.resistance()),v.activityId(),v.standardExerciseId()),null);}).toList();
+        var cardio=r.cardioPlacements().stream().map(c->{var v=c.plan();return new RoutineResponses.Cardio(c.id(),new RoutineResponses.Plan(v.kind(),v.name(),v.targetSeconds(),decimal(v.targetDistanceKm()),v.intensityMode()==null?null:new RoutineResponses.Intensity(v.intensityMode(),decimal(v.intensityValue())),decimal(v.inclinePercent()),decimal(v.resistance()),v.activityId(),v.standardExerciseId(),v.heartRateBpm(),v.cadence()),null);}).toList();
         var existingCardio = new HashMap<UUID, RoutineResponses.Plan>();
         for (var prior : item.content().cardio()) existingCardio.put(prior.id(), prior.plan());
         for (int i = 0; i < cardio.size(); i++) {

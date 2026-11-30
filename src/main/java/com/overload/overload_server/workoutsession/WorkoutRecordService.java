@@ -49,9 +49,10 @@ public class WorkoutRecordService {
             for(var correction:input.cardioCorrections()) {
                 var row=present(cardio,correction.id());alive(row.deletedAt);
                 if(!row.status.equals("COMPLETED"))throw failure(INVALID_SNAPSHOT);
-                if(!correction.corrected()&&correction.activeMs()!=row.timerMs)throw failure(INVALID_SNAPSHOT);
-                var before=row.value();var after=new Cardio(row.id,row.activityId,row.status,row.startedAt,row.occurredAt,
-                        CardioMeasurements.preserveOmitted(before.result(),new CardioValue(row.timerMs,correction.activeMs(),correction.corrected(),correction.distanceKm(),correction.averageBpm(),correction.measurement())));
+                var before = row.value();
+                var result = CardioMeasurements.correct(before.result(), correction.values());
+                if (!result.corrected() && !result.activeMs().equals(row.timerMs)) throw failure(INVALID_SNAPSHOT);
+                var after = new Cardio(row.id, row.activityId, row.status, row.startedAt, row.occurredAt, result);
                 WorkoutSnapshotService.validateCardio(session,after,cardioPlan(session,row.activityId));
                 if(!before.equals(after)) {
                     audit(session,"CARDIO",row.id,"CORRECTED",before,after,events);row.apply(after);

@@ -124,15 +124,27 @@ final class WorkoutSnapshotRequests {
         if (!r.get("corrected").isBoolean()) throw invalid();
         boolean corrected = r.get("corrected").asBoolean();
         if (timer!=null&&!corrected&&timer!=active) throw invalid();
-        String distance = r.get("distanceKm").isNull()?null:decimal(r, "distanceKm");
-        Integer bpm = r.get("averageBpm").isNull()?null:count(r, "averageBpm");
-        if (bpm!=null&&(bpm<20||bpm>300)) throw invalid();
+        String distance = nullableCardioDecimal(r, "distanceKm");
+        Integer bpm = nullableCardioBpm(r);
         CardioMeasurement measurement=null;
         if(r.has("measurement")&&!r.get("measurement").isNull()){
-            var m=r.get("measurement");fields(m,"actualSpeedKmh","distanceSource");
-            measurement=new CardioMeasurement(m.get("actualSpeedKmh").isNull()?null:decimal(m,"actualSpeedKmh"),m.get("distanceSource").isNull()?null:text(m,"distanceSource"));
+            var m=r.get("measurement");
+            optionalFields(m, "actualInclinePercent", "actualSpeedKmh", "distanceSource");
+            measurement = new CardioMeasurement(nullableCardioDecimal(m, "actualSpeedKmh"),
+                    m.get("distanceSource").isNull() ? null : text(m, "distanceSource"), nullableCardioDecimal(m, "actualInclinePercent"));
         }
         return CardioMeasurements.normalize(new CardioValue(timer, active, corrected, distance, bpm,measurement));
+    }
+
+    static String nullableCardioDecimal(JsonNode node, String field) {
+        return node.hasNonNull(field) ? decimal(node, field) : null;
+    }
+
+    static Integer nullableCardioBpm(JsonNode node) {
+        if (!node.hasNonNull("averageBpm")) return null;
+        int bpm = count(node, "averageBpm", 250);
+        if (bpm < 20) throw invalid();
+        return bpm;
     }
 
     static Resolve resolve(String raw) {

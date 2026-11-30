@@ -12,9 +12,15 @@ public final class RoutineResponses {
 	public record Weight(UUID id, UUID standardExerciseId, String exerciseName, UUID manufacturerId, String loadType, int setCount, int minReps,
 			int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt) { }
 	public record Intensity(String mode, String value) { }
+	public record GoalRange(Integer min, Integer max) { }
 	public record Plan(String kind, String name, int targetSeconds, String targetDistanceKm, Intensity intensity,
 			String inclinePercent, String resistance, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID activityId,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID standardExerciseId) {
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID standardExerciseId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) GoalRange heartRateBpm,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) GoalRange cadence) {
+        public Plan(String k,String n,int t,String d,Intensity i,String incline,String resistance,UUID a,UUID standard){
+            this(k,n,t,d,i,incline,resistance,a,standard,null,null);
+        }
         public Plan(String k,String n,int t,String d,Intensity i,String incline,String resistance){this(k,n,t,d,i,incline,resistance,null,null);}
         public Plan(String k,String n,int t,String d,Intensity i,String incline,String resistance,UUID a){this(k,n,t,d,i,incline,resistance,a,null);}
         public boolean sameCardioIdentity(Plan previous) {
@@ -30,6 +36,6 @@ public final class RoutineResponses {
 	static Cardio cardio(RoutineCardioPlacement value) {
 		return new Cardio(value.id, new Plan(value.kind, value.name, value.targetSeconds, decimal(value.targetDistance),
 				value.intensityMode == null ? null : new Intensity(value.intensityMode, decimal(value.intensityValue)),
-				decimal(value.incline), decimal(value.resistance),value.activityId,value.standardExerciseId), value.deletedAt);
+				decimal(value.incline), decimal(value.resistance),value.activityId,value.standardExerciseId,value.heartRateBpm(),value.cadence()), value.deletedAt);
 	}
 }

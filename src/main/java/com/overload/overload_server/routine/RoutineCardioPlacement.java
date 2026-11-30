@@ -23,6 +23,10 @@ public class RoutineCardioPlacement {
 	@Column(name = "intensity_value", precision = 20, scale = 6) BigDecimal intensityValue;
 	@Column(precision = 20, scale = 6) BigDecimal incline;
 	@Column(precision = 20, scale = 6) BigDecimal resistance;
+    @Column(name = "heart_rate_min_bpm") Integer heartRateMinBpm;
+    @Column(name = "heart_rate_max_bpm") Integer heartRateMaxBpm;
+    @Column(name = "cadence_min") Integer cadenceMin;
+    @Column(name = "cadence_max") Integer cadenceMax;
 	@Column(name = "created_at", nullable = false, updatable = false) Instant createdAt;
 	@Column(name = "updated_at", nullable = false) Instant updatedAt;
 	@Column(name = "deleted_at") Instant deletedAt;
@@ -36,8 +40,14 @@ public class RoutineCardioPlacement {
 	}
 	RoutineRequests.Plan plan() {
 		return new RoutineRequests.Plan(kind, name, targetSeconds, normalize(targetDistance), intensityMode,
-				normalize(intensityValue), normalize(incline), normalize(resistance),activityId,standardExerciseId);
+				normalize(intensityValue), normalize(incline), normalize(resistance),activityId,standardExerciseId,heartRateBpm(),cadence());
 	}
+    RoutineResponses.GoalRange heartRateBpm() {
+        return heartRateMinBpm == null && heartRateMaxBpm == null ? null : new RoutineResponses.GoalRange(heartRateMinBpm, heartRateMaxBpm);
+    }
+    RoutineResponses.GoalRange cadence() {
+        return cadenceMin == null && cadenceMax == null ? null : new RoutineResponses.GoalRange(cadenceMin, cadenceMax);
+    }
 	private static BigDecimal normalize(BigDecimal value) { return value == null ? null : value.stripTrailingZeros(); }
 	boolean differs(RoutineRequests.Cardio input, int order) {
 		return deletedAt != null || position != order || !plan().equals(input.plan());
@@ -46,5 +56,9 @@ public class RoutineCardioPlacement {
 		activityId=plan.activityId(); standardExerciseId=plan.standardExerciseId(); position = order; kind = plan.kind(); name = plan.name(); targetSeconds = plan.targetSeconds();
 		targetDistance = plan.targetDistanceKm(); intensityMode = plan.intensityMode(); intensityValue = plan.intensityValue();
 		incline = plan.inclinePercent(); resistance = plan.resistance(); deletedAt = null; updatedAt = now;
+        heartRateMinBpm = plan.heartRateBpm() == null ? null : plan.heartRateBpm().min();
+        heartRateMaxBpm = plan.heartRateBpm() == null ? null : plan.heartRateBpm().max();
+        cadenceMin = plan.cadence() == null ? null : plan.cadence().min();
+        cadenceMax = plan.cadence() == null ? null : plan.cadence().max();
 	}
 }

@@ -11,9 +11,7 @@ public final class WorkoutRecordData {
     public record SetCorrection(UUID id,String weightKg,int reps,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) BodyweightLoad bodyweightLoad) {
         public SetCorrection(UUID id,String weightKg,int reps){this(id,weightKg,reps,null);}
     }
-    public record CardioCorrection(UUID id,long activeMs,boolean corrected,String distanceKm,Integer averageBpm,@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) CardioMeasurement measurement) {
-        public CardioCorrection(UUID id,long activeMs,boolean corrected,String distanceKm,Integer averageBpm){this(id,activeMs,corrected,distanceKm,averageBpm,null);}
-    }
+    public record CardioCorrection(UUID id, JsonNode values) { }
     public record Edit(Scope scope,List<SetCorrection> setCorrections,List<CardioCorrection> cardioCorrections,
             List<UUID> deletedPerformedSetIds,List<UUID> deletedCardioResultIds) { }
     public record ClosedResolve(Scope scope,UUID sessionExerciseId,List<UUID> pendingRequestIds,String decision,

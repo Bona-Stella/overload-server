@@ -1421,7 +1421,7 @@ class WorkoutSessionIntegrationTests {
         var base=initialState();var value=state(base,confirmed(base,new int[]{10,10,10},new Context("INITIAL_APPROVED",null)).performedSets(),List.of(completedCardio(base,UUID.randomUUID())),List.of(),List.of(),List.of());
         close(status,value);long beforeVersion=(Long)row().get("version");var sealed=closureFacts();var contexts=node(browser.get(path())).get("snapshot").get("recordedContexts");
         var first=value.performedSets().getFirst();var cardioId=value.cardioResults().getFirst().id();
-        var correction=new WorkoutRecordData.CardioCorrection(cardioId,65000,true,"2",120);
+        var correction=Map.of("id", cardioId, "activeMs", 65000, "corrected", true, "distanceKm", "2", "averageBpm", 120);
         var ack=node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(first.id(),"62.5",9)),List.of(correction),List.of(),List.of()));
         assertThat(ack.get("version").asString()).isEqualTo(Long.toString(beforeVersion+1));assertThat(count("record_change_events")).isEqualTo(2);
         assertThat(closureFacts()).isEqualTo(sealed);assertThat(node(browser.get(path())).get("snapshot").get("recordedContexts")).isEqualTo(contexts);
@@ -1673,10 +1673,51 @@ class WorkoutSessionIntegrationTests {
         assertThat(row()).isEqualTo(original);
     }
 
+    @Test void cardioGoalRangesPersistAcrossRoutineStartAndAppliedPlanWithoutFillingActuals() throws Exception {
+        var plan = cardioPlan();
+        plan.put("targetDistanceKm", "500");
+        plan.put("intensity", Map.of("mode", "PACE", "value", "60"));
+        plan.put("inclinePercent", "50");
+        plan.put("heartRateBpm", JSON.createObjectNode().putNull("min").put("max", 250));
+        plan.put("cadence", Map.of("min", 1, "max", 300));
+        var update = updateRoutine();
+        update.put("cardioPlacements", List.of(Map.of("mode", "EXISTING", "id", cardio, "plan", plan)));
+        var rejected = new LinkedHashMap<>(plan);
+        rejected.put("cadence", Map.of("min", 150, "max", 149));
+        var invalid = new LinkedHashMap<>(update);
+        invalid.put("cardioPlacements", List.of(Map.of("mode", "EXISTING", "id", cardio, "plan", rejected)));
+        var routinePath = "/api/v1/routines/" + routine;
+        error(browser.send("PUT", routinePath, json(invalid), csrf), 400, "INVALID_REQUEST");
+        var saved = node(browser.send("PUT", routinePath, json(update), csrf));
+        assertThat(saved.at("/cardioPlacements/0/plan/heartRateBpm/min").isNull()).isTrue();
+        assertThat(saved.at("/cardioPlacements/0/plan/cadence/max").asInt()).isEqualTo(300);
+        assertThat(jdbc.queryForObject("SELECT heart_rate_max_bpm FROM routine_cardio_placements WHERE id=?", Integer.class, cardio)).isEqualTo(250);
+
+        var base = initialState();
+        var activity = base.appliedPlan().cardioActivities().getFirst().sessionActivityId();
+        plan.put("heartRateBpm", Map.of("min", 120, "max", 150));
+        var applied = new Plan(2, base.appliedPlan().weightExercises(), List.of(new CardioPlan(activity, JSON.valueToTree(plan))));
+        var recorded = new Cardio(UUID.randomUUID(), activity, "COMPLETED", Instant.parse("2026-10-31T16:01:00Z"),
+                Instant.parse("2026-10-31T16:31:00Z"), new CardioValue(1800000L, 1800000L, false, null, null,
+                new CardioMeasurement(null, null, "0")));
+        var state = new State(base.sessionExercises(), applied, List.of(), List.of(recorded), List.of(), List.of(), List.of());
+        node(save(1, state));
+        assertThat(node(save(1, state)).get("duplicate").asBoolean()).isTrue();
+        var detail = node(browser.get(path()));
+        assertThat(detail.at("/initialPlan/cardioActivities/0/plan/heartRateBpm/max").asInt()).isEqualTo(250);
+        assertThat(detail.at("/snapshot/state/appliedPlan/cardioActivities/0/plan/heartRateBpm/max").asInt()).isEqualTo(150);
+        var result = detail.at("/snapshot/state/cardioResults/0/result");
+        assertThat(result.get("distanceKm").isNull()).isTrue();
+        assertThat(result.get("averageBpm").isNull()).isTrue();
+        assertThat(result.at("/measurement/actualInclinePercent").asString()).isEqualTo("0");
+        assertThatThrownBy(() -> jdbc.update("UPDATE cardio_results SET average_bpm=251 WHERE id=?", recorded.id()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
     @Test void actualCardioCalculationUsesPausedActivityTimeAndStaysOnTheSessionStartDateAcrossMidnight() throws Exception {
         var body=startBody();body.put("startedAt","2026-10-31T14:50:00Z");body.put("workoutDate","2026-10-31");
         var base=JSON.treeToValue(node(start(body)).get("snapshot").get("state"),State.class);UUID activity=base.appliedPlan().cardioActivities().getFirst().sessionActivityId();
-        var cardio=new Cardio(UUID.randomUUID(),activity,"COMPLETED",Instant.parse("2026-10-31T14:55:00Z"),Instant.parse("2026-10-31T15:35:00Z"),new CardioValue(1800000L,1800000L,false,null,null,new CardioMeasurement("8",null)));
+        var cardio=new Cardio(UUID.randomUUID(),activity,"COMPLETED",Instant.parse("2026-10-31T14:55:00Z"),Instant.parse("2026-10-31T15:35:00Z"),new CardioValue(1800000L,1800000L,false,null,null,new CardioMeasurement("8",null,null)));
         var value=state(base,List.of(),List.of(cardio),List.of(),List.of(),List.of());var finish=finishBody(1,value);finish.put("endedAt","2026-10-31T15:40:00Z");String frozen=json(finish);
         node(browser.send("POST",path()+"/finish",frozen,csrf));var before=row();
         assertThat(node(browser.send("POST",path()+"/finish",frozen,csrf)).get("duplicate").asBoolean()).isTrue();assertThat(row()).isEqualTo(before);
@@ -1688,20 +1729,33 @@ class WorkoutSessionIntegrationTests {
     }
     @Test void cardioManualCorrectionsKeepProvenanceAndNeverRewriteTheInitialPlanOrSealedEvaluation() throws Exception {
         var base=initialState();UUID activity=base.appliedPlan().cardioActivities().getFirst().sessionActivityId(),id=UUID.randomUUID();
-        var actual=new Cardio(id,activity,"COMPLETED",Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:31:00Z"),new CardioValue(1800000L,1800000L,false,"3.8",null,new CardioMeasurement("8","MANUAL")));
+        var actual=new Cardio(id,activity,"COMPLETED",Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:31:00Z"),new CardioValue(1800000L,1800000L,false,"3.8",null,new CardioMeasurement("8","MANUAL","3.512345")));
         var finish=finishBody(1,state(base,List.of(),List.of(actual),List.of(),List.of(),List.of()));finish.put("endedAt","2026-10-31T16:40:00Z");node(sendFinish(finish));
         var sealed=jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session);
-        node(patchRecords(List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,3600000L,true,"3.8",120)),List.of(),List.of()));
-        var stored=jdbc.queryForMap("SELECT distance,measurement::text FROM cardio_results WHERE id=?",id);assertThat(stored.get("distance").toString()).isEqualTo("3.800000");assertThat(stored.get("measurement").toString()).contains("MANUAL","8");
-        node(patchRecords(List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,3600000L,true,"3.5",120,new CardioMeasurement("10","MANUAL"))),List.of(),List.of()));
+        node(patchRecords(List.of(),List.of(Map.of("id", id, "activeMs", 3600000, "corrected", true, "averageBpm", 120)),List.of(),List.of()));
+        var stored=jdbc.queryForMap("SELECT distance,measurement::text FROM cardio_results WHERE id=?",id);assertThat(stored.get("distance").toString()).isEqualTo("3.800000");assertThat(stored.get("measurement").toString()).contains("MANUAL","8","3.512345");
+        node(patchRecords(List.of(),List.of(Map.of("id", id, "distanceKm", "3.5", "measurement", Map.of("actualSpeedKmh", "10"))),List.of(),List.of()));
         assertThat(jdbc.queryForObject("SELECT distance FROM cardio_results WHERE id=?",java.math.BigDecimal.class,id)).isEqualByComparingTo("3.5");
-        node(patchRecords(List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,3600000L,true,null,120,new CardioMeasurement("10",null))),List.of(),List.of()));
+        node(patchRecords(List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).putNull("distanceKm")),List.of(),List.of()));
         assertThat(jdbc.queryForObject("SELECT distance FROM cardio_results WHERE id=?",java.math.BigDecimal.class,id)).isEqualByComparingTo("10");
         var calculated=jdbc.queryForMap("SELECT * FROM cardio_results WHERE id=?",id);var beforeFailure=row();
-        error(patchRecords(List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,3600000L,true,"15",120,new CardioMeasurement("10","CALCULATED"))),List.of(),List.of()),400,"INVALID_REQUEST");
+        error(patchRecords(List.of(),List.of(Map.of("id", id, "distanceKm", "15", "measurement", Map.of("distanceSource", "CALCULATED"))),List.of(),List.of()),400,"INVALID_REQUEST");
         assertThat(jdbc.queryForMap("SELECT * FROM cardio_results WHERE id=?",id)).isEqualTo(calculated);assertThat(row()).isEqualTo(beforeFailure);
         assertThat(jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session)).isEqualTo(sealed);
-        assertThat(count("record_change_events")).isEqualTo(3);assertThat(eventCount()).isZero();
+        var partial = JSON.createObjectNode().put("id", id.toString());
+        partial.putObject("measurement").putNull("actualSpeedKmh").put("actualInclinePercent", "0");
+        var body = json(recordEdit(List.of(), List.of(partial), List.of(), List.of()));
+        var ack = node(browser.send("PATCH", path() + "/records", body, csrf));
+        assertThat(ack.get("changed").asBoolean()).isTrue();
+        error(browser.send("PATCH", path() + "/records", body, csrf), 409, "SESSION_VERSION_CONFLICT");
+        var changes = node(browser.get(path() + "/record-change-events")).get("events");
+        var change = changes.valueStream().filter(e -> e.get("id").asString().equals(ack.get("changeEventIds").get(0).asString())).findFirst().orElseThrow();
+        assertThat(change.at("/before/result/measurement/distanceSource").asString()).isEqualTo("CALCULATED");
+        assertThat(change.at("/after/result/distanceKm").isNull()).isTrue();
+        assertThat(change.at("/after/result/timerMs").asLong()).isEqualTo(1800000);
+        assertThat(change.at("/after/result/measurement/actualInclinePercent").asString()).isEqualTo("0");
+        assertThat(count("record_change_events")).isEqualTo(4);assertThat(eventCount()).isZero();
+        assertThat(jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session)).isEqualTo(sealed);
     }
     @Test void savedCardioIdentitySurvivesRenameAndUnpublicationAndAggregatesByActivityCategory() throws Exception {
         var outdoor = CatalogFixtures.reviewedCardio(jdbc, "야외 러닝", CatalogFixtures.OUTDOOR);
@@ -1733,9 +1787,9 @@ class WorkoutSessionIntegrationTests {
             var end = start.plusSeconds(60);
             var completed = state(two, List.of(), List.of(
                     new Cardio(UUID.randomUUID(), treadmillId, "COMPLETED", start, end,
-                            new CardioValue(60000L, 60000L, false, "0.1", null, new CardioMeasurement(null, "MANUAL"))),
+                            new CardioValue(60000L, 60000L, false, "0.1", null, new CardioMeasurement(null, "MANUAL", null))),
                     new Cardio(UUID.randomUUID(), addedId, "COMPLETED", start, end,
-                            new CardioValue(60000L, 60000L, false, "0.2", null, new CardioMeasurement(null, "MANUAL")))),
+                            new CardioValue(60000L, 60000L, false, "0.2", null, new CardioMeasurement(null, "MANUAL", null)))),
                     List.of(), List.of(), List.of());
             node(finish(2, completed));
             var overview = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
@@ -1922,10 +1976,10 @@ class WorkoutSessionIntegrationTests {
         var body=resolutionBody(base,pending,decision,next);body.remove("editorDeviceId");body.remove("writerEpoch");body.remove("expectedLocalRevision");body.put("expectedVersion",body.remove("expectedSessionVersion"));body.put("expectedApprovalEventId",null);return body;
     }
     Map<String,Object> recordScope() { return new LinkedHashMap<>(Map.of("dataGeneration","0","expectedVersion",row().get("version").toString())); }
-    Map<String,Object> recordEdit(List<WorkoutRecordData.SetCorrection> sets,List<WorkoutRecordData.CardioCorrection> cardio,List<UUID> deletedSets,List<UUID> deletedCardio) {
+    Map<String,Object> recordEdit(List<WorkoutRecordData.SetCorrection> sets,List<?> cardio,List<UUID> deletedSets,List<UUID> deletedCardio) {
         var body=recordScope();body.put("setCorrections",sets);body.put("cardioCorrections",cardio);body.put("deletedPerformedSetIds",deletedSets);body.put("deletedCardioResultIds",deletedCardio);return body;
     }
-    HttpResponse<String> patchRecords(List<WorkoutRecordData.SetCorrection> sets,List<WorkoutRecordData.CardioCorrection> cardio,List<UUID> deletedSets,List<UUID> deletedCardio)throws Exception {
+    HttpResponse<String> patchRecords(List<WorkoutRecordData.SetCorrection> sets,List<?> cardio,List<UUID> deletedSets,List<UUID> deletedCardio)throws Exception {
         return browser.send("PATCH",path()+"/records",json(recordEdit(sets,cardio,deletedSets,deletedCardio)),csrf);
     }
     void close(String status,State state)throws Exception {

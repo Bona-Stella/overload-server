@@ -18,10 +18,15 @@ final class WorkoutRecordRequests {
             optionalFields(p,"bodyweightLoad","id","weightKg","reps");sets.add(new SetCorrection(uuid(p,"id"),weightKg(p,"weightKg"),count(p,"reps",WorkoutInputLimits.MAX_REPS),bodyweightLoad(p)));
         }
         for(var p:array(b,"cardioCorrections")) {
-            optionalFields(p,"measurement","id","activeMs","corrected","distanceKm","averageBpm");
-            // Equality to the immutable stored timer is checked under the session lock.
-            var checked=cardioNumbers(p,null);
-            cardio.add(new CardioCorrection(uuid(p,"id"),checked.activeMs(),checked.corrected(),checked.distanceKm(),checked.averageBpm(),checked.measurement()));
+            if (!p.isObject() || p.size() < 2 || !Set.of("id", "activeMs", "corrected", "distanceKm", "averageBpm", "measurement").containsAll(p.propertyNames()))
+                throw invalid();
+            var measurement = p.path("measurement");
+            if (!measurement.isMissingNode() && !measurement.isNull()) {
+                if (!measurement.isObject() || measurement.isEmpty()
+                        || !Set.of("actualSpeedKmh", "actualInclinePercent", "distanceSource").containsAll(measurement.propertyNames())
+                        || (measurement.has("distanceSource") && !p.has("distanceKm"))) throw invalid();
+            }
+            cardio.add(new CardioCorrection(uuid(p, "id"), p));
         }
         var deletedSets=ids(b,"deletedPerformedSetIds");var deletedCardio=ids(b,"deletedCardioResultIds");
         var setIds=new ArrayList<>(sets.stream().map(SetCorrection::id).toList());setIds.addAll(deletedSets);unique(setIds);

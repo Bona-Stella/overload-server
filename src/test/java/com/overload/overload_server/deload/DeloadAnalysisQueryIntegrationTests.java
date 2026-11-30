@@ -110,7 +110,7 @@ class DeloadAnalysisQueryIntegrationTests {
     }
 
     Map<String,Object> scope(Session s) {return new LinkedHashMap<>(Map.of("dataGeneration","0","expectedVersion",jdbc.queryForObject("SELECT version FROM workout_sessions WHERE id=?",Long.class,s.id()).toString()));}
-    JsonNode edit(Session s,List<WorkoutRecordData.SetCorrection> sets,List<WorkoutRecordData.CardioCorrection> cardio,List<UUID> deletedSets,List<UUID> deletedCardio)throws Exception {
+    JsonNode edit(Session s,List<WorkoutRecordData.SetCorrection> sets,List<?> cardio,List<UUID> deletedSets,List<UUID> deletedCardio)throws Exception {
         var body=scope(s);body.put("setCorrections",sets);body.put("cardioCorrections",cardio);body.put("deletedPerformedSetIds",deletedSets);body.put("deletedCardioResultIds",deletedCardio);
         return ok(browser.send("PATCH","/api/v1/workout-sessions/"+s.id()+"/records",JSON.writeValueAsString(body),browser.csrf()));
     }
@@ -167,7 +167,7 @@ class DeloadAnalysisQueryIntegrationTests {
     }
     @Test void dirtyRevisionIsDetectedBeforeJobAndUnknownStopsAtTrustedPrefix()throws Exception {
         fullWeeks(1);weight(7,1,1);var s=seed(owner,0,8,at(8),0,0,"FINISHED",true,false);cardio(s,"COMPLETED",100000,"1",false);weight(14,1,1);weight(15,1,1);due(3);assertThat(finalizer.runBatch()).isEqualTo(3);
-        var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());edit(s,List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,100000,true,null,null)),List.of(),List.of());
+        var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).putNull("distanceKm")),List.of(),List.of());
         assertThat(weeklyRows().get(1).dirty()).isFalse();var value=api();status(value,"RECALCULATING");fraction(value,"confirmedWeeks",1,1);through(value,monday);assertThat(value.get("blockedAt").asString()).isEqualTo(monday.plusWeeks(1).toString());
         assertThat(weeklyRows().get(1).dirty()).isFalse();assertThat(finalizer.runBatch()).isZero();value=api();status(value,"RECALCULATING");fraction(value,"confirmedWeeks",1,1);
     }

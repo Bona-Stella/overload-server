@@ -1,46 +1,81 @@
 package com.overload.overload_server.workoutsession;
 
-import java.math.*;
-import java.util.*;
-import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Set;
+import tools.jackson.databind.JsonNode;
 
-/** Actual measurements only. Never accepts a routine target as a performed speed. */
+import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
+import static com.overload.overload_server.workoutsession.WorkoutSnapshotRequests.*;
+
 final class CardioMeasurements {
-    private static final BigDecimal CAPACITY=new BigDecimal("100000000000000");
+    private static final BigDecimal MAX_DISTANCE = BigDecimal.valueOf(500);
+
     static CardioValue normalize(CardioValue value) {
-        var m=value.measurement();String distance=value.distanceKm();
-        if(m!=null){
-            String speed=m.actualSpeedKmh(),source=m.distanceSource();
-            if(speed!=null&&!speed.matches("(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{0,5}[1-9])?"))throw WorkoutSnapshotRequests.invalid();
-            if(source!=null&&!Set.of("MANUAL","CALCULATED").contains(source))throw WorkoutSnapshotRequests.invalid();
-            if(distance==null&&speed!=null){
-                if("MANUAL".equals(source))throw WorkoutSnapshotRequests.invalid();
-                distance=calculated(speed,value.activeMs());source="CALCULATED";
-            }
-            else if("CALCULATED".equals(source)){
-                if(speed==null||distance==null||new BigDecimal(distance).compareTo(new BigDecimal(calculated(speed,value.activeMs())))!=0)throw WorkoutSnapshotRequests.invalid();
-            }
-            else if("MANUAL".equals(source)&&distance==null)throw WorkoutSnapshotRequests.invalid();
-            m=new CardioMeasurement(speed,source);
+        var measurement = value.measurement();
+        String speed = measurement == null ? null : measurement.actualSpeedKmh();
+        String incline = measurement == null ? null : measurement.actualInclinePercent();
+        String source = measurement == null ? null : measurement.distanceSource();
+        String distance = value.distanceKm();
+        requireRange(speed, "0", "100");
+        requireRange(incline, "0", "50");
+        if (source != null && !Set.of("MANUAL", "CALCULATED").contains(source)) throw invalid();
+
+        if (distance == null && speed != null && !"MANUAL".equals(source)) {
+            distance = calculated(speed, value.activeMs());
+            source = "CALCULATED";
         }
-        if(distance!=null){
-            var number=new BigDecimal(distance);boolean calculated=m!=null&&"CALCULATED".equals(m.distanceSource());
-            if(calculated?(number.signum()<0||number.compareTo(CAPACITY)>=0):(number.compareTo(new BigDecimal("0.001"))<0||number.compareTo(new BigDecimal("1000"))>0))throw WorkoutSnapshotRequests.invalid();
+        if ("CALCULATED".equals(source)) {
+            if (speed == null || !calculated(speed, value.activeMs()).equals(distance)) throw invalid();
+        } else {
+            if ("MANUAL".equals(source) && distance == null) throw invalid();
+            requireRange(distance, "0.001", "500");
         }
-        return new CardioValue(value.timerMs(),value.activeMs(),value.corrected(),distance,value.averageBpm(),m);
+
+        var actual = measurement == null && source == null ? null : new CardioMeasurement(speed, source, incline);
+        return new CardioValue(value.timerMs(), value.activeMs(), value.corrected(), distance, value.averageBpm(), actual);
     }
-    static String calculated(String speed,Long activeMs){
-        if(activeMs==null||activeMs<1||activeMs>86400000)throw WorkoutSnapshotRequests.invalid();
-        var distance=new BigDecimal(speed).multiply(BigDecimal.valueOf(activeMs)).divide(BigDecimal.valueOf(3600000),6,RoundingMode.HALF_UP);
-        if(distance.signum()<0||distance.compareTo(CAPACITY)>=0)throw WorkoutSnapshotRequests.invalid();
+
+    static String calculated(String speed, long activeMs) {
+        var distance = new BigDecimal(speed).multiply(BigDecimal.valueOf(activeMs))
+                .divide(BigDecimal.valueOf(3600000), 6, RoundingMode.HALF_UP);
+        if (distance.compareTo(MAX_DISTANCE) > 0) throw invalid();
         return distance.stripTrailingZeros().toPlainString();
     }
-    /** An older writer omitting the extension must not erase previously stored measurement facts. */
-    static CardioValue preserveOmitted(CardioValue old,CardioValue value){
-        if(value.measurement()!=null||old==null||old.measurement()==null)return normalize(value);
-        var previous=old.measurement();String distance=value.distanceKm(),source=previous.distanceSource();
-        if(!Objects.equals(distance,old.distanceKm()))source=distance==null?null:"MANUAL";
-        else if("CALCULATED".equals(source)&&!Objects.equals(distance,calculated(previous.actualSpeedKmh(),value.activeMs())))source=null;
-        return normalize(new CardioValue(value.timerMs(),value.activeMs(),value.corrected(),distance,value.averageBpm(),new CardioMeasurement(previous.actualSpeedKmh(),source)));
+
+    static CardioValue correct(CardioValue old, JsonNode patch) {
+        long active = patch.has("activeMs") ? duration(patch, "activeMs", 1, 86400000) : old.activeMs();
+        var correction = patch.get("corrected");
+        if (correction != null && !correction.isBoolean()) throw invalid();
+        boolean corrected = correction == null ? old.corrected() : correction.asBoolean();
+
+        var previous = old.measurement();
+        var changes = patch.path("measurement");
+        boolean clearMeasurements = changes.isNull();
+        String speed = clearMeasurements || changes.has("actualSpeedKmh")
+                ? nullableCardioDecimal(changes, "actualSpeedKmh") : previous == null ? null : previous.actualSpeedKmh();
+        String incline = clearMeasurements || changes.has("actualInclinePercent")
+                ? nullableCardioDecimal(changes, "actualInclinePercent") : previous == null ? null : previous.actualInclinePercent();
+        String source = previous == null ? null : previous.distanceSource();
+        String distance = old.distanceKm();
+        if (patch.has("distanceKm")) {
+            distance = nullableCardioDecimal(patch, "distanceKm");
+            source = distance == null ? null : "MANUAL";
+            if (changes.hasNonNull("distanceSource")) source = text(changes, "distanceSource");
+        } else if ("CALCULATED".equals(source)) {
+            distance = null;
+            source = null;
+        }
+
+        Integer bpm = patch.has("averageBpm") ? nullableCardioBpm(patch) : old.averageBpm();
+        var measurement = previous == null && speed == null && incline == null && source == null
+                ? null : new CardioMeasurement(speed, source, incline);
+        return normalize(new CardioValue(old.timerMs(), active, corrected, distance, bpm, measurement));
+    }
+
+    private static void requireRange(String value, String min, String max) {
+        if (value == null) return;
+        var number = new BigDecimal(value);
+        if (number.compareTo(new BigDecimal(min)) < 0 || number.compareTo(new BigDecimal(max)) > 0) throw invalid();
     }
 }

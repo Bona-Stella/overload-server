@@ -112,7 +112,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
     }
 
     Map<String,Object> scope(Session s) {return new LinkedHashMap<>(Map.of("dataGeneration","0","expectedVersion",jdbc.queryForObject("SELECT version FROM workout_sessions WHERE id=?",Long.class,s.id()).toString()));}
-    JsonNode edit(Session s,List<WorkoutRecordData.SetCorrection> sets,List<WorkoutRecordData.CardioCorrection> cardio,List<UUID> deletedSets,List<UUID> deletedCardio)throws Exception {
+    JsonNode edit(Session s,List<WorkoutRecordData.SetCorrection> sets,List<?> cardio,List<UUID> deletedSets,List<UUID> deletedCardio)throws Exception {
         var body=scope(s);body.put("setCorrections",sets);body.put("cardioCorrections",cardio);body.put("deletedPerformedSetIds",deletedSets);body.put("deletedCardioResultIds",deletedCardio);
         return ok(browser.send("PATCH","/api/v1/workout-sessions/"+s.id()+"/records",JSON.writeValueAsString(body),browser.csrf()));
     }
@@ -160,10 +160,10 @@ class DeloadHistoricalRecalculationIntegrationTests {
     @Test void cardioCorrectionUnknownDeletionAndNewIdentityRecoveryPreserveOriginalPlan()throws Exception {
         weight(0,1,1);var s=seed(owner,0,1,at(1),0,0,"FINISHED",true,false);cardio(s,"COMPLETED",100000,"1",false);
         var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());var original=frozen(s);assertThat(finish().confirmed()).isEqualTo(1);
-        edit(s,List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,1,true,"1",null)),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.ZERO);
-        edit(s,List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,100000,true,null,null)),List.of(),List.of());
+        edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 1).put("corrected", true).put("distanceKm", "1")),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.ZERO);
+        edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).putNull("distanceKm")),List.of(),List.of());
         assertThat(finalizer.runBatch()).isZero();assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(weeklyRows().getFirst().operation()).isEqualTo("RESET");
-        edit(s,List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,100000,true,"1",null)),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));
+        edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).put("distanceKm", "1")),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));
         edit(s,List.of(),List.of(),List.of(),List.of(id));assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(weeklyRows().getFirst().n()).isEqualTo(1);
         var started=at(1);var recovered=new WorkoutSnapshotData.Cardio(UUID.randomUUID(),s.item(),"COMPLETED",started,started.plusSeconds(100),new WorkoutSnapshotData.CardioValue(100000L,100000L,false,"1",null));
         HistoricalWorkoutFacts.seed(jdbc,s.id(),List.of(),List.of(recovered));assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.of(1,1));assertThat(frozen(s)).isEqualTo(original);
@@ -193,9 +193,9 @@ class DeloadHistoricalRecalculationIntegrationTests {
     }
     @Test void middleUnknownAndActiveNeverExposeLaterStoredContributions()throws Exception {
         fullWeeks(1);weight(7,1,1);var s=seed(owner,0,8,at(8),0,0,"FINISHED",true,false);cardio(s,"COMPLETED",100000,"1",false);weight(14,1,1);weight(15,1,1);due(3);assertThat(finalizer.runBatch()).isEqualTo(3);
-        var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());edit(s,List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,100000,true,null,null)),List.of(),List.of());
+        var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).putNull("distanceKm")),List.of(),List.of());
         assertThat(finalizer.runBatch()).isZero();assertThat(total()).isEqualTo(ExactFraction.of(1,1));assertThat(weeklyRows().get(2).dirty()).isTrue();
-        edit(s,List.of(),List.of(new WorkoutRecordData.CardioCorrection(id,100000,true,"1",null)),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(total()).isEqualTo(ExactFraction.of(3,1));
+        edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).put("distanceKm", "1")),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(total()).isEqualTo(ExactFraction.of(3,1));
         seed(owner,0,9,at(9),1,0,"ACTIVE",false,false);assertThat(finalizer.runBatch()).isZero();assertThat(total()).isEqualTo(ExactFraction.of(1,1));
     }
     @Test void oldEpochCorrectionDoesNotImportItsScoreIntoReactivatedEpoch()throws Exception {
