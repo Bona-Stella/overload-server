@@ -19,12 +19,15 @@ public final class WorkoutSessionResponses {
                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID deloadPeriodId,
                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID deloadPlanId) { }
     public record Active(UUID userId, String dataGeneration, Detail session) { }
-    public record ClosedSummary(UUID id, String routineName, String status, String version, LocalDate workoutDate,
-                                Instant startedAt, Instant endedAt, Instant closedAt, Instant deletedAt, WorkoutTiming.Summary timing, boolean recordCorrected, InitialPlanCompletion.Achievement achievement,
-                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID deloadPeriodId,
-                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID deloadPlanId) { }
-    public record ClosedPage(UUID userId, String dataGeneration, java.util.List<ClosedSummary> sessions, ClosedCursor next) { }
-    public record ClosedCursor(Instant beforeClosedAt, UUID beforeId) { }
+    public record ClosedSummary(UUID id, String version, UUID routineId, String routineName, String status,
+                                Instant startedAt, Instant endedAt, Instant closedAt, LocalDate workoutDate,
+                                LocalDate recordDate, String displayTimeZone, InitialPlanCompletion.Achievement achievement,
+                                WorkoutTiming.Summary timing, boolean recordCorrected) { }
+    public record ClosedPage(UUID userId, String dataGeneration, ClosedRecordQuery.Range range,
+                             List<ClosedSummary> sessions, String nextCursor,
+                             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                             List<SearchSuggestion> suggestions) { }
+    public record SearchSuggestion(String name) { }
     record Started(boolean created, Detail session) { }
     static Detail detail(WorkoutSession value,WorkoutSnapshotData.View snapshot, boolean recordCorrected, InitialPlanCompletion.Result achievement) {
         long cardioMs = snapshot.state().cardioResults().stream().filter(c -> c.status().equals("COMPLETED"))

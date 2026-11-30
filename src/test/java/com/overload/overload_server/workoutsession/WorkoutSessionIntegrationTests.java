@@ -114,39 +114,172 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void closedListIsOwnerGenerationBoundedStableAndReadOnly() throws Exception {
-        assertThat(node(browser.get(BASE+"/closed")).get("sessions").size()).isZero();
-        var state=initialState();var first=session;
-        assertThat(node(browser.get(BASE+"/closed")).get("sessions").size()).isZero();
-        assertThat(finish(1,state).statusCode()).isEqualTo(200);
-        var before=row();session=UUID.randomUUID();state=initialState();
-        assertThat(finish(1,state).statusCode()).isEqualTo(200);
-        assertThat(browser.send("DELETE",path(),json(Map.of("dataGeneration","0","expectedVersion",row().get("version").toString())),csrf).statusCode()).isEqualTo(200);
-        var second=row();
-        var pageResponse=browser.get(BASE+"/closed?limit=1");headers(pageResponse);var page=node(pageResponse);
-        assertThat(page.get("sessions").size()).isEqualTo(1);assertThat(page.get("dataGeneration").asString()).isEqualTo("0");
-        var next=page.get("next");assertThat(next.isNull()).isFalse();
-        String cursor="?limit=1&beforeClosedAt="+next.get("beforeClosedAt").asString()+"&beforeId="+next.get("beforeId").asString();
-        var last=node(browser.get(BASE+"/closed"+cursor));assertThat(last.get("next").isNull()).isTrue();
-        var ids=Set.of(page.get("sessions").get(0).get("id").asString(),last.get("sessions").get(0).get("id").asString());
-        assertThat(ids).containsExactlyInAnyOrder(first.toString(),session.toString());
-        assertThat(node(browser.get(BASE+"/closed?limit=1"))).isEqualTo(page);
-        var all=node(browser.get(BASE+"/closed")).get("sessions");
-        assertThat(java.util.stream.StreamSupport.stream(all.spliterator(),false).anyMatch(s->s.get("id").asString().equals(session.toString())&&!s.get("deletedAt").isNull())).isTrue();
-        assertThat(row()).isEqualTo(second);var latest=session;session=first;assertThat(row()).isEqualTo(before);session=latest;
-        try(var other=new Browser()) {other.login(UUID.randomUUID()+"@example.test");assertThat(node(other.get(BASE+"/closed")).get("sessions").size()).isZero();}
-        try(var anonymous=new Browser()) {error(anonymous.get(BASE+"/closed"),401,"AUTHENTICATION_REQUIRED");}
-        for(String invalid:List.of("?limit=0","?limit=51","?limit=01","?limit=2&limit=3","?beforeId="+session,"?unknown=1"))error(browser.get(BASE+"/closed"+invalid),400,"INVALID_REQUEST");
-        error(browser.send("GET",BASE+"/closed","{}",null),400,"INVALID_REQUEST");
+        String allPath = BASE + "/closed?view=ALL";
+        assertThat(node(browser.get(allPath)).get("sessions").size()).isZero();
+        var state = initialState();
+        var first = session;
+        assertThat(node(browser.get(allPath)).get("sessions").size()).isZero();
+        node(finish(1, state));
+        var before = row();
+        session = UUID.randomUUID();
+        node(finish(1, initialState()));
+        var second = session;
+        var page = node(browser.get(allPath + "&limit=1"));
+        assertThat(page.get("sessions").size()).isOne();
+        assertThat(page.get("dataGeneration").asString()).isEqualTo("0");
+        String cursor = "&cursor=" + page.get("nextCursor").asString();
+        assertThat(page.get("nextCursor").isString()).isTrue();
+        var last = node(browser.get(allPath + "&limit=1" + cursor));
+        assertThat(last.get("nextCursor").isNull()).isTrue();
+        assertThat(List.of(page.at("/sessions/0/id").asString(), last.at("/sessions/0/id").asString()))
+                .containsExactlyElementsOf(java.util.stream.Stream.of(first, second).map(UUID::toString).sorted(Comparator.reverseOrder()).toList());
+        assertThat(node(browser.get(allPath + "&limit=1"))).isEqualTo(page);
+        error(browser.get(BASE + "/closed?view=MONTH&month=2026-11" + cursor), 400, "INVALID_REQUEST");
+        try (var other = new Browser()) {
+            other.login(UUID.randomUUID() + "@example.test");
+            assertThat(node(other.get(allPath)).get("sessions").size()).isZero();
+            error(other.get(allPath + cursor), 400, "INVALID_REQUEST");
+        }
+        try (var anonymous = new Browser()) { error(anonymous.get(allPath), 401, "AUTHENTICATION_REQUIRED"); }
+        for (String invalid : List.of("&limit=0", "&limit=51", "&limit=01", "&limit=2&limit=3", "&beforeId=" + session,
+                "&unknown=1", "&cursor=invalid", "&month=2026-11"))
+            error(browser.get(allPath + invalid), 400, "INVALID_REQUEST");
+        error(browser.get(BASE + "/closed"), 400, "INVALID_REQUEST");
+        error(browser.send("GET", allPath, "{}", null), 400, "INVALID_REQUEST");
+        node(browser.send("DELETE", path(), json(Map.of("dataGeneration", "0", "expectedVersion", row().get("version").toString())), csrf));
+        assertThat(node(browser.get(allPath)).at("/sessions/0/id").asString()).isEqualTo(first.toString());
+        session = first;
+        assertThat(row()).isEqualTo(before);
         // Disposable fixture reset only: preserve the current-generation FK instead of bypassing it.
         jdbc.update("DELETE FROM record_change_events WHERE session_id IN (SELECT id FROM workout_sessions WHERE user_id=?)",owner.id());
         for(String table:List.of("deload_weekly_assessments","deload_analysis_versions","daily_training_assessments","workout_calendar_control","session_exercises","workout_sessions","weekly_schedule_versions","routine_plan_history","routine_weight_placements","routine_cardio_placements","routines","exercise_definitions","user_workout_settings"))jdbc.update("DELETE FROM "+table+" WHERE user_id=?",owner.id());
         WeeklyPresetFixtures.clear(jdbc, owner.id());
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); jdbc.update("UPDATE users SET data_generation=1 WHERE id=?",owner.id());
-        var reset=node(browser.get(BASE+"/closed"));assertThat(reset.get("dataGeneration").asString()).isEqualTo("1");assertThat(reset.get("sessions").size()).isZero();
+        error(browser.get(allPath + cursor), 400, "INVALID_REQUEST");
+        var reset=node(browser.get(allPath));assertThat(reset.get("dataGeneration").asString()).isEqualTo("1");assertThat(reset.get("sessions").size()).isZero();
         var recent = new RecentWorkoutPerformance.Lookup("after-reset",exercise,null,null,placement);
         var result = node(browser.send("POST",BASE+"/recent-performance/lookup",json(Map.of("items",List.of(recent))),csrf));
         assertThat(result.get("dataGeneration").asString()).isEqualTo("1");
         assertThat(result.at("/items/0/latestWeight").isNull()).isTrue();
+    }
+
+    @Test void closedSearchUsesHistoricalNamesAndActualFactsBeforePagination() throws Exception {
+        String root = BASE + "/closed?view=";
+        var base = initialState();
+        var performed = session.toString();
+        var one = set(base, UUID.randomUUID(), 1, "60", 8, new Context("INITIAL_APPROVED", null));
+        var two = set(base, UUID.randomUUID(), 2, "60", 8, new Context("INITIAL_APPROVED", null));
+        var measured = completedCardio(base, UUID.randomUUID());
+        node(finish(1, state(base, List.of(one, two), List.of(measured), List.of(), List.of(), List.of())));
+        var detail = node(browser.get(path()));
+        node(renameRoutine());
+        session = UUID.randomUUID();
+        var plannedOnly = session.toString();
+        var finish = finishBody(1, initialState());
+        finish.put("endedAt", "2026-10-31T16:11:00Z");
+        node(sendFinish(finish));
+        assertThat(node(browser.get(root + "ALL&limit=1")).at("/sessions/0/id").asString()).isEqualTo(plannedOnly);
+        var month = node(browser.get(root + "MONTH&month=2026-11"));
+        assertThat(month.at("/range/dateBasis").asString()).isEqualTo("WORKOUT_DATE");
+        assertThat(month.get("sessions").size()).isEqualTo(2);
+        assertThat(node(browser.get(root + "MONTH&month=2026-10")).get("sessions").size()).isZero();
+        var recent = node(browser.get(root + "RECENT_PERFORMED&limit=3"));
+        assertThat(recent.get("sessions").size()).isOne();
+        assertThat(recent.at("/sessions/0/id").asString()).isEqualTo(performed);
+        assertThat(recent.at("/sessions/0/timing")).isEqualTo(detail.get("timing"));
+        assertThat(recent.at("/sessions/0/achievement")).isEqualTo(detail.get("achievement"));
+
+        String routineSearch = root + "SEARCH&searchBy=ROUTINE";
+        String exerciseSearch = root + "SEARCH&searchBy=EXERCISE";
+        var names = node(browser.get(routineSearch + "&q=SOURCE&limit=1"));
+        assertThat(names.get("sessions").size()).isOne();
+        assertThat(names.get("suggestions").size()).isEqualTo(2);
+        String cursor = "&cursor=" + names.get("nextCursor").asString();
+        assertThat(node(browser.get(routineSearch + "&q=source&limit=1" + cursor)).get("suggestions")).isEqualTo(names.get("suggestions"));
+        error(browser.get(routineSearch + "&q=source&match=EXACT" + cursor), 400, "INVALID_REQUEST");
+        var historical = node(browser.get(routineSearch + "&q=" + URLEncoder.encode("  ＳＥＳＳＩＯＮ　 Source ", java.nio.charset.StandardCharsets.UTF_8) + "&match=EXACT"));
+        assertThat(historical.get("sessions").size()).isOne();
+        assertThat(historical.at("/sessions/0/id").asString()).isEqualTo(performed);
+        assertThat(node(browser.get(routineSearch + "&q=source&match=EXACT")).get("sessions").size()).isZero();
+        String weight = detail.at("/initialPlan/weightExercises/0/exerciseName").asString();
+        for (String label : List.of(weight, "run")) {
+            var result = node(browser.get(exerciseSearch + "&match=EXACT&q=" + URLEncoder.encode(label, java.nio.charset.StandardCharsets.UTF_8)));
+            assertThat(result.get("sessions").size()).isOne();
+            assertThat(result.at("/sessions/0/id").asString()).isEqualTo(performed);
+            assertThat(result.at("/suggestions/0/name").asString()).isEqualTo(label);
+        }
+        assertThat(node(browser.get(exerciseSearch + "&q=%25")).get("sessions").size()).isZero();
+        error(browser.get(exerciseSearch + "&q=run&month=2026-11"), 400, "INVALID_REQUEST");
+        error(browser.get(exerciseSearch + "&q=%20"), 400, "INVALID_REQUEST");
+        error(browser.get(exerciseSearch + "&q=" + "a".repeat(101)), 400, "INVALID_REQUEST");
+
+        session = UUID.fromString(performed);
+        node(browser.send("PATCH", path() + "/records", json(Map.of("dataGeneration", "0",
+                "expectedVersion", row().get("version").toString(), "setCorrections", List.of(),
+                "cardioCorrections", List.of(), "deletedPerformedSetIds", List.of(one.id(), two.id()),
+                "deletedCardioResultIds", List.of())), csrf));
+        assertThat(node(browser.get(exerciseSearch + "&q=" + URLEncoder.encode(weight, java.nio.charset.StandardCharsets.UTF_8))).get("sessions").size()).isZero();
+        var corrected = node(browser.get(exerciseSearch + "&q=run"));
+        assertThat(corrected.get("sessions").size()).isOne();
+        assertThat(corrected.at("/sessions/0/recordCorrected").asBoolean()).isTrue();
+        assertThat(corrected.at("/sessions/0/achievement")).isEqualTo(node(browser.get(path())).get("achievement"));
+        node(browser.send("DELETE", path(), json(Map.of("dataGeneration", "0", "expectedVersion", row().get("version").toString())), csrf));
+        var after = node(browser.get(exerciseSearch + "&q=run"));
+        assertThat(after.get("sessions").size()).isZero();
+        assertThat(after.get("suggestions").size()).isZero();
+    }
+
+    @Test void closedRecentUsesHalfOpenLocalEndDatesAndAutoClosureOnlyForOrdering() throws Exception {
+        String recent = BASE + "/closed?view=RECENT_7_DAYS&timeZone=Asia%2FSeoul";
+        assertThat(node(browser.get(recent)).at("/range/timeZone").asString()).isEqualTo("Asia/Seoul");
+        error(browser.get(BASE + "/closed?view=RECENT_7_DAYS"), 400, "INVALID_REQUEST");
+        calendarAt("2026-11-08T03:05:00Z");
+        node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
+
+        var outside = closeOnRecordedDates("2026-11-08T14:16:00Z", "2026-11-08", "2026-11-08T14:59:59.999Z", "Asia/Seoul");
+        var midnight = closeOnRecordedDates("2026-11-08T14:59:59.999Z", "2026-11-08", "2026-11-08T15:00:00Z", "America/Los_Angeles");
+        session = UUID.randomUUID();
+        calendarAt("2026-11-13T02:00:00Z");
+        var body = startBody();
+        body.put("startedAt", "2026-11-13T02:00:00Z"); body.put("workoutDate", "2026-11-13");
+        var state = JSON.treeToValue(node(start(body)).at("/snapshot/state"), State.class);
+        calendarAt("2026-11-13T02:03:00Z");
+        node(save(1, confirmed(state, new int[]{8}, new Context("INITIAL_APPROVED", null))));
+        var auto = session.toString();
+        calendarAt("2026-11-14T03:00:00Z");
+        var expired = node(browser.get(path()));
+        assertThat(expired.get("status").asString()).isEqualTo("AUTO_CLOSED");
+        assertThat(expired.get("endedAt").isNull()).isTrue();
+        var inclusiveEnd = closeOnRecordedDates("2026-11-15T14:00:00Z", "2026-11-15", "2026-11-15T14:59:59.999Z", "Asia/Seoul");
+        var exclusiveEnd = closeOnRecordedDates("2026-11-15T14:59:59.999Z", "2026-11-15", "2026-11-15T15:00:00Z", "Asia/Seoul");
+
+        calendarAt("2026-11-15T03:00:00Z");
+        var page = node(browser.get(recent.replace("Asia%2FSeoul", "UTC")));
+        assertThat(page.at("/range/fromDate").asString()).isEqualTo("2026-11-09");
+        assertThat(page.at("/range/toDateExclusive").asString()).isEqualTo("2026-11-16");
+        assertThat(page.at("/range/timeZone").asString()).isEqualTo("Asia/Seoul");
+        assertThat(page.get("sessions").valueStream().map(row -> row.get("id").asString()).toList())
+                .containsExactly(inclusiveEnd, auto, midnight).doesNotContain(outside, exclusiveEnd);
+        assertThat(page.at("/sessions/1/endedAt").isNull()).isTrue();
+        assertThat(page.at("/sessions/1/timing")).isEqualTo(expired.get("timing"));
+        assertThat(page.at("/sessions/2/workoutDate").asString()).isEqualTo("2026-11-08");
+        assertThat(page.at("/sessions/2/recordDate").asString()).isEqualTo("2026-11-09");
+        assertThat(page.at("/sessions/2/displayTimeZone").asString()).isEqualTo("America/Los_Angeles");
+        var performed = node(browser.get(BASE + "/closed?view=RECENT_PERFORMED&limit=3"));
+        assertThat(performed.get("sessions").size()).isOne();
+        assertThat(performed.at("/sessions/0/id").asString()).isEqualTo(auto);
+    }
+
+    private String closeOnRecordedDates(String started, String workoutDate, String ended, String startedZone) throws Exception {
+        session = UUID.randomUUID();
+        calendarAt(started);
+        var start = startBody(); start.put("startedAt", started); start.put("workoutDate", workoutDate);
+        start.put("startedTimeZone", startedZone);
+        var state = JSON.treeToValue(node(start(start)).at("/snapshot/state"), State.class);
+        calendarAt(ended);
+        var finish = finishBody(1, state); finish.put("endedAt", ended);
+        node(sendFinish(finish));
+        return session.toString();
     }
 
     @Test void routineRenameApprovalAndDeletionNeverRewriteStartedPlanOrPreventStartRetry() throws Exception {
@@ -1868,7 +2001,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(detail.at("/achievementDetails/0/initialSlotId").asString()).isEqualTo(root.toString());
         assertThat(detail.at("/achievementDetails/0/sessionExerciseId").asString()).isEqualTo(second.toString());
         assertThat(detail.at("/snapshot/state/cardioResults/0/result/distanceKm").isNull()).isTrue();
-        assertThat(node(browser.get(BASE + "/closed")).at("/sessions/0/achievement")).isEqualTo(detail.get("achievement"));
+        assertThat(node(browser.get(BASE + "/closed?view=ALL")).at("/sessions/0/achievement")).isEqualTo(detail.get("achievement"));
 
         var changed = node(patchRecords(List.of(), List.of(), List.of(sets.getLast().id()), List.of()));
         assertThat(changed.at("/achievement/displayStatus").asString()).isEqualTo("PARTIAL");
@@ -1876,7 +2009,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(revised.get("achievement")).isEqualTo(changed.get("achievement"));
         assertThat(revised.get("initialPlan")).isEqualTo(detail.get("initialPlan"));
         assertThat(revised.get("completionAssessment")).isEqualTo(finish.get("completionAssessment"));
-        assertThat(node(browser.get(BASE + "/closed")).at("/sessions/0/achievement")).isEqualTo(revised.get("achievement"));
+        assertThat(node(browser.get(BASE + "/closed?view=ALL")).at("/sessions/0/achievement")).isEqualTo(revised.get("achievement"));
         assertThat(jdbc.queryForObject("SELECT replacement_classification::text FROM session_exercises WHERE id=?", String.class, first)).isEqualTo(frozen);
         assertThat(routineVersion()).isZero();
     }
@@ -2278,7 +2411,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(timing.get("officialWorkoutMs").asString()).isEqualTo("75000");
         assertThat(timing.get("observedWeightMs").asString()).isEqualTo("15000");
         assertThat(timing.get("cardioActiveMs").asString()).isEqualTo("45000");
-        assertThat(node(browser.get(BASE+"/closed?limit=1")).at("/sessions/0/timing")).isEqualTo(timing);
+        assertThat(node(browser.get(BASE+"/closed?view=ALL&limit=1")).at("/sessions/0/timing")).isEqualTo(timing);
         var overview = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
         assertThat(overview.at("/statistics/officialWorkoutMs").asString()).isEqualTo("75000");
         assertThat(overview.at("/statistics/sessionsWithoutCompleteTiming").asString()).isEqualTo("0");
@@ -2288,7 +2421,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(corrected.get("completionAssessment")).isEqualTo(detail.get("completionAssessment"));
         assertThat(corrected.get("timing")).isEqualTo(timing);
         assertThat(corrected.get("recordCorrected").asBoolean()).isTrue();
-        assertThat(node(browser.get(BASE+"/closed?limit=1")).at("/sessions/0/recordCorrected").asBoolean()).isTrue();
+        assertThat(node(browser.get(BASE+"/closed?view=ALL&limit=1")).at("/sessions/0/recordCorrected").asBoolean()).isTrue();
         assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET workout_timeline=NULL WHERE id=?",session))
                 .isInstanceOf(org.springframework.dao.DataAccessException.class);
     }

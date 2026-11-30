@@ -36,7 +36,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -97,6 +97,7 @@ final class CommonReviewScenarios {
                     case "taxonomy" -> seed.taxonomy();
                     case "achievement" -> seed.achievement();
                     case "recent-performance" -> seed.recentPerformance();
+                    case "closed-records" -> seed.closedRecords();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -496,6 +497,47 @@ final class CommonReviewScenarios {
         return activity;
     }
 
+    private void closedRecords() throws Exception {
+        classifiedReviewExercises();
+        UUID historicalExercise = id("catalog/record-search-weight");
+        CatalogFixtures.reviewedExercise(jdbc, historicalExercise, "검수 기록 케이블 크로스");
+        addClassification(historicalExercise, "FRONT", "PUSH", "CHEST", List.of(1), List.of());
+        UUID plannedExercise = id("catalog/record-search-planned");
+        CatalogFixtures.reviewedExercise(jdbc, plannedExercise, "검수 기록 플랜 전용 로우");
+        addClassification(plannedExercise, "BACK", "PULL", "BACK", List.of(5), List.of());
+
+        UUID historical = routine("closed-records/historical", "기록 검색 검수 · 지난달 혼합",
+                List.of(weight("closed-records/weight", historicalExercise, null, null, "25", 1)),
+                List.of(placement("closed-records/treadmill", cardioPlan(TREADMILL))));
+        UUID planned = routine("closed-records/planned", "기록 검색 검수 · 계획 전용",
+                List.of(weight("closed-records/planned", plannedExercise, null, null, "30", 1)), List.of());
+
+        UUID current = routine("closed-records/current", "기록 검색 검수 · 자정 경계",
+                List.of(weight("closed-records/current", BENCH, null, null, "45", 1)),
+                List.of(placement("closed-records/current/treadmill", cardioPlan(TREADMILL))));
+        LocalDate old = date.withDayOfMonth(1).minusDays(1);
+        if (old.isAfter(date.minusDays(10))) old = old.minusMonths(1);
+        var past = finish("closed-records/historical", historical, old, List.of(9), false);
+        Instant orderAt = Instant.parse(past.get("endedAt").asString());
+        int ahead = jdbc.queryForObject("""
+                SELECT count(*) FROM workout_sessions
+                WHERE user_id=(SELECT user_id FROM routines WHERE id=?) AND data_generation=?::bigint
+                  AND deleted_at IS NULL AND status IN ('FINISHED','AUTO_CLOSED') AND coalesce(ended_at,closed_at)>?
+                """, Integer.class, historical, generation, java.sql.Timestamp.from(orderAt));
+        var archiveStart = date.minusDays(8).atTime(18, 0).atZone(ZONE).toInstant();
+        for (int i = 0; ahead < 20 && i < 20; i++) {
+            String sample = "closed-records/archive/" + i;
+            if (!jdbc.queryForList("SELECT id FROM workout_sessions WHERE id=? AND status='FINISHED'", UUID.class, key(sample)).isEmpty()) continue;
+            finish(sample, planned, archiveStart, List.of(), false, false, false);
+            ahead++;
+        }
+        var excluded = date.minusDays(7).atTime(22, 30).atZone(ZONE).toInstant();
+        var included = date.minusDays(7).atTime(23, 30).atZone(ZONE).toInstant();
+        finish("closed-records/before-window", planned, excluded, List.of(), false, false, false);
+        finish("closed-records/after-midnight", current, included, List.of(8), false, false, true);
+        finish("closed-records/current", current, date.minusDays(1), List.of(10), false);
+    }
+
     private JsonNode finish(String sample, UUID routine, LocalDate day, List<Integer> reps, boolean approve) throws Exception {
         return finish(sample, routine, day, reps, approve, 18);
     }
@@ -506,11 +548,16 @@ final class CommonReviewScenarios {
 
     private JsonNode finish(String sample, UUID routine, LocalDate day, List<Integer> reps, boolean approve, int hour,
                             boolean withTimeline) throws Exception {
+        return finish(sample, routine, day.atTime(hour, 0).atZone(ZONE).toInstant(), reps, approve, withTimeline, true);
+    }
+
+    private JsonNode finish(String sample, UUID routine, Instant started, List<Integer> reps, boolean approve,
+                            boolean withTimeline, boolean perform) throws Exception {
         UUID session = key(sample);
         UUID device = key("seed-device");
         String path = SESSIONS + "/" + session;
-        clock.at(day, hour);
-        Instant started = clock.instant();
+        var day = started.atZone(ZONE).toLocalDate();
+        clock.at(started);
         var existing = jdbc.queryForList("SELECT status FROM workout_sessions WHERE id=?", String.class, session);
         if (!existing.isEmpty() && existing.getFirst().equals("FINISHED")) return get(path);
         var initial = existing.isEmpty() ? call("POST", SESSIONS, Map.of("id", session, "dataGeneration", generation,
@@ -520,7 +567,7 @@ final class CommonReviewScenarios {
         var state = (ObjectNode) initial.at("/snapshot/state").deepCopy();
         var sets = new ArrayList<SetValue>();
         var approvals = new ArrayList<Approval>();
-        for (var exercise : plan.get("weightExercises")) {
+        for (var exercise : perform ? plan.get("weightExercises") : JSON.createArrayNode()) {
             UUID exerciseId = UUID.fromString(exercise.get("sessionExerciseId").asString());
             String weight = exercise.get("approvedWeightKg").asString();
             String load = exercise.get("loadType").isNull() ? null : exercise.get("loadType").asString();
@@ -539,7 +586,7 @@ final class CommonReviewScenarios {
             }
         }
         var results = new ArrayList<Cardio>();
-        for (var activity : plan.get("cardioActivities")) {
+        for (var activity : perform ? plan.get("cardioActivities") : JSON.createArrayNode()) {
             var value = switch (activity.at("/plan/kind").asString()) {
                 case "TREADMILL" -> new CardioValue(600_000L, 600_000L, false, "1.45", 136, new CardioMeasurement("8", "MANUAL", "3.512345"));
                 case "BIKE" -> new CardioValue(600_000L, 600_000L, false, null, 135, new CardioMeasurement("18", "CALCULATED", null));
@@ -551,11 +598,11 @@ final class CommonReviewScenarios {
                     "COMPLETED", start, start.plusSeconds(600), value));
         }
         if (withTimeline) addTimeline(sample, started, state, sets, results.getFirst());
-        else recordSeedTiming(started, state, sets, results);
+        else if (perform) recordSeedTiming(started, state, sets, results);
         state.set("performedSets", JSON.valueToTree(sets));
         state.set("cardioResults", JSON.valueToTree(results));
         state.set("approvalRequests", JSON.valueToTree(approvals));
-        clock.at(day, hour + 1);
+        clock.at(started.plusSeconds(3600));
         call("POST", path + "/finish", Map.of("dataGeneration", generation, "editorDeviceId", device,
                 "writerEpoch", "0", "localRevision", "1", "snapshot", state, "endedAt", started.plusSeconds(2700).toString()), 200);
         return get(path);
@@ -625,8 +672,10 @@ final class CommonReviewScenarios {
     private boolean ownsSampleWorkout(UUID active) {
         return List.of("mixed-history", "benchmark-first", "benchmark-best", "benchmark-compared", "approval",
                 "cardio-correction", "cardio-delete", "cardio-tombstone", "cardio-time-only", "timing-history", "timing-feedback-bench", "achievement/distance-off", "achievement/distance-on",
-                "achievement/no-sum", "achievement/replacement-full", "achievement/corrected", "recent-performance/history")
-                .stream().map(this::key).anyMatch(active::equals);
+                "achievement/no-sum", "achievement/replacement-full", "achievement/corrected", "recent-performance/history",
+                "closed-records/historical", "closed-records/before-window", "closed-records/after-midnight", "closed-records/current")
+                .stream().map(this::key).anyMatch(active::equals)
+                || java.util.stream.IntStream.range(0, 20).mapToObj(i -> key("closed-records/archive/" + i)).anyMatch(active::equals);
     }
 
     private UUID routine(String sample, String name, List<ObjectNode> weights, List<ObjectNode> cardio) throws Exception {

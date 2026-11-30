@@ -57,13 +57,6 @@ public class WorkoutSessionRepository {
         return totals;
     }
 
-    List<WorkoutSession> closed(UUID owner,long generation,WorkoutSessionRequests.ClosedQuery page) {
-        var query=entityManager.createQuery("select s from WorkoutSession s where s.userId=:u and s.dataGeneration=:g and s.abandonedAt is null and s.status in ('FINISHED','AUTO_CLOSED')"
-                +(page.beforeId()==null?"":" and (s.closedAt<:at or (s.closedAt=:at and s.id<:id))")+" order by s.closedAt desc,s.id desc",WorkoutSession.class)
-                .setParameter("u",owner).setParameter("g",generation).setMaxResults(page.limit()+1);
-        if(page.beforeId()!=null)query.setParameter("at",page.beforeClosedAt()).setParameter("id",page.beforeId());
-        return query.getResultList();
-    }
     List<ExpiryCandidate> expiryCandidates(Instant cutoff) {
         // No row locks here. Every candidate transaction locks its owner before its session.
         return jdbc.query("SELECT user_id,data_generation,id FROM workout_sessions WHERE status='ACTIVE' AND last_workout_synced_at<=? ORDER BY last_workout_synced_at,id LIMIT 1000",

@@ -10,12 +10,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.*;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 import static com.overload.overload_server.workoutsession.WorkoutSessionFailure.Reason.*;
 
 @Service
 public class WorkoutSessionService {
     private final WorkoutSessionRepository sessions;
+    private final ClosedRecordRepository closedRecords;
     private final RoutineRepository routines;
     private final WorkoutSnapshotRepository snapshots;
     private final Clock clock;
@@ -24,9 +27,10 @@ public class WorkoutSessionService {
     private final com.overload.overload_server.deload.DeloadTemporaryPlans temporary;
     private final TransactionTemplate starts, writes, reads;
 
-    WorkoutSessionService(WorkoutSessionRepository sessions, RoutineRepository routines, WorkoutSnapshotRepository snapshots,WorkoutCalendarRepository calendars,ObjectProvider<Clock> clocks,DeloadAnalysisService analysis,
+    WorkoutSessionService(WorkoutSessionRepository sessions, ClosedRecordRepository closedRecords, RoutineRepository routines, WorkoutSnapshotRepository snapshots,WorkoutCalendarRepository calendars,ObjectProvider<Clock> clocks,DeloadAnalysisService analysis,
                           @Qualifier("workoutTransactionManager") PlatformTransactionManager manager,com.overload.overload_server.deload.DeloadTemporaryPlans temporary) {
         this.temporary=temporary;
+        this.closedRecords = closedRecords;
         this.sessions = sessions; this.routines = routines; this.snapshots=snapshots;this.calendars=calendars;this.analysis=analysis; this.clock = clocks.getIfAvailable(Clock::systemUTC);
         starts = new TransactionTemplate(manager); starts.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         writes = new TransactionTemplate(manager);
@@ -110,22 +114,41 @@ public class WorkoutSessionService {
         expireForRead(owner,id);
         return TransactionExecution.execute(reads, () -> response(find(owner, sessions.generation(owner, false), id, false)));
     }
-    WorkoutSessionResponses.ClosedPage closed(UUID owner,WorkoutSessionRequests.ClosedQuery page) {
-        return TransactionExecution.execute(reads,()->{
-            long generation=sessions.generation(owner,false);
-            var rows=sessions.closed(owner,generation,page);
-            var pageRows = rows.stream().limit(page.limit()).toList();
+    WorkoutSessionResponses.ClosedPage closed(UUID owner, ClosedRecordQuery query) {
+        return TransactionExecution.execute(reads, () -> {
+            long generation = sessions.generation(owner, false);
+            ZoneId scheduleZone = query.view() == ClosedRecordQuery.View.RECENT_7_DAYS
+                    ? calendars.control(owner, generation).map(c -> ZoneId.of(c.timeZone())).orElse(null) : null;
+            var range = query.range(clock, scheduleZone);
+            String term = closedRecords.normalize(query.term());
+            var cursor = query.position(owner, generation, range, term);
+            var rows = closedRecords.page(owner, generation, query, range, term, cursor);
+            var pageRows = rows.stream().limit(query.limit()).toList();
             var ids = pageRows.stream().map(s -> s.id).toList();
-            var cardio = sessions.cardioActiveBySession(owner,generation,ids);
-            var corrected = sessions.correctedSessions(owner,generation,ids);
+            var cardio = sessions.cardioActiveBySession(owner, generation, ids);
+            var corrected = sessions.correctedSessions(owner, generation, ids);
             var achievements = snapshots.closedAchievements(owner, generation, pageRows);
-            var values=pageRows.stream().map(s->new WorkoutSessionResponses.ClosedSummary(s.id,
-                    InitialPlan.read(s.initialPlan).routineName(),s.status,Long.toString(s.version),s.workoutDate,s.startedAt,s.endedAt,s.closedAt,s.deletedAt,WorkoutTiming.summarize(s,cardio.getOrDefault(s.id,0L)),corrected.contains(s.id),achievements.get(s.id),s.deloadPeriodId,s.deloadPlanId)).toList();
-            var last=values.isEmpty()?null:values.getLast();
-            return new WorkoutSessionResponses.ClosedPage(owner,Long.toString(generation),values,
-                    rows.size()>page.limit()?new WorkoutSessionResponses.ClosedCursor(last.closedAt(),last.id()):null);
+            var values = pageRows.stream().map(s -> {
+                var plan = InitialPlan.read(s.initialPlan);
+                var recordDate = range.timeZone() == null ? s.workoutDate
+                        : LocalDate.ofInstant(position(s).orderAt(), range.timeZone());
+                return new WorkoutSessionResponses.ClosedSummary(s.id, Long.toString(s.version), plan.routineId(),
+                        plan.routineName(), s.status, s.startedAt, s.endedAt, s.closedAt, s.workoutDate, recordDate,
+                        s.startedTimeZone, achievements.get(s.id), WorkoutTiming.summarize(s, cardio.getOrDefault(s.id, 0L)),
+                        corrected.contains(s.id));
+            }).toList();
+            String next = rows.size() > query.limit()
+                    ? query.encode(owner, generation, range, term, position(pageRows.getLast())) : null;
+            var suggestions = query.view() == ClosedRecordQuery.View.SEARCH
+                    ? closedRecords.suggestions(owner, generation, query, term) : null;
+            return new WorkoutSessionResponses.ClosedPage(owner, Long.toString(generation), range, values, next, suggestions);
         });
     }
+
+    private static ClosedRecordQuery.Position position(WorkoutSession session) {
+        return new ClosedRecordQuery.Position(session.endedAt == null ? session.closedAt : session.endedAt, session.id);
+    }
+
     WorkoutSessionResponses.Detail takeover(UUID owner, UUID id, WorkoutSessionRequests.Takeover input) {
         var result=TransactionExecution.execute(writes, () -> {
             owner(owner, input.dataGeneration());
