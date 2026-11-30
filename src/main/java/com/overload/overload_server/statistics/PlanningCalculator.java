@@ -56,7 +56,7 @@ final class PlanningCalculator {
             }
             planned++;
             var candidates=sessionsByDay.getOrDefault(date,List.of()).stream().filter(s->s.initial().routineId().equals(routine))
-                    .map(s->InitialPlanCompletion.judge(s.id(),s.initial(),counts.getOrDefault(s.id(),Map.of()),cardio.getOrDefault(s.id(),Map.of()))).filter(c->c.planned()>0).toList();
+                    .map(s->InitialPlanCompletion.judge(s.id(),s.initial(),counts.getOrDefault(s.id(),Map.of()),cardio.getOrDefault(s.id(),Map.of()), facts.replacements().getOrDefault(s.id(), Map.of()))).filter(c->c.planned()>0).toList();
             var best=candidates.stream().max(Comparator.comparing(InitialPlanCompletion.Result::lower).thenComparing(c->c.session().toString())).orElse(null);
             var lower=best==null?ExactFraction.ZERO:best.lower();
             var upper=candidates.stream().map(InitialPlanCompletion.Result::upper).max(Comparator.naturalOrder()).orElse(ExactFraction.ZERO);
@@ -64,11 +64,23 @@ final class PlanningCalculator {
             boolean pending=evidence.activeDates().contains(date);
             boolean known=!pending&&upper.compareTo(lower)==0&&size>0;
             if(!known)unverifiable++;else effective=effective.add(lower);
+            String displayStatus = pending ? "PENDING" : displayStatus(candidates, size, daily);
+            var fraction = known ? new StatisticsOverview.Fraction(lower.numerator().toString(), lower.denominator().toString()) : null;
             result.add(new PlannedDay(date,pending?"PENDING":known?"PLANNED":"UNVERIFIABLE",schedule.version(),plan,
-                    best==null?size:best.planned(),known?(best==null?0:best.completed()):null,known?lower.decimal():null,best==null?null:best.session(),
-                    daily==null?null:daily.dirty()?"PENDING":daily.state(),daily==null?null:Long.toString(daily.revision())));
+                    best==null?size:best.planned(),known?(best==null?0:best.completed()):null,
+                    known?lower.decimal():null,best==null?null:best.session(),
+                    daily==null?null:daily.dirty()?"PENDING":daily.state(),daily==null?null:Long.toString(daily.revision()),
+                    displayStatus, fraction));
         }
         return new Result(List.copyOf(result),planned,unknown,unverifiable,effective);
+    }
+    private static String displayStatus(List<InitialPlanCompletion.Result> candidates, int planned, Daily daily) {
+        if (candidates.stream().anyMatch(c -> c.displayStatus() == InitialPlanCompletion.Display.FULL)) return "FULL";
+        if (candidates.stream().anyMatch(c -> c.displayStatus() == InitialPlanCompletion.Display.PARTIAL)) return "PARTIAL";
+        if (planned == 0 || candidates.stream().anyMatch(c -> c.displayStatus() == InitialPlanCompletion.Display.UNVERIFIABLE))
+            return "UNVERIFIABLE";
+        if (candidates.isEmpty()) return daily != null && "MISSED".equals(daily.state()) ? "MISSED" : "SCHEDULED";
+        return "BELOW";
     }
     private static PlannedDay rest(LocalDate day,String version){return new PlannedDay(day,"REST",version,null,0,0,"0",null);}
     static Anchor firstStart(Evidence e,LocalDate day){

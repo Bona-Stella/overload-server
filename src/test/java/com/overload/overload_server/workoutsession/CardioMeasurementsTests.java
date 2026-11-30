@@ -10,7 +10,8 @@ class CardioMeasurementsTests {
     }
 
     @Test void speedAndActivityProduceExactDistanceAndDistinguishZeroFromMissing() {
-        var actual = CardioMeasurements.normalize(value(null, "8", null, null));
+        assertThat(CardioMeasurements.normalize(value(null, "8", null, null)).distanceKm()).isNull();
+        var actual = CardioMeasurements.normalize(value(null, "8", "CALCULATED", null));
         assertThat(actual.distanceKm()).isEqualTo("4");
         assertThat(actual.measurement().distanceSource()).isEqualTo("CALCULATED");
         assertThat(CardioMeasurements.calculated("0", 1800000L)).isEqualTo("0");
@@ -33,7 +34,7 @@ class CardioMeasurementsTests {
         assertThat(CardioMeasurements.normalize(value("0.001", "100", "MANUAL", "50")).distanceKm()).isEqualTo("0.001");
     }
 
-    @Test void partialCorrectionPreservesManualAndUnknownDistancesAndRecalculatesDerivedDistance() {
+    @Test void correctionPreservesManualDistanceAndRequiresOptInToRecalculate() {
         var time = JSON.readTree("""
                 {"activeMs":3600000,"corrected":true,"averageBpm":250}
                 """);
@@ -44,7 +45,12 @@ class CardioMeasurementsTests {
         var unknown = CardioMeasurements.correct(value("3.8", "8", null, null), time);
         assertThat(unknown.measurement().distanceSource()).isNull();
 
-        var calculated = CardioMeasurements.correct(value("4", "8", "CALCULATED", "3.5"), time);
+        var saved = value("4", "8", "CALCULATED", "3.5");
+        assertThat(CardioMeasurements.correct(saved, JSON.createObjectNode().put("averageBpm", 250)).distanceKm()).isEqualTo("4");
+        assertThat(CardioMeasurements.correct(saved, time).distanceKm()).isNull();
+        var calculated = CardioMeasurements.correct(saved, JSON.readTree("""
+                {"activeMs":3600000,"corrected":true,"distanceKm":null,"measurement":{"distanceSource":"CALCULATED"}}
+                """));
         assertThat(calculated.distanceKm()).isEqualTo("8");
         var cleared = CardioMeasurements.correct(calculated, JSON.readTree("""
                 {"measurement":{"actualSpeedKmh":null},"averageBpm":null}
@@ -54,7 +60,11 @@ class CardioMeasurementsTests {
         assertThat(cleared.measurement()).isEqualTo(new CardioMeasurement(null, null, "3.5"));
 
         var distanceCleared = CardioMeasurements.correct(manual, JSON.createObjectNode().putNull("distanceKm"));
-        assertThat(distanceCleared.distanceKm()).isEqualTo("8");
-        assertThat(distanceCleared.measurement().distanceSource()).isEqualTo("CALCULATED");
+        assertThat(distanceCleared.distanceKm()).isNull();
+        assertThat(distanceCleared.measurement().distanceSource()).isNull();
+        var requested = CardioMeasurements.correct(distanceCleared, JSON.readTree("""
+                {"distanceKm":null,"measurement":{"distanceSource":"CALCULATED"}}
+                """));
+        assertThat(requested.distanceKm()).isEqualTo("8");
     }
 }

@@ -17,7 +17,7 @@ public final class WorkoutRecordData {
     public record ClosedResolve(Scope scope,UUID sessionExerciseId,List<UUID> pendingRequestIds,String decision,
             Instant occurredAt,Approval newApprovalRequest,UUID expectedApprovalEventId) { }
     public record Ack(UUID userId,String dataGeneration,UUID sessionId,String status,String version,boolean changed,
-            List<UUID> changeEventIds,Instant deletedAt) { }
+            List<UUID> changeEventIds,Instant deletedAt, com.overload.overload_server.completion.InitialPlanCompletion.Achievement achievement) { }
     public record ResolutionAck(UUID userId,String dataGeneration,UUID sessionId,String status,String version,
             boolean changed,List<ApprovalResult> approvalResults) { }
     public record ProgressAssessment(UUID userId,String dataGeneration,UUID sessionId,String status,String version,

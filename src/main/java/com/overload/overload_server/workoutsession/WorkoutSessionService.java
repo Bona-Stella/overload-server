@@ -118,8 +118,9 @@ public class WorkoutSessionService {
             var ids = pageRows.stream().map(s -> s.id).toList();
             var cardio = sessions.cardioActiveBySession(owner,generation,ids);
             var corrected = sessions.correctedSessions(owner,generation,ids);
+            var achievements = snapshots.closedAchievements(owner, generation, pageRows);
             var values=pageRows.stream().map(s->new WorkoutSessionResponses.ClosedSummary(s.id,
-                    InitialPlan.read(s.initialPlan).routineName(),s.status,Long.toString(s.version),s.workoutDate,s.startedAt,s.endedAt,s.closedAt,s.deletedAt,WorkoutTiming.summarize(s,cardio.getOrDefault(s.id,0L)),corrected.contains(s.id),s.deloadPeriodId,s.deloadPlanId)).toList();
+                    InitialPlan.read(s.initialPlan).routineName(),s.status,Long.toString(s.version),s.workoutDate,s.startedAt,s.endedAt,s.closedAt,s.deletedAt,WorkoutTiming.summarize(s,cardio.getOrDefault(s.id,0L)),corrected.contains(s.id),achievements.get(s.id),s.deloadPeriodId,s.deloadPlanId)).toList();
             var last=values.isEmpty()?null:values.getLast();
             return new WorkoutSessionResponses.ClosedPage(owner,Long.toString(generation),values,
                     rows.size()>page.limit()?new WorkoutSessionResponses.ClosedCursor(last.closedAt(),last.id()):null);
@@ -169,7 +170,9 @@ public class WorkoutSessionService {
     private WorkoutSessionResponses.Detail response(WorkoutSession value) {
         boolean corrected = !value.status.equals("ACTIVE")
                 && sessions.correctedSessions(value.userId,value.dataGeneration,java.util.List.of(value.id)).contains(value.id);
-        return WorkoutSessionResponses.detail(value,snapshots.view(value),corrected);
+        var view = snapshots.view(value);
+        return WorkoutSessionResponses.detail(value, view, corrected,
+                value.deletedAt == null ? snapshots.achievement(value, view) : null);
     }
     private void owner(UUID owner, long expected) {
         if (sessions.generation(owner, true) != expected) throw new WorkoutSessionFailure(DATA_GENERATION_MISMATCH);

@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ArrayNode;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -35,7 +36,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -58,7 +59,7 @@ final class CommonReviewScenarios {
         if ("all".equals(input)) return SCENARIOS;
         var names = List.of(input.split(",", -1));
         if (!SCENARIOS.containsAll(names) || Set.copyOf(names).size() != names.size())
-            throw new IllegalArgumentException("Select all or a comma-separated list of routines,assessment,cardio,timing,timing-feedback,classification,classification-complete,taxonomy");
+            throw new IllegalArgumentException("Select all or a comma-separated list of routines,assessment,cardio,timing,timing-feedback,classification,classification-complete,taxonomy,achievement");
         return SCENARIOS.stream().filter(names::contains).toList();
     }
 
@@ -94,6 +95,7 @@ final class CommonReviewScenarios {
                                 catch (Exception failure) { throw new IllegalStateException("Could not add classification review data", failure); }
                             });
                     case "taxonomy" -> seed.taxonomy();
+                    case "achievement" -> seed.achievement();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -274,6 +276,89 @@ final class CommonReviewScenarios {
         }
     }
 
+    private void achievement() throws Exception {
+        classifiedReviewExercises();
+        UUID press = id("catalog/achievement/press");
+        CatalogFixtures.reviewedExercise(jdbc, press, "검수용 덤벨 프레스");
+        addClassification(press, "FRONT", "PUSH", "CHEST", List.of(1), List.of(12));
+        var lift = routine("achievement/press", "달성 검수 · 벤치 프레스 4세트",
+                List.of(weight("achievement/bench", BENCH, null, null, "60", 4)), List.of());
+        var runPlan = cardioPlan(TREADMILL).put("targetSeconds", 1800).put("targetDistanceKm", "5");
+        runPlan.putObject("intensity").put("mode", "SPEED").put("value", "14");
+        var run = routine("achievement/run", "달성 검수 · 러닝머신 30분 5km", List.of(),
+                List.of(placement("achievement/run", runPlan)));
+        LocalDate day = date.minusDays(1);
+        achievementRecord("achievement/distance-off", run, day, 9, null, 0, 0,
+                new CardioValue(1800000L, 1800000L, false, null, null, new CardioMeasurement("10", null, null)), "BELOW");
+        achievementRecord("achievement/distance-on", run, day, 11, null, 0, 0,
+                new CardioValue(1800000L, 1800000L, false, null, 100, new CardioMeasurement("10", "CALCULATED", "0")), "FULL");
+        achievementRecord("achievement/no-sum", lift, day, 13, press, 2, 2, null, "PARTIAL");
+        achievementRecord("achievement/replacement-full", lift, day, 15, press, 0, 4, null, "FULL");
+        var corrected = achievementRecord("achievement/corrected", lift, day, 17, null, 4, 0, null, "FULL");
+        String path = SESSIONS + "/" + key("achievement/corrected");
+        if (get(path + "/record-change-events").get("events").isEmpty()) {
+            clock.at(day, 18);
+            var ack = call("PATCH", path + "/records", Map.of("dataGeneration", generation,
+                    "expectedVersion", corrected.get("version").asString(), "setCorrections", List.of(),
+                    "cardioCorrections", List.of(), "deletedPerformedSetIds", List.of(key("achievement/corrected/original/4")),
+                    "deletedCardioResultIds", List.of()), 200);
+            expectAchievement(ack, "PARTIAL");
+        }
+    }
+
+    private JsonNode achievementRecord(String sample, UUID routine, LocalDate day, int hour, UUID replacement,
+                                      int originalSets, int replacementSets, CardioValue cardio, String expected) throws Exception {
+        UUID session = key(sample), device = key("seed-device");
+        String path = SESSIONS + "/" + session;
+        clock.at(day, hour);
+        Instant start = clock.instant();
+        var existing = jdbc.queryForList("SELECT status FROM workout_sessions WHERE id=?", String.class, session);
+        if (!existing.isEmpty() && "FINISHED".equals(existing.getFirst())) return get(path);
+        var sessionData = existing.isEmpty() ? call("POST", SESSIONS, Map.of("id", session, "dataGeneration", generation,
+                "routineId", routine, "editorDeviceId", device, "startedAt", start.toString(),
+                "workoutDate", day.toString(), "startedTimeZone", ZONE.toString()), 201) : get(path);
+        var snapshot = (ObjectNode) sessionData.at("/snapshot/state").deepCopy();
+        var sets = new ArrayList<SetValue>();
+        var results = new ArrayList<Cardio>();
+        if (cardio == null) {
+            UUID root = UUID.fromString(sessionData.at("/initialPlan/weightExercises/0/sessionExerciseId").asString());
+            addAchievementSets(sample + "/original", root, originalSets, start, sets);
+            if (replacement != null) {
+                UUID added = key(sample + "/replacement");
+                ((ArrayNode) snapshot.get("sessionExercises")).addObject().put("id", added.toString())
+                        .put("kind", "WEIGHT").put("standardExerciseId", replacement.toString()).put("replacesInitialExerciseId", root.toString());
+                var weights = (ArrayNode) snapshot.at("/appliedPlan/weightExercises");
+                if (originalSets == 0) weights.removeAll();
+                weights.add(JSON.valueToTree(new WeightPlan(added, 4, 6, 10, null, null)));
+                snapshot.put("originalCombinationChanged", true);
+                addAchievementSets(sample + "/replacement", added, replacementSets, start, sets);
+            }
+        } else {
+            UUID activity = UUID.fromString(sessionData.at("/initialPlan/cardioActivities/0/sessionActivityId").asString());
+            results.add(new Cardio(key(sample + "/cardio"), activity, "COMPLETED", start, start.plusMillis(cardio.timerMs()), cardio));
+        }
+        recordSeedTiming(start, snapshot, sets, results);
+        snapshot.set("performedSets", JSON.valueToTree(sets));
+        snapshot.set("cardioResults", JSON.valueToTree(results));
+        clock.at(day, hour + 1);
+        var ack = call("POST", path + "/finish", Map.of("dataGeneration", generation, "editorDeviceId", device,
+                "writerEpoch", "0", "localRevision", "1", "snapshot", snapshot, "endedAt", start.plusSeconds(2700).toString()), 200);
+        expectAchievement(ack, expected);
+        return get(path);
+    }
+
+    private void addAchievementSets(String sample, UUID id, int count, Instant started, List<SetValue> sets) {
+        for (int i = 1; i <= count; i++) {
+            sets.add(new SetValue(key(sample + "/" + i), id, i, "30", 8, started.plusSeconds(30L * (sets.size() + 1)),
+                    new Context("TODAY_ONLY", null), null, null));
+        }
+    }
+
+    private static void expectAchievement(JsonNode response, String expected) {
+        if (!expected.equals(response.at("/achievement/displayStatus").asString()))
+            throw new IllegalStateException("Expected achievement " + expected);
+    }
+
     private void taxonomy() throws Exception {
         UUID rotation = id("catalog/shoulder-external-rotation");
         UUID deadBug = id("catalog/dead-bug");
@@ -426,7 +511,7 @@ final class CommonReviewScenarios {
         for (var activity : plan.get("cardioActivities")) {
             var value = switch (activity.at("/plan/kind").asString()) {
                 case "TREADMILL" -> new CardioValue(600_000L, 600_000L, false, "1.45", 136, new CardioMeasurement("8", "MANUAL", "3.512345"));
-                case "BIKE" -> new CardioValue(600_000L, 600_000L, false, null, 135, new CardioMeasurement("18", null, null));
+                case "BIKE" -> new CardioValue(600_000L, 600_000L, false, null, 135, new CardioMeasurement("18", "CALCULATED", null));
                 case "OUTDOOR", "STAIRS", "OTHER" -> new CardioValue(600_000L, 600_000L, false, null, null);
                 default -> throw new IllegalStateException("Unsupported review cardio result");
             };
@@ -508,7 +593,8 @@ final class CommonReviewScenarios {
 
     private boolean ownsSampleWorkout(UUID active) {
         return List.of("mixed-history", "benchmark-first", "benchmark-best", "benchmark-compared", "approval",
-                "cardio-correction", "cardio-delete", "cardio-tombstone", "cardio-time-only", "timing-history", "timing-feedback-bench").stream().map(this::key).anyMatch(active::equals);
+                "cardio-correction", "cardio-delete", "cardio-tombstone", "cardio-time-only", "timing-history", "timing-feedback-bench", "achievement/distance-off", "achievement/distance-on",
+                "achievement/no-sum", "achievement/replacement-full", "achievement/corrected").stream().map(this::key).anyMatch(active::equals);
     }
 
     private UUID routine(String sample, String name, List<ObjectNode> weights, List<ObjectNode> cardio) throws Exception {

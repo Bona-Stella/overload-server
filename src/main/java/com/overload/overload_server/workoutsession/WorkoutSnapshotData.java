@@ -13,7 +13,9 @@ public final class WorkoutSnapshotData {
     private WorkoutSnapshotData() {
     }
 
-    public record Exercise(UUID id, String kind, UUID standardExerciseId) {
+    public record Exercise(UUID id, String kind, UUID standardExerciseId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) UUID replacesInitialExerciseId) {
+        public Exercise(UUID id, String kind, UUID standardExerciseId) { this(id, kind, standardExerciseId, null); }
     }
 
     public record WeightPlan(UUID sessionExerciseId, int setCount, int minReps, int maxReps, UUID manufacturerId, String loadType) {
@@ -65,7 +67,7 @@ public final class WorkoutSnapshotData {
     public record FinishAck(UUID userId,String dataGeneration,UUID sessionId,String status,String writerEpoch,
             String acceptedLocalRevision,String version,String currentVersion,Instant deletedAt,Instant snapshotSavedAt,Instant lastWorkoutSyncedAt,
             Instant endedAt,Instant closedAt,boolean duplicate,List<ApprovalResult> approvalResults,
-            WorkoutAssessment.Result completionAssessment) { }
+            WorkoutAssessment.Result completionAssessment, com.overload.overload_server.completion.InitialPlanCompletion.Achievement achievement) { }
 
     public record Resolve(long dataGeneration, UUID editorDeviceId, long writerEpoch, long expectedSessionVersion,
         long expectedLocalRevision, UUID sessionExerciseId, List<UUID> pendingRequestIds,

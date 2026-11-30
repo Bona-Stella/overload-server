@@ -18,6 +18,10 @@ class SessionExercise {
     @Column(name = "cardio_activity_id", updatable = false) UUID cardioActivityId;
     @Column(name = "cardio_kind", updatable = false, columnDefinition = "text") String cardioKind;
 
+    @Column(name="replaces_initial_exercise_id", updatable=false) UUID replacesInitialExerciseId;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name="replacement_classification", columnDefinition="jsonb", updatable=false) String replacementClassification;
+
     void captureCardio(UUID activityId, String kind, String name) {
         cardioActivityId = activityId;
         cardioKind = kind;
@@ -33,10 +37,11 @@ class SessionExercise {
         dataGeneration = session.dataGeneration;
         kind = input.kind();
         standardExerciseId = input.standardExerciseId();
+        replacesInitialExerciseId = input.replacesInitialExerciseId();
         nameAtAddition = name;
     }
     WorkoutSnapshotData.Exercise value() {
-        return new WorkoutSnapshotData.Exercise(id, kind, standardExerciseId);
+        return new WorkoutSnapshotData.Exercise(id, kind, standardExerciseId, replacesInitialExerciseId);
     }
 }
 @Entity @Table(name = "session_weight_approval_requests")

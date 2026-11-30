@@ -9,6 +9,7 @@ import com.overload.overload_server.workoutsession.WorkoutTiming;
 import java.util.*;
 import java.time.*;
 import com.overload.overload_server.completion.InitialPlanCompletion.CardioEvidence;
+import com.overload.overload_server.completion.InitialPlanCompletion.Replacement;
 import static com.overload.overload_server.statistics.StatisticsCalculator.*;
 
 /** Fixed-count reads in the same workout transaction, with owner/generation in every fact query. */
@@ -83,7 +84,7 @@ public class StatisticsRepository {
         var categories = new HashMap<UUID, String>();
         if (!cardio.isEmpty()) jdbc.query("SELECT id, category FROM cardio_activity_catalog",
                 (org.springframework.jdbc.core.RowCallbackHandler) row -> categories.put(row.getObject(1, UUID.class), row.getString(2)));
-        return new Input(sessions, sets, cardio, mappings, recent, categories);
+        return new Input(sessions, sets, cardio, mappings, recent, categories, replacements(scope, args));
     }
     private List<SetFact> sets(String scope,Object[] args) {
         return jdbc.query("""
@@ -95,10 +96,22 @@ public class StatisticsRepository {
         return jdbc.query("SELECT c.session_id,c.session_activity_id,c.active_ms,c.distance,(c.measurement->>'actualSpeedKmh')::numeric,c.measurement->>'distanceSource' FROM workout_sessions ws JOIN cardio_results c ON c.session_id=ws.id WHERE c.deleted_at IS NULL AND c.status='COMPLETED' AND " + scope + " ORDER BY c.id",
                 (r, i) -> new CardioFact(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getLong(3), r.getBigDecimal(4),r.getBigDecimal(5),r.getString(6)), args);
     }
+    private Map<UUID, Map<UUID, Replacement>> replacements(String scope, Object[] args) {
+        var replacements = new HashMap<UUID, Map<UUID, Replacement>>();
+        jdbc.query("""
+                SELECT ws.id,se.id,se.replacement_classification::text
+                FROM workout_sessions ws JOIN session_exercises se
+                  ON se.session_id=ws.id AND se.user_id=ws.user_id AND se.data_generation=ws.data_generation
+                WHERE se.replaces_initial_exercise_id IS NOT NULL AND
+                """ + scope, (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                replacements.computeIfAbsent(row.getObject(1, UUID.class), key -> new HashMap<>())
+                        .put(row.getObject(2, UUID.class), JSON.readValue(row.getString(3), Replacement.class)), args);
+        return replacements;
+    }
     /** Raw immutable plan JSON is decoded by the completion consumer so damage can be reported as pending. */
     public record CompletionSession(UUID id,LocalDate date,Instant startedAt,String status,
             long version,long localRevision,String snapshotHash,String initialJson,Map<UUID,Integer> sets,
-            Map<UUID,CardioEvidence> cardio) { }
+            Map<UUID,CardioEvidence> cardio, Map<UUID, Replacement> replacements) { }
     /** Same fact queries as general statistics, without muscle/recent/schedule reads or a routine restriction. */
     public List<CompletionSession> completionFacts(UUID owner,long generation,LocalDate from,LocalDate to,
             Instant onFrom,Instant onUntil) {
@@ -111,10 +124,11 @@ public class StatisticsRepository {
         var activities=new HashMap<UUID,Map<UUID,CardioEvidence>>();
         cardio(scope,args).forEach(c->activities.computeIfAbsent(c.sessionId(),ignored->new HashMap<>()).put(c.activityId(),
                 new CardioEvidence(c.activeMs(),c.distance(),c.actualSpeedKmh())));
+        var replacements = replacements(scope, args);
         return jdbc.query("SELECT ws.id,ws.workout_date,ws.started_at,ws.status,ws.version,ws.local_revision,ws.last_snapshot_hash,ws.initial_plan_snapshot::text FROM workout_sessions ws WHERE "+scope+" ORDER BY ws.workout_date,ws.id",(r,i)-> {
             UUID id=r.getObject(1,UUID.class);
             return new CompletionSession(id,r.getObject(2,LocalDate.class),r.getTimestamp(3).toInstant(),r.getString(4),r.getLong(5),r.getLong(6),r.getString(7),r.getString(8),
-                    Map.copyOf(counts.getOrDefault(id,Map.of())),Map.copyOf(activities.getOrDefault(id,Map.of())));
+                    Map.copyOf(counts.getOrDefault(id,Map.of())),Map.copyOf(activities.getOrDefault(id,Map.of())), replacements.getOrDefault(id, Map.of()));
         },args);
     }
 }

@@ -1714,10 +1714,64 @@ class WorkoutSessionIntegrationTests {
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
+    @Test void achievementUsesFrozenReplacementAcrossEditsAndRejectsDuplicateOrChainedRoots() throws Exception {
+        var base = initialState();
+        var original = base.appliedPlan().weightExercises().getFirst();
+        var root = original.sessionExerciseId();
+        UUID standard = CatalogFixtures.reviewedExercise(jdbc), first = UUID.randomUUID(), second = UUID.randomUUID();
+        var registry = new ArrayList<>(base.sessionExercises());
+        registry.add(new Exercise(first, "WEIGHT", standard, root));
+        var replacement = new WeightPlan(first, 3, 6, 10, null, null);
+        var applied = new Plan(2, List.of(original, replacement), base.appliedPlan().cardioActivities());
+        var empty = new State(registry, applied, List.of(), List.of(), List.of(), List.of(), List.of());
+        node(save(1, empty));
+        var frozen = jdbc.queryForObject("SELECT replacement_classification::text FROM session_exercises WHERE id=?", String.class, first);
+        assertThat(frozen).contains("FRONT", "PUSH", "CHEST", "d3200000-0000-4000-8000-000000000001");
+
+        var both = new ArrayList<>(registry);
+        var nextPlan = new WeightPlan(second, 3, 6, 10, null, null);
+        both.add(new Exercise(second, "WEIGHT", standard, root));
+        var doublePlan = new Plan(2, List.of(replacement, nextPlan), applied.cardioActivities());
+        error(save(2, new State(both, doublePlan, List.of(), List.of(), List.of(), List.of(), List.of())), 422, "INVALID_SNAPSHOT");
+        var latestPlan = new Plan(2, List.of(original, nextPlan), applied.cardioActivities());
+        both.set(both.size() - 1, new Exercise(second, "WEIGHT", standard, first));
+        error(save(2, new State(both, latestPlan, List.of(), List.of(), List.of(), List.of(), List.of())), 422, "INVALID_SNAPSHOT");
+        both.set(both.size() - 1, new Exercise(second, "WEIGHT", standard, root));
+        node(save(2, new State(both, latestPlan, List.of(), List.of(), List.of(), List.of(), List.of())));
+        jdbc.update("UPDATE standard_exercise SET reviewed_region_code='SHOULDERS' WHERE id=?", standard);
+
+        var sets = new ArrayList<SetValue>();
+        for (int i = 1; i <= 3; i++) sets.add(new SetValue(UUID.randomUUID(), second, i, "30", 3,
+                Instant.parse("2026-10-31T16:02:00Z").plusSeconds(i), new Context("TODAY_ONLY", null), null, null));
+        var actual = new Cardio(UUID.randomUUID(), applied.cardioActivities().getFirst().sessionActivityId(), "COMPLETED",
+                Instant.parse("2026-10-31T16:01:00Z"), Instant.parse("2026-10-31T16:11:00Z"),
+                new CardioValue(600000L, 600000L, false, null, null, new CardioMeasurement("5", null, null)));
+        var body = finishBody(3, new State(both, latestPlan, sets, List.of(actual), List.of(), List.of(), List.of()));
+        body.put("endedAt", "2026-10-31T16:12:00Z");
+        var finish = node(sendFinish(body));
+        assertThat(finish.at("/achievement/displayStatus").asString()).isEqualTo("FULL");
+        var detail = node(browser.get(path()));
+        assertThat(detail.get("achievement")).isEqualTo(finish.get("achievement"));
+        assertThat(detail.at("/achievementDetails/0/initialSlotId").asString()).isEqualTo(root.toString());
+        assertThat(detail.at("/achievementDetails/0/sessionExerciseId").asString()).isEqualTo(second.toString());
+        assertThat(detail.at("/snapshot/state/cardioResults/0/result/distanceKm").isNull()).isTrue();
+        assertThat(node(browser.get(BASE + "/closed")).at("/sessions/0/achievement")).isEqualTo(detail.get("achievement"));
+
+        var changed = node(patchRecords(List.of(), List.of(), List.of(sets.getLast().id()), List.of()));
+        assertThat(changed.at("/achievement/displayStatus").asString()).isEqualTo("PARTIAL");
+        var revised = node(browser.get(path()));
+        assertThat(revised.get("achievement")).isEqualTo(changed.get("achievement"));
+        assertThat(revised.get("initialPlan")).isEqualTo(detail.get("initialPlan"));
+        assertThat(revised.get("completionAssessment")).isEqualTo(finish.get("completionAssessment"));
+        assertThat(node(browser.get(BASE + "/closed")).at("/sessions/0/achievement")).isEqualTo(revised.get("achievement"));
+        assertThat(jdbc.queryForObject("SELECT replacement_classification::text FROM session_exercises WHERE id=?", String.class, first)).isEqualTo(frozen);
+        assertThat(routineVersion()).isZero();
+    }
+
     @Test void actualCardioCalculationUsesPausedActivityTimeAndStaysOnTheSessionStartDateAcrossMidnight() throws Exception {
         var body=startBody();body.put("startedAt","2026-10-31T14:50:00Z");body.put("workoutDate","2026-10-31");
         var base=JSON.treeToValue(node(start(body)).get("snapshot").get("state"),State.class);UUID activity=base.appliedPlan().cardioActivities().getFirst().sessionActivityId();
-        var cardio=new Cardio(UUID.randomUUID(),activity,"COMPLETED",Instant.parse("2026-10-31T14:55:00Z"),Instant.parse("2026-10-31T15:35:00Z"),new CardioValue(1800000L,1800000L,false,null,null,new CardioMeasurement("8",null,null)));
+        var cardio=new Cardio(UUID.randomUUID(),activity,"COMPLETED",Instant.parse("2026-10-31T14:55:00Z"),Instant.parse("2026-10-31T15:35:00Z"),new CardioValue(1800000L,1800000L,false,null,null,new CardioMeasurement("8","CALCULATED",null)));
         var value=state(base,List.of(),List.of(cardio),List.of(),List.of(),List.of());var finish=finishBody(1,value);finish.put("endedAt","2026-10-31T15:40:00Z");String frozen=json(finish);
         node(browser.send("POST",path()+"/finish",frozen,csrf));var before=row();
         assertThat(node(browser.send("POST",path()+"/finish",frozen,csrf)).get("duplicate").asBoolean()).isTrue();assertThat(row()).isEqualTo(before);
@@ -1737,6 +1791,10 @@ class WorkoutSessionIntegrationTests {
         node(patchRecords(List.of(),List.of(Map.of("id", id, "distanceKm", "3.5", "measurement", Map.of("actualSpeedKmh", "10"))),List.of(),List.of()));
         assertThat(jdbc.queryForObject("SELECT distance FROM cardio_results WHERE id=?",java.math.BigDecimal.class,id)).isEqualByComparingTo("3.5");
         node(patchRecords(List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).putNull("distanceKm")),List.of(),List.of()));
+        assertThat(jdbc.queryForObject("SELECT distance FROM cardio_results WHERE id=?",java.math.BigDecimal.class,id)).isNull();
+        var optIn = JSON.createObjectNode().put("id", id.toString()).putNull("distanceKm");
+        optIn.putObject("measurement").put("distanceSource", "CALCULATED");
+        node(patchRecords(List.of(),List.of(optIn),List.of(),List.of()));
         assertThat(jdbc.queryForObject("SELECT distance FROM cardio_results WHERE id=?",java.math.BigDecimal.class,id)).isEqualByComparingTo("10");
         var calculated=jdbc.queryForMap("SELECT * FROM cardio_results WHERE id=?",id);var beforeFailure=row();
         error(patchRecords(List.of(),List.of(Map.of("id", id, "distanceKm", "15", "measurement", Map.of("distanceSource", "CALCULATED"))),List.of(),List.of()),400,"INVALID_REQUEST");
@@ -1754,7 +1812,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(change.at("/after/result/distanceKm").isNull()).isTrue();
         assertThat(change.at("/after/result/timerMs").asLong()).isEqualTo(1800000);
         assertThat(change.at("/after/result/measurement/actualInclinePercent").asString()).isEqualTo("0");
-        assertThat(count("record_change_events")).isEqualTo(4);assertThat(eventCount()).isZero();
+        assertThat(count("record_change_events")).isEqualTo(5);assertThat(eventCount()).isZero();
         assertThat(jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session)).isEqualTo(sealed);
     }
     @Test void savedCardioIdentitySurvivesRenameAndUnpublicationAndAggregatesByActivityCategory() throws Exception {

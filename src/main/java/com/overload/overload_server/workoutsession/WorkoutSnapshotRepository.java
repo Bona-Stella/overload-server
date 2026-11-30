@@ -1,5 +1,6 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.completion.InitialPlanCompletion;
 import jakarta.persistence.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -82,6 +83,63 @@ public class WorkoutSnapshotRepository {
         return requests.stream().map(r -> new ApprovalResult(r.id, r.exerciseId, Long.toString(r.sequence), r.status, r.reason, events.get(r.id),
             r.versionBefore==null?null:r.versionBefore.toString(), r.versionAfter==null?null:r.versionAfter.toString(), r.resolvedAt, r.resolvedBy)).toList();
     }
+    InitialPlanCompletion.Replacement captureReplacement(UUID slot, UUID original, UUID candidate, java.time.Instant timestamp) {
+        var evidence = new HashMap<UUID, InitialPlanCompletion.Classification>();
+        jdbc.query("""
+                SELECT e.id,e.front_back_split,e.ppl_split,e.reviewed_region_code,
+                       (SELECT em.muscle_id FROM exercise_muscle em WHERE em.standard_exercise_id=e.id AND em.role='PRIMARY'
+                         ORDER BY em.primary_order LIMIT 1)
+                FROM standard_exercise e
+                WHERE e.id IN (?,?) AND e.splits_reviewed AND e.muscle_targets_reviewed AND catalog_has_first_primary(e.id)
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> evidence.put(row.getObject(1, UUID.class),
+                new InitialPlanCompletion.Classification(row.getString(2), row.getString(3), row.getString(4), row.getObject(5, UUID.class))),
+                original, candidate);
+        return new InitialPlanCompletion.Replacement(slot, evidence.get(original), evidence.get(candidate), timestamp);
+    }
+
+    Map<UUID, InitialPlanCompletion.Replacement> replacements(UUID sessionId) {
+        var values = new HashMap<UUID, InitialPlanCompletion.Replacement>();
+        for (var item : exercises(sessionId)) {
+            if (item.replacementClassification != null) values.put(item.id,
+                    JSON.readValue(item.replacementClassification, InitialPlanCompletion.Replacement.class));
+        }
+        return values;
+    }
+
+    InitialPlanCompletion.Result achievement(WorkoutSession session, View snapshot) {
+        return InitialPlanCompletion.snapshot(session.id, InitialPlan.read(session.initialPlan),
+                snapshot.state(), replacements(session.id));
+    }
+
+    Map<UUID, InitialPlanCompletion.Achievement> closedAchievements(UUID owner, long generation, List<WorkoutSession> sessions) {
+        if (sessions.isEmpty()) return Map.of();
+        var ids = sessions.stream().map(session -> session.id).toList();
+        var args = new ArrayList<Object>(List.of(owner, generation));
+        args.addAll(ids);
+        String scope = " WHERE EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.id=f.session_id AND ws.user_id=? AND ws.data_generation=?) AND session_id IN ("
+                + String.join(",", Collections.nCopies(ids.size(), "?")) + ")";
+        var counts = new HashMap<UUID, Map<UUID, Integer>>();
+        jdbc.query("SELECT session_id, session_exercise_id, count(*) FROM performed_sets f" + scope
+                + " AND deleted_at IS NULL AND kind='WEIGHT' GROUP BY session_id, session_exercise_id",
+                (org.springframework.jdbc.core.RowCallbackHandler) row -> counts.computeIfAbsent(row.getObject(1, UUID.class), key -> new HashMap<>())
+                        .put(row.getObject(2, UUID.class), row.getInt(3)), args.toArray());
+        var cardio = new HashMap<UUID, Map<UUID, InitialPlanCompletion.CardioEvidence>>();
+        jdbc.query("SELECT session_id, session_activity_id, active_ms, distance FROM cardio_results f" + scope
+                + " AND deleted_at IS NULL AND status='COMPLETED'",
+                (org.springframework.jdbc.core.RowCallbackHandler) row -> cardio.computeIfAbsent(row.getObject(1, UUID.class), key -> new HashMap<>())
+                        .put(row.getObject(2, UUID.class), new InitialPlanCompletion.CardioEvidence(row.getObject(3, Long.class),row.getBigDecimal(4),null)),
+                args.toArray());
+        var replacements = new HashMap<UUID, Map<UUID, InitialPlanCompletion.Replacement>>();
+        jdbc.query("SELECT session_id,id,replacement_classification::text FROM session_exercises f" + scope + " AND replaces_initial_exercise_id IS NOT NULL",
+                (org.springframework.jdbc.core.RowCallbackHandler) row -> replacements.computeIfAbsent(row.getObject(1, UUID.class), key -> new HashMap<>())
+                        .put(row.getObject(2, UUID.class), JSON.readValue(row.getString(3), InitialPlanCompletion.Replacement.class)), args.toArray());
+        var result = new HashMap<UUID, InitialPlanCompletion.Achievement>();
+        for (var session : sessions) if (session.deletedAt == null) result.put(session.id,
+                InitialPlanCompletion.judge(session.id, InitialPlan.read(session.initialPlan), counts.getOrDefault(session.id, Map.of()),
+                        cardio.getOrDefault(session.id, Map.of()), replacements.getOrDefault(session.id, Map.of())).achievement());
+        return result;
+    }
+
     View view(WorkoutSession session) {
         var requests = approvals(session.id);
         var sets = sets(session.id);

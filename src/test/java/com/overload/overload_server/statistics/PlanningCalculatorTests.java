@@ -102,7 +102,7 @@ class PlanningCalculatorTests {
         var b=new Session(UUID.randomUUID(),monday,initial,a.applied());
         var one=new SetFact(UUID.randomUUID(),a.id(),exercise,standard,"lift",BigDecimal.TEN,8,null);
         var two=new SetFact(UUID.randomUUID(),b.id(),exercise,standard,"lift",BigDecimal.TEN,8,null);
-        var unknownCardio=new CardioFact(a.id(),activity,100000,null);
+        var unknownCardio=new CardioFact(a.id(),activity,0,null);
         var uncertain=PlanningCalculator.calculate(owner,0,period,new Input(List.of(a),List.of(one),List.of(unknownCardio),List.of(),List.of()),evidence(List.of(a),baseline()));
         assertThat(uncertain.days().getFirst().status()).isEqualTo("UNVERIFIABLE");assertThat(uncertain.days().getFirst().effectiveDay()).isNull();
         var knownCardio=new CardioFact(b.id(),activity,100000,null,new BigDecimal("8"),null);
@@ -110,7 +110,7 @@ class PlanningCalculatorTests {
         assertThat(result.days().getFirst().effectiveDay()).isEqualTo("1");assertThat(result.days().getFirst().selectedSessionId()).isEqualTo(b.id());
         assertThat(result.knownPlannedDays()).isEqualTo(4);
     }
-    @Test void cardioTimeAndDistanceUseInitialTargetsAndMissingActualIntensityRemainsUnverifiable() {
+    @Test void cardioUsesInitialTimeAndDistanceWhileIntensityDoesNotAffectTheOfficialFraction() {
         UUID activity=UUID.randomUUID();var target=new RoutineResponses.Plan("TREADMILL","run",100,"1",null,null,null);
         var initial=new InitialPlan(2,routine,"r","0",List.of(),List.of(new InitialPlan.Cardio(activity,UUID.randomUUID(),target)));
         var s=new Session(UUID.randomUUID(),monday,initial,new WorkoutSnapshotData.Plan(2,List.of(),List.of()));
@@ -121,12 +121,14 @@ class PlanningCalculatorTests {
         var speedInitial=new InitialPlan(2,routine,"r","0",List.of(),List.of(new InitialPlan.Cardio(activity,UUID.randomUUID(),speed)));
         var s2=new Session(s.id(),monday,speedInitial,s.applied());
         var unknown=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),facts.cardio(),List.of(),List.of()),proof);
-        assertThat(unknown.unverifiableDays()).isEqualTo(1);assertThat(unknown.days().getFirst().effectiveDay()).isNull();
+        assertThat(unknown.unverifiableDays()).isZero();assertThat(unknown.days().getFirst().effectiveDay()).isEqualTo("1");
         var measured=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("0.222222"),new BigDecimal("8"),"CALCULATED")),List.of(),List.of()),proof);
         assertThat(measured.unverifiableDays()).isZero();assertThat(measured.days().getFirst().effectiveDay()).isEqualTo("1");
         var slow=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("0.194444"),new BigDecimal("7"),"CALCULATED")),List.of(),List.of()),proof);
-        assertThat(slow.unverifiableDays()).isZero();assertThat(slow.days().getFirst().effectiveDay()).isEqualTo("0");
+        assertThat(slow.unverifiableDays()).isZero();assertThat(slow.days().getFirst().effectiveDay()).isEqualTo("1");
         var shortRun=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,50000,null)),List.of(),List.of()),proof);
         assertThat(shortRun.unverifiableDays()).isZero();assertThat(shortRun.days().getFirst().effectiveDay()).isEqualTo("0");
+        assertThat(shortRun.days().getFirst().displayStatus()).isEqualTo("PARTIAL");
+        assertThat(shortRun.days().getFirst().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("0", "1"));
     }
 }

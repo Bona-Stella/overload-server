@@ -21,13 +21,13 @@ class DeloadCandidateCalculatorTests {
     InitialPlan plan(UUID item,int sets) {return new InitialPlan(2,UUID.randomUUID(),"original","0",List.of(new InitialPlan.Weight(item,UUID.randomUUID(),UUID.randomUUID(),"lift",null,null,sets,6,10,"60","60")),List.of());}
     CompletionSession weight(int day,int actual,int planned) {
         UUID item=UUID.randomUUID();var date=monday.plusDays(day);
-        return new CompletionSession(UUID.randomUUID(),date,date.atTime(12,0).atZone(ZoneId.of("Asia/Seoul")).toInstant(),"FINISHED",3,2,"hash",json(plan(item,planned)),actual==0?Map.of():Map.of(item,actual),Map.of());
+        return new CompletionSession(UUID.randomUUID(),date,date.atTime(12,0).atZone(ZoneId.of("Asia/Seoul")).toInstant(),"FINISHED",3,2,"hash",json(plan(item,planned)),actual==0?Map.of():Map.of(item,actual),Map.of(),Map.of());
     }
-    CompletionSession alter(CompletionSession s,Instant start,String state,String json) {return new CompletionSession(s.id(),s.date(),start,state,s.version(),s.localRevision(),s.snapshotHash(),json,s.sets(),s.cardio());}
+    CompletionSession alter(CompletionSession s,Instant start,String state,String json) {return new CompletionSession(s.id(),s.date(),start,state,s.version(),s.localRevision(),s.snapshotHash(),json,s.sets(),s.cardio(),Map.of());}
     CompletionSession cardio(int day,long ms,String distance) {
         UUID item=UUID.randomUUID();var base=weight(day,0,1);
         var p=new InitialPlan(2,UUID.randomUUID(),"run","0",List.of(),List.of(new InitialPlan.Cardio(item,UUID.randomUUID(),new RoutineResponses.Plan("TREADMILL","run",100,"1",null,null,null))));
-        return new CompletionSession(base.id(),base.date(),base.startedAt(),"AUTO_CLOSED",2,1,null,json(p),Map.of(),Map.of(item,new InitialPlanCompletion.CardioEvidence(ms,distance==null?null:new BigDecimal(distance),null)));
+        return new CompletionSession(base.id(),base.date(),base.startedAt(),"AUTO_CLOSED",2,1,null,json(p),Map.of(),Map.of(item,new InitialPlanCompletion.CardioEvidence(ms,distance==null?null:new BigDecimal(distance),null)),Map.of());
     }
     Week run(List<CompletionSession> sessions) {return calculate(owner,0,epoch(),monday,observed,sessions,Map.of(),null,null);}
     @Test void protectedDateKeepsUnknownPendingAndAllowsOnlyGenuineNormalAdd() {
@@ -44,7 +44,7 @@ class DeloadCandidateCalculatorTests {
         assertThat(real.e()).isEqualTo(ExactFraction.of(2,1));
         assertThat(real.n()).isEqualTo(2);
         assertThat(DeloadWeeklyPolicy.excluded(real)).isFalse();
-        var uncertain=calculate(owner,0,epoch(),monday,observed,List.of(cardio(2,100000,null)),evidence,null,null,protection);
+        var uncertain=calculate(owner,0,epoch(),monday,observed,List.of(cardio(2,100000,"-1")),evidence,null,null,protection);
         assertThat(uncertain.pending()).containsExactly(Pending.UNKNOWN_COMPLETION);
         assertThat(DeloadWeeklyPolicy.excluded(uncertain)).isFalse();
     }
@@ -62,15 +62,15 @@ class DeloadCandidateCalculatorTests {
     }
     @Test void positiveCardioActualActivityAndGoalAchievementAreDifferent() {
         var failed=run(List.of(cardio(0,1,"1")));assertThat(failed.n()).isEqualTo(1);assertThat(failed.e()).isEqualTo(ExactFraction.ZERO);
-        var unknown=run(List.of(cardio(0,100000,null)));assertThat(unknown.e()).isNull();assertThat(unknown.pending()).contains(Pending.UNKNOWN_COMPLETION);
+        var missing=run(List.of(cardio(0,100000,null)));assertThat(missing.e()).isEqualTo(ExactFraction.ZERO);assertThat(missing.pending()).doesNotContain(Pending.UNKNOWN_COMPLETION);
         assertThat(run(List.of(cardio(0,100000,"1"))).e()).isEqualTo(ExactFraction.of(1,1));
         assertThat(run(List.of(cardio(0,0,null))).n()).isZero();
     }
     @Test void differentHalfSessionsAreNeverCombinedAndHigherSingleSessionWins() {
         UUID a=UUID.randomUUID(),b=UUID.randomUUID();var p=plan(a,1);
         p=new InitialPlan(2,p.routineId(),"original","0",List.of(p.weightExercises().getFirst(),plan(b,1).weightExercises().getFirst()),List.of());
-        var base=weight(0,0,1);var x=new CompletionSession(base.id(),base.date(),base.startedAt(),"FINISHED",0,0,null,json(p),Map.of(a,1),Map.of());
-        var y=new CompletionSession(UUID.randomUUID(),base.date(),base.startedAt(),"FINISHED",0,0,null,json(p),Map.of(b,1),Map.of());
+        var base=weight(0,0,1);var x=new CompletionSession(base.id(),base.date(),base.startedAt(),"FINISHED",0,0,null,json(p),Map.of(a,1),Map.of(),Map.of());
+        var y=new CompletionSession(UUID.randomUUID(),base.date(),base.startedAt(),"FINISHED",0,0,null,json(p),Map.of(b,1),Map.of(),Map.of());
         var half=run(List.of(x,y));assertThat(half.n()).isEqualTo(1);assertThat(half.e()).isEqualTo(ExactFraction.of(1,2));
         var full=weight(0,1,1);var result=run(List.of(x,y,full));assertThat(result.e()).isEqualTo(ExactFraction.of(1,1));assertThat(result.days().getFirst().selectedSession()).isEqualTo(full.id());
     }
@@ -84,7 +84,7 @@ class DeloadCandidateCalculatorTests {
         assertThat(result.n()).isEqualTo(1);assertThat(result.lowerE()).isEqualTo(ExactFraction.ZERO);assertThat(result.e()).isNull();assertThat(result.pending()).contains(Pending.REVIEW_DIRTY);
     }
     @Test void unknownAffectsBestValueUnlessACompleteSessionDominatesItsUpperBound() {
-        var unknown=cardio(0,100000,null);var first=run(List.of(unknown,weight(0,1,4)));
+        var unknown=cardio(0,100000,"-1");var first=run(List.of(unknown,weight(0,1,4)));
         assertThat(first.calculable()).isFalse();assertThat(first.lowerE()).isEqualTo(ExactFraction.ZERO);assertThat(first.upperE()).isEqualTo(ExactFraction.of(1,1));
         var dominated=run(List.of(unknown,weight(0,1,1)));assertThat(dominated.calculable()).isTrue();assertThat(dominated.e()).isEqualTo(ExactFraction.of(1,1));
     }
@@ -165,7 +165,7 @@ class DeloadCandidateCalculatorTests {
         var base=weight(day,0,1);var weights=new ArrayList<InitialPlan.Weight>();var counts=new HashMap<UUID,Integer>();
         for(int i=0;i<total;i++){UUID id=UUID.randomUUID();weights.add(plan(id,1).weightExercises().getFirst());if(i<completed)counts.put(id,1);}
         var p=new InitialPlan(2,UUID.randomUUID(),"fraction","0",weights,List.of());
-        return new CompletionSession(base.id(),base.date(),base.startedAt(),"FINISHED",0,0,null,json(p),counts,Map.of());
+        return new CompletionSession(base.id(),base.date(),base.startedAt(),"FINISHED",0,0,null,json(p),counts,Map.of(),Map.of());
     }
     @Test void weeklyArithmeticNeverAddsRoundedDisplayValuesOrDividesZeroByZero() {
         var result=run(List.of(fraction(0,1,3),fraction(1,1,3),fraction(2,1,3)));

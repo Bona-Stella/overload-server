@@ -79,7 +79,7 @@ public final class DeloadCandidateCalculator {
                 if(!actual)continue;
                 InitialPlanCompletion.Result completion=null;
                 try {
-                    completion=InitialPlanCompletion.judge(session.id(),JSON.readValue(session.initialJson(),InitialPlan.class),session.sets(),session.cardio());
+                    completion=InitialPlanCompletion.judge(session.id(),JSON.readValue(session.initialJson(),InitialPlan.class),session.sets(),session.cardio(),session.replacements());
                     if(!completion.hasPlan())damaged=true;
                 } catch(RuntimeException invalid) { damaged=true; }
                 candidates.add(new Candidate(session.id(),session.version(),session.localRevision(),session.snapshotHash(),completion));

@@ -2,6 +2,7 @@ package com.overload.overload_server.workoutsession;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Objects;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
@@ -21,12 +22,11 @@ final class CardioMeasurements {
         requireRange(incline, "0", "50");
         if (source != null && !Set.of("MANUAL", "CALCULATED").contains(source)) throw invalid();
 
-        if (distance == null && speed != null && !"MANUAL".equals(source)) {
-            distance = calculated(speed, value.activeMs());
-            source = "CALCULATED";
-        }
         if ("CALCULATED".equals(source)) {
-            if (speed == null || !calculated(speed, value.activeMs()).equals(distance)) throw invalid();
+            if (speed == null) throw invalid();
+            String computed = calculated(speed, value.activeMs());
+            if (distance != null && !computed.equals(distance)) throw invalid();
+            distance = computed;
         } else {
             if ("MANUAL".equals(source) && distance == null) throw invalid();
             requireRange(distance, "0.001", "500");
@@ -62,7 +62,8 @@ final class CardioMeasurements {
             distance = nullableCardioDecimal(patch, "distanceKm");
             source = distance == null ? null : "MANUAL";
             if (changes.hasNonNull("distanceSource")) source = text(changes, "distanceSource");
-        } else if ("CALCULATED".equals(source)) {
+        } else if ("CALCULATED".equals(source)
+                && (active != old.activeMs() || !Objects.equals(speed, previous.actualSpeedKmh()))) {
             distance = null;
             source = null;
         }

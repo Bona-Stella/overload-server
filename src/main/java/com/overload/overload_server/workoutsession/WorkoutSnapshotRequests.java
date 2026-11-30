@@ -37,11 +37,14 @@ final class WorkoutSnapshotRequests {
         if (s.has("originalCombinationChanged") && !s.get("originalCombinationChanged").isBoolean()) throw invalid();
         var identities = new ArrayList<Exercise>();
         for (var p:array(s, "sessionExercises")) {
-            fields(p, "id", "kind", "standardExerciseId");
+            if (p.has("replacesInitialExerciseId")) fields(p, "id", "kind", "standardExerciseId", "replacesInitialExerciseId");
+            else fields(p, "id", "kind", "standardExerciseId");
             String kind = text(p, "kind");
             UUID definition = nullableUuid(p, "standardExerciseId");
             if (!Set.of("WEIGHT", "CARDIO").contains(kind)||(kind.equals("WEIGHT")&&definition==null)) throw invalid();
-            identities.add(new Exercise(uuid(p, "id"), kind, definition));
+            UUID original = p.has("replacesInitialExerciseId") ? uuid(p, "replacesInitialExerciseId") : null;
+            if (original != null && !kind.equals("WEIGHT")) throw invalid();
+            identities.add(new Exercise(uuid(p, "id"), kind, definition, original));
         }
         var plan = s.get("appliedPlan");
         fields(plan, "schemaVersion", "weightExercises", "cardioActivities");

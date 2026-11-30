@@ -10,8 +10,11 @@ public record StatisticsOverview(StatisticsResponse statistics, String effective
     public record CardioCategoryTotal(String category, String activeMs, String distanceKm, String recordsWithoutDistance) { }
     public record CardioTotal(String kind,String activeMs,String distanceKm,String manualDistanceKm,String calculatedDistanceKm,String unknownSourceDistanceKm,
             String manualRecords,String calculatedRecords,String unknownSourceRecords,String recordsWithoutDistance) { }
+    public record Fraction(String numerator, String denominator) { }
     public record PlannedDay(LocalDate date,String status,String scheduleVersion,RoutineResponses.Detail plan,
-                             Integer plannedExercises,Integer completedExercises,String effectiveDay,UUID selectedSessionId,String reviewStatus,String reviewRevision) {
-        public PlannedDay(LocalDate date,String status,String version,RoutineResponses.Detail plan,Integer planned,Integer done,String effective,UUID session){this(date,status,version,plan,planned,done,effective,session,null,null);}
+                             Integer plannedExercises,Integer completedExercises,String effectiveDay,UUID selectedSessionId,String reviewStatus,String reviewRevision,
+                             String displayStatus, Fraction officialFraction) {
+        public PlannedDay(LocalDate date,String status,String version,RoutineResponses.Detail plan,Integer planned,Integer done,String effective,UUID session){this(date,status,version,plan,planned,done,effective,session,null,null,
+                    "REST".equals(status) || "BEFORE_REGISTRATION".equals(status) ? "REST" : "UNVERIFIABLE", null);}
     }
 }

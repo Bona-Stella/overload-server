@@ -6,8 +6,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
+import static com.overload.overload_server.completion.InitialPlanCompletion.Display.*;
 
 class InitialPlanCompletionTests {
     final UUID session=UUID.randomUUID(),weight=UUID.randomUUID(),activity=UUID.randomUUID();
@@ -47,32 +49,60 @@ class InitialPlanCompletionTests {
         assertThat(InitialPlanCompletion.judge(session,modified,Map.of(weight,2),Map.of()).completed()).isEqualTo(1);
         assertThat(original.weightExercises().getFirst().setCount()).isEqualTo(4);
     }
-    @Test void timeDistanceAndMeasuredSpeedMustMeetInitialTargets() {
-        var g=goal("1","SPEED","8",null,null);
-        var result=cardio(g,100000L,"1","8");assertThat(result.completed()).isEqualTo(1);assertThat(result.isExact()).isTrue();
-        assertThat(cardio(g,99999L,"1","8").completed()).isZero();
-        assertThat(cardio(g,100000L,"0.9999","8").completed()).isZero();
-        assertThat(cardio(g,100000L,"1","7.9999").completed()).isZero();
+    @Test void cardioRequiresTimeAndDistanceIndependentlyAtBothBoundaries() {
+        var goal = new RoutineResponses.Plan("TREADMILL", "run", 1800, "5", new RoutineResponses.Intensity("SPEED", "50"), "15", "6");
+        assertThat(cardio(goal, 1800000L, "5", null).displayStatus()).isEqualTo(FULL);
+        assertThat(cardio(goal, 1800000L, "4", "1").displayStatus()).isEqualTo(PARTIAL);
+        assertThat(cardio(goal, 900000L, "2.5", null).displayStatus()).isEqualTo(PARTIAL);
+        assertThat(cardio(goal, 900000L, "2.499999", null).displayStatus()).isEqualTo(BELOW);
+        assertThat(cardio(goal, 899999L, "5", null).displayStatus()).isEqualTo(BELOW);
+        var missing = cardio(goal, 1800000L, null, "10");
+        assertThat(missing.displayStatus()).isEqualTo(BELOW);
+        assertThat(missing.details().getFirst().reasonCodes()).containsExactly(InitialPlanCompletion.Reason.DISTANCE_NOT_RECORDED);
     }
-    @Test void paceComparisonRetainsTheExistingSpeedTimesPaceRule() {
-        var g=goal(null,"PACE","7.5",null,null);
-        assertThat(cardio(g,100000L,null,"8").completed()).isEqualTo(1);
-        assertThat(cardio(g,100000L,null,"7.9").completed()).isZero();
+    @Test void timeOnlyIgnoresOptionalGoalsWhileCorruptRequiredFactsRemainUnverifiable() {
+        assertThat(cardio(goal(null, "PACE", "7.5", "1", "3"), 100000L, null, "1").displayStatus()).isEqualTo(FULL);
+        assertThat(cardio(goal(null, "SPEED", "8", null, null), 50000L, null, null).displayStatus()).isEqualTo(PARTIAL);
+        var damaged = cardio(goal("1", null, null, null, null), null, "1", null);
+        assertThat(damaged.displayStatus()).isEqualTo(UNVERIFIABLE);
+        assertThat(damaged.lower()).isEqualTo(ExactFraction.ZERO);
+        assertThat(damaged.upper()).isEqualTo(ExactFraction.of(1, 1));
+        var missing = cardio(goal("1", null, null, null, null), null, null, null);
+        assertThat(missing.displayStatus()).isEqualTo(BELOW);
+        assertThat(missing.details().getFirst().reasonCodes()).contains(InitialPlanCompletion.Reason.DISTANCE_NOT_RECORDED);
     }
-    @Test void missingRequiredCardioMeasurementsPreserveUnknownBounds() {
-        var g=goal("1","SPEED","8",null,null);
-        for(var r:List.of(cardio(g,null,"1","8"),cardio(g,100000L,null,"8"),cardio(g,100000L,"1",null))) {
-            assertThat(r.completed()).isZero();assertThat(r.unknown()).isEqualTo(1);assertThat(r.isExact()).isFalse();
-            assertThat(r.lower()).isEqualTo(ExactFraction.ZERO);assertThat(r.upper()).isEqualTo(ExactFraction.of(1,1));
-        }
+    @Test void partialRequiresBothHalfThresholdsAndCapsExcessSets() {
+        var a = UUID.randomUUID(); var b = UUID.randomUUID(); var c = UUID.randomUUID();
+        var p = plan(List.of(weight(weight, 3), weight(a, 3), weight(b, 3), weight(c, 3)), null);
+        assertThat(InitialPlanCompletion.judge(session, p, Map.of(weight, 3, a, 3), Map.of()).displayStatus()).isEqualTo(PARTIAL);
+        assertThat(InitialPlanCompletion.judge(session, p, Map.of(weight, 50, a, 2), Map.of()).displayStatus()).isEqualTo(BELOW);
+        var single = plan(List.of(weight(weight, 1)), goal(null, null, null, null, null));
+        assertThat(InitialPlanCompletion.judge(session, single, Map.of(weight, 1), Map.of()).displayStatus()).isEqualTo(PARTIAL);
+        var disparate = plan(List.of(weight(weight, 8), weight(a, 1), weight(b, 1)), null);
+        assertThat(InitialPlanCompletion.judge(session, disparate, Map.of(weight, 8), Map.of()).displayStatus()).isEqualTo(BELOW);
     }
-    @Test void knownFailureStillWinsWhenAnotherRequiredMeasurementIsUnknown() {
-        var r=cardio(goal("1","SPEED","8",null,null),100000L,null,"7");
-        assertThat(r.unknown()).isZero();assertThat(r.isExact()).isTrue();assertThat(r.completed()).isZero();
-    }
-    @Test void targetInclineAndResistanceRemainUnknownWithoutActualEvidence() {
-        for(var g:List.of(goal(null,null,null,"1",null),goal(null,null,null,null,"3"))) {
-            assertThat(cardio(g,100000L,null,null).unknown()).isEqualTo(1);
+    @Test void replacementsUseOneCandidateWithAllFourFrozenClassificationMatches() {
+        var p = plan(List.of(weight(weight, 4)), null);
+        var candidate = UUID.randomUUID(); var repeat = UUID.randomUUID(); var muscle = UUID.randomUUID();
+        var match = new InitialPlanCompletion.Classification("FRONT", "PUSH", "CHEST", muscle);
+        var frozen = new InitialPlanCompletion.Replacement(weight, match, match, Instant.EPOCH);
+        var split = InitialPlanCompletion.judge(session, p, Map.of(weight, 2, candidate, 2, repeat, 1), Map.of(), Map.of(candidate, frozen, repeat, frozen));
+        assertThat(split.displayStatus()).isEqualTo(PARTIAL);
+        assertThat(split.completed()).isZero();
+        assertThat(split.performed()).isEqualTo(3);
+        var filled = InitialPlanCompletion.judge(session, p, Map.of(weight, 2, candidate, 4), Map.of(), Map.of(candidate, frozen));
+        assertThat(filled.displayStatus()).isEqualTo(FULL);
+        assertThat(filled.details().getFirst().initialSlotId()).isEqualTo(weight);
+        assertThat(filled.details().getFirst().sessionExerciseId()).isEqualTo(candidate);
+        for (var mismatch : List.of(new InitialPlanCompletion.Classification("BACK", "PUSH", "CHEST", muscle),
+                new InitialPlanCompletion.Classification("FRONT", "PULL", "CHEST", muscle),
+                new InitialPlanCompletion.Classification("FRONT", "PUSH", "BACK", muscle),
+                new InitialPlanCompletion.Classification("FRONT", "PUSH", "CHEST", UUID.randomUUID()),
+                new InitialPlanCompletion.Classification("FRONT", "PUSH", "CHEST", null))) {
+            var uncredited = InitialPlanCompletion.judge(session, p, Map.of(candidate, 4), Map.of(),
+                    Map.of(candidate, new InitialPlanCompletion.Replacement(weight, match, mismatch, Instant.EPOCH)));
+            assertThat(uncredited.displayStatus()).isEqualTo(BELOW);
+            assertThat(uncredited.performed()).isEqualTo(1);
         }
     }
     @Test void noCompletedCardioRecordIsIncompleteRatherThanAnInventedMeasuredSuccess() {
@@ -85,8 +115,8 @@ class InitialPlanCompletionTests {
         var p=plan(List.of(weight(weight,4)),goal("1",null,null,null,null));
         var evidence=Map.of(activity,new InitialPlanCompletion.CardioEvidence(100000L,null,null),UUID.randomUUID(),new InitialPlanCompletion.CardioEvidence(100000L,new BigDecimal("100"),null));
         var r=InitialPlanCompletion.judge(session,p,Map.of(weight,4),evidence);
-        assertThat(r.planned()).isEqualTo(2);assertThat(r.completed()).isEqualTo(1);assertThat(r.unknown()).isEqualTo(1);
-        assertThat(r.lower()).isEqualTo(ExactFraction.of(1,2));assertThat(r.upper()).isEqualTo(ExactFraction.of(1,1));
+        assertThat(r.planned()).isEqualTo(2);assertThat(r.completed()).isEqualTo(1);assertThat(r.unknown()).isZero();
+        assertThat(r.lower()).isEqualTo(ExactFraction.of(1,2));assertThat(r.upper()).isEqualTo(r.lower());
     }
     @Test void judgingSeparateHalfSessionsNeverCombinesTheirExercises() {
         UUID second=UUID.randomUUID();var p=plan(List.of(weight(weight,1),weight(second,1)),null);
@@ -106,11 +136,11 @@ class InitialPlanCompletionTests {
         assertThatThrownBy(()->InitialPlanCompletion.judge(session,plan(List.of(weight(weight,0)),null),Map.of(),Map.of())).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(()->InitialPlanCompletion.judge(session,plan(List.of(weight(weight,1),weight(weight,1)),null),Map.of(),Map.of())).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(()->InitialPlanCompletion.judge(session,plan(List.of(weight(weight,1)),null),Map.of(weight,-1),Map.of())).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(()->cardio(goal("broken",null,null,null,null),100000L,"1",null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(()->cardio(goal(null,"UNKNOWN","8",null,null),100000L,null,"8")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(cardio(goal("broken",null,null,null,null),100000L,"1",null).displayStatus()).isEqualTo(UNVERIFIABLE);
+        assertThat(cardio(goal(null,"UNKNOWN","8",null,null),100000L,null,"8").displayStatus()).isEqualTo(FULL);
     }
     @ParameterizedTest @ValueSource(longs={-1,-100})
     void negativeCardioTimeIsDamagedEvidence(long ms) {
-        assertThatThrownBy(()->cardio(goal(null,null,null,null,null),ms,null,null)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(cardio(goal(null,null,null,null,null),ms,null,null).displayStatus()).isEqualTo(UNVERIFIABLE);
     }
 }

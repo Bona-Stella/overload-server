@@ -92,7 +92,8 @@ public class WorkoutSnapshotService {
         var assessment=JSON.readValue(session.completionAssessment,WorkoutAssessment.Result.class);
         return new FinishAck(session.userId,Long.toString(session.dataGeneration),session.id,session.status,Long.toString(session.writerEpoch),
                 Long.toString(session.localRevision),assessment.sessionVersion(),Long.toString(session.version),session.deletedAt,session.lastSnapshotSavedAt,session.lastWorkoutSyncedAt,
-                session.endedAt,session.closedAt,duplicate,data.results(session.id,data.approvals(session.id)),assessment);
+                session.endedAt,session.closedAt,duplicate,data.results(session.id,data.approvals(session.id)),assessment,
+                session.deletedAt == null ? data.achievement(session, data.view(session)).achievement() : null);
     }
 
     private record Locked(WorkoutSession session, RoutineRepository.ApprovalScope scope,
@@ -132,7 +133,9 @@ public class WorkoutSnapshotService {
         var oldPlan = JSON.readValue(session.appliedPlan, Plan.class);
         var previousCardio = index(oldPlan.cardioActivities(), CardioPlan::sessionActivityId);
         var plannedCardio = index(input.snapshot().appliedPlan().cardioActivities(), CardioPlan::sessionActivityId);
-        var initial = index(InitialPlan.read(session.initialPlan).cardioActivities(), InitialPlan.Cardio::sessionActivityId);
+        var originalPlan = InitialPlan.read(session.initialPlan);
+        var initial = index(originalPlan.cardioActivities(), InitialPlan.Cardio::sessionActivityId);
+        var roots = index(originalPlan.weightExercises(), InitialPlan.Weight::sessionExerciseId);
         for (var item:input.snapshot().sessionExercises()) {
             var old = items.get(item.id());
             if (old!=null) {
@@ -153,6 +156,13 @@ public class WorkoutSnapshotService {
                     name = definition.getName();
                 }
                 var added = new SessionExercise(session, item, name);
+                if (item.replacesInitialExerciseId() != null) {
+                    var root = roots.get(item.replacesInitialExerciseId());
+                    if (root == null || item.id().equals(root.sessionExerciseId()) || !items.containsKey(root.sessionExerciseId()))
+                        throw failure(INVALID_SNAPSHOT);
+                    added.replacementClassification = json(data.captureReplacement(root.sessionExerciseId(), root.standardExerciseId(),
+                            item.standardExerciseId(), clock.instant()));
+                }
                 if (item.kind().equals("CARDIO")) {
                     var plan = cardioIdentity(plannedCardio.get(item.id()));
                     if (!Objects.equals(plan.standardExerciseId(), item.standardExerciseId()) || !data.selectableCardio(plan)) {
@@ -165,6 +175,11 @@ public class WorkoutSnapshotService {
             }
         }
         validatePlan(input.snapshot().appliedPlan(), items);
+        var activeReplacements = new HashSet<UUID>();
+        for (var weight : input.snapshot().appliedPlan().weightExercises()) {
+            var original = items.get(weight.sessionExerciseId()).replacesInitialExerciseId;
+            if (original != null && !activeReplacements.add(original)) throw failure(INVALID_SNAPSHOT);
+        }
         if (!session.originalCombinationChanged) {
             session.originalCombinationChanged=Boolean.TRUE.equals(input.snapshot().originalCombinationChanged()) || WorkoutAssessment.combinationChanged(
                     InitialPlan.read(session.initialPlan),input.snapshot().appliedPlan(),items.values().stream().map(SessionExercise::value).toList());

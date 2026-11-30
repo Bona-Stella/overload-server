@@ -136,7 +136,7 @@ public class WorkoutRecordService {
     }
     private WorkoutRecordData.Ack ack(WorkoutSession session,List<UUID> events) {
         return new WorkoutRecordData.Ack(session.userId,Long.toString(session.dataGeneration),session.id,session.status,Long.toString(session.version),
-                !events.isEmpty(),List.copyOf(events),session.deletedAt);
+                !events.isEmpty(),List.copyOf(events),session.deletedAt, session.deletedAt == null ? data.achievement(session, data.view(session)).achievement() : null);
     }
     private static void alive(Instant deletedAt) { if(deletedAt!=null)throw failure(RECORD_DELETED); }
     private static <T>T present(Map<UUID,T> items,UUID id) { if(!items.containsKey(id))throw failure(RECORD_NOT_FOUND);return items.get(id); }

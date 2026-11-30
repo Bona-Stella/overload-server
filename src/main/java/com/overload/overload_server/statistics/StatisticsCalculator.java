@@ -22,9 +22,10 @@ final class StatisticsCalculator {
     }
     record Mapping(UUID standardId, UUID muscleId, String name, String group, String role) { }
     record Input(List<Session> sessions, List<SetFact> sets, List<CardioFact> cardio, List<Mapping> mappings,
-                 List<Recent> recent, Map<UUID, String> cardioCategories) {
+                 List<Recent> recent, Map<UUID, String> cardioCategories,
+                 Map<UUID, Map<UUID, com.overload.overload_server.completion.InitialPlanCompletion.Replacement>> replacements) {
         Input(List<Session> sessions, List<SetFact> sets, List<CardioFact> cardio, List<Mapping> mappings, List<Recent> recent) {
-            this(sessions, sets, cardio, mappings, recent, Map.of());
+            this(sessions, sets, cardio, mappings, recent, Map.of(), Map.of());
         }
     }
     record PlannedWeight(LocalDate date, UUID standardId, String name, int sets) { }
