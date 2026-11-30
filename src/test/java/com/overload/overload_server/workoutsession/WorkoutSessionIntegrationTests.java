@@ -143,6 +143,10 @@ class WorkoutSessionIntegrationTests {
         WeeklyPresetFixtures.clear(jdbc, owner.id());
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); jdbc.update("UPDATE users SET data_generation=1 WHERE id=?",owner.id());
         var reset=node(browser.get(BASE+"/closed"));assertThat(reset.get("dataGeneration").asString()).isEqualTo("1");assertThat(reset.get("sessions").size()).isZero();
+        var recent = new RecentWorkoutPerformance.Lookup("after-reset",exercise,null,null,placement);
+        var result = node(browser.send("POST",BASE+"/recent-performance/lookup",json(Map.of("items",List.of(recent))),csrf));
+        assertThat(result.get("dataGeneration").asString()).isEqualTo("1");
+        assertThat(result.at("/items/0/latestWeight").isNull()).isTrue();
     }
 
     @Test void routineRenameApprovalAndDeletionNeverRewriteStartedPlanOrPreventStartRetry() throws Exception {
@@ -1233,6 +1237,115 @@ class WorkoutSessionIntegrationTests {
         assertThat((java.math.BigDecimal)original.get("approved_weight_at_recording")).isEqualByComparingTo("60");
         assertThat(original.get("approval_state_at_recording")).isEqualTo("INITIAL_APPROVED");assertThat(original.get("deleted_at")).isNotNull();
         assertThat(count("performed_sets")).isEqualTo(4);assertThat(count("record_change_events")).isEqualTo(1);assertThat(eventCount()).isEqualTo(1);
+    }
+
+    @Test void recentPerformanceUsesActualEndAndOneBatchWhileReadingCurrentFacts() throws Exception {
+        String lookup = BASE + "/recent-performance/lookup";
+        var secondPlacement = UUID.randomUUID();
+        var update = updateRoutine();
+        var placements = new ArrayList<Object>((List<?>)update.get("weightPlacements"));
+        placements.add(equipment(Map.of("mode","NEW","id",secondPlacement,"standardExerciseId",exercise,
+                "setCount",4,"minReps",6,"maxReps",10,"initialWeightKg","60")));
+        update.put("weightPlacements",placements);
+        node(browser.send("PUT",routinePath(),json(update),csrf));
+
+        UUID winningSession = session = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        var base = initialState();
+        UUID first = base.appliedPlan().weightExercises().getFirst().sessionExerciseId();
+        UUID second = base.appliedPlan().weightExercises().getLast().sessionExerciseId();
+        UUID smallestBatch = first.toString().compareTo(second.toString()) < 0 ? first : second;
+        Instant at = Instant.parse("2026-10-31T16:03:00Z");
+        var today = new Context("TODAY_ONLY",null);
+        UUID firstThird = UUID.fromString("00000000-0000-4000-8000-000000000011");
+        UUID secondThird = UUID.fromString("00000000-0000-4000-8000-000000000012");
+        UUID manufacturer = CatalogFixtures.manufacturer(jdbc);
+        var facts = List.of(
+                new SetValue(UUID.randomUUID(),first,1,"90",14,at.minusSeconds(1),today,null,null),
+                new SetValue(firstThird,first,3,"47.123456",7,at,today,null,null),
+                new SetValue(secondThird,second,3,"48",9,at,today,null,null),
+                new SetValue(UUID.randomUUID(),second,2,"49",13,at,today,null,null),
+                new SetValue(UUID.randomUUID(),first,2,"86",6,at.minusSeconds(1),today,manufacturer,"PLATE"),
+                new SetValue(UUID.randomUUID(),second,4,"85",10,at,today,manufacturer,"PLATE"),
+                bodyweight(new SetValue(UUID.randomUUID(),second,1,"35",11,at,today,null,null),new BodyweightLoad("0")));
+        var cardioResult = completedCardio(base,UUID.randomUUID());
+        cardioResult = new Cardio(cardioResult.id(),cardioResult.sessionActivityId(),cardioResult.status(),
+                cardioResult.startedAt(),cardioResult.occurredAt(),new CardioValue(60000L,60000L,false,"0.2",133));
+        node(finish(1,state(base,facts,List.of(cardioResult),List.of(),List.of(),List.of())));
+
+        var cardioItems = List.of(Map.of("key","run","standardExerciseId",cardioStandard,
+                "activityId",CatalogFixtures.TREADMILL,"kind","TREADMILL"));
+        var cardioLookup = BASE + "/recent-cardio/lookup";
+        assertThat(node(browser.send("POST",cardioLookup,json(Map.of("items",cardioItems)),csrf))
+                .at("/items/0/previous/distanceKm").asString()).isEqualTo("0.2");
+
+        EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(1));
+        session = UUID.fromString("ffffffff-ffff-4fff-bfff-ffffffffffff");
+        base = initialState();
+        node(finish(1,confirmed(base,new int[]{16,16,16},today)));
+        EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(1));
+        session = UUID.randomUUID();
+        base = initialState();
+        var older = finishBody(1,confirmed(base,new int[]{17,17,17},today));
+        older.put("endedAt","2026-10-31T16:08:00Z");
+        node(sendFinish(older));
+
+        session = UUID.randomUUID();
+        base = initialStateAt("2026-10-31T17:00:00Z");
+        node(save(1,confirmed(base,new int[]{19,19,19},today)));
+        var request = json(Map.of("items",List.of(
+                new RecentWorkoutPerformance.Lookup("preferred",exercise,null,null,placement),
+                new RecentWorkoutPerformance.Lookup("fallback",exercise,null,null,UUID.randomUUID()),
+                new RecentWorkoutPerformance.Lookup("plate",exercise,manufacturer,"PLATE",placement),
+                new RecentWorkoutPerformance.Lookup("other maker",exercise,null,"PLATE",null),
+                new RecentWorkoutPerformance.Lookup("other load",exercise,manufacturer,null,null),
+                new RecentWorkoutPerformance.Lookup("bodyweight",exercise,null,"BODYWEIGHT",null))));
+        assertThat(node(browser.send("POST",lookup,request,csrf)).at("/items/0/latestWeight/sessionId").asString())
+                .isEqualTo(winningSession.toString());
+        EmailOtpFixtures.CLOCK.advance(Duration.ofHours(24));
+        node(browser.get(path()));
+        assertThat(row().get("status")).isEqualTo("AUTO_CLOSED");
+        jdbc.update("UPDATE standard_exercise SET is_active=false WHERE id=?",exercise);
+        jdbc.update("UPDATE manufacturer SET is_active=false WHERE id=?",manufacturer);
+
+        var response = browser.send("POST",lookup,request,csrf);
+        headers(response);
+        var found = node(response);
+        assertThat(found.get("userId").asString()).isEqualTo(owner.id().toString());
+        assertThat(found.get("dataGeneration").asString()).isEqualTo("0");
+        assertThat(found.at("/items").valueStream().map(item -> item.get("key").asString()).toList())
+                .containsExactly("preferred","fallback","plate","other maker","other load","bodyweight");
+        assertThat(found.at("/items/0/latestWeight/sessionId").asString()).isEqualTo(winningSession.toString());
+        assertThat(found.at("/items/0/latestWeight/endedAt").asString()).isEqualTo("2026-10-31T16:10:00Z");
+        assertThat(found.at("/items/0/latestWeight/performedSetId").asString()).isEqualTo(firstThird.toString());
+        assertThat(found.at("/items/0/latestWeight/weightKg").asString()).isEqualTo("47.123456");
+        assertThat(found.at("/items/0/previousRepetitions/sourcePlacementId").asString()).isEqualTo(placement.toString());
+        assertThat(found.at("/items/0/previousRepetitions/sets").toString()).isEqualTo("[{\"ordinal\":1,\"reps\":14},{\"ordinal\":3,\"reps\":7}]");
+        assertThat(found.at("/items/1/previousRepetitions/sessionExerciseId").asString()).isEqualTo(smallestBatch.toString());
+        assertThat(found.at("/items/2/latestWeight/weightKg").asString()).isEqualTo("85");
+        assertThat(found.at("/items/2/previousRepetitions/sessionExerciseId").asString()).isEqualTo(first.toString());
+        assertThat(found.at("/items/3/latestWeight").isNull()).isTrue();
+        assertThat(found.at("/items/4/previousRepetitions").isNull()).isTrue();
+        assertThat(found.at("/items/5/latestWeight/weightKg").asString()).isEqualTo("0");
+
+        session = winningSession;
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(firstThird,"51",12)),List.of(),List.of(),List.of()));
+        var corrected = node(browser.send("POST",lookup,request,csrf));
+        assertThat(corrected.at("/items/0/latestWeight/weightKg").asString()).isEqualTo("51");
+        assertThat(corrected.at("/items/0/previousRepetitions/sets/1/reps").asInt()).isEqualTo(12);
+        node(patchRecords(List.of(),List.of(),List.of(firstThird),List.of()));
+        assertThat(node(browser.send("POST",lookup,request,csrf)).at("/items/0/latestWeight/performedSetId").asString())
+                .isEqualTo(secondThird.toString());
+        node(browser.send("DELETE",path(),json(recordScope()),csrf));
+        assertThat(node(browser.send("POST",lookup,request,csrf)).at("/items/0/latestWeight/sessionId").asString())
+                .isEqualTo("ffffffff-ffff-4fff-bfff-ffffffffffff");
+        error(browser.send("POST",lookup,request,null),403,"CSRF_INVALID");
+        try (var other = new Browser()) {
+            other.login(UUID.randomUUID()+"@example.test");
+            assertThat(node(other.send("POST",lookup,request,other.csrf())).at("/items/0/latestWeight").isNull()).isTrue();
+        }
+        try (var anonymous = new Browser()) {
+            error(anonymous.send("POST",lookup,request,null),401,"AUTHENTICATION_REQUIRED");
+        }
     }
 
     @Test void historicalBenchmarkUsesWholeSessionSumThenActualEndedTimeAndUuid() throws Exception {

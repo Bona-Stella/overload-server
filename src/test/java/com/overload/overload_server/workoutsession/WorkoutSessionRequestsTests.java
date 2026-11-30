@@ -31,4 +31,24 @@ class WorkoutSessionRequestsTests {
         assertThatThrownBy(() -> WorkoutSessionRequests.start(body.replace("Asia/Seoul", "+09:00")))
                 .hasMessage("CLOCK_CONTEXT_INVALID");
     }
+
+    @Test void recentLookupRequiresOneToFiftyUniqueKeysAndExactNullableFields() {
+        String item = """
+                {"key":"first","standardExerciseId":"%s","manufacturerId":null,"loadType":null,"sourcePlacementId":null}
+                """.formatted(UUID.randomUUID());
+        var accepted = java.util.stream.IntStream.range(0, 50).mapToObj(i -> item.replace("first", "key" + i)).toList();
+        assertThat(WorkoutSessionRequests.recentPerformance("{\"items\":[" + String.join(",", accepted) + "]}"))
+                .hasSize(50).first().satisfies(row -> {
+                    assertThat(row.key()).isEqualTo("key0");
+                    assertThat(row.manufacturerId()).isNull();
+                    assertThat(row.loadType()).isNull();
+                    assertThat(row.sourcePlacementId()).isNull();
+                });
+        for (String invalid : new String[] { "", item + "," + item, String.join(",", accepted) + "," + item,
+                item.replace(",\"sourcePlacementId\":null", ""), item.replace("\"loadType\":null", "\"loadType\":\"plate\""),
+                item.replace("\"key\":\"first\"", "\"key\":4"), "null" }) {
+            assertThatThrownBy(() -> WorkoutSessionRequests.recentPerformance("{\"items\":[" + invalid + "]}"))
+                    .hasMessage("INVALID_REQUEST");
+        }
+    }
 }

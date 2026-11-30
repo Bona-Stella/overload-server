@@ -16,6 +16,39 @@ final class WorkoutSessionRequests {
     record Abandon(long generation,long version,UUID device,long epoch,long revision) { }
     record Takeover(long dataGeneration, UUID editorDeviceId, long expectedWriterEpoch) { }
     record ClosedQuery(int limit, Instant beforeClosedAt, UUID beforeId) { }
+
+    static List<RecentWorkoutPerformance.Lookup> recentPerformance(String raw) {
+        return lookupItems(raw, item -> {
+            fields(item, "key", "standardExerciseId", "manufacturerId", "loadType", "sourcePlacementId");
+            return new RecentWorkoutPerformance.Lookup(text(item, "key"), uuid(text(item, "standardExerciseId")),
+                    WorkoutSnapshotRequests.nullableUuid(item, "manufacturerId"), WorkoutSnapshotRequests.loadType(item),
+                    WorkoutSnapshotRequests.nullableUuid(item, "sourcePlacementId"));
+        });
+    }
+
+    static List<RecentWorkoutPerformance.CardioLookup> recentCardio(String raw) {
+        return lookupItems(raw, item -> {
+            fields(item, "key", "standardExerciseId", "activityId", "kind");
+            String kind = text(item, "kind");
+            if (!Set.of("TREADMILL", "BIKE", "OUTDOOR", "STAIRS", "OTHER").contains(kind)) throw invalid();
+            return new RecentWorkoutPerformance.CardioLookup(text(item, "key"), uuid(text(item, "standardExerciseId")),
+                    uuid(text(item, "activityId")), kind);
+        });
+    }
+
+    private static <T> List<T> lookupItems(String raw, java.util.function.Function<JsonNode, T> parseItem) {
+        var body = parse(raw);
+        fields(body, "items");
+        var items = body.get("items");
+        if (!items.isArray() || items.isEmpty() || items.size() > 50) throw invalid();
+        var keys = new HashSet<String>();
+        var result = new ArrayList<T>(items.size());
+        for (var item : items) {
+            result.add(parseItem.apply(item));
+            if (!keys.add(text(item, "key"))) throw invalid();
+        }
+        return List.copyOf(result);
+    }
     static ClosedQuery closed(org.springframework.util.MultiValueMap<String,String> query) {
         if (query.entrySet().stream().anyMatch(e -> !Set.of("limit","beforeClosedAt","beforeId").contains(e.getKey()) || e.getValue().size()!=1)) throw invalid();
         String limit=query.getFirst("limit"), at=query.getFirst("beforeClosedAt"), id=query.getFirst("beforeId");

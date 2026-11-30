@@ -16,7 +16,22 @@ public class WorkoutSessionController {
     private final WorkoutSnapshotService snapshots;
     private final WorkoutRecordService records;
     private final WorkoutReviewService reviews;
-    WorkoutSessionController(WorkoutSessionService service,WorkoutSnapshotService snapshots,WorkoutRecordService records,WorkoutReviewService reviews) { this.service = service; this.snapshots=snapshots;this.records=records;this.reviews=reviews; }
+    private final RecentWorkoutPerformance recent;
+    WorkoutSessionController(WorkoutSessionService service,WorkoutSnapshotService snapshots,WorkoutRecordService records,WorkoutReviewService reviews,RecentWorkoutPerformance recent) { this.service = service; this.snapshots=snapshots;this.records=records;this.reviews=reviews;this.recent=recent; }
+
+    @PostMapping(value="/recent-performance/lookup", consumes="application/json")
+    ResponseEntity<RecentWorkoutPerformance.View<RecentWorkoutPerformance.Item>> recentPerformance(
+            @AuthenticationPrincipal SessionPrincipal principal, @RequestBody String body, HttpServletRequest request) {
+        validate(request, false);
+        return ok(recent.lookup(principal.userId(), WorkoutSessionRequests.recentPerformance(body)));
+    }
+
+    @PostMapping(value="/recent-cardio/lookup", consumes="application/json")
+    ResponseEntity<RecentWorkoutPerformance.View<RecentWorkoutPerformance.CardioItem>> recentCardio(
+            @AuthenticationPrincipal SessionPrincipal principal, @RequestBody String body, HttpServletRequest request) {
+        validate(request, false);
+        return ok(recent.cardio(principal.userId(), WorkoutSessionRequests.recentCardio(body)));
+    }
     @GetMapping("/{id}/weight-review")
     ResponseEntity<WorkoutReviewService.View> weightReview(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String id,HttpServletRequest request){validate(request,true);return ok(reviews.get(p.userId(),WorkoutSessionRequests.uuid(id)));}
     @PostMapping(value="/{id}/weight-review-approvals",consumes="application/json")

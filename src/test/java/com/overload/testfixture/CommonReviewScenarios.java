@@ -36,7 +36,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -59,7 +59,7 @@ final class CommonReviewScenarios {
         if ("all".equals(input)) return SCENARIOS;
         var names = List.of(input.split(",", -1));
         if (!SCENARIOS.containsAll(names) || Set.copyOf(names).size() != names.size())
-            throw new IllegalArgumentException("Select all or a comma-separated list of routines,assessment,cardio,timing,timing-feedback,classification,classification-complete,taxonomy,achievement");
+            throw new IllegalArgumentException("Select all or a comma-separated list of " + String.join(",", SCENARIOS));
         return SCENARIOS.stream().filter(names::contains).toList();
     }
 
@@ -96,6 +96,7 @@ final class CommonReviewScenarios {
                             });
                     case "taxonomy" -> seed.taxonomy();
                     case "achievement" -> seed.achievement();
+                    case "recent-performance" -> seed.recentPerformance();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -189,6 +190,36 @@ final class CommonReviewScenarios {
             if (!compared.get("completionAssessment").equals(get(comparisonPath).get("completionAssessment")))
                 throw new IllegalStateException("A review correction changed the original official assessment");
         }
+    }
+
+    private void recentPerformance() throws Exception {
+        classifiedReviewExercises();
+        UUID maker = id("catalog/recent-performance-maker");
+        CatalogFixtures.manufacturer(jdbc, maker, "최근 수행 검수 장비");
+        UUID unused = id("catalog/recent-performance-unused");
+        CatalogFixtures.reviewedExercise(jdbc, unused, "검수 케이블 풀오버");
+        addClassification(unused, "BACK", "PULL", "BACK", List.of(5), List.of(20));
+        UUID routine = routine("recent-performance", "최근 수행 검수 · 시티드 로우",
+                List.of(weight("recent-performance/plate", ROW, maker, "PLATE", "42.5", 3),
+                        weight("recent-performance/stack", ROW, maker, "STACK", "32.5", 3)), List.of());
+        String sample = "recent-performance/history";
+        var previous = finish(sample, routine, date.minusDays(1), List.of(11,8,6), false);
+        String path = SESSIONS + "/" + key(sample);
+        if (get(path + "/record-change-events").get("events").isEmpty()) {
+            clock.at(date.minusDays(1), 20);
+            call("PATCH", path + "/records", Map.of("dataGeneration", generation, "expectedVersion", previous.get("version").asString(),
+                    "setCorrections", List.of(Map.of("id",key(sample + "/set/0"),"weightKg","65","reps",11),
+                            Map.of("id",key(sample + "/set/2"),"weightKg","37.125001","reps",6)),
+                    "cardioCorrections",List.of(),"deletedPerformedSetIds",List.of(),"deletedCardioResultIds",List.of()), 200);
+        }
+        var detail = get(ROUTINES + "/" + routine);
+        var weights = detail.get("weightPlacements").valueStream().map(item -> retain(item,"EXISTING")).toList();
+        if (weights.getFirst().get("setCount").asInt() == 3) {
+            weights.getFirst().put("setCount",5);
+            changeRoutine(detail, weights, List.of());
+        }
+        routine("recent-performance/unused", "최근 수행 검수 · 무기록",
+                List.of(weight("recent-performance/unused", unused, null, null, "0", 3)), List.of());
     }
 
     private void cardio() throws Exception {
@@ -594,7 +625,8 @@ final class CommonReviewScenarios {
     private boolean ownsSampleWorkout(UUID active) {
         return List.of("mixed-history", "benchmark-first", "benchmark-best", "benchmark-compared", "approval",
                 "cardio-correction", "cardio-delete", "cardio-tombstone", "cardio-time-only", "timing-history", "timing-feedback-bench", "achievement/distance-off", "achievement/distance-on",
-                "achievement/no-sum", "achievement/replacement-full", "achievement/corrected").stream().map(this::key).anyMatch(active::equals);
+                "achievement/no-sum", "achievement/replacement-full", "achievement/corrected", "recent-performance/history")
+                .stream().map(this::key).anyMatch(active::equals);
     }
 
     private UUID routine(String sample, String name, List<ObjectNode> weights, List<ObjectNode> cardio) throws Exception {
