@@ -36,7 +36,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records", "activity-statistics", "overview");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records", "activity-statistics", "overview", "equipment-memos");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -100,6 +100,7 @@ final class CommonReviewScenarios {
                     case "closed-records" -> seed.closedRecords();
                     case "activity-statistics" -> seed.activityStatistics();
                     case "overview" -> seed.overview();
+                    case "equipment-memos" -> seed.equipmentMemos();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -169,6 +170,27 @@ final class CommonReviewScenarios {
                                     Map.of("dayOfWeek", 3, "routineId", reorder), Map.of("dayOfWeek", 5, "routineId", mixed))), 200);
         }
         finish("mixed-history", mixed, date.minusDays(4), List.of(10, 9, 8), false);
+    }
+
+    private void equipmentMemos() throws Exception {
+        classifiedReviewExercises();
+        CatalogFixtures.manufacturer(jdbc, PLATE_MAKER, "검수 플레이트 장비");
+        CatalogFixtures.manufacturer(jdbc, STACK_MAKER, "검수 스택 장비");
+        routine("equipment-memos", "기구 세팅 메모 검수 · 시티드 로우",
+                List.of(weight("equipment-memos/first-stack", ROW, STACK_MAKER, "STACK", "35", 2),
+                        weight("equipment-memos/second-stack", ROW, PLATE_MAKER, "STACK", "35", 2),
+                        weight("equipment-memos/first-plate", ROW, STACK_MAKER, "PLATE", "40", 2)), List.of());
+        seedEquipmentMemo(STACK_MAKER, "STACK", "의자 높이 3\n그립 눈금 2");
+        seedEquipmentMemo(PLATE_MAKER, "STACK", "의자 높이 5\n발판 눈금 1");
+        seedEquipmentMemo(STACK_MAKER, "PLATE", "가슴 패드 2\n그립 눈금 4");
+    }
+
+    private void seedEquipmentMemo(UUID manufacturer, String load, String text) throws Exception {
+        String path = "/api/v1/exercise-combination-memos/" + ROW + "?manufacturerId=" + manufacturer + "&loadType=" + load;
+        if ("0".equals(get(path).get("version").asString())) {
+            call("PUT", path, Map.of("dataGeneration", generation, "writerId", key("equipment-memos/writer"),
+                    "writerRevision", "1", "text", text), 200);
+        }
     }
 
     private void assessment() throws Exception {

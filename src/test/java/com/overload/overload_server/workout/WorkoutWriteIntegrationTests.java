@@ -4,6 +4,7 @@ import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.VerifiedIdentity;
+import com.overload.testfixture.CatalogFixtures;
 import com.overload.testfixture.EmailOtpFixtures;
 import com.overload.testfixture.MixedPersistenceAssertions;
 import com.overload.testfixture.WorkoutReadFixtures;
@@ -45,6 +46,7 @@ class WorkoutWriteIntegrationTests {
 	static ConfigurableApplicationContext app;
 	static JdbcTemplate jdbc;
 	Account owner;
+	String ownerEmail;
 	Browser browser;
 	UUID exercise;
 	String csrf;
@@ -67,15 +69,141 @@ class WorkoutWriteIntegrationTests {
 		WorkoutReadFixtures.observer = null;
 		EmailOtpFixtures.CLOCK.reset(); app.getBean(EmailOtpFixtures.FakeSender.class).reset();
 		jdbc.update("DELETE FROM email_otp_rate_limits");
-		String email = UUID.randomUUID() + "@example.test";
+		String email = ownerEmail = UUID.randomUUID() + "@example.test";
 		owner = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null);
-		com.overload.testfixture.CatalogFixtures.personalExercises(jdbc, owner.id());
+		CatalogFixtures.personalExercises(jdbc, owner.id());
 		exercise = jdbc.queryForObject("SELECT id FROM exercise_definitions WHERE user_id=? ORDER BY id LIMIT 1", UUID.class, owner.id());
 		browser = new Browser(); browser.login(email); csrf = browser.csrf();
 	}
 
 	@AfterEach void cleanup() { WorkoutReadFixtures.observer = null; if (browser != null) browser.close(); }
 	@AfterAll static void stop() { if (app != null) app.close(); }
+
+    @Test void memoUsesExactAccountGenerationAndCombinationIncludingNulls() throws Exception {
+        UUID standard = CatalogFixtures.exercise(jdbc);
+        UUID first = CatalogFixtures.manufacturer(jdbc);
+        UUID second = CatalogFixtures.manufacturer(jdbc);
+        UUID writer = UUID.randomUUID();
+        String path = "/api/v1/exercise-combination-memos/" + standard;
+        String stack = path + "?manufacturerId=" + first + "&loadType=STACK";
+        String plate = path + "?manufacturerId=" + first + "&loadType=PLATE";
+        String other = path + "?manufacturerId=" + second + "&loadType=STACK";
+        String noMaker = path + "?loadType=STACK";
+        String noLoad = path + "?manufacturerId=" + first;
+
+        var empty = browser.get(path);
+        assertThat(empty.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(memo(empty, 200)).isEqualTo(JSON.readTree("""
+                {"userId":"%s","dataGeneration":"%s","text":null,"version":"0","updatedAt":null}
+                """.formatted(owner.id(), owner.dataGeneration())));
+        String[] combinations = {path, stack, plate, other, noMaker, noLoad};
+        for (int index = 0; index < combinations.length; index++) {
+            String combination = combinations[index];
+            assertMemo(memo(putMemo(browser, combination, writer, 1, "자리 " + index), 200), "자리 " + index, 1, "APPLIED");
+        }
+        for (int index = 0; index < combinations.length; index++) {
+            assertMemo(memo(browser.get(combinations[index]), 200), "자리 " + index, 1, null);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_combination_memos WHERE user_id = ?", Long.class, owner.id())).isEqualTo(6);
+        String insert = """
+                INSERT INTO exercise_combination_memos (user_id, data_generation, exercise_id, manufacturer_id, load_type)
+                VALUES (?, ?, ?, ?, ?)
+                """;
+        assertThatThrownBy(() -> jdbc.update(insert, owner.id(), owner.dataGeneration(), standard, null, null))
+                .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+        assertThatThrownBy(() -> jdbc.update(insert, owner.id(), owner.dataGeneration() + 1, standard, null, null))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(insert, owner.id(), owner.dataGeneration(), standard, null, "UNKNOWN"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        jdbc.update("UPDATE standard_exercise SET is_active=false WHERE id=?", standard);
+        jdbc.update("UPDATE manufacturer SET is_active=false WHERE id=?", first);
+        assertMemo(memo(browser.get(stack), 200), "자리 1", 1, null);
+        assertMemo(memo(putMemo(browser, stack, writer, 2, "조정"), 200), "조정", 2, "APPLIED");
+        assertThat(putMemo(browser, stack, writer, 3, "stale", owner.dataGeneration() + 1).statusCode()).isEqualTo(409);
+        try (var otherAccount = new Browser(); var anonymous = new Browser()) {
+            assertThat(anonymous.get(path).statusCode()).isEqualTo(401);
+            otherAccount.login(UUID.randomUUID() + "@example.test");
+            var isolated = memo(otherAccount.get(stack), 200);
+            assertThat(isolated.get("userId").asString()).isNotEqualTo(owner.id().toString());
+            assertMemo(isolated, null, 0, null);
+        }
+        assertThat(browser.send("PUT", stack, "{}", null).statusCode()).isEqualTo(403);
+        assertThat(browser.get(path + "?loadType=STACK&loadType=PLATE").statusCode()).isEqualTo(400);
+        assertThat(browser.get(path + "?loadType=").statusCode()).isEqualTo(400);
+        assertThat(browser.get(path + "?manufacturerId=" + UUID.randomUUID()).statusCode()).isEqualTo(404);
+        assertThat(browser.get("/api/v1/exercise-combination-memos/" + UUID.randomUUID()).statusCode()).isEqualTo(404);
+        UUID cardio = CatalogFixtures.reviewedCardio(jdbc, "Memo exclusion cardio", CatalogFixtures.TREADMILL);
+        assertThat(browser.get("/api/v1/exercise-combination-memos/" + cardio).statusCode()).isEqualTo(400);
+    }
+
+    @Test void memoCommitsConcurrentWritersAndRetainsOnlyLatestRevisionAfterDeletion() throws Exception {
+        UUID standard = CatalogFixtures.exercise(jdbc);
+        String path = "/api/v1/exercise-combination-memos/" + standard + "?loadType=STACK";
+        UUID laptop = UUID.randomUUID(), phone = UUID.randomUUID();
+        assertMemo(memo(putMemo(browser, path, laptop, 1, "의자 2"), 200), "의자 2", 1, "APPLIED");
+
+        try (var second = new Browser(); var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(2));
+            second.login(ownerEmail);
+            var start = new CountDownLatch(1);
+            var change = threads.submit(() -> { start.await(); return memo(putMemo(browser, path, laptop, 2, "그립 3"), 200); });
+            var delete = threads.submit(() -> { start.await(); return memo(putMemo(second, path, phone, 1, null), 200); });
+            start.countDown();
+            var a = change.get();
+            var b = delete.get();
+            assertThat(a.get("outcome").asString()).isEqualTo("APPLIED");
+            assertThat(b.get("outcome").asString()).isEqualTo("APPLIED");
+            assertThat(Set.of(a.get("version").asString(), b.get("version").asString())).containsExactlyInAnyOrder("2", "3");
+            assertMemo(memo(browser.get(path), 200), a.get("version").asString().equals("3") ? "그립 3" : null, 3, null);
+
+            // Discard the response: a repeat after a committed delete must confirm the same tombstone.
+            assertThat(putMemo(second, path, phone, 2, "\u00a0\n").statusCode()).isEqualTo(200);
+            assertMemo(memo(putMemo(second, path, phone, 2, null), 200), null, 4, "CONFIRMED");
+            assertMemo(memo(putMemo(browser, path, laptop, 2, "그립 3"), 200), null, 4, "CONFIRMED");
+            assertMemo(memo(putMemo(browser, path, laptop, 1, "의자 2"), 200), null, 4, "SUPERSEDED");
+            assertThat(memo(putMemo(browser, path, laptop, 2, "불일치"), 409).get("code").asString()).isEqualTo("MEMO_REVISION_CONFLICT");
+            assertMemo(memo(browser.get(path), 200), null, 4, null);
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM exercise_combination_memo_writers w
+                    JOIN exercise_combination_memos m ON m.id=w.memo_id WHERE m.user_id=?
+                    """, Long.class, owner.id())).isEqualTo(2);
+        }
+    }
+
+    @Test void memoPreservesWhitespaceAndCountsUnicodeCodePoints() throws Exception {
+        UUID standard = CatalogFixtures.exercise(jdbc);
+        String path = "/api/v1/exercise-combination-memos/" + standard;
+        UUID writer = UUID.randomUUID();
+        String text = "  의자\r\n" + "🏋".repeat(494);
+        assertThat(text.codePointCount(0, text.length())).isEqualTo(500);
+        assertMemo(memo(putMemo(browser, path, writer, 1, text), 200), text, 1, "APPLIED");
+        assertThat(putMemo(browser, path, writer, 2, text + "🏋").statusCode()).isEqualTo(400);
+        assertThat(putMemo(browser, path, writer, 0, "invalid").statusCode()).isEqualTo(400);
+        assertMemo(memo(putMemo(browser, path, writer, 2, " \t\n\u3000"), 200), null, 2, "APPLIED");
+        assertMemo(memo(browser.get(path), 200), null, 2, null);
+    }
+
+    private HttpResponse<String> putMemo(Browser client, String path, UUID writer, long revision, String text) throws Exception {
+        return putMemo(client, path, writer, revision, text, owner.dataGeneration());
+    }
+
+    private HttpResponse<String> putMemo(Browser client, String path, UUID writer, long revision, String text, long generation) throws Exception {
+        var body = JSON.createObjectNode().put("dataGeneration", Long.toString(generation))
+                .put("writerId", writer.toString()).put("writerRevision", Long.toString(revision)).put("text", text);
+        return client.send("PUT", path, body.toString(), client.csrf());
+    }
+
+    private static tools.jackson.databind.JsonNode memo(HttpResponse<String> response, int status) {
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
+        return JSON.readTree(response.body());
+    }
+
+    private static void assertMemo(tools.jackson.databind.JsonNode view, String text, long version, String outcome) {
+        assertThat(view.get("text").isNull() ? null : view.get("text").asString()).isEqualTo(text);
+        assertThat(view.get("version").asString()).isEqualTo(Long.toString(version));
+        assertThat(view.get("updatedAt").isNull()).isEqualTo(version == 0);
+        if (outcome != null) assertThat(view.get("outcome").asString()).isEqualTo(outcome);
+    }
 
 	@Test void restUpdatesAllValuesAtomicallyAndUsesExactExistingGetContract() throws Exception {
 		var before = snapshot(owner.id());

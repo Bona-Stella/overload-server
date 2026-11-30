@@ -15,7 +15,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.sql.SQLException;
 
-@RestControllerAdvice(assignableTypes = WorkoutWriteController.class)
+@RestControllerAdvice(assignableTypes = {WorkoutWriteController.class, CombinationMemoController.class})
 public class WorkoutWriteErrors {
 
 	@ExceptionHandler(WorkoutWriteFailure.class)
