@@ -18,10 +18,12 @@ public class ReauthenticationSessionRepository {
 	private static final String CONTEXT = HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
 	private final JdbcTemplate jdbc;
 	private final SessionPolicy policy;
+	private final AuthDeviceSessions devices;
 
-	public ReauthenticationSessionRepository(JdbcTemplate jdbc, SessionPolicy policy) {
+	public ReauthenticationSessionRepository(JdbcTemplate jdbc, SessionPolicy policy, AuthDeviceSessions devices) {
 		this.jdbc = jdbc;
 		this.policy = policy;
+		this.devices = devices;
 	}
 
 	public void validate(SessionReauthentication.Snapshot expected) {
@@ -32,7 +34,8 @@ public class ReauthenticationSessionRepository {
 		if (!TransactionSynchronizationManager.isActualTransactionActive()) {
 			throw new IllegalStateException("Reauthentication requires the OTP transaction");
 		}
-		if (!matches(read(rotation.sessionId(), true), rotation.original().userId(), rotation.metadata())) {
+		if (!matches(read(rotation.sessionId(), true), rotation.original().userId(), rotation.metadata())
+				|| !devices.hasMembership(rotation.sessionId(), rotation.original().userId())) {
 			throw new SessionReauthentication.SessionChanged();
 		}
 		if(!java.util.Objects.equals(rotation.emailProof(),read(rotation.sessionId(),false).proof())){throw new SessionReauthentication.SessionChanged();}
@@ -94,6 +97,7 @@ public class ReauthenticationSessionRepository {
 		}
 		// Recheck before deleting the source and immediately after the writes. Exceptions roll back OTP and session together.
 		locked(expected);
+		devices.move(stored.primary(), primary, expected.userId());
 		jdbc.update("DELETE FROM spring_session WHERE primary_id = ?", stored.primary());
 		if (!policy.isActive(metadata)) { throw new SessionReauthentication.SessionChanged(); }
 		var saved = read(id, false);
@@ -106,8 +110,10 @@ public class ReauthenticationSessionRepository {
 		if (!TransactionSynchronizationManager.isActualTransactionActive()) {
 			throw new IllegalStateException("Reauthentication requires the OTP transaction");
 		}
+		devices.lockAccount(expected.userId());
 		var stored = read(expected.sessionId(), true);
-		if (!matches(stored, expected.userId(), expected.metadata())) { throw new SessionReauthentication.SessionChanged(); }
+		if (!matches(stored, expected.userId(), expected.metadata())
+				|| !devices.hasMembership(expected.sessionId(), expected.userId())) { throw new SessionReauthentication.SessionChanged(); }
 		return stored;
 	}
 

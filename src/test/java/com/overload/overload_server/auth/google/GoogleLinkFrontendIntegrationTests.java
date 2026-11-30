@@ -83,7 +83,7 @@ class GoogleLinkFrontendIntegrationTests {
         assertThat(JSON.readTree(get("/api/v1/auth/identities").body()).get("identities").size()).isEqualTo(1);assertNoTokens();
     }
     @Test void existingOtherOwnerRemainsSeparateAndConflictReturnsNoReasonOrIdentifiers()throws Exception {
-        get("/api/v1/auth/csrf");get(flow(get("/oauth2/authorization/google")).toString());var other=metadata().userId();
+        get("/api/v1/auth/csrf");get(flow(get("/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1")).toString());var other=metadata().userId();
         assertThat(post("/api/v1/auth/logout",Map.of()).statusCode()).isEqualTo(204);login();var before=metadata();var evidence=proof();var data=business();
         assertReturn(get(flow(start(true,"")).toString()),FAILURE);assertThat(metadata()).isEqualTo(before);assertThat(proof()).isEqualTo(evidence);assertThat(business()).isEqualTo(data);
         assertThat(jdbc.queryForObject("SELECT user_id FROM auth_identities WHERE provider='google' AND subject=?",UUID.class,provider.subject)).isEqualTo(other);
@@ -107,7 +107,7 @@ class GoogleLinkFrontendIntegrationTests {
         String email="link-"+UUID.randomUUID()+"@example.test";
         var r=post("/api/v1/auth/email-otp/request",Map.of("email",email));assertThat(r.statusCode()).isEqualTo(202);
         var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(r.body()).get("challengeId").asString()));
-        assertThat(post("/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code())).statusCode()).isEqualTo(204);
+        assertThat(post("/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())).statusCode()).isEqualTo(204);
     }
     HttpResponse<String> start(boolean csrf,String extra)throws Exception {
         String body=(csrf?"_csrf="+URLEncoder.encode(token(),StandardCharsets.UTF_8):"")+extra;

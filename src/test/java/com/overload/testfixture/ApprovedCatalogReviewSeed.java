@@ -53,7 +53,7 @@ final class ApprovedCatalogReviewSeed {
             var message = sender.messages.get(challenge);
             require(message != null && email.equals(message.recipient()), "Test OTP delivery did not match the review account");
             V22BrowserEnvironment.send(client, origin, "/api/v1/auth/email-otp/verify", "POST",
-                    Map.of("email", email, "challengeId", challenge, "code", message.code()), csrf, 204);
+                    Map.of("email", email, "challengeId", challenge, "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf, 204);
             var settings = get(client, origin, "/api/v1/workout-settings");
             UUID owner = UUID.fromString(settings.get("userId").asString());
             String generation = settings.get("dataGeneration").asString();

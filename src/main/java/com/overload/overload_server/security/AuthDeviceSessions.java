@@ -1,0 +1,202 @@
+package com.overload.overload_server.security;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.core.serializer.support.DeserializingConverter;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+public class AuthDeviceSessions {
+	private final JdbcTemplate jdbc;
+	private final SessionPolicy policy;
+	private final TransactionTemplate transaction;
+	private final DeserializingConverter deserializer = new DeserializingConverter();
+
+	AuthDeviceSessions(JdbcTemplate jdbc, SessionPolicy policy, PlatformTransactionManager manager) {
+		this.jdbc = jdbc;
+		this.policy = policy;
+		this.transaction = new TransactionTemplate(manager);
+	}
+
+	public void lockAccount(UUID userId) {
+		if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+			throw new IllegalStateException("Device membership requires a transaction");
+		}
+		if (jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", UUID.class, userId).isEmpty()) {
+			throw new SessionReauthentication.SessionChanged();
+		}
+	}
+
+	void register(String sessionId, SessionMetadata metadata, UUID deviceId, String userAgent) {
+		var agent = DeviceAgent.from(userAgent);
+		int saved = jdbc.update("""
+				INSERT INTO auth_device_sessions (id, user_id, device_id, spring_session_primary_id,
+					login_started_at, last_authenticated_at, os, browser, device_type)
+				SELECT ?, ?, ?, primary_id, ?, ?, ?, ?, ? FROM spring_session
+				WHERE session_id = ? AND principal_name = ? AND expiry_time > ?
+				""", UUID.randomUUID(), metadata.userId(), deviceId, Timestamp.from(metadata.loginStartedAt()),
+				Timestamp.from(metadata.loginStartedAt()), agent.os(), agent.browser(), agent.type(),
+				sessionId, metadata.userId().toString(), System.currentTimeMillis());
+		if (saved != 1) {
+			throw new SessionReauthentication.SessionChanged();
+		}
+	}
+
+	public boolean authenticates(String sessionId, UUID userId) {
+		var now = Timestamp.from(policy.now().truncatedTo(ChronoUnit.MICROS));
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				WITH current_membership AS (
+					SELECT d.id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
+					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+				), activity AS (
+					UPDATE auth_device_sessions SET last_authenticated_at = ?
+					WHERE id IN (SELECT id FROM current_membership) AND last_authenticated_at < ?
+				)
+				SELECT EXISTS (SELECT FROM current_membership)
+				""", Boolean.class, sessionId, userId, userId.toString(), System.currentTimeMillis(),
+				now, now));
+	}
+
+	boolean hasMembership(String sessionId, UUID userId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
+					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?)
+				""", Boolean.class, sessionId, userId, userId.toString(), System.currentTimeMillis()));
+	}
+
+	void move(String previousPrimary, String newPrimary, UUID userId) {
+		if (jdbc.update("""
+				UPDATE auth_device_sessions SET spring_session_primary_id = ?
+				WHERE spring_session_primary_id = ? AND user_id = ?
+				""", newPrimary, previousPrimary, userId) != 1) {
+			throw new SessionReauthentication.SessionChanged();
+		}
+	}
+
+	DeviceList list(UUID userId, String sessionId) {
+		var rows = liveSessions(userId);
+		var current = current(rows, sessionId);
+		var grouped = new LinkedHashMap<UUID, Device>();
+		for (var row : rows) {
+			var first = grouped.get(row.deviceId());
+			var started = first != null && first.loginStartedAt().isBefore(row.started()) ? first.loginStartedAt() : row.started();
+			grouped.put(row.deviceId(), first == null
+					? new Device(row.deviceId(), row.deviceId().equals(current.deviceId()), "SIGNED_IN",
+						row.os(), row.browser(), row.type(), started, row.activity())
+					: new Device(first.deviceId(), first.current(), first.status(), first.os(), first.browser(),
+						first.deviceType(), started, first.lastAuthenticatedAt()));
+		}
+		var devices = new ArrayList<Device>();
+		devices.add(grouped.remove(current.deviceId()));
+		devices.addAll(grouped.values());
+		return new DeviceList(userId, current.deviceId(), devices);
+	}
+
+	Revocation revoke(UUID userId, String sessionId, Logout body) {
+		return transaction.execute(status -> {
+			lockAccount(userId);
+			var rows = liveSessions(userId);
+			var current = current(rows, sessionId);
+			var targets = rows.stream().filter(row -> switch (body.scope()) {
+				case DEVICE -> row.deviceId().equals(body.deviceId());
+				case OTHERS -> !row.deviceId().equals(current.deviceId());
+				case ALL -> true;
+			}).toList();
+			if (targets.isEmpty()) return new Revocation(userId, 0, 0, false);
+			// The account lock protects the selection from login/rotation. A concurrent expiry cleanup may win deletion.
+			var deleted = jdbc.queryForList("""
+					DELETE FROM spring_session WHERE session_id = ANY (?)
+					RETURNING session_id
+					""", String.class, (Object) targets.stream().map(Membership::sessionId).toArray(String[]::new));
+			var affected = targets.stream().filter(row -> deleted.contains(row.sessionId())).map(Membership::deviceId).distinct().count();
+			return new Revocation(userId, affected, deleted.size(), deleted.contains(sessionId));
+		});
+	}
+
+	void revokeCurrent(UUID userId, String sessionId) {
+		transaction.executeWithoutResult(status -> {
+			lockAccount(userId);
+			jdbc.update("""
+					DELETE FROM spring_session s USING auth_device_sessions d
+					WHERE d.spring_session_primary_id = s.primary_id AND d.user_id = ? AND s.session_id = ?
+					""", userId, sessionId);
+		});
+	}
+
+	private List<Membership> liveSessions(UUID userId) {
+		return jdbc.query("""
+				SELECT s.session_id, d.device_id, d.os, d.browser, d.device_type, d.last_authenticated_at,
+					m.attribute_bytes AS metadata, c.attribute_bytes AS security_context
+				FROM auth_device_sessions d
+				JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
+				JOIN spring_session_attributes m ON m.session_primary_id = s.primary_id AND m.attribute_name = ?
+				JOIN spring_session_attributes c ON c.session_primary_id = s.primary_id AND c.attribute_name = ?
+				WHERE d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+				ORDER BY d.last_authenticated_at DESC, d.device_id, d.id
+				""", (row, index) -> {
+			if (!(deserializer.convert(row.getBytes("metadata")) instanceof SessionMetadata metadata)
+					|| !userId.equals(metadata.userId()) || !policy.isActive(metadata)
+					|| !(deserializer.convert(row.getBytes("security_context")) instanceof SecurityContext context)
+					|| context.getAuthentication() == null || !context.getAuthentication().isAuthenticated()
+					|| !(context.getAuthentication().getPrincipal() instanceof SessionPrincipal principal)
+					|| !userId.equals(principal.userId())) {
+				return null;
+			}
+			return new Membership(row.getString("session_id"), row.getObject("device_id", UUID.class),
+					row.getString("os"), row.getString("browser"), row.getString("device_type"),
+					metadata.loginStartedAt(), row.getTimestamp("last_authenticated_at").toInstant());
+		}, SessionMetadata.ATTRIBUTE, HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+				userId, userId.toString(), System.currentTimeMillis()).stream().filter(java.util.Objects::nonNull).toList();
+	}
+
+	private static Membership current(List<Membership> rows, String sessionId) {
+		return rows.stream().filter(row -> row.sessionId().equals(sessionId)).findFirst()
+				.orElseThrow(SessionReauthentication.SessionChanged::new);
+	}
+
+	enum Scope { DEVICE, OTHERS, ALL }
+	record Logout(Scope scope, UUID deviceId) { }
+	record Revocation(UUID userId, long revokedDeviceCount, int revokedSessionCount, boolean currentSessionRevoked) { }
+	record DeviceList(UUID userId, UUID currentDeviceId, List<Device> devices) { }
+	record Device(UUID deviceId, boolean current, String status, String os, String browser, String deviceType,
+			Instant loginStartedAt, Instant lastAuthenticatedAt) { }
+	private record Membership(String sessionId, UUID deviceId, String os, String browser, String type, Instant started,
+			Instant activity) { }
+
+	private record DeviceAgent(String os, String browser, String type) {
+		static DeviceAgent from(String agent) {
+			if (agent == null) return new DeviceAgent(null, null, null);
+			String os = null, type = null;
+			if (agent.contains("iPad")) { os = "iPadOS"; type = "TABLET"; }
+			else if (agent.contains("iPhone") || agent.contains("iPod")) { os = "iOS"; type = "MOBILE"; }
+			else if (agent.contains("Android")) { os = "Android"; type = agent.contains("Mobile") ? "MOBILE" : null; }
+			else if (agent.contains("Windows NT")) { os = "Windows"; type = "DESKTOP"; }
+			else if (agent.contains("CrOS")) { os = "ChromeOS"; type = "DESKTOP"; }
+			else if (agent.contains("Macintosh")) { os = "macOS"; type = "DESKTOP"; }
+			else if (agent.contains("X11") && agent.contains("Linux")) { os = "Linux"; type = "DESKTOP"; }
+
+			String browser = null;
+			if (agent.contains("Edg/") || agent.contains("EdgiOS/") || agent.contains("EdgA/")) browser = "Edge";
+			else if (agent.contains("SamsungBrowser/")) browser = "Samsung Internet";
+			else if (agent.contains("OPR/")) browser = "Opera";
+			else if (agent.contains("Firefox/") || agent.contains("FxiOS/")) browser = "Firefox";
+			else if (agent.contains("Chrome/") || agent.contains("CriOS/")) browser = "Chrome";
+			else if (agent.contains("Version/") && agent.contains("Safari/")) browser = "Safari";
+			return new DeviceAgent(os, browser, type);
+		}
+	}
+}

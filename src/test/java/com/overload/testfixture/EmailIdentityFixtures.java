@@ -21,22 +21,14 @@ public class EmailIdentityFixtures {
         private final SessionReauthentication sessions;
         private final SessionPolicy policy;
         private final TransactionTemplate transaction;
-        private final com.overload.overload_server.security.AuthenticationSessionService base;
-        public RotationProbe(SessionReauthentication sessions,SessionPolicy policy,PlatformTransactionManager manager,
-                com.overload.overload_server.security.AuthenticationSessionService base){
+        public RotationProbe(SessionReauthentication sessions,SessionPolicy policy,PlatformTransactionManager manager){
             this.sessions=sessions;this.policy=policy;this.transaction=new TransactionTemplate(manager);
-            this.base=base;
         }
         @PostMapping("/__email_identity_test__/rotate")
         ResponseEntity<Void> rotate(@AuthenticationPrincipal SessionPrincipal principal,HttpServletRequest request,HttpServletResponse response){
             var snapshot=sessions.capture(request,principal.userId());
             var rotation=transaction.execute(status->sessions.rotate(snapshot,policy.now()));
             sessions.complete(request,response,rotation);
-            return ResponseEntity.noContent().build();
-        }
-        @PostMapping("/__email_identity_test__/base-rotate")
-        ResponseEntity<Void> baseRotate(@AuthenticationPrincipal SessionPrincipal principal,HttpServletRequest request,HttpServletResponse response){
-            base.reauthenticateAfterVerification(request,response,principal.userId());
             return ResponseEntity.noContent().build();
         }
     }

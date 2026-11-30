@@ -1,6 +1,11 @@
 package com.overload.testfixture;
 
-import com.overload.overload_server.security.AuthenticationSessionService;
+import com.overload.overload_server.security.VerifiedSessionLogin;
+import com.overload.overload_server.security.AuthDeviceSessions;
+import com.overload.overload_server.security.SessionReauthentication;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.RequestParam;
 import com.overload.overload_server.security.SecurityConfiguration;
 import com.overload.overload_server.security.SessionMetadata;
 import com.overload.overload_server.security.SessionPolicy;
@@ -47,39 +52,40 @@ public class SecurityFixtures {
 	@Bean
 	@Order(0)
 	SecurityFilterChain fixtureLoginChain(HttpSecurity http, SecurityConfiguration configuration,
-			SessionPolicy policy, HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts)
+			SessionPolicy policy, HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices)
 			throws Exception {
 		http.securityMatcher("/__test__/login")
 				.authorizeHttpRequests(authorize -> authorize.requestMatchers("/__test__/login").permitAll());
 		// Same production CSRF, expiry, session and exception filters; only this test URL permits anonymous login.
-		return configuration.securityFilterChain(http, policy, csrf, contexts);
+		return configuration.securityFilterChain(http, policy, csrf, contexts, devices);
 	}
 
 	@RestController
 	public static class FixtureController {
-		private final AuthenticationSessionService sessions;
+		private final VerifiedSessionLogin login;
+		private final SessionReauthentication sessions;
+		private final TransactionTemplate transaction;
 		private final SessionPolicy policy;
 
-		FixtureController(AuthenticationSessionService sessions, SessionPolicy policy) {
+		FixtureController(VerifiedSessionLogin login, SessionReauthentication sessions, PlatformTransactionManager manager, SessionPolicy policy) {
+			this.login = login;
 			this.sessions = sessions;
+			this.transaction = new TransactionTemplate(manager);
 			this.policy = policy;
 		}
 
 		@PostMapping("/__test__/login")
-		ResponseEntity<Void> login(HttpServletRequest request, HttpServletResponse response) {
-			sessions.establishAfterVerification(request, response, USER_ID);
+		ResponseEntity<Void> login(HttpServletRequest request, HttpServletResponse response,
+				@RequestParam(required = false) UUID deviceId, @RequestParam(required = false) UUID userId) {
+			login.establish(request, response, userId == null ? USER_ID : userId, deviceId == null ? UUID.randomUUID() : deviceId, null);
 			return ResponseEntity.noContent().build();
 		}
 
-		@PostMapping("/__test__/reauthenticate")
+		@PostMapping({"/__test__/reauthenticate", "/__test__/rotate"})
 		ResponseEntity<Void> reauthenticate(HttpServletRequest request, HttpServletResponse response) {
-			sessions.reauthenticateAfterVerification(request, response, USER_ID);
-			return ResponseEntity.noContent().build();
-		}
-
-		@PostMapping("/__test__/rotate")
-		ResponseEntity<Void> rotate(HttpServletRequest request) {
-			request.changeSessionId();
+			var snapshot = sessions.capture(request, USER_ID);
+			var rotation = transaction.execute(status -> sessions.rotate(snapshot));
+			sessions.complete(request, response, rotation);
 			return ResponseEntity.noContent().build();
 		}
 

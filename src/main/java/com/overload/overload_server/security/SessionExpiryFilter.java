@@ -14,8 +14,11 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 
 	private final SessionPolicy policy;
 
-	SessionExpiryFilter(SessionPolicy policy) {
+	private final AuthDeviceSessions devices;
+
+	SessionExpiryFilter(SessionPolicy policy, AuthDeviceSessions devices) {
 		this.policy = policy;
+		this.devices = devices;
 	}
 
 	@Override
@@ -27,14 +30,18 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 			var session = request.getSession(false);
 			var metadata = policy.activeMetadata(session);
 			if (!(authentication.getPrincipal() instanceof SessionPrincipal principal) || metadata.isEmpty()
-					|| !metadata.get().userId().equals(principal.userId())) {
+					|| !metadata.get().userId().equals(principal.userId())
+					|| !devices.authenticates(session.getId(), principal.userId())) {
 				if (session != null) {
 					session.invalidate();
 				}
 				SecurityContextHolder.clearContext();
 			} else {
 				// Store cleanup TTL is bounded by the original deadline, never a new 90-day idle window.
-				session.setMaxInactiveInterval(Math.max(1, policy.remainingSeconds(metadata.get())));
+				int remaining = Math.max(1, policy.remainingSeconds(metadata.get()));
+				if (session.getMaxInactiveInterval() != remaining) {
+					session.setMaxInactiveInterval(remaining);
+				}
 			}
 		}
 		chain.doFilter(request, response);

@@ -75,6 +75,7 @@ abstract class GoogleBoundRequests implements AuthorizationRequestRepository<OAu
 		if (!(request.getAttribute(started) instanceof Pending started)) { throw new SessionReauthentication.SessionChanged(); }
 		var pending = new Pending(started.purpose(), started.snapshot(), started.identity(), started.startedAt(), authorization,started.emailProof(),started.identityVersion());
 		transaction.executeWithoutResult(status -> {
+			sessions.lockAccount(pending.snapshot().userId());
 			validateBound(pending); sessions.validate(pending.snapshot());
 			jdbc.update("""
 					INSERT INTO spring_session_attributes (session_primary_id, attribute_name, attribute_bytes)
@@ -92,9 +93,10 @@ abstract class GoogleBoundRequests implements AuthorizationRequestRepository<OAu
 		var snapshot = (SessionReauthentication.Snapshot) request.getAttribute(GoogleBoundOidcSecurity.SNAPSHOT);
 		if (snapshot == null) { return null; }
 		var pending = transaction.execute(status -> {
-			// Read the identity hint first, then identity -> session locks, matching email REAUTH lock order.
+			// Use account, identity and session lock order, matching email reauthentication.
 			var hint = read(snapshot.sessionId());
 			if (hint == null || !matches(hint, request.getParameter("state")) || !hint.snapshot().equals(snapshot)) { return null; }
+			sessions.lockAccount(snapshot.userId());
 			validateBound(hint); sessions.validate(snapshot);
 			var current = read(snapshot.sessionId());
 			if (current == null || !matches(current, request.getParameter("state")) || !current.snapshot().equals(snapshot)) { return null; }

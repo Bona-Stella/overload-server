@@ -260,7 +260,7 @@ class CommonReauthenticationEmailIntegrationTests {
 		for(var path:List.of(ENROLL+"request",ENROLL+"verify",ENROLL+"cancel")){assertThat(post(browser,path,Map.of(),null).statusCode()).isEqualTo(403);}
 		var message=issue(browser,ENROLL+"request",Map.of("candidateId",candidate));
 		try(var anonymous=new Browser()){
-			assertThat(post(anonymous,"/api/v1/auth/email-otp/verify",Map.of("email",message.recipient(),"challengeId",message.issuanceId(),"code",message.code()),csrf(anonymous)).statusCode()).isEqualTo(401);
+			assertThat(post(anonymous,"/api/v1/auth/email-otp/verify",Map.of("email",message.recipient(),"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID()),csrf(anonymous)).statusCode()).isEqualTo(401);
 		}
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);assertThat(count("SELECT count(*) FROM user_reauthentication_emails")).isZero();
 	}
@@ -302,8 +302,8 @@ class CommonReauthenticationEmailIntegrationTests {
 		var result=complete(current,flow);assertThat(result.statusCode()).isEqualTo(302);assertThat(result.headers().firstValue("Location").orElse("").equals(CONTACT)).isTrue();
 		return UUID.fromString(status(current).get("candidate").get("id").asString());
 	}
-	private void googleLogin(Browser current)throws Exception{var result=complete(current,providerFlow(get(current,"/oauth2/authorization/google")));assertThat(result.statusCode()).isEqualTo(302);assertThat(result.headers().firstValue("Location").orElse("").equals("/api/v1/auth/session")).isTrue();}
-	private void emailLogin(Browser current,String email)throws Exception{var csrf=csrf(current);var issued=post(current,"/api/v1/auth/email-otp/request",Map.of("email",email),csrf);assertThat(issued.statusCode()).isEqualTo(202);var message=sender.messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code()),csrf).statusCode()).isEqualTo(204);}
+	private void googleLogin(Browser current)throws Exception{var result=complete(current,providerFlow(get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1")));assertThat(result.statusCode()).isEqualTo(302);assertThat(result.headers().firstValue("Location").orElse("").equals("/api/v1/auth/session")).isTrue();}
+	private void emailLogin(Browser current,String email)throws Exception{var csrf=csrf(current);var issued=post(current,"/api/v1/auth/email-otp/request",Map.of("email",email),csrf);assertThat(issued.statusCode()).isEqualTo(202);var message=sender.messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID()),csrf).statusCode()).isEqualTo(204);}
 	private OtpEmailSender.Message issue(Browser current,String path,Object body)throws Exception{var result=post(current,path,body,csrf(current));assertThat(result.statusCode()).isEqualTo(202);return sender.messages.get(UUID.fromString(JSON.readTree(result.body()).get("challengeId").asString()));}
 	private HttpResponse<String> verify(Browser current,String path,Object body)throws Exception{return post(current,path,body,csrf(current));}
 	private static Map<String,Object> enrollment(UUID candidate,OtpEmailSender.Message message){return Map.of("candidateId",candidate,"challengeId",message.issuanceId(),"code",message.code());}

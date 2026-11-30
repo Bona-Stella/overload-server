@@ -27,6 +27,9 @@ import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.session.web.http.CookieSerializer;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.time.Clock;
@@ -66,6 +69,12 @@ public class SecurityConfiguration {
 	}
 
 	@Bean
+	TransactionOperations springSessionTransactionOperations(PlatformTransactionManager manager) {
+		// Immediate Spring Session writes join the verified login transaction and its membership insert.
+		return new TransactionTemplate(manager);
+	}
+
+	@Bean
 	AuthenticationSessionService authenticationSessionService(SessionPolicy policy, HttpSessionCsrfTokenRepository csrf,
 			HttpSessionSecurityContextRepository contexts) {
 		return new AuthenticationSessionService(policy, new CompositeSessionAuthenticationStrategy(List.of(
@@ -88,7 +97,7 @@ public class SecurityConfiguration {
 
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionPolicy policy,
-			HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts) throws Exception {
+			HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices) throws Exception {
 		AccessDeniedHandler denied = (request, response, exception) -> {
 			var authentication = SecurityContextHolder.getContext().getAuthentication();
 			boolean anonymous = authentication == null || !authentication.isAuthenticated()
@@ -115,8 +124,14 @@ public class SecurityConfiguration {
 				.exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
 						writeError(response, 401, "AUTHENTICATION_REQUIRED")).accessDeniedHandler(denied))
 				.logout(logout -> logout.logoutUrl("/api/v1/auth/logout")
+						.addLogoutHandler((request, response, authentication) -> {
+							var session = request.getSession(false);
+							if (session != null && authentication != null && authentication.getPrincipal() instanceof SessionPrincipal principal) {
+								devices.revokeCurrent(principal.userId(), session.getId());
+							}
+						})
 						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)))
-				.addFilterAfter(new SessionExpiryFilter(policy), SecurityContextHolderFilter.class)
+				.addFilterAfter(new SessionExpiryFilter(policy, devices), SecurityContextHolderFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
 		var oidc = google.getIfAvailable();
 		if (oidc != null) {

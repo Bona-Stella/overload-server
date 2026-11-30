@@ -144,7 +144,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
         app.getBean(Flyway.class).validate();
         var versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 37).mapToObj(Integer::toString).toList()), "V1 through V37 required");
+        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 51).mapToObj(Integer::toString).toList()), "V1 through V51 required");
         require(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class) == 0, "Failed migration");
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 0, "Fresh users required");
         require(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class) == 0, "Personal seed prohibited");
@@ -213,7 +213,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
             var issued = JSON.readTree(send(client, origin, "/api/v1/auth/email-otp/request", "POST", Map.of("email", email), csrf, 202).body());
             var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(issued.get("challengeId").asString()));
             require(message != null, "Fake delivery missing");
-            send(client, origin, "/api/v1/auth/email-otp/verify", "POST", Map.of("email", email, "challengeId", message.issuanceId().toString(), "code", message.code()), csrf, 204);
+            send(client, origin, "/api/v1/auth/email-otp/verify", "POST", Map.of("email", email, "challengeId", message.issuanceId().toString(), "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf, 204);
             send(client, origin, "/api/v1/auth/session", "GET", null, null, 200);
             send(client, origin, "/api/v1/auth/csrf", "GET", null, null, 200);
             var catalog = JSON.readTree(send(client, origin, "/api/v1/standard-exercises/search-data", "GET", null, null, 200).body());

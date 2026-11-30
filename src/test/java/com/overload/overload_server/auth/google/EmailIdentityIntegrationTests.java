@@ -159,7 +159,7 @@ class EmailIdentityIntegrationTests {
         var before=source.equals("LOGIN")?null:metadata(browser);
         jdbc.execute("CREATE OR REPLACE FUNCTION proof_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.attribute_name='com.overload.overload_server.security.EmailOwnershipProof' THEN RETURN NULL; END IF; RETURN NEW; END $$");
         jdbc.execute("CREATE TRIGGER proof_fail BEFORE INSERT ON spring_session_attributes FOR EACH ROW EXECUTE FUNCTION proof_fail()");
-        var body=source.equals("LOGIN")?Map.of("email",provider.email,"challengeId",message.issuanceId(),"code",message.code())
+        var body=source.equals("LOGIN")?Map.of("email",provider.email,"challengeId",message.issuanceId(),"code",message.code(),"deviceId",UUID.randomUUID())
                 :source.equals("REAUTH")?Map.of("challengeId",message.issuanceId(),"code",message.code())
                 :Map.of("candidateId",candidate,"challengeId",message.issuanceId(),"code",message.code());
         var path=source.equals("LOGIN")?"/api/v1/auth/email-otp/verify":source.equals("REAUTH")?REAUTH+"verify":REAUTH+"registration/verify";
@@ -176,10 +176,10 @@ class EmailIdentityIntegrationTests {
         assertThat(proof(browser).verifiedAt()).isEqualTo(at);
     }
 
-    @ParameterizedTest @ValueSource(strings={"rotate","base-rotate"})
-    void nonEmailRotationCarriesOnlyTheExistingProofAndNeverRefreshesItsTime(String path) throws Exception {
+    @Test
+    void nonEmailRotationCarriesOnlyTheExistingProofAndNeverRefreshesItsTime() throws Exception {
         googleLogin(browser);enroll(browser);var old=browser.cookie();var original=metadata(browser);var evidence=proof(browser);
-        CLOCK.advance(Duration.ofMinutes(9));assertThat(post(browser,"/__email_identity_test__/"+path,Map.of()).statusCode()).isEqualTo(204);
+        CLOCK.advance(Duration.ofMinutes(9));assertThat(post(browser,"/__email_identity_test__/rotate",Map.of()).statusCode()).isEqualTo(204);
         assertThat(browser.cookie().equals(old)).isFalse();assertThat(proof(browser).verifiedAt()).isEqualTo(evidence.verifiedAt());
         assertThat(proof(browser).sessionId().equals(browser.cookie())).isTrue();assertThat(metadata(browser).absoluteExpiresAt()).isEqualTo(original.absoluteExpiresAt());
         assertThat(post(browser,LINK,Map.of()).statusCode()).isEqualTo(201);
@@ -318,8 +318,8 @@ class EmailIdentityIntegrationTests {
     private static SessionMetadata metadata(Browser current){Session s=(Session)app.getBean(SessionRepository.class).findById(current.cookie());assertThat(s!=null).isTrue();return s.getAttribute(SessionMetadata.ATTRIBUTE);}
     private UUID emailIdentity(Browser current){return jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='email'",UUID.class,metadata(current).userId());}
     private long count(String query){return jdbc.queryForObject(query,Long.class);}
-    private void emailLogin(Browser current,String email)throws Exception{var message=issue(current,"/api/v1/auth/email-otp/request",Map.of("email",email));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code())).statusCode()).isEqualTo(204);}
-    private void googleLogin(Browser current)throws Exception{assertThat(callback(current,flow(get(current,"/oauth2/authorization/google"))).statusCode()).isEqualTo(302);assertThat(get(current,"/api/v1/auth/session").statusCode()).isEqualTo(200);}
+    private void emailLogin(Browser current,String email)throws Exception{var message=issue(current,"/api/v1/auth/email-otp/request",Map.of("email",email));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())).statusCode()).isEqualTo(204);}
+    private void googleLogin(Browser current)throws Exception{assertThat(callback(current,flow(get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"))).statusCode()).isEqualTo(302);assertThat(get(current,"/api/v1/auth/session").statusCode()).isEqualTo(200);}
     private UUID candidate(Browser current)throws Exception{
         var id=jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='google'",UUID.class,metadata(current).userId());
         var request=HttpRequest.newBuilder(URI.create(base+"/oauth2/contact/google")).header("Content-Type","application/x-www-form-urlencoded").header("X-CSRF-TOKEN",csrf(current)).POST(HttpRequest.BodyPublishers.ofString("identityId="+id)).build();

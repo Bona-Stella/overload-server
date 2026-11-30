@@ -201,7 +201,7 @@ class SecuritySessionIntegrationTests {
 		jdbc = application.getBean(JdbcTemplate.class);
 		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
 		assertThat(sessionId()).isEqualTo(id);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class)).isEqualTo(37);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class)).isEqualTo(51);
 	}
 
 	@Test
@@ -278,6 +278,175 @@ class SecuritySessionIntegrationTests {
 				.isEqualTo(official.replaceAll("\\s", ""));
 		assertThat(application.getEnvironment().getProperty("spring.session.jdbc.initialize-schema")).isEqualTo("never");
 	}
+
+	@Test
+	void listsAndRevokesValidDevicesAcrossBrowsersWithoutTouchingAnotherAccount() throws Exception {
+		var current = UUID.randomUUID();
+		var remote = UUID.randomUUID();
+		var otherAccount = UUID.randomUUID();
+		jdbc.update("INSERT INTO users (id) VALUES (?)", otherAccount);
+		try (var second = browser(); var third = browser(); var fourth = browser(); var outsider = browser()) {
+			loginDevice(client, current, SecurityFixtures.USER_ID);
+			CLOCK.advance(Duration.ofSeconds(1));
+			loginDevice(second, remote, SecurityFixtures.USER_ID);
+			CLOCK.advance(Duration.ofSeconds(2));
+			loginDevice(third, remote, SecurityFixtures.USER_ID);
+			loginDevice(fourth, current, SecurityFixtures.USER_ID);
+			loginDevice(outsider, remote, otherAccount);
+			var list = JSON.readTree(deviceRequest(client, "GET", "/api/v1/auth/devices", null, null).body());
+			assertThat(list.path("currentDeviceId").asString()).isEqualTo(current.toString());
+			assertThat(list.path("devices").size()).isEqualTo(2);
+			assertThat(list.path("devices").get(0).path("current").asBoolean()).isTrue();
+			var remoteDevice = list.path("devices").get(1);
+			assertThat(remoteDevice.path("deviceId").asString()).isEqualTo(remote.toString());
+			assertThat(remoteDevice.path("status").asString()).isEqualTo("SIGNED_IN");
+			assertThat(remoteDevice.path("os").asString()).isEqualTo("iOS");
+			assertThat(remoteDevice.path("browser").asString()).isEqualTo("Safari");
+			assertThat(remoteDevice.path("deviceType").asString()).isEqualTo("MOBILE");
+			assertThat(java.time.Instant.parse(remoteDevice.path("lastAuthenticatedAt").asString()))
+					.isAfter(java.time.Instant.parse(remoteDevice.path("loginStartedAt").asString()));
+
+			var targetBody = JSON.writeValueAsString(java.util.Map.of("scope", "DEVICE", "deviceId", remote));
+			assertThat(deviceRequest(client, "POST", "/api/v1/auth/devices/logout", null, targetBody).statusCode()).isEqualTo(403);
+			assertThat(revoke(client, "{\"scope\":\"DEVICE\"}").statusCode()).isEqualTo(400);
+			var oldId = deviceCookie(second);
+			var jdbcSessions = application.getBean(org.springframework.session.jdbc.JdbcIndexedSessionRepository.class);
+			org.springframework.session.Session lateRequest = jdbcSessions.findById(oldId);
+			assertCounts(revoke(client, targetBody), 1, 2, false);
+			lateRequest.setLastAccessedTime(java.time.Instant.now());
+			lateRequest.setAttribute("late-authenticated-request", "changed after revocation");
+			assertThat(jdbcSessions.findById(oldId)).isNull();
+			assertThat(deviceRequest(second, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(401);
+			assertThat(deviceRequest(third, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(401);
+			assertThat(deviceRequest(outsider, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(200);
+			assertCounts(revoke(client, targetBody), 0, 0, false);
+
+			loginDevice(second, remote, SecurityFixtures.USER_ID);
+			assertCounts(revoke(client, "{\"scope\":\"OTHERS\"}"), 1, 1, false);
+			assertThat(deviceRequest(fourth, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(200);
+			var all = revoke(client, "{\"scope\":\"ALL\"}");
+			assertCounts(all, 1, 2, true);
+			assertThat(all.headers().allValues("Set-Cookie").toString()).contains("Max-Age=0");
+			assertThat(deviceRequest(fourth, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(401);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_device_sessions", Integer.class)).isEqualTo(1);
+		}
+	}
+
+	@Test
+	void rotationCarriesMembershipAndExpiredOrUnregisteredSessionsCannotAuthenticate() throws Exception {
+		var device = UUID.randomUUID();
+		loginDevice(client, device, SecurityFixtures.USER_ID);
+		var oldId = sessionId();
+		var member = jdbc.queryForObject("SELECT id FROM auth_device_sessions WHERE device_id = ?", UUID.class, device);
+		CLOCK.advance(Duration.ofMinutes(2));
+		assertThat(request("POST", "/__test__/reauthenticate", token()).statusCode()).isEqualTo(204);
+		assertThat(sessionId()).isNotEqualTo(oldId);
+		assertThat(jdbc.queryForObject("SELECT id FROM auth_device_sessions WHERE device_id = ?", UUID.class, device)).isEqualTo(member);
+		try (var inactive = browser(); var legacy = browser()) {
+			loginDevice(inactive, UUID.randomUUID(), SecurityFixtures.USER_ID);
+			jdbc.update("UPDATE spring_session SET expiry_time = 0 WHERE session_id = ?", deviceCookie(inactive));
+			loginDevice(legacy, UUID.randomUUID(), SecurityFixtures.USER_ID);
+			var legacyId = deviceCookie(legacy);
+			jdbc.update("""
+					DELETE FROM auth_device_sessions d USING spring_session s
+					WHERE d.spring_session_primary_id = s.primary_id AND s.session_id = ?
+					""", legacyId);
+			assertThat(deviceRequest(legacy, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(401);
+			assertThat(JSON.readTree(deviceRequest(client, "GET", "/api/v1/auth/devices", null, null).body())
+					.path("devices").size()).isEqualTo(1);
+			application.getBean(org.springframework.session.jdbc.JdbcIndexedSessionRepository.class).cleanUpExpiredSessions();
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_device_sessions", Integer.class)).isEqualTo(1);
+		}
+	}
+
+	@Test
+	void concurrentLoginAndRemoteLogoutHaveAConsistentCommitOrder() throws Exception {
+		var remote = UUID.randomUUID();
+		loginDevice(client, UUID.randomUUID(), SecurityFixtures.USER_ID);
+		try (var second = browser(); var concurrent = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+			var csrf = deviceToken(second);
+			var gate = new java.util.concurrent.CountDownLatch(1);
+			var entry = concurrent.submit(() -> {
+				gate.await();
+				return deviceRequest(second, "POST", "/__test__/login?deviceId=" + remote, csrf, null);
+			});
+			gate.countDown();
+			var ended = revoke(client, "{\"scope\":\"OTHERS\"}");
+			assertThat(ended.statusCode()).isEqualTo(200);
+			assertThat(entry.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+			var count = JSON.readTree(ended.body()).path("revokedSessionCount").asInt();
+			assertThat(count).isBetween(0, 1);
+			assertThat(deviceRequest(second, "GET", "/api/v1/auth/session", null, null).statusCode())
+					.isEqualTo(count == 1 ? 401 : 200);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_device_sessions WHERE device_id = ?", Integer.class, remote))
+					.isEqualTo(1 - count);
+		}
+	}
+
+	@Test
+	void concurrentRotationAndRevocationCannotLeaveAnAuthenticatedSession() throws Exception {
+		var remote = UUID.randomUUID();
+		loginDevice(client, UUID.randomUUID(), SecurityFixtures.USER_ID);
+		try (var second = browser(); var concurrent = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+			loginDevice(second, remote, SecurityFixtures.USER_ID);
+			var original = deviceCookie(second);
+			var member = jdbc.queryForObject("SELECT id FROM auth_device_sessions WHERE device_id = ?", UUID.class, remote);
+			var csrf = deviceToken(second);
+			var target = JSON.writeValueAsString(java.util.Map.of("scope", "DEVICE", "deviceId", remote));
+			var gate = new java.util.concurrent.CountDownLatch(1);
+			var rotation = concurrent.submit(() -> {
+				gate.await();
+				return deviceRequest(second, "POST", "/__test__/reauthenticate", csrf, null);
+			});
+			gate.countDown();
+			assertCounts(revoke(client, target), 1, 1, false);
+			assertThat(rotation.get(10, TimeUnit.SECONDS).statusCode()).isIn(204, 401);
+			assertThat(requestWithCookie("GET", "/api/v1/auth/session", original).statusCode()).isEqualTo(401);
+			assertThat(deviceRequest(second, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(401);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_device_sessions WHERE id = ?", Integer.class, member)).isZero();
+		}
+	}
+
+	private static HttpClient browser() {
+		return HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+	}
+
+	private void loginDevice(HttpClient browser, UUID device, UUID user) throws Exception {
+		assertThat(deviceRequest(browser, "POST", "/__test__/login?deviceId=" + device + "&userId=" + user,
+				deviceToken(browser), null).statusCode()).isEqualTo(204);
+	}
+
+	private String deviceToken(HttpClient browser) throws Exception {
+		return JSON.readTree(deviceRequest(browser, "GET", "/api/v1/auth/csrf", null, null).body()).path("token").asString();
+	}
+
+	private static String deviceCookie(HttpClient browser) {
+		return ((CookieManager) browser.cookieHandler().orElseThrow()).getCookieStore().getCookies().stream()
+				.filter(cookie -> cookie.getName().equals("SESSION")).findFirst().orElseThrow().getValue();
+	}
+
+	private HttpResponse<String> revoke(HttpClient browser, String body) throws Exception {
+		return deviceRequest(browser, "POST", "/api/v1/auth/devices/logout", deviceToken(browser), body);
+	}
+
+	private static void assertCounts(HttpResponse<String> response, int devices, int sessions, boolean current) throws Exception {
+		assertThat(response.statusCode()).isEqualTo(200);
+		var result = JSON.readTree(response.body());
+		assertThat(result.path("revokedDeviceCount").asInt()).isEqualTo(devices);
+		assertThat(result.path("revokedSessionCount").asInt()).isEqualTo(sessions);
+		assertThat(result.path("currentSessionRevoked").asBoolean()).isEqualTo(current);
+	}
+
+	private static HttpResponse<String> deviceRequest(HttpClient browser, String method, String path, String csrf, String body)
+			throws Exception {
+		var request = HttpRequest.newBuilder(uri(application, false, path)).timeout(Duration.ofSeconds(10))
+				.header("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1");
+		if (csrf != null) request.header("X-CSRF-TOKEN", csrf);
+		if (body != null) request.header("Content-Type", "application/json");
+		return browser.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+				: HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+	}
+
 
 	private void login() throws Exception {
 		assertThat(request("POST", "/__test__/login", token()).statusCode()).isEqualTo(204);

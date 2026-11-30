@@ -234,7 +234,7 @@ class GoogleOidcIntegrationTests {
 
 	@Test
 	void startUsesStateNoncePkceFixedScopesAndIgnoresExternalReturnUrls() throws Exception {
-		var response = get(browser, "/oauth2/authorization/google?next=https://external.example.test&returnUrl=https://other.example.test");
+		var response = get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&next=https://external.example.test&returnUrl=https://other.example.test");
 		assertThat(response.statusCode()).isEqualTo(302);
 		var uri = URI.create(response.headers().firstValue("Location").orElseThrow());
 		var query = MockProvider.parameters(uri.getRawQuery());
@@ -243,9 +243,19 @@ class GoogleOidcIntegrationTests {
 		assertThat(List.of(query.get("scope").split(" "))).containsExactlyInAnyOrder("openid", "email", "profile");
 		assertThat(query.containsKey("state") && query.containsKey("nonce") && query.containsKey("code_challenge")).isTrue();
 		assertThat(query.get("code_challenge_method")).isEqualTo("S256");
-		assertThat(query.containsKey("next") || query.containsKey("returnUrl") || query.containsKey("access_type") || query.containsKey("userId")).isFalse();
+		assertThat(query.containsKey("next") || query.containsKey("returnUrl") || query.containsKey("access_type") || query.containsKey("userId") || query.containsKey("deviceId")).isFalse();
 		assertThat(response.headers().firstValue("Referrer-Policy").orElse("")).isEqualTo("no-referrer");
 		assertThat(count("SELECT count(*) FROM users")).isZero();
+	}
+
+	@Test
+	void callbackUsesTheDeviceIdBoundToStartAndNeverTheCallbackQuery() throws Exception {
+		var flow = begin(browser);
+		var replacement = UUID.randomUUID();
+		assertSuccess(get(browser, flow.callback.getRawPath() + "?" + flow.callback.getRawQuery() + "&deviceId=" + replacement));
+		var devices = JSON.readTree(get(browser, "/api/v1/auth/devices").body());
+		assertThat(devices.path("currentDeviceId").asString()).isEqualTo("6fdddd81-b57d-4486-bbdd-019c5bbef3a1");
+		assertThat(devices.path("devices").size()).isEqualTo(1);
 	}
 
 	@Test
@@ -332,7 +342,7 @@ class GoogleOidcIntegrationTests {
 	@Test
 	void equalEmailNeverMergesOtpAndGoogleAndAuthenticatedBrowsersCannotSwitchAccounts() throws Exception {
 		otpLogin(browser, provider.email); var otpUser = userId(browser); var originalCookie = browser.cookie();
-		assertThat(get(browser, "/oauth2/authorization/google").statusCode()).isEqualTo(409);
+		assertThat(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1").statusCode()).isEqualTo(409);
 		try (var google = new Browser()) {
 			var flow = begin(google);
 			assertThat(complete(browser, flow).statusCode()).isEqualTo(409);
@@ -340,7 +350,7 @@ class GoogleOidcIntegrationTests {
 			assertThat(originalCookie.equals(browser.cookie())).isTrue(); assertThat(userId(browser)).isEqualTo(otpUser);
 			assertSuccess(complete(google, flow)); var googleUser = userId(google);
 			assertThat(googleUser.equals(otpUser)).isFalse();
-			assertThat(get(google, "/oauth2/authorization/google").statusCode()).isEqualTo(409);
+			assertThat(get(google, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1").statusCode()).isEqualTo(409);
 			assertThat(complete(google, flow).statusCode()).isEqualTo(409);
 			assertThat(userId(google)).isEqualTo(googleUser);
 			var forged = get(browser, "/api/v1/auth/session?userId=" + googleUser);
@@ -400,7 +410,7 @@ class GoogleOidcIntegrationTests {
 	@Test
 	void pendingRequestPersistenceFailureDoesNotRedirectToGoogle() throws Exception {
 		failureTrigger("spring_session_attributes", "NEW.attribute_name LIKE '%JdbcAuthorizationRequestRepository%'");
-		assertFailure(get(browser, "/oauth2/authorization/google"));
+		assertFailure(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"));
 		assertThat(provider.authorizations.get()).isZero(); assertAnonymousAndNoAccount(browser);
 	}
 
@@ -436,7 +446,7 @@ class GoogleOidcIntegrationTests {
 		int port = URI.create(base).getPort(); application.close(); startApplication(false, port);
 		try {
 			assertThat(application.getBeansOfType(ClientRegistrationRepository.class)).isEmpty();
-			assertThat(get(browser, "/oauth2/authorization/google").statusCode()).isEqualTo(503);
+			assertThat(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1").statusCode()).isEqualTo(503);
 			assertThat(get(browser, "/login/oauth2/code/google?code=invalid&state=invalid").statusCode()).isEqualTo(503);
 			assertThat(get(browser, "/api/v1/auth/session").statusCode()).isEqualTo(401);
 			assertThat(get(browser, "/api/v1/health").body()).isEqualTo("{\"status\":\"UP\"}");
@@ -447,7 +457,7 @@ class GoogleOidcIntegrationTests {
 	}
 
 	private Flow begin(Browser current) throws Exception {
-		var start = get(current, "/oauth2/authorization/google"); assertThat(start.statusCode()).isEqualTo(302);
+		var start = get(current, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"); assertThat(start.statusCode()).isEqualTo(302);
 		var old = current.cookie();
 		try (var providerBrowser = HttpClient.newHttpClient()) {
 			var authorization = URI.create(start.headers().firstValue("Location").orElseThrow());
@@ -487,7 +497,7 @@ class GoogleOidcIntegrationTests {
 		var issued = post(current, "/api/v1/auth/email-otp/request", Map.of("email", email), csrf); assertThat(issued.statusCode()).isEqualTo(202);
 		var id = UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());
 		OtpEmailSender.Message message = application.getBean(EmailOtpFixtures.FakeSender.class).messages.get(id);
-		assertThat(post(current, "/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", id, "code", message.code()), csrf).statusCode()).isEqualTo(204);
+		assertThat(post(current, "/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", id, "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf).statusCode()).isEqualTo(204);
 	}
 	private void failureTrigger(String table, String condition) {
 		jdbc.execute("CREATE OR REPLACE FUNCTION google_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF " + condition + " THEN RAISE EXCEPTION 'injected storage failure'; END IF; RETURN NEW; END $$");

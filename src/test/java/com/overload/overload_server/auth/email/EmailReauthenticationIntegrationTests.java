@@ -148,7 +148,7 @@ class EmailReauthenticationIntegrationTests {
 		assertThat(verify(browser, id, loginMessage.code()).statusCode()).isEqualTo(401);
 		try (var anonymous = new Browser()) {
 			assertThat(anonymous.post("/api/v1/auth/email-otp/verify", Map.of("email", reauth.recipient(),
-					"challengeId", reauth.issuanceId(), "code", reauth.code()), anonymous.csrf()).statusCode()).isEqualTo(401);
+					"challengeId", reauth.issuanceId(), "code", reauth.code(), "deviceId", java.util.UUID.randomUUID()), anonymous.csrf()).statusCode()).isEqualTo(401);
 		}
 		assertThat(state(loginMessage)).isEqualTo("ACTIVE"); assertThat(state(reauth)).isEqualTo("ACTIVE");
 		assertThat(verify(browser, reauth.issuanceId(), reauth.code()).statusCode()).isEqualTo(204);
@@ -470,7 +470,7 @@ class EmailReauthenticationIntegrationTests {
 		var request = current.post("/api/v1/auth/email-otp/request", Map.of("email", email), csrf);
 		assertThat(request.statusCode()).isEqualTo(202);
 		var id = UUID.fromString(JSON.readTree(request.body()).get("challengeId").asString()); var message = sender.messages.get(id);
-		assertThat(current.post("/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", id, "code", message.code()), csrf).statusCode()).isEqualTo(204);
+		assertThat(current.post("/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", id, "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf).statusCode()).isEqualTo(204);
 		identity = jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='email'", UUID.class, metadata(current).userId());
 	}
 	private static SessionMetadata metadata(Browser current) {

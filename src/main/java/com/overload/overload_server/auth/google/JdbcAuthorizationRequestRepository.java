@@ -15,11 +15,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.UUID;
 
 /** Temporary request uses Spring Session serialization; a JDBC row lock makes callback consumption single-use. */
 final class JdbcAuthorizationRequestRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
 
 	static final String ATTRIBUTE = JdbcAuthorizationRequestRepository.class.getName() + ".request";
+	static final String DEVICE_ID = JdbcAuthorizationRequestRepository.class.getName() + ".deviceId";
 	private final JdbcTemplate jdbc;
 	private final TransactionTemplate transaction;
 	private final SessionRepository<? extends Session> sessions;
@@ -85,7 +87,7 @@ final class JdbcAuthorizationRequestRepository implements AuthorizationRequestRe
 						WHERE session_primary_id = ? AND attribute_name = ?
 						""", byte[].class, locked.getFirst(), ATTRIBUTE);
 				if (attributes.isEmpty() || !(deserializer.convert(attributes.getFirst()) instanceof OAuth2AuthorizationRequest pending)
-						|| !matches(pending, request.getParameter("state"))) {
+						|| !matches(pending, request.getParameter("state")) || !(pending.getAttribute(DEVICE_ID) instanceof UUID)) {
 					return null;
 				}
 				jdbc.update("DELETE FROM spring_session WHERE primary_id = ?", locked.getFirst());
@@ -94,6 +96,7 @@ final class JdbcAuthorizationRequestRepository implements AuthorizationRequestRe
 			if (claimed != null) {
 				// The row deletion committed before the HTTP wrapper invalidation or any provider network call.
 				session.invalidate();
+				request.setAttribute(DEVICE_ID, claimed.getAttribute(DEVICE_ID));
 			}
 			return claimed;
 		} catch (RuntimeException exception) {

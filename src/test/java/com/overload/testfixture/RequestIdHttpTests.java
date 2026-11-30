@@ -70,7 +70,7 @@ import static org.mockito.Mockito.when;
 		})
 @Import({RequestIdHttpTests.Fixtures.class, RequestIdHttpTests.ProbeController.class,
 		SecurityFixtures.class, SecurityFixtures.FixtureController.class})
-@MockitoBean(types = {JdbcTemplate.class, PlatformTransactionManager.class, EmailOtpService.class, EmailIdentityService.class, OtpEmailSender.class,
+@MockitoBean(types = {JdbcTemplate.class, PlatformTransactionManager.class, com.overload.overload_server.security.AuthDeviceSessions.class, EmailOtpService.class, EmailIdentityService.class, OtpEmailSender.class,
 		com.overload.overload_server.statistics.DailyTrainingReviewService.class,
 		com.overload.overload_server.deload.DeloadPeriodLifecycle.class,
 		com.overload.overload_server.routine.WeeklyScheduleRotation.class,
@@ -88,6 +88,7 @@ class RequestIdHttpTests {
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	@Autowired WebServerApplicationContext app;
+	@Autowired com.overload.overload_server.security.AuthDeviceSessions deviceSessions;
 	@Autowired jakarta.servlet.ServletContext servletContext;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PlatformTransactionManager transactions;
@@ -107,6 +108,7 @@ class RequestIdHttpTests {
 	@BeforeEach
 	void browser() {
 		SecurityFixtures.CLOCK.reset();
+		when(deviceSessions.authenticates(anyString(), any())).thenReturn(true);
 		client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
 		cookie = null;
 		sessions.observed.clear();

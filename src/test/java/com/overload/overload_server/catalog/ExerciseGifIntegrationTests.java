@@ -263,7 +263,7 @@ class ExerciseGifIntegrationTests {
             var challenge = UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());
             var message = sender.messages.get(challenge);
             assertThat(send(origin, "POST", "/api/v1/auth/email-otp/verify",
-                    Map.of("email", email, "challengeId", challenge, "code", message.code()), csrf).statusCode()).isEqualTo(204);
+                    Map.of("email", email, "challengeId", challenge, "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf).statusCode()).isEqualTo(204);
             return UUID.fromString(JSON.readTree(get(origin, "/api/v1/auth/session").body()).get("userId").asString());
         }
 

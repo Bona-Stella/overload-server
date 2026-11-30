@@ -61,7 +61,7 @@ class V22BrowserEnvironmentIntegrationTests {
         assertThat(Files.exists(directory.resolve("ready.json"))).isFalse();
         var result = JsonMapper.builder().build().readTree(Files.readString(directory.resolve("result.json")));
         assertThat(result.get("status").asString()).isEqualTo("FAILED");
-        assertThat(result.get("migrations").asInt()).isEqualTo(37);
+        assertThat(result.get("migrations").asInt()).isEqualTo(51);
         assertThat(result.get("httpSmokePassed").asBoolean()).isTrue();
         assertThat(result.get("applicationStopped").asBoolean()).isTrue();
         assertThat(result.get("containerStopped").asBoolean()).isTrue();

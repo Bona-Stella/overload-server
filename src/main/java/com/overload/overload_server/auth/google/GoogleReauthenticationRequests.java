@@ -28,6 +28,7 @@ final class GoogleReauthenticationRequests extends GoogleBoundRequests {
 		Runnable proof = () -> GoogleAuthenticationTime.validate(pending.startedAt(), authTime, policy.now());
 		proof.run();
 		var rotation = transaction.execute(status -> {
+			sessions.lockAccount(pending.snapshot().userId());
 			var identity = validateOwner(pending);
 			if (!identity.issuer().equals(user.getIdToken().getIssuer().toString()) || !identity.subject().equals(user.getIdToken().getSubject())) {
 				throw new SessionReauthentication.SessionChanged();

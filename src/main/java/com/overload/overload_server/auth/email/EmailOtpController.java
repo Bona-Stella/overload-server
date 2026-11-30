@@ -43,9 +43,10 @@ public class EmailOtpController {
 	ResponseEntity<Void> verify(@RequestBody Verification body, HttpServletRequest request, HttpServletResponse response) {
 		requireEnabled();
 		requireAnonymous();
+		if (body.deviceId() == null) throw new OtpFailure(400, "INVALID_REQUEST");
 		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), request.getRemoteAddr(), browserNonce(request));
 		try {
-			sessions.establish(request, response, verified.account().id(),verified.proof());
+			sessions.establish(request, response, verified.account().id(), body.deviceId(), verified.proof());
 		} catch (RuntimeException exception) {
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		}
@@ -76,7 +77,7 @@ public class EmailOtpController {
 		@Override public String toString() { return "OtpRequest[redacted]"; }
 	}
 
-	public record Verification(String email, UUID challengeId, String code) {
+	public record Verification(String email, UUID challengeId, String code, UUID deviceId) {
 		@Override public String toString() { return "OtpVerification[redacted]"; }
 	}
 

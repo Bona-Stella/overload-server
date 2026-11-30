@@ -192,7 +192,7 @@ class GoogleReauthenticationIntegrationTests {
 	}
 
 	@Test void loginStateCannotBeUsedInReauthenticationCallbackAndOriginalLoginStillWorks() throws Exception {
-		var loginFlow=providerFlow(get(browser,"/oauth2/authorization/google"));
+		var loginFlow=providerFlow(get(browser,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"));
 		assertThat(get(browser,GoogleReauthenticationSecurity.CALLBACK+"?"+loginFlow.callback().getRawQuery()).statusCode()).isEqualTo(401);
 		assertThat(provider.exchanges.get()).isZero(); assertSuccess(complete(browser,loginFlow));
 	}
@@ -360,7 +360,7 @@ class GoogleReauthenticationIntegrationTests {
 	}
 
 	private void login(Browser current) throws Exception {
-		var start=get(current,"/oauth2/authorization/google"); assertSuccess(complete(current,providerFlow(start)));
+		var start=get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"); assertSuccess(complete(current,providerFlow(start)));
 		identity=jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='google'",UUID.class,metadata(current).userId());
 	}
 	private Flow begin(Browser current) throws Exception { provider.authenticationTime=CLOCK.instant().getEpochSecond(); return beginConfigured(current); }
@@ -406,7 +406,7 @@ class GoogleReauthenticationIntegrationTests {
 	private void otpLogin(Browser current,String email) throws Exception {
 		var csrf=csrf(current);var issued=post(current,"/api/v1/auth/email-otp/request",Map.of("email",email),csrf);assertThat(issued.statusCode()).isEqualTo(202);
 		var id=UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());OtpEmailSender.Message message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(id);
-		assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",id,"code",message.code()),csrf).statusCode()).isEqualTo(204);
+		assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",id,"code",message.code(), "deviceId", java.util.UUID.randomUUID()),csrf).statusCode()).isEqualTo(204);
 		identity=jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='email'",UUID.class,metadata(current).userId());
 	}
 	private static String randomKey(){var bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);return Base64.getEncoder().encodeToString(bytes);}

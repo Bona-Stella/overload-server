@@ -91,7 +91,7 @@ public final class HomeReviewEnvironment {
         clock.at(monday.minusWeeks(1), 7);
         request(client,origin,"/api/v1/auth/email-otp/request","POST",Map.of("email",email),202);
         var message = sender.messages.values().stream().filter(m -> m.recipient().equals(email)).findFirst().orElseThrow();
-        request(client,origin,"/api/v1/auth/email-otp/verify","POST",Map.of("email",email,"challengeId",message.issuanceId().toString(),"code",message.code()),204);
+        request(client,origin,"/api/v1/auth/email-otp/verify","POST",Map.of("email",email,"challengeId",message.issuanceId().toString(),"code",message.code(), "deviceId", java.util.UUID.randomUUID()),204);
         var settings = request(client,origin,"/api/v1/workout-settings","GET",null,200);
         String generation = settings.get("dataGeneration").asString();
         UUID bench=UUID.randomUUID(), row=UUID.randomUUID(), squat=UUID.randomUUID(), maker=UUID.randomUUID();

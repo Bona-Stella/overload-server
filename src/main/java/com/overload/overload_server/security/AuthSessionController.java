@@ -3,8 +3,15 @@ package com.overload.overload_server.security;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -13,10 +20,43 @@ import java.util.UUID;
 @RestController
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AuthSessionController {
+	private final AuthDeviceSessions devices;
+
+	AuthSessionController(AuthDeviceSessions devices) {
+		this.devices = devices;
+	}
 
 	@GetMapping("/api/v1/auth/session")
 	ResponseEntity<Map<String, UUID>> session(@AuthenticationPrincipal SessionPrincipal principal) {
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("userId", principal.userId()));
+	}
+
+	@GetMapping("/api/v1/auth/devices")
+	ResponseEntity<AuthDeviceSessions.DeviceList> devices(@AuthenticationPrincipal SessionPrincipal principal,
+			HttpServletRequest request) {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(devices.list(principal.userId(), request.getSession(false).getId()));
+	}
+
+	@ExceptionHandler(SessionReauthentication.SessionChanged.class)
+	ResponseEntity<Map<String, String>> sessionChanged() {
+		return ResponseEntity.status(HttpStatus.UNAUTHORIZED).cacheControl(CacheControl.noStore())
+				.body(Map.of("code", "AUTHENTICATION_REQUIRED"));
+	}
+
+	@PostMapping("/api/v1/auth/devices/logout")
+	ResponseEntity<AuthDeviceSessions.Revocation> logout(@AuthenticationPrincipal SessionPrincipal principal,
+			HttpServletRequest request, @RequestBody AuthDeviceSessions.Logout body) {
+		if (body.scope() == null || body.scope() == AuthDeviceSessions.Scope.DEVICE && body.deviceId() == null) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+		}
+		var session = request.getSession(false);
+		var result = devices.revoke(principal.userId(), session.getId(), body);
+		if (result.currentSessionRevoked()) {
+			SecurityContextHolder.clearContext();
+			session.invalidate();
+		}
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
 	}
 
 }

@@ -21,10 +21,11 @@ public class SessionReauthentication {
 	private final SessionRepository<? extends Session> sessions;
 	private final SessionPolicy policy;
 	private final CookieSerializer cookies;
+	private final AuthDeviceSessions devices;
 
 	public SessionReauthentication(ReauthenticationSessionRepository repository, SessionRepository<? extends Session> sessions,
-			SessionPolicy policy, CookieSerializer cookies) {
-		this.repository = repository; this.sessions = sessions; this.policy = policy; this.cookies = cookies;
+			SessionPolicy policy, CookieSerializer cookies, AuthDeviceSessions devices) {
+		this.repository = repository; this.sessions = sessions; this.policy = policy; this.cookies = cookies; this.devices = devices;
 	}
 
 	public Snapshot capture(HttpServletRequest request, UUID user) {
@@ -38,6 +39,7 @@ public class SessionReauthentication {
 		return new Snapshot(session.getId(), user, metadata);
 	}
 
+	public void lockAccount(UUID userId) { devices.lockAccount(userId); }
 	public void validate(Snapshot expected) { repository.validate(expected); }
 	public Rotation rotate(Snapshot expected) { return repository.rotate(expected); }
 	public Rotation rotate(Snapshot expected, java.time.Instant authenticatedAt) { return repository.rotate(expected, authenticatedAt); }
@@ -69,6 +71,7 @@ public class SessionReauthentication {
 	void verifyStored(Rotation rotation) {
 		var stored = sessions.findById(rotation.sessionId());
 		if (stored == null || !policy.isActive(rotation.metadata())
+				|| !devices.hasMembership(rotation.sessionId(), rotation.original().userId())
 				|| !rotation.metadata().equals(stored.getAttribute(SessionMetadata.ATTRIBUTE))
 				|| !java.util.Objects.equals(rotation.emailProof(),stored.getAttribute(EmailOwnershipProof.ATTRIBUTE))
 				|| !(stored.getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY) instanceof SecurityContext context)
@@ -79,7 +82,7 @@ public class SessionReauthentication {
 
 	void discard(Rotation rotation) {
 		SecurityContextHolder.clearContext();
-		try { sessions.deleteById(rotation.sessionId()); }
+		try { devices.revokeCurrent(rotation.original().userId(), rotation.sessionId()); }
 		catch (RuntimeException unavailable) { /* Fail closed; never report a successful store. */ }
 	}
 

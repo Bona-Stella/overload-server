@@ -51,7 +51,7 @@ export function localReviewDocker() {
     throw new Error('Unset Docker host/context overrides and select the local Linux engine with docker context use.')
   }
   const endpoint = command(['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'])
-  if (!/^(npipe:\/\/\/\/\.\/pipe\/(dockerDesktopLinuxEngine|docker_engine)|unix:\/\/\/(var\/run\/docker\.sock|[^\r\n]+\/\.docker\/run\/docker\.sock))$/.test(endpoint)) {
+  if (!/^(npipe:\/\/\/\/\.\/pipe\/(dockerDesktopLinuxEngine|docker_engine)|unix:\/\/\/(var\/run\/docker\.sock|[^\r\n]+\/\.(docker|orbstack)\/run\/docker\.sock))$/.test(endpoint)) {
     throw new Error('The review database requires a local Docker Desktop or local Unix Docker engine.')
   }
   const docker = (args, password) => command(['--host', endpoint, ...args], password)

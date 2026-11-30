@@ -46,6 +46,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.UUID;
 
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -85,11 +86,11 @@ public class GoogleOidcSecurity {
 		var exactResolver = new OAuth2AuthorizationRequestResolver() {
 			@Override
 			public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
-				return exactGet(request, START) ? resolver.resolve(request) : null;
+				return exactGet(request, START) ? bindDevice(request, resolver.resolve(request)) : null;
 			}
 			@Override
 			public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String registrationId) {
-				return exactGet(request, START) && "google".equals(registrationId) ? resolver.resolve(request, registrationId) : null;
+				return exactGet(request, START) && "google".equals(registrationId) ? bindDevice(request, resolver.resolve(request, registrationId)) : null;
 			}
 		};
 		var tokenClient = new RestClientAuthorizationCodeTokenResponseClient();
@@ -125,10 +126,13 @@ public class GoogleOidcSecurity {
 								|| TransactionSynchronizationManager.isActualTransactionActive()) {
 							throw new IllegalStateException();
 						}
+						if (!(request.getAttribute(JdbcAuthorizationRequestRepository.DEVICE_ID) instanceof UUID deviceId)) {
+							throw new IllegalStateException();
+						}
 						var identity = VerifiedIdentity.google(user.getIdToken().getIssuer().toString(), user.getIdToken().getSubject());
 						SecurityContextHolder.clearContext();
 						var account = accounts.provision(identity, null);
-						sessions.establish(request, response, account.id());
+						sessions.establish(request, response, account.id(), deviceId, null);
 						redirect(request, response, frontend.success());
 					} catch (RuntimeException exception) {
 						fail(request, response);
@@ -159,6 +163,16 @@ public class GoogleOidcSecurity {
 		if(experimental!=null){experimental.configure(http,tokenClient,users);}
 		contact.configure(http,tokenClient,users);
 		linking.configure(http,tokenClient,users);
+	}
+
+	private static OAuth2AuthorizationRequest bindDevice(HttpServletRequest request, OAuth2AuthorizationRequest pending) {
+		String[] values = request.getParameterValues("deviceId");
+		if (values == null || values.length != 1 || values[0].length() != 36) {
+			throw new OAuth2AuthorizationException(new OAuth2Error("invalid_device"));
+		}
+		UUID device = UUID.fromString(values[0]);
+		return OAuth2AuthorizationRequest.from(pending)
+				.attributes(attributes -> attributes.put(JdbcAuthorizationRequestRepository.DEVICE_ID, device)).build();
 	}
 
 	private static boolean exactGet(HttpServletRequest request, String path) {

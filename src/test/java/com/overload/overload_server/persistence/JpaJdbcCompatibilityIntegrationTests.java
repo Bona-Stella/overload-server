@@ -151,7 +151,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		jdbc = app.getBean(JdbcTemplate.class);
 		factory = app.getBean(EntityManagerFactory.class);
 		assertThat(rows()).isEqualTo(before);
-		assertThat(jdbc.queryForList("SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank")).isEqualTo(history).hasSize(50);
+		assertThat(jdbc.queryForList("SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank")).isEqualTo(history).hasSize(51);
 	}
 
 	@Test
@@ -352,7 +352,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 			var issued = browser.post("/api/v1/auth/email-otp/request", Map.of("email", email), csrf);
 			assertThat(issued.statusCode()).isEqualTo(202);
 			var message = message(issued);
-			assertThat(browser.post("/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code()), csrf).statusCode()).isEqualTo(204);
+			assertThat(browser.post("/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf).statusCode()).isEqualTo(204);
 			var sessions = (SessionRepository<org.springframework.session.Session>) app.getBean(SessionRepository.class);
 			var oldId = browser.cookie();
 			var metadata = (SessionMetadata) sessions.findById(oldId).getAttribute(SessionMetadata.ATTRIBUTE);

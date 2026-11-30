@@ -125,8 +125,13 @@ class EmailOtpIntegrationTests {
 		assertThat(message.recipient()).isEqualTo("First.Last+tag@example.com");
 		assertThat(request.body().contains(message.code())).isFalse();
 		assertThat(jdbc.queryForObject("SELECT octet_length(verifier) FROM email_otp_challenges", Integer.class)).isEqualTo(32);
-		var verified = post("verify", verification(message), csrf);
+		var deviceId = UUID.randomUUID();
+		assertThat(post("verify", Map.of("email", message.recipient(), "challengeId", id, "code", message.code()), csrf)
+				.statusCode()).isEqualTo(400);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_device_sessions", Integer.class)).isZero();
+		var verified = post("verify", Map.of("email", message.recipient(), "challengeId", id, "code", message.code(), "deviceId", deviceId), csrf);
 		assertThat(verified.statusCode()).isEqualTo(204);
+		assertThat(jdbc.queryForObject("SELECT device_id FROM auth_device_sessions", UUID.class)).isEqualTo(deviceId);
 		assertThat(cookie()).isNotEqualTo(anonymousId);
 		assertCounts(1, 1, 0, 1);
 		assertThat(get("/__otp_test__/me").statusCode()).isEqualTo(200);
@@ -227,8 +232,8 @@ class EmailOtpIntegrationTests {
 		var csrf = token();
 		var response = post("request", Map.of("email", "a@example.com"), csrf);
 		var message = sender.messages.get(UUID.fromString(JSON.readTree(response.body()).get("challengeId").asString()));
-		var wrong = post("verify", Map.of("email", message.recipient(), "challengeId", message.issuanceId(), "code", different(message.code())), csrf);
-		var missing = post("verify", Map.of("email", message.recipient(), "challengeId", UUID.randomUUID(), "code", message.code()), csrf);
+		var wrong = post("verify", Map.of("email", message.recipient(), "challengeId", message.issuanceId(), "code", different(message.code()), "deviceId", java.util.UUID.randomUUID()), csrf);
+		var missing = post("verify", Map.of("email", message.recipient(), "challengeId", UUID.randomUUID(), "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf);
 		assertThat(wrong.statusCode()).isEqualTo(401);
 		assertThat(missing.statusCode()).isEqualTo(401);
 		assertThat(wrong.body()).isEqualTo(missing.body()).isEqualTo("{\"code\":\"OTP_INVALID\"}");
@@ -521,7 +526,7 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void schemaHasDurableConstraintsAndIndexesAndMigrationIsNotRepeated() {
-		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("37");
+		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("51");
 		assertThat(application.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
 		assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'email_otp_challenges'", String.class))
 				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index");
@@ -566,7 +571,7 @@ class EmailOtpIntegrationTests {
 				+ " FOR EACH ROW WHEN (" + condition + ") EXECUTE FUNCTION otp_test_fail()");
 	}
 	private static Map<String, Object> verification(OtpEmailSender.Message message) {
-		return Map.of("email", message.recipient(), "challengeId", message.issuanceId(), "code", message.code());
+		return Map.of("email", message.recipient(), "challengeId", message.issuanceId(), "code", message.code(), "deviceId", java.util.UUID.randomUUID());
 	}
 	private String token() throws Exception { return JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString(); }
 	private String cookie() {

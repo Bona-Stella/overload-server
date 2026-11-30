@@ -108,7 +108,7 @@ class GoogleContactFrontendIntegrationTests {
         assertThat(get(CONTACT).statusCode()).isEqualTo(401);
     }
     private void login() throws Exception {
-        get("/api/v1/auth/csrf"); var result = get(providerCallback(get("/oauth2/authorization/google")).toString());
+        get("/api/v1/auth/csrf"); var result = get(providerCallback(get("/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1")).toString());
         assertReturn(result, "/api/v1/auth/session"); assertThat(get("/api/v1/auth/session").statusCode()).isEqualTo(200);
     }
     private HttpResponse<String> start(boolean csrf, String extra) throws Exception {
