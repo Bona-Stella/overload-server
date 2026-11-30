@@ -23,12 +23,14 @@ public class StandardExercise {
     private RecordMethod recordMethod;
     @Enumerated(EnumType.STRING) @Column(name = "ppl_split", columnDefinition = "text") private PplSplit pplSplit;
     @Enumerated(EnumType.STRING) @Column(name = "front_back_split", columnDefinition = "text") private FrontBackSplit frontBackSplit;
+    @Enumerated(EnumType.STRING) @Column(name = "reviewed_region_code", columnDefinition = "text") private Muscle.Group reviewedRegionCode;
     @Column(name = "instructions_ko", columnDefinition = "text") private String instructionsKo;
     @Column(name = "equipment_description", columnDefinition = "text") private String equipmentDescription;
     @Column(name = "cardio_activity_id") private UUID cardioActivityId;
     @Column(name = "representative_gif_key", columnDefinition = "text") private String representativeGifKey;
     @Column(name = "muscle_targets_reviewed", nullable = false) private boolean muscleTargetsReviewed;
     @Column(name = "splits_reviewed", nullable = false) private boolean splitsReviewed;
+    @org.hibernate.annotations.Formula("catalog_has_first_primary(id)") private boolean firstPrimaryReviewed;
     @Column(name = "is_active", nullable = false) private boolean active;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
@@ -67,19 +69,18 @@ public class StandardExercise {
         this.updatedAt = Objects.requireNonNull(now);
     }
 
-    public void updateSplits(PplSplit pplSplit, FrontBackSplit frontBackSplit, Instant now) {
+    public void updateClassification(PplSplit pplSplit, FrontBackSplit frontBackSplit, Muscle.Group reviewedRegionCode,
+                                     boolean reviewed, Instant now) {
+        if (reviewedRegionCode != null && !reviewed) throw new IllegalArgumentException("Region must be reviewed");
         this.pplSplit = pplSplit;
         this.frontBackSplit = frontBackSplit;
+        this.reviewedRegionCode = reviewedRegionCode;
+        this.splitsReviewed = reviewed;
         this.updatedAt = Objects.requireNonNull(now);
     }
 
     public void reviewMuscleTargets(boolean reviewed, Instant now) {
         this.muscleTargetsReviewed = reviewed;
-        this.updatedAt = Objects.requireNonNull(now);
-    }
-
-    public void reviewSplits(boolean reviewed, Instant now) {
-        this.splitsReviewed = reviewed;
         this.updatedAt = Objects.requireNonNull(now);
     }
 
@@ -96,7 +97,14 @@ public class StandardExercise {
     }
 
     public boolean isPublished() {
-        return active && muscleTargetsReviewed && splitsReviewed;
+        return active && muscleTargetsReviewed && splitsReviewed
+                && (recordMethod != RecordMethod.SETS_REPS || hasCompleteWeightClassification());
+    }
+
+    public boolean hasReviewedFirstPrimary() { return firstPrimaryReviewed; }
+
+    private boolean hasCompleteWeightClassification() {
+        return frontBackSplit != null && pplSplit != null && reviewedRegionCode != null && firstPrimaryReviewed;
     }
 
     public boolean isSelectableForSetsReps() {
@@ -107,6 +115,7 @@ public class StandardExercise {
     public RecordMethod getRecordMethod() { return recordMethod; }
     public PplSplit getPplSplit() { return pplSplit; }
     public FrontBackSplit getFrontBackSplit() { return frontBackSplit; }
+    public Muscle.Group getReviewedRegionCode() { return reviewedRegionCode; }
     public String getInstructionsKo() { return instructionsKo; }
     public String getEquipmentDescription() { return equipmentDescription; }
     public UUID getCardioActivityId() { return cardioActivityId; }

@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.*;
 @Tag("postgres") @Testcontainers
 class StatisticsIntegrationTests {
     static final JsonMapper JSON=JsonMapper.builder().build();
+    static final String WEEKLY_PLAN = "/api/v1/statistics/weekly-muscle-plan";
     static final String SCHEDULE = "/api/v1/weekly-schedule";
     static final String PATH="/api/v1/statistics/overview?fromDate=2026-10-26&toDateExclusive=2026-11-02";
     @Container static final PostgreSQLContainer POSTGRES=new PostgreSQLContainer("postgres:18.6-alpine")
@@ -55,6 +56,10 @@ class StatisticsIntegrationTests {
     @AfterAll static void stop() { if(app!=null)app.close(); }
 
     Seed seed(UUID user,String status,boolean deleted,String start,String date) {
+        return seed(user, status, deleted, start, date, null, null);
+    }
+
+    Seed seed(UUID user,String status,boolean deleted,String start,String date, UUID periodId, UUID planId) {
         UUID routine=UUID.randomUUID(),session=UUID.randomUUID(),standard=UUID.randomUUID(),item=UUID.randomUUID();
         jdbc.update("INSERT INTO standard_exercise(id,name,is_active) VALUES (?,'historical standard',false)",standard);
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'routine',now(),now())",routine,user);
@@ -62,9 +67,10 @@ class StatisticsIntegrationTests {
         var applied=new WorkoutSnapshotData.Plan(2,List.of(new WorkoutSnapshotData.WeightPlan(item,1,6,10,null,null)),List.of());
         jdbc.update("""
                 INSERT INTO workout_sessions(id,user_id,data_generation,source_routine_id,started_at,workout_date,started_time_zone,started_device_id,editor_device_id,
-                initial_plan_snapshot,applied_plan_snapshot,last_workout_synced_at,created_at,updated_at)
-                VALUES (?,?,0,?,?::timestamptz,?::date,'Asia/Seoul',?,?,?::jsonb,?::jsonb,now(),now(),now())
-                """,session,user,routine,start,date,UUID.randomUUID(),UUID.randomUUID(),JSON.writeValueAsString(initial),JSON.writeValueAsString(applied));
+                initial_plan_snapshot,applied_plan_snapshot,last_workout_synced_at,created_at,updated_at,deload_period_id,deload_plan_id)
+                VALUES (?,?,0,?,?::timestamptz,?::date,'Asia/Seoul',?,?,?::jsonb,?::jsonb,now(),now(),now(),?,?)
+                """,session,user,periodId == null ? routine : null,start,date,UUID.randomUUID(),UUID.randomUUID(),
+                JSON.writeValueAsString(initial),JSON.writeValueAsString(applied),periodId,planId);
         jdbc.update("INSERT INTO session_exercises(id,session_id,user_id,data_generation,kind,standard_exercise_id) VALUES (?,?,?,0,'WEIGHT',?)",item,session,user,standard);
         var ids=new ArrayList<UUID>();
         for(int n=1;n<=3;n++) {
@@ -115,6 +121,39 @@ class StatisticsIntegrationTests {
         assertThat(planned.get("statistics").get("planCoverage").asString()).isEqualTo("FULL_SCHEDULE_HISTORY");
         assertThat(jdbc.queryForMap("SELECT * FROM workout_sessions WHERE id=?",source.session())).isEqualTo(before);
     }
+    @Test void classifiedActualsIncludeDeloadAndKeepUnreviewedSetsInThePhysicalTotal() throws Exception {
+        var periodId = UUID.randomUUID();
+        var planId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO deload_periods (id,user_id,data_generation,request_id,request_hash,source_hash,
+                    started_at,start_date,time_zone,status,version,method,split,source_snapshot,updated_at)
+                VALUES (?,?,0,?,repeat('a',64),repeat('b',64),'2026-11-01T00:00:00Z','2026-11-01','Asia/Seoul',
+                    'ACTIVE',0,'KEEP','ORIGINAL','{}','2026-11-01T00:00:00Z')
+                """, periodId, owner, UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan,current_plan)
+                VALUES (?,?,0,?,0,'2026-11-01','{}','{}')
+                """, planId, owner, periodId);
+        var deload = seed(owner, "FINISHED", false, "2026-11-01T14:30:00Z", "2026-11-01", periodId, planId);
+        var unknown = seed(owner, "AUTO_CLOSED", false, "2026-11-01T14:30:00Z", "2026-11-01");
+        var standard = jdbc.queryForObject("SELECT standard_exercise_id FROM session_exercises WHERE session_id=?", UUID.class, deload.session());
+        jdbc.update("""
+                UPDATE standard_exercise SET splits_reviewed=true, muscle_targets_reviewed=true, reviewed_region_code='LEGS',
+                    ppl_split='LEGS', front_back_split='BACK' WHERE id=?
+                """, standard);
+        jdbc.update("UPDATE performed_sets SET deleted_at=now() WHERE id=?", unknown.sets().getFirst());
+        var actual = app.getBean(StatisticsService.class).classifiedActualSets(owner,
+                new StatisticsQuery(LocalDate.of(2026, 10, 26), LocalDate.of(2026, 11, 2)));
+        assertThat(actual.total()).isEqualTo(5);
+        assertThat(actual.unknown()).isEqualTo(new ClassifiedSets.Unknown("2", "2", "2", "2"));
+        assertThat(actual.region()).containsEntry(com.overload.overload_server.catalog.Muscle.Group.LEGS, 3L);
+        assertThat(actual.muscles().values()).extracting(ClassifiedSets.Participation::contribution)
+                .containsExactlyInAnyOrder("3", "3", "1.5");
+        var overview = success(browser.get(PATH));
+        assertThat(overview.at("/statistics/summary/completedSets").asString()).isEqualTo("5");
+        assertThat(overview.at("/statistics/summary/volumeLoadKg").asString()).isEqualTo("3480");
+    }
+
     @Test void latestMappingChangesHistoricalContributionWithoutChangingCompletedFacts() throws Exception {
         var source = seed(owner,"FINISHED",false,"2026-11-01T14:30:00Z","2026-11-01");
         var standard = jdbc.queryForObject("SELECT standard_exercise_id FROM session_exercises WHERE session_id=?", UUID.class, source.session());
@@ -128,7 +167,7 @@ class StatisticsIntegrationTests {
         var content = review.content();
         var edited = new com.overload.overload_server.catalog.CatalogReviewService.Content(content.name(), content.aliases(),
                 content.exerciseType(), content.recordMethod(), content.equipmentDescription(), content.jointType(), content.instructionsKo(),
-                List.of(primary), List.of(core), content.pplSplit(), content.frontBackSplit(), true, content.splitsReviewed());
+                List.of(primary), List.of(core), content.pplSplit(), content.frontBackSplit(), content.reviewedRegionCode(), true, content.splitsReviewed());
         reviews.replace(standard, new com.overload.overload_server.catalog.CatalogReviewService.Change(review.updatedAt(), edited, null));
         var updated = success(browser.get(PATH)).get("statistics");
         assertThat(updated.get("summary")).isEqualTo(original.get("summary"));
@@ -193,8 +232,17 @@ class StatisticsIntegrationTests {
     @Test void overviewUsesCurrentOwnerAndExactLargeGeneration() throws Exception {
         long generation=9007199254740993L;
         jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?",owner);
+        String priorPreset = activeId(schedule());
         WeeklyPresetFixtures.clear(jdbc, owner);
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner); jdbc.update("UPDATE users SET data_generation=? WHERE id=?",generation,owner);
+        expectError(browser.get(WEEKLY_PLAN + "?presetId=" + priorPreset), 404, "PRESET_NOT_FOUND");
+        var freshPreset = UUID.randomUUID();
+        jdbc.update("INSERT INTO weekly_schedule_presets(user_id,data_generation,id,display_order) VALUES (?,?,?,1)",
+                owner, generation, freshPreset);
+        jdbc.update("INSERT INTO weekly_schedule_state(user_id,data_generation,active_preset_id) VALUES (?,?,?)",
+                owner, generation, freshPreset);
+        var currentPlan = success(browser.get(WEEKLY_PLAN + "?presetId=" + freshPreset));
+        assertThat(currentPlan.get("dataGeneration").asString()).isEqualTo(Long.toString(generation));
         var response=success(browser.get(PATH));var data=response.get("statistics");
         assertThat(data.get("userId").asString()).isEqualTo(owner.toString());
         assertThat(data.get("dataGeneration").asString()).isEqualTo(Long.toString(generation));
@@ -436,6 +484,124 @@ class StatisticsIntegrationTests {
         assertThat(compact).extracting(p -> p.get("id")).containsExactly(presets.get(0).get("id"), presets.get(2).get("id"), presets.get(3).get("id"));
         assertThat(compact).extracting(p -> p.get("displayOrder").asInt()).containsExactly(1, 2, 3);
         assertThat(schedule().get("appliedScheduleVersion").isNull()).isTrue();
+    }
+
+    @Test void weeklyPlanCountsCardioOnlyAssignmentsAndExcludesRestDays() throws Exception {
+        UUID standard = CatalogFixtures.reviewedCardio(jdbc, "run", CatalogFixtures.TREADMILL);
+        UUID routine = UUID.randomUUID();
+        var body = """
+                {"id":"%s","dataGeneration":"0","name":"cardio only","weightPlacements":[],"cardioPlacements":[
+                  {"id":"%s","plan":{"kind":"TREADMILL","name":"run","targetSeconds":1200,"targetDistanceKm":null,
+                      "intensity":null,"inclinePercent":null,"resistance":null,"activityId":"%s","standardExerciseId":"%s"}}
+                ]}
+                """.formatted(routine, UUID.randomUUID(), CatalogFixtures.TREADMILL, standard);
+        var created = browser.send("POST", "/api/v1/routines", body, csrf());
+        assertThat(created.statusCode()).isEqualTo(201);
+        var schedule = schedule(JSON.readTree(created.body()), "0", List.of(2, 5));
+        var plan = success(browser.get(WEEKLY_PLAN + "?presetId=" + activeId(schedule)));
+        assertThat(plan.get("plannedWorkoutDays").asInt()).isEqualTo(2);
+        assertThat(plan.get("plannedSets").asString()).isEqualTo("0");
+    }
+
+    @Test void selectedWeeklyPlanUsesReviewedDimensionsAndCurrentVersionsWithoutChangingAppliedSchedule() throws Exception {
+        UUID standard = CatalogFixtures.reviewedExercise(jdbc);
+        jdbc.update("""
+                UPDATE standard_exercise SET front_back_split='FRONT',ppl_split='PULL',reviewed_region_code='SHOULDERS'
+                WHERE id=?
+                """, standard);
+        jdbc.update("DELETE FROM exercise_muscle WHERE standard_exercise_id=?", standard);
+        var muscleIds = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        for (int i = 0; i < muscleIds.size(); i++) {
+            jdbc.update("INSERT INTO muscle(id,group_code,name) VALUES (?,'ARMS',?)", muscleIds.get(i), "target " + i);
+            jdbc.update("INSERT INTO exercise_muscle VALUES (?,?,?,?)", standard, muscleIds.get(i),
+                    i < 2 ? "PRIMARY" : "SECONDARY", i < 2 ? i + 1 : null);
+        }
+        var routine = routine(1, standard);
+        var otherRoutine = routine(1);
+        var applied = schedule(routine, "0", List.of(1));
+        perform(routine, LocalDate.of(2026, 10, 26), 1);
+        var two = createPreset(applied);
+        String selected = presetId(two, 1);
+        String path = WEEKLY_PLAN + "?presetId=" + selected;
+        var zero = success(browser.get(path));
+        assertThat(zero.get("plannedSets").asString()).isEqualTo("0");
+        assertThat(zero.get("routineVersions").isEmpty()).isTrue();
+        assertThat(zero.get("plannedWorkoutDays").asInt()).isZero();
+        assertThat(zero.at("/byDimension/muscles").valueStream()
+                .filter(row -> "EXCLUDED".equals(row.get("recommendationBasis").asString())))
+                .extracting(row -> row.get("name").asString()).containsExactly("회전근개", "복횡근");
+        assertThat(zero.at("/byDimension/muscles").valueStream()
+                .filter(row -> "회전근개".equals(row.get("name").asString())).findFirst().orElseThrow()
+                .get("growthGuide").isNull()).isTrue();
+        assertThat(zero.at("/byDimension/muscles/0/contributionSets").asString()).isEqualTo("0");
+
+        var edited = edit(two, selected, "0", List.of(assignments(routine, 1).getFirst(),
+                assignments(routine, 4).getFirst(), assignments(otherRoutine, 6).getFirst()));
+        var response = browser.get(path);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        var read = success(response);
+        assertThat(read.get("userId").asString()).isEqualTo(owner.toString());
+        assertThat(read.get("dataGeneration").asString()).isEqualTo("0");
+        assertThat(read.get("presetId").asString()).isEqualTo(selected);
+        assertThat(read.get("presetVersion").asString()).isEqualTo("1");
+        assertThat(read.get("scheduleVersion")).isEqualTo(edited.get("stateVersion"));
+        assertThat(read.get("plannedSets").asString()).isEqualTo("12");
+        assertThat(read.get("routineVersions")).extracting(row -> row.get("routineId"))
+                .containsExactly(routine.get("id"), otherRoutine.get("id"));
+        assertThat(read.at("/byDimension/frontBack/0/plannedSets").asString()).isEqualTo("12");
+        assertThat(read.at("/byDimension/ppl/1/plannedSets").asString()).isEqualTo("8");
+        assertThat(read.at("/byDimension/region/2/plannedSets").asString()).isEqualTo("8");
+        assertThat(read.at("/byDimension/region/3/plannedSets").asString()).isEqualTo("0");
+        assertThat(read.get("plannedWorkoutDays").asInt()).isEqualTo(3);
+        assertThat(read.at("/muscleGroupSubtotals/ARMS").asString()).isEqualTo("24");
+        assertThat(read.at("/byDimension/muscles/0/growthGuide/baseline/min").asInt()).isEqualTo(4);
+        for (int i = 0; i < muscleIds.size(); i++) {
+            String id = muscleIds.get(i).toString();
+            var target = read.at("/byDimension/muscles").valueStream()
+                    .filter(muscle -> id.equals(muscle.get("muscleId").asString())).findFirst().orElseThrow();
+            assertThat(target.get("participatingSets").asString()).isEqualTo("8");
+            assertThat(target.get("contributionSets").asString()).isEqualTo(i < 2 ? "8" : "4");
+        }
+        assertThat(schedule()).isEqualTo(edited);
+        jdbc.update("UPDATE standard_exercise SET reviewed_region_code=NULL WHERE id=?", standard);
+        expectError(browser.get(path), 409, "PLAN_CLASSIFICATION_INCOMPLETE");
+        jdbc.update("UPDATE standard_exercise SET reviewed_region_code='SHOULDERS' WHERE id=?", standard);
+        try (var other = new Browser()) {
+            other.login();
+            expectError(other.get(path), 404, "PRESET_NOT_FOUND");
+        }
+        try (var anonymous = new Browser()) {
+            assertThat(anonymous.get(path).statusCode()).isEqualTo(401);
+        }
+        expectError(browser.get(path + "&dataGeneration=0"), 400, "INVALID_REQUEST");
+        expectError(browser.get(path + "&presetId=" + selected), 400, "INVALID_REQUEST");
+
+        var updatedWeights = new ArrayList<tools.jackson.databind.node.ObjectNode>();
+        for (var row : routine.get("weightPlacements")) {
+            var update = JSON.createObjectNode().put("mode", "EXISTING").put("id", row.get("id").asString())
+                    .put("minReps", 6).put("maxReps", 10).put("setCount", 2);
+            update.putNull("manufacturerId").putNull("loadType");
+            updatedWeights.add(update);
+        }
+        scheduleClock("2026-10-27T08:00:00Z");
+        success(browser.send("PUT", "/api/v1/routines/" + routine.get("id").asString(), JSON.writeValueAsString(Map.of(
+                "dataGeneration", "0", "expectedVersion", "0", "name", routine.get("name").asString(),
+                "weightPlacements", updatedWeights, "cardioPlacements", List.of(), "weightApprovals", List.of())), csrf()));
+        var latest = success(browser.get(path));
+        assertThat(latest.get("plannedSets").asString()).isEqualTo("20");
+        assertThat(latest.at("/routineVersions/0/version").asString()).isEqualTo("1");
+        var historical = overview(LocalDate.of(2026, 10, 26));
+        assertThat(historical.at("/statistics/summary/plannedSets").asString()).isEqualTo("4");
+        assertThat(historical.at("/statistics/summary/completedSets").asString()).isEqualTo("1");
+        var actual = app.getBean(StatisticsService.class).classifiedActualSets(owner,
+                new StatisticsQuery(LocalDate.of(2026, 10, 26), LocalDate.of(2026, 11, 2)));
+        assertThat(actual.total()).isEqualTo(1);
+        assertThat(actual.region().get(com.overload.overload_server.catalog.Muscle.Group.SHOULDERS)).isEqualTo(1L);
+        assertThat(actual.muscles().get(muscleIds.get(2)).sets()).isEqualTo(1);
+        assertThat(actual.muscles().get(muscleIds.get(2)).contribution()).isEqualTo("0.5");
+        var deleted = success(deletePreset(schedule(), selected, "1"));
+        expectError(browser.get(path), 404, "PRESET_NOT_FOUND");
+        assertThat(activeId(deleted)).isEqualTo(activeId(applied));
     }
 
     @Test void inactiveEditsAndIdenticalActivationOnlyChangeTheirOwnVersions() throws Exception {

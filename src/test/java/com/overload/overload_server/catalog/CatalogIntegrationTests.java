@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("37");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("45");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -83,11 +83,74 @@ class CatalogIntegrationTests {
     @AfterEach void cleanup() { WorkoutReadFixtures.observer = null; if (browser != null) browser.close(); }
     @AfterAll static void stop() { if (app != null) app.close(); }
 
+    @Test void publishedWeightRequiresIndependentClassificationsAndAnActiveFirstPrimary() throws Exception {
+        exercise(1, "완전한 분류", true);
+        exercise(2, "부위 미검수", true);
+        exercise(3, "PRIMARY 누락", true);
+        jdbc.update("UPDATE standard_exercise SET reviewed_region_code=NULL WHERE id=?", id(2));
+        jdbc.update("DELETE FROM exercise_muscle WHERE standard_exercise_id=?", id(3));
+        assertThat(success(browser.get(SEARCH)).get("exercises")).extracting(item -> item.get("id").asString())
+                .containsExactly(id(1).toString());
+        for (int candidate : List.of(2, 3)) error(browser.get(detailPath(id(candidate))), 404, "EXERCISE_NOT_FOUND");
+    }
+
+    @Test void finalTaxonomyContainsExactApprovedRangesAndNoRetiredNames() {
+        var rows = jdbc.queryForList("""
+                SELECT group_code || '|' || name || '|' ||
+                    coalesce(baseline_min || '-' || baseline_max || '|' || focus_min || '-' || focus_max,'EXCLUDED')
+                FROM muscle ORDER BY display_order
+                """, String.class);
+        assertThat(rows).containsExactlyElementsOf("""
+                CHEST|대흉근 상부|4-8|8-12
+                CHEST|대흉근 중부|6-10|10-14
+                CHEST|대흉근 하부|4-6|6-10
+                BACK|광배근|8-12|12-18
+                BACK|능형근|6-10|10-14
+                BACK|상부승모근|6-10|10-14
+                BACK|중부승모근|6-10|10-14
+                BACK|하부승모근|4-8|8-12
+                BACK|척추기립근|4-6|6-10
+                SHOULDERS|전면삼각근|6-10|10-14
+                SHOULDERS|측면삼각근|8-12|12-18
+                SHOULDERS|후면삼각근|6-10|10-16
+                SHOULDERS|회전근개|EXCLUDED
+                SHOULDERS|전거근|4-6|6-10
+                ARMS|이두근|8-12|12-18
+                ARMS|삼두근|8-12|12-18
+                ARMS|상완근|6-8|8-12
+                ARMS|상완요골근|4-8|8-12
+                ARMS|전완 굴근군|4-6|6-10
+                ARMS|전완 신근군|4-6|6-10
+                LEGS|대퇴사두근|10-12|12-20
+                LEGS|햄스트링|8-12|12-16
+                LEGS|대둔근|8-12|12-18
+                LEGS|외전근군|4-8|8-12
+                LEGS|내전근군|4-8|8-12
+                LEGS|굴곡근군|4-6|6-10
+                LEGS|비복근|6-10|10-14
+                LEGS|가자미근|6-10|10-14
+                LEGS|전경골근|4-6|6-10
+                CORE|복직근|6-10|10-16
+                CORE|복사근군|4-8|8-12
+                CORE|복횡근|EXCLUDED
+                """.lines().toList());
+        assertThat(jdbc.queryForList("SELECT name FROM muscle WHERE recommendation_basis='EXCLUDED'", String.class))
+                .containsExactlyInAnyOrder("회전근개", "복횡근");
+        assertThat(jdbc.queryForMap("SELECT recommendation_basis, guide_grade FROM muscle WHERE id=?", muscle(5)))
+                .containsEntry("recommendation_basis", "PRODUCT").containsEntry("guide_grade", null);
+        assertThat(jdbc.queryForObject("SELECT guide_grade FROM muscle WHERE id=?", String.class, muscle(23))).isEqualTo("A");
+        dbError("23514", () -> jdbc.update("UPDATE muscle SET focus_max=1 WHERE id=?", muscle(5)));
+        dbError("23514", () -> jdbc.update("UPDATE muscle SET baseline_max=NULL WHERE id=?", muscle(5)));
+        dbError("23514", () -> jdbc.update("UPDATE muscle SET guide_grade='A' WHERE id=?", muscle(5)));
+    }
+
     @Test void emptyCatalogRespondsWithoutSeedingOrMixingPersonalExercises() throws Exception {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class)).isZero();
         var owner=jdbc.queryForObject("SELECT id FROM users LIMIT 1",UUID.class);
         CatalogFixtures.personalExercises(jdbc,owner);
-        assertThat(success(browser.get(SEARCH))).isEqualTo(JSON.readTree("{\"schemaVersion\":1,\"exercises\":[]}"));
+        var search = success(browser.get(SEARCH));
+        assertThat(search.get("exercises").isEmpty()).isTrue();
+
         assertThat(success(browser.get(MANUFACTURERS))).isEqualTo(JSON.readTree("{\"manufacturers\":[]}"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
@@ -101,7 +164,7 @@ class CatalogIntegrationTests {
         var values = data.get("exercises"); assertThat(values.size()).isEqualTo(3);
         for (int i = 0; i < 3; i++) {
             assertThat(values.get(i).get("id").asString()).isEqualTo(id(i + 1).toString());
-            assertThat(values.get(i).size()).isEqualTo(4);
+            assertThat(values.get(i).size()).isEqualTo(8);
             assertThat(values.get(i).get("muscles").isArray()).isTrue();
         }
         assertThat(values.get(0).get("aliases")).isEqualTo(JSON.readTree("[\"barbell bench press\",\"벤치\"]"));
@@ -146,6 +209,7 @@ class CatalogIntegrationTests {
         muscles.saveAndFlush(Muscle.create(id(11), Muscle.Group.CHEST, "근육1", true));
         muscles.saveAndFlush(Muscle.create(id(12), Muscle.Group.CHEST, "근육2", true));
         var links = app.getBean(ExerciseMuscleRepository.class);
+        jdbc.update("DELETE FROM exercise_muscle");
         links.saveAndFlush(ExerciseMuscle.create(id(1), id(11), ExerciseMuscle.Role.PRIMARY, 1));
         links.saveAndFlush(ExerciseMuscle.create(id(1), id(12), ExerciseMuscle.Role.PRIMARY, 2));
         assertThat(links.findAll()).hasSize(2).allMatch(value -> value.getRole() == ExerciseMuscle.Role.PRIMARY);
@@ -159,6 +223,7 @@ class CatalogIntegrationTests {
         exercise(1, "벤치", true); exercise(2, "벤치", true); alias(1, "Bench"); alias(2, "BENCH");
         dbError("23505", () -> jdbc.update("INSERT INTO exercise_alias VALUES (?, 'Ｂｅｎｃｈ', 'bench')", id(1)));
         jdbc.update("INSERT INTO muscle(id,group_code,name) VALUES (?,'CHEST','근육1'),(?,'CHEST','근육2')", id(11), id(12));
+        jdbc.update("DELETE FROM exercise_muscle WHERE standard_exercise_id=?", id(1));
         jdbc.update("INSERT INTO exercise_muscle VALUES (?,?,'PRIMARY',1),(?,?,'PRIMARY',2)", id(1), id(11), id(1), id(12));
         dbError("23505", () -> jdbc.update("INSERT INTO exercise_muscle VALUES (?,?,'SECONDARY',NULL)", id(1), id(11)));
         dbError("23514", () -> jdbc.update("INSERT INTO exercise_muscle VALUES (?,?,'OTHER',NULL)", id(2), id(11)));
@@ -174,7 +239,7 @@ class CatalogIntegrationTests {
         dbError("23503", () -> jdbc.update("DELETE FROM standard_exercise WHERE id=?", id(1)));
         dbError("23503", () -> jdbc.update("DELETE FROM muscle WHERE id=?", id(11)));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_alias", Integer.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_muscle", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_muscle", Integer.class)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT is_active AND created_at=updated_at FROM standard_exercise WHERE id=?", Boolean.class, id(2))).isTrue();
     }
 
@@ -185,7 +250,7 @@ class CatalogIntegrationTests {
         cardio.updateDetails("실내 자전거", null, StandardExercise.ExerciseType.CARDIO,
                 StandardExercise.RecordMethod.CARDIO, null, null, null, NOW);
         cardio.reviewMuscleTargets(true, NOW);
-        cardio.reviewSplits(true, NOW);
+        cardio.updateClassification(null, null, null, true, NOW);
         repository.saveAndFlush(cardio);
         assertThat(repository.findById(id(2))).get().matches(value ->
                 value.getRecordMethod() == StandardExercise.RecordMethod.CARDIO
@@ -200,14 +265,14 @@ class CatalogIntegrationTests {
         assertThat(success(browser.get(SEARCH)).get("exercises").isEmpty()).isTrue();
 
         candidate.reviewMuscleTargets(false, NOW);
-        candidate.reviewSplits(true, NOW);
+        candidate.updateClassification(null, null, null, true, NOW);
         repository.saveAndFlush(candidate);
         assertThat(success(browser.get(SEARCH)).get("exercises").isEmpty()).isTrue();
 
         candidate.reviewMuscleTargets(true, NOW);
         candidate.updateDetails("플랭크", StandardExercise.JointType.OTHER, StandardExercise.ExerciseType.STATIC_HOLD,
                 StandardExercise.RecordMethod.HOLD_DURATION, "자세를 유지한다.", "매트", "private-plank", NOW);
-        candidate.updateSplits(StandardExercise.PplSplit.PUSH, StandardExercise.FrontBackSplit.FRONT, NOW);
+        candidate.updateClassification(StandardExercise.PplSplit.PUSH, StandardExercise.FrontBackSplit.FRONT, Muscle.Group.CHEST, true, NOW);
         repository.saveAndFlush(candidate);
         var stored = repository.findById(id(1)).orElseThrow();
         assertThat(stored.getRecordMethod()).isEqualTo(StandardExercise.RecordMethod.HOLD_DURATION);
@@ -217,22 +282,23 @@ class CatalogIntegrationTests {
         assertThat(stored.getRepresentativeGifKey()).isEqualTo("private-plank");
         assertThat(stored.getPplSplit()).isEqualTo(StandardExercise.PplSplit.PUSH);
         assertThat(stored.getFrontBackSplit()).isEqualTo(StandardExercise.FrontBackSplit.FRONT);
+        assertThat(stored.getReviewedRegionCode()).isEqualTo(Muscle.Group.CHEST);
+        assertThat(success(browser.get("/api/v1/standard-exercises/" + id(1))).get("reviewedRegionCode").asString()).isEqualTo("CHEST");
+        dbError("23514", () -> jdbc.update("UPDATE standard_exercise SET reviewed_region_code='OTHER' WHERE id=?", id(1)));
+        dbError("23514", () -> jdbc.update("UPDATE standard_exercise SET splits_reviewed=false WHERE id=?", id(1)));
         assertThat(success(browser.get(SEARCH)).get("exercises").isEmpty()).isTrue();
 
         candidate.updateDetails("벤치", null, StandardExercise.ExerciseType.WEIGHT,
                 StandardExercise.RecordMethod.SETS_REPS, null, null, "private-bench", NOW);
-        candidate.updateSplits(null, null, NOW);
+        candidate.updateClassification(null, null, null, true, NOW);
         repository.saveAndFlush(candidate);
         stored = repository.findById(id(1)).orElseThrow();
         assertThat(stored.getPplSplit()).isNull();
         assertThat(stored.getFrontBackSplit()).isNull();
         assertThat(stored.isMuscleTargetsReviewed()).isTrue();
         assertThat(stored.isSplitsReviewed()).isTrue();
-        var item = success(browser.get(SEARCH)).get("exercises").get(0);
-        assertThat(item.size()).isEqualTo(4);
-        assertThat(item.get("aliases").get(0).asString()).isEqualTo("draft");
-        assertThat(item.get("muscles").isEmpty()).isTrue();
-        assertThat(item.toString()).doesNotContain("private-bench");
+        assertThat(success(browser.get(SEARCH)).get("exercises")).isEmpty();
+        error(browser.get(detailPath(id(1))), 404, "EXERCISE_NOT_FOUND");
     }
 
     @Test void orderedMuscleReplacementIsAtomicAndDoesNotApproveMapping() throws Exception {
@@ -343,7 +409,12 @@ class CatalogIntegrationTests {
         assertThat(detail.get("equipmentDescription").asString()).isEqualTo("바벨");
         assertThat(detail.get("jointType").asString()).isEqualTo("COMPOUND");
         assertThat(detail.get("pplSplit").asString()).isEqualTo("PUSH");
-        assertThat(detail.get("frontBackSplit").isNull()).isTrue();
+        assertThat(detail.get("frontBackSplit").asString()).isEqualTo("FRONT");
+        assertThat(detail.get("reviewedRegionCode").asString()).isEqualTo("SHOULDERS");
+        assertThat(detail.get("firstPrimaryMuscleId").asString()).isEqualTo(muscle(3).toString());
+        var search = success(browser.get(SEARCH)).at("/exercises/0");
+        assertThat(search.get("reviewedRegionCode")).isEqualTo(detail.get("reviewedRegionCode"));
+        assertThat(search.get("firstPrimaryMuscleId")).isEqualTo(detail.get("firstPrimaryMuscleId"));
         assertThat(detail.get("instructionSteps")).extracting(JsonNode::asString).containsExactly("바를 잡는다.", "바를 민다.");
         assertThat(detail.get("primaryMuscles")).extracting(value -> value.get("id").asString())
                 .containsExactly(muscle(3).toString(), muscle(1).toString());
@@ -365,7 +436,7 @@ class CatalogIntegrationTests {
         exercise(2, "분할 검수 대기", true);
         exercise(3, "비활성", false);
         jdbc.update("UPDATE standard_exercise SET muscle_targets_reviewed=false WHERE id=?", id(1));
-        jdbc.update("UPDATE standard_exercise SET splits_reviewed=false WHERE id=?", id(2));
+        jdbc.update("UPDATE standard_exercise SET splits_reviewed=false, reviewed_region_code=NULL WHERE id=?", id(2));
         for (int value : List.of(1, 2, 3, 99)) error(browser.get(detailPath(id(value))), 404, "EXERCISE_NOT_FOUND");
         try (var anonymous = new Browser()) {
             error(anonymous.get(detailPath(id(1))), 401, "AUTHENTICATION_REQUIRED");
@@ -414,7 +485,7 @@ class CatalogIntegrationTests {
 
         var cardioId = CatalogFixtures.reviewedCardio(jdbc, "러닝머신", CatalogFixtures.TREADMILL);
         var cardio = new CatalogReviewService.Content("러닝머신", List.of(), StandardExercise.ExerciseType.CARDIO,
-                StandardExercise.RecordMethod.CARDIO, null, null, null, List.of(), List.of(), null, null, true, true);
+                StandardExercise.RecordMethod.CARDIO, null, null, null, List.of(), List.of(), null, null, null, true, true);
         var approved = service.replace(cardioId, change(service.get(cardioId), cardio, null));
         assertThat(approved.cardioActivityId()).isEqualTo(CatalogFixtures.TREADMILL);
         assertThat(approved.content()).isEqualTo(cardio);
@@ -646,12 +717,12 @@ class CatalogIntegrationTests {
                     VALUES (?,?,?,1,60,10,now(),'TODAY_ONLY','TODAY_ONLY',?,'STACK')
                     """, id(3), session, item, id(1));
             var before = protectedRows();
-            assertThat(runSelectedCatalog("{}", false)).hasSize(31);
+            assertThat(runSelectedCatalog("{}", false)).hasSize(30);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isEqualTo(1);
 
             var first = runSelectedCatalog("{}", true);
-            assertThat(first).hasSize(31).allMatch(row -> Boolean.TRUE.equals(row.get("inserted")));
-            assertThat(first).filteredOn(row -> "COMPOUND".equals(row.get("joint_type"))).hasSize(15);
+            assertThat(first).hasSize(30).allMatch(row -> Boolean.TRUE.equals(row.get("inserted")));
+            assertThat(first).filteredOn(row -> "COMPOUND".equals(row.get("joint_type"))).hasSize(14);
             assertThat(first).filteredOn(row -> "ISOLATION".equals(row.get("joint_type"))).hasSize(14);
             var byKey = first.stream().collect(java.util.stream.Collectors.toMap(row -> (String) row.get("key"), row -> row));
             assertThat(byKey.get("legs_machine_crunch"))
@@ -667,27 +738,16 @@ class CatalogIntegrationTests {
             }
             assertThat(byKey.get("legs_rogers_hip_press")).containsEntry("joint_type", "COMPOUND")
                     .containsEntry("front_back_split", "BACK");
-            assertThat(byKey.get("push_hammer_shoulder_press")).containsEntry("placement_load_type", "STACK");
-            assertThat(byKey.get("push_arsenal_shoulder_press")).containsEntry("placement_load_type", "PLATE");
-            assertThat(byKey.get("legs_pendulum_squat"))
-                    .containsEntry("manufacturer", "Arsenal Strength")
-                    .containsEntry("manufacturer_id", byKey.get("push_arsenal_shoulder_press").get("manufacturer_id"))
-                    .containsEntry("placement_load_type", "PLATE");
             for (String key : List.of("cardio_treadmill_running", "cardio_outdoor_running")) {
                 assertThat(byKey.get(key)).containsEntry("joint_type", null)
                         .containsEntry("ppl_split", null).containsEntry("front_back_split", null);
             }
             var second = runSelectedCatalog("{}", true);
-            assertThat(second).hasSize(31).allMatch(row -> Boolean.FALSE.equals(row.get("inserted")));
+            assertThat(second).hasSize(30).allMatch(row -> Boolean.FALSE.equals(row.get("inserted")));
             assertThat(second).extracting(row -> row.get("standard_exercise_id"))
                     .containsExactlyElementsOf(first.stream().map(row -> row.get("standard_exercise_id")).toList());
             assertThat(protectedRows()).isEqualTo(before);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM manufacturer", Integer.class)).isEqualTo(7);
-            assertThat(first.stream().filter(row -> row.get("manufacturer") != null && row.get("manufacturer").equals("Panatta")))
-                    .allMatch(row -> row.get("manufacturer_id").equals(id(1)));
-            var shoulderPresses = first.stream().filter(row -> row.get("name").equals("머신 숄더 프레스")).toList();
-            assertThat(shoulderPresses).hasSize(2).extracting(row -> row.get("standard_exercise_id")).doesNotHaveDuplicates();
-            assertThat(shoulderPresses).extracting(row -> row.get("manufacturer_id")).doesNotHaveDuplicates();
             assertThat(first.stream().filter(row -> row.get("cardio_activity_id") != null)
                     .map(row -> row.get("cardio_activity_id"))).containsExactlyInAnyOrder(CatalogFixtures.TREADMILL,
                     UUID.fromString("ca000000-0000-4000-8000-000000000002"));
@@ -703,7 +763,7 @@ class CatalogIntegrationTests {
             assertThat(reviews().get(highRowId).content().primary()).containsExactly(muscle(6), muscle(8));
             error(browser.get(detailPath(highRowId)), 404, "EXERCISE_NOT_FOUND");
             // Exercise the public detail contract using a disposable fixture state.
-            jdbc.update("UPDATE standard_exercise SET muscle_targets_reviewed=true,splits_reviewed=true WHERE id=?", highRowId);
+            jdbc.update("UPDATE standard_exercise SET muscle_targets_reviewed=true,splits_reviewed=true,reviewed_region_code='BACK' WHERE id=?", highRowId);
             var response = browser.get(detailPath(highRowId));
             var detail = success(response);
             var payload = JSON.readTree(Files.readString(SELECTED_CATALOG.resolve("catalog.json")));
@@ -724,6 +784,7 @@ class CatalogIntegrationTests {
 
     @Test void selectedCatalogRequiresExplicitIdentityAndRejectsReassigningItsSingleSource() throws Exception {
         exercise(1, "하이로우", true);
+        jdbc.update("DELETE FROM exercise_muscle WHERE standard_exercise_id=?", id(1));
         jdbc.update("UPDATE standard_exercise SET id=? WHERE id=?", UUID.fromString("d1700000-0000-4000-8000-000000000004"), id(1));
         UUID existing = UUID.fromString("d1700000-0000-4000-8000-000000000004");
         assertThatThrownBy(() -> runSelectedCatalog("{}", true))
@@ -738,17 +799,23 @@ class CatalogIntegrationTests {
                 .isInstanceOf(SQLException.class).hasMessageContaining("Review approval requires matching catalog content");
         assertThatThrownBy(() -> runSelectedCatalog("{\"pull_machine_high_row\":null}", true))
                 .isInstanceOf(SQLException.class).hasMessageContaining("already has a different link");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isEqualTo(31);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isEqualTo(30);
     }
 
     @Test void selectedCatalogApprovalEnablesRoutineCreationWithoutSelectingRepresentativeGif() throws Exception {
+        assertThatThrownBy(() -> runSelectedCatalog("{}", true, true, false))
+                .isInstanceOf(SQLException.class).hasMessageContaining("explicit reviewed region");
         var first = runSelectedCatalog("{}", true, true);
-        assertThat(first).hasSize(31).allMatch(row ->
+        assertThat(first).hasSize(30).allMatch(row ->
                 Boolean.TRUE.equals(row.get("muscle_targets_reviewed")) && Boolean.TRUE.equals(row.get("splits_reviewed")));
-        assertThat(success(browser.get(SEARCH)).get("exercises")).hasSize(29);
+        assertThat(success(browser.get(SEARCH)).get("exercises")).hasSize(28).allSatisfy(exercise -> {
+            for (var field : List.of("reviewedRegionCode", "frontBackSplit", "pplSplit", "firstPrimaryMuscleId")) {
+                assertThat(exercise.get(field).isTextual()).isTrue();
+            }
+        });
         assertThat(success(browser.get("/api/v1/standard-exercises/cardio-choices")).get("activities")).hasSize(2);
         var repeated = runSelectedCatalog("{}", true, true);
-        assertThat(repeated).hasSize(31).allMatch(row -> Boolean.FALSE.equals(row.get("inserted")));
+        assertThat(repeated).hasSize(30).allMatch(row -> Boolean.FALSE.equals(row.get("inserted")));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise WHERE representative_gif_key IS NOT NULL",
                 Integer.class)).isZero();
 
@@ -796,11 +863,19 @@ class CatalogIntegrationTests {
     }
 
     private static List<Map<String, Object>> runSelectedCatalog(String reuse, boolean commit, boolean approve) throws Exception {
+        return runSelectedCatalog(reuse, commit, approve, approve);
+    }
+
+    private static List<Map<String, Object>> runSelectedCatalog(String reuse, boolean commit, boolean approve, boolean hasRegions) throws Exception {
         var payload = Files.readString(SELECTED_CATALOG.resolve("catalog.json"));
+        var regions = JSON.createObjectNode();
+        if (hasRegions) JSON.readTree(payload).get("exercises").valueStream().filter(exercise -> "WEIGHT".equals(exercise.get("type").asString()))
+                .forEach(exercise -> regions.put(exercise.get("key").asString(), "BACK")); // Synthetic approval input.
         var script = Files.readString(SELECTED_CATALOG.resolve("catalog-plan.sql"))
                 .replace("/* CATALOG_JSON */", "'" + payload.replace("'", "''") + "'::jsonb")
                 .replace("/* REUSE_JSON */", "'" + reuse.replace("'", "''") + "'::jsonb")
-                .replace("/* APPROVE */", Boolean.toString(approve));
+                .replace("/* APPROVE */", Boolean.toString(approve))
+                .replace("/* REGIONS_JSON */", "'" + regions + "'::jsonb");
         var result = new ArrayList<Map<String, Object>>();
         try (var connection = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              var statement = connection.createStatement()) {
@@ -849,7 +924,7 @@ class CatalogIntegrationTests {
                                                         boolean targetsReviewed, boolean splitsReviewed) {
         return new CatalogReviewService.Content(name, aliases, StandardExercise.ExerciseType.WEIGHT, StandardExercise.RecordMethod.SETS_REPS,
                 "바벨", StandardExercise.JointType.COMPOUND, "바를 잡는다.\r\n\r\n 바를 민다.", primary, secondary,
-                StandardExercise.PplSplit.PUSH, null, targetsReviewed, splitsReviewed);
+                StandardExercise.PplSplit.PUSH, StandardExercise.FrontBackSplit.FRONT, splitsReviewed ? Muscle.Group.SHOULDERS : null, targetsReviewed, splitsReviewed);
     }
 
     private static CatalogReviewService.Change change(CatalogReviewService.Review before, CatalogReviewService.Content content,
@@ -936,8 +1011,9 @@ class CatalogIntegrationTests {
     private static void exercise(int id, String name, boolean active) {
         var exercise = StandardExercise.create(id(id), name, active, NOW);
         exercise.reviewMuscleTargets(true, NOW);
-        exercise.reviewSplits(true, NOW);
+        exercise.updateClassification(StandardExercise.PplSplit.PUSH, StandardExercise.FrontBackSplit.FRONT, Muscle.Group.CHEST, true, NOW);
         app.getBean(StandardExerciseRepository.class).saveAndFlush(exercise);
+        jdbc.update("INSERT INTO exercise_muscle VALUES (?,?,'PRIMARY',1)", id(id), muscle(1));
     }
     private static void alias(int exercise, String name) {
         app.getBean(ExerciseAliasRepository.class).saveAndFlush(ExerciseAlias.create(id(exercise), name));

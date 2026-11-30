@@ -15,6 +15,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -33,7 +35,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -56,7 +58,7 @@ final class CommonReviewScenarios {
         if ("all".equals(input)) return SCENARIOS;
         var names = List.of(input.split(",", -1));
         if (!SCENARIOS.containsAll(names) || Set.copyOf(names).size() != names.size())
-            throw new IllegalArgumentException("Select all or a comma-separated list of routines,assessment,cardio,timing,timing-feedback");
+            throw new IllegalArgumentException("Select all or a comma-separated list of routines,assessment,cardio,timing,timing-feedback,classification,classification-complete,taxonomy");
         return SCENARIOS.stream().filter(names::contains).toList();
     }
 
@@ -86,6 +88,12 @@ final class CommonReviewScenarios {
                     case "cardio" -> seed.cardio();
                     case "timing" -> seed.timing();
                     case "timing-feedback" -> seed.timingFeedback();
+                    case "classification", "classification-complete" -> new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class))
+                            .executeWithoutResult(status -> {
+                                try { seed.classification(scenario.equals("classification-complete")); }
+                                catch (Exception failure) { throw new IllegalStateException("Could not add classification review data", failure); }
+                            });
+                    case "taxonomy" -> seed.taxonomy();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -123,9 +131,7 @@ final class CommonReviewScenarios {
     }
 
     private void routines() throws Exception {
-        CatalogFixtures.reviewedExercise(jdbc, BENCH, "벤치 프레스");
-        CatalogFixtures.reviewedExercise(jdbc, ROW, "시티드 로우");
-        CatalogFixtures.reviewedExercise(jdbc, PULLUP, "풀업");
+        classifiedReviewExercises();
         CatalogFixtures.manufacturer(jdbc, PLATE_MAKER, "검수 플레이트 장비");
         CatalogFixtures.manufacturer(jdbc, STACK_MAKER, "검수 스택 장비");
         var plate = weight("mixed/bench", BENCH, PLATE_MAKER, "PLATE", "60", 3);
@@ -160,7 +166,7 @@ final class CommonReviewScenarios {
     }
 
     private void assessment() throws Exception {
-        CatalogFixtures.reviewedExercise(jdbc, BENCH, "벤치 프레스");
+        classifiedReviewExercises();
         CatalogFixtures.manufacturer(jdbc, PLATE_MAKER, "검수 플레이트 장비");
         var routine = routine("assessment", "공식 평가 · Benchmark · 중량 승인",
                 List.of(weight("assessment/bench", BENCH, PLATE_MAKER, "PLATE", "60", 3)), List.of());
@@ -224,8 +230,7 @@ final class CommonReviewScenarios {
     }
 
     private void timing() throws Exception {
-        CatalogFixtures.reviewedExercise(jdbc, BENCH, "벤치 프레스");
-        CatalogFixtures.reviewedExercise(jdbc, PULLUP, "풀업");
+        classifiedReviewExercises();
         CatalogFixtures.manufacturer(jdbc, PLATE_MAKER, "검수 플레이트 장비");
         var routine = routine("timing", "시간 검수 · 웨이트, 맨몸, 러닝머신",
                 List.of(weight("timing/bench", BENCH, PLATE_MAKER, "PLATE", "60", 2),
@@ -237,7 +242,7 @@ final class CommonReviewScenarios {
     }
 
     private void timingFeedback() throws Exception {
-        CatalogFixtures.reviewedExercise(jdbc, BENCH, "벤치 프레스");
+        classifiedReviewExercises();
         CatalogFixtures.manufacturer(jdbc, PLATE_MAKER, "검수 플레이트 장비");
         var routine = routine("timing-feedback", "시간 검수 · 벤치 프레스 3세트",
                 List.of(weight("timing-feedback/bench", BENCH, PLATE_MAKER, "PLATE", "60", 3)), List.of());
@@ -245,6 +250,99 @@ final class CommonReviewScenarios {
         if (!"180000".equals(result.at("/timing/officialWorkoutMs").asString())
                 || !"60000".equals(result.at("/timing/observedWeightMs").asString()))
             throw new IllegalStateException("Missing measured bench review duration");
+    }
+
+    private void classification(boolean includeGrowthFixture) throws Exception {
+        classifiedReviewExercises();
+        UUID mixed = key("routine/mixed");
+        boolean hasMixed = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT FROM routines WHERE id=? AND deleted_at IS NULL)", Boolean.class, mixed));
+        if (!hasMixed) mixed = routine("classification", "분류 검수 · 혼합 루틴", List.of(
+                weight("classification/bench", BENCH, null, "PLATE", "60", 3),
+                weight("classification/pullup", PULLUP, null, "BODYWEIGHT", "0", 2),
+                weight("classification/row", ROW, null, "STACK", "30", 1)), List.of());
+
+        var schedule = get("/api/v1/weekly-schedule");
+        schedule = classificationPreset(schedule, "분류 검수 · 반복 배정",
+                List.of(Map.of("dayOfWeek", 1, "routineId", mixed), Map.of("dayOfWeek", 4, "routineId", mixed)));
+        schedule = classificationPreset(schedule, "분류 검수 · 빈 편성", List.of());
+        if (includeGrowthFixture && schedule.get("presets").size() < 4) {
+            UUID routine = mixed;
+            classificationPreset(schedule, "근성장 검수 · 권장 초과",
+                    java.util.stream.IntStream.of(1, 2, 4, 6)
+                            .mapToObj(day -> Map.<String, Object>of("dayOfWeek", day, "routineId", routine)).toList());
+        }
+    }
+
+    private void taxonomy() throws Exception {
+        UUID rotation = id("catalog/shoulder-external-rotation");
+        UUID deadBug = id("catalog/dead-bug");
+        CatalogFixtures.reviewedExercise(jdbc, rotation, "케이블 어깨 외회전");
+        CatalogFixtures.reviewedExercise(jdbc, deadBug, "데드버그");
+        addClassification(rotation, "BACK", "PULL", "SHOULDERS", List.of(15), List.of());
+        addClassification(deadBug, "FRONT", "LEGS", "CORE", List.of(38), List.of(40));
+        jdbc.update("""
+                UPDATE standard_exercise SET instructions_ko=CASE WHEN id=? THEN
+                    '팔꿈치를 옆구리에 고정하고 아래팔을 바깥으로 회전한다.'
+                    ELSE '누운 자세에서 몸통을 고정하고 반대쪽 팔과 다리를 번갈아 뻗는다.' END
+                WHERE id IN (?,?) AND instructions_ko IS NULL
+                """, rotation, rotation, deadBug);
+        routine("taxonomy", "표준 근육 · 어깨와 코어", List.of(
+                weight("taxonomy/external-rotation", rotation, null, "STACK", "5", 2),
+                weight("taxonomy/dead-bug", deadBug, null, "BODYWEIGHT", "0", 2)), List.of());
+    }
+
+    private void classifiedReviewExercises() {
+        CatalogFixtures.reviewedExercise(jdbc, BENCH, "벤치 프레스");
+        CatalogFixtures.reviewedExercise(jdbc, PULLUP, "풀업");
+        CatalogFixtures.reviewedExercise(jdbc, ROW, "시티드 로우");
+        addClassification(BENCH, "FRONT", "PUSH", "CHEST", List.of(1, 2), List.of(12, 23));
+        addClassification(PULLUP, "BACK", "PULL", "BACK", List.of(5), List.of(20));
+        // The synthetic seated row is the upper-back variation used in these fixtures.
+        addClassification(ROW, "BACK", "PULL", "BACK", List.of(6), List.of(8));
+    }
+
+    private void addClassification(UUID exercise, String frontBack, String ppl, String region,
+                                   List<Integer> primary, List<Integer> secondary) {
+        jdbc.update("""
+                UPDATE standard_exercise SET front_back_split=coalesce(front_back_split, ?),
+                    ppl_split=coalesce(ppl_split, ?), reviewed_region_code=?
+                WHERE id=? AND splits_reviewed AND reviewed_region_code IS NULL
+                """, frontBack, ppl, region, exercise);
+        boolean empty = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT NOT EXISTS (SELECT FROM exercise_muscle WHERE standard_exercise_id=?)", Boolean.class, exercise));
+        if (!empty) return;
+        int position = 1;
+        for (var muscle : primary) addTarget(exercise, muscle, "PRIMARY", position++);
+        for (var muscle : secondary) addTarget(exercise, muscle, "SECONDARY", null);
+    }
+
+    private void addTarget(UUID exercise, int muscle, String role, Integer position) {
+        UUID id = UUID.fromString("d3200000-0000-4000-8000-%012d".formatted(muscle));
+        jdbc.update("""
+                INSERT INTO exercise_muscle(standard_exercise_id,muscle_id,role,primary_order)
+                VALUES (?,?,?,?) ON CONFLICT DO NOTHING
+                """, exercise, id, role, position);
+    }
+
+    private JsonNode classificationPreset(JsonNode schedule, String name, List<Map<String, Object>> assignments) throws Exception {
+        String root = "/api/v1/weekly-schedule";
+        if (schedule.get("presets").valueStream().anyMatch(preset -> name.equals(preset.get("name").asString()))) return schedule;
+        var created = call("POST", root + "/presets", Map.of("dataGeneration", generation,
+                "expectedStateVersion", schedule.get("stateVersion").asString()), 201);
+        var preset = created.get("presets").get(created.get("presets").size() - 1);
+        String path = root + "/presets/" + preset.get("id").asString();
+        String stateVersion = created.get("stateVersion").asString();
+        if (!assignments.isEmpty()) {
+            created = call("PUT", path + "/assignments", Map.of(
+                    "dataGeneration", generation, "expectedStateVersion", stateVersion,
+                    "expectedPresetVersion", preset.get("presetVersion").asString(), "timeZone", ZONE.toString(),
+                    "assignments", assignments), 200);
+            var presetId = preset.get("id").asString();
+            preset = created.get("presets").valueStream().filter(item -> presetId.equals(item.get("id").asString())).findFirst().orElseThrow();
+        }
+        return call("PUT", path + "/name", Map.of("dataGeneration", generation, "expectedStateVersion", stateVersion,
+                "expectedPresetVersion", preset.get("presetVersion").asString(), "name", name), 200);
     }
 
     private ObjectNode cardioPlan(String name) {

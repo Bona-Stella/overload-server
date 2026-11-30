@@ -135,9 +135,11 @@ final class ApprovedCatalogReviewSeed {
 
     private static Map<String, Exercise> loadCatalog(DataSource dataSource) throws Exception {
         String payload = Files.readString(INPUT.resolve("catalog.json")).replace("'", "''");
+        String reviewed = Files.readString(INPUT.resolve("reviewed-regions.local.json")).replace("'", "''");
         String script = Files.readString(INPUT.resolve("catalog-plan.sql"))
                 .replace("/* CATALOG_JSON */", "'" + payload + "'::jsonb")
                 .replace("/* REUSE_JSON */", "'{}'::jsonb")
+                .replace("/* REGIONS_JSON */", "'" + reviewed + "'::jsonb")
                 .replace("/* APPROVE */", "true");
         var result = new HashMap<String, Exercise>();
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {

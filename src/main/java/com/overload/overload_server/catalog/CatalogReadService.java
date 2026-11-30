@@ -12,10 +12,11 @@ public class CatalogReadService {
     private final ExerciseAliasRepository aliases;
     private final ManufacturerRepository manufacturers;
     private final StandardCardioCatalog cardio;
+    private final MuscleRepository muscles;
 
     CatalogReadService(StandardExerciseRepository exercises, ExerciseAliasRepository aliases, ManufacturerRepository manufacturers,
-                       StandardCardioCatalog cardio) {
-        this.exercises = exercises; this.aliases = aliases; this.manufacturers = manufacturers; this.cardio = cardio;
+                       StandardCardioCatalog cardio, MuscleRepository muscles) {
+        this.exercises = exercises; this.aliases = aliases; this.manufacturers = manufacturers; this.cardio = cardio; this.muscles = muscles;
     }
 
     public CatalogResponses.SearchData searchData() {
@@ -23,9 +24,12 @@ public class CatalogReadService {
                 .filter(StandardExercise::isSelectableForSetsReps).toList();
         var byExercise = aliasesByExercise();
         var muscles = musclesByExercise();
-        return new CatalogResponses.SearchData(1, selectable.stream().map(exercise -> new CatalogResponses.Exercise(
-                exercise.getId(), exercise.getName(), byExercise.getOrDefault(exercise.getId(), List.of()),
-                muscles.getOrDefault(exercise.getId(), List.of()))).toList());
+        return new CatalogResponses.SearchData(1, selectable.stream().map(exercise -> {
+            var targets = muscles.getOrDefault(exercise.getId(), List.of());
+            return new CatalogResponses.Exercise(exercise.getId(), exercise.getName(), byExercise.getOrDefault(exercise.getId(), List.of()),
+                    targets, exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(),
+                    firstPrimary(targets));
+        }).toList());
     }
 
     public CatalogResponses.Catalog catalog() {
@@ -33,9 +37,13 @@ public class CatalogReadService {
         var muscles = musclesByExercise();
         return new CatalogResponses.Catalog(exercises.findAllByActiveTrueOrderByIdAsc().stream()
                 .filter(StandardExercise::isPublished)
-                .map(e -> new CatalogResponses.CatalogItem(e.getId(), e.getName(), byExercise.getOrDefault(e.getId(), List.of()),
-                        muscles.getOrDefault(e.getId(), List.of()), e.getExerciseType(), e.getRecordMethod(),
-                        e.getInstructionsKo(), e.getEquipmentDescription()))
+                .map(exercise -> {
+                    var targets = muscles.getOrDefault(exercise.getId(), List.of());
+                    return new CatalogResponses.CatalogItem(exercise.getId(), exercise.getName(),
+                            byExercise.getOrDefault(exercise.getId(), List.of()), targets, exercise.getExerciseType(),
+                            exercise.getRecordMethod(), exercise.getInstructionsKo(), exercise.getEquipmentDescription(),
+                            exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(), firstPrimary(targets));
+                })
                 .toList());
     }
 
@@ -66,13 +74,52 @@ public class CatalogReadService {
                     || exercise.getRecordMethod() == StandardExercise.RecordMethod.CARDIO && cardio.selectable(exerciseId);
             return new CatalogResponses.Detail(exerciseId, exercise.getName(), exerciseAliases, exercise.getExerciseType(),
                     exercise.getRecordMethod(), exercise.getEquipmentDescription(), exercise.getJointType(),
-                    List.copyOf(primary), List.copyOf(secondary), exercise.getPplSplit(), exercise.getFrontBackSplit(), steps, selectable);
+                    List.copyOf(primary), List.copyOf(secondary), exercise.getPplSplit(), exercise.getFrontBackSplit(),
+                    exercise.getReviewedRegionCode(), primary.isEmpty() ? null : primary.getFirst().id(), steps, selectable);
         });
     }
 
+    public record Classification(StandardExercise.FrontBackSplit frontBackSplit, StandardExercise.PplSplit pplSplit,
+                                 Muscle.Group reviewedRegionCode, UUID firstPrimaryMuscleId,
+                                 List<CatalogResponses.MuscleItem> muscles) { }
+
+    public Map<UUID, Classification> classifications(Collection<UUID> ids) {
+        if (ids.isEmpty()) return Map.of();
+        var targets = musclesByExercise(exercises.muscleRows(ids));
+        var result = new HashMap<UUID, Classification>();
+        for (var exercise : exercises.findAllById(ids)) {
+            var reviewed = exercise.isMuscleTargetsReviewed()
+                    ? List.copyOf(targets.getOrDefault(exercise.getId(), List.of())) : List.<CatalogResponses.MuscleItem>of();
+            boolean splitsReviewed = exercise.isSplitsReviewed();
+            result.put(exercise.getId(), new Classification(splitsReviewed ? exercise.getFrontBackSplit() : null,
+                    splitsReviewed ? exercise.getPplSplit() : null, exercise.getReviewedRegionCode(), exercise.hasReviewedFirstPrimary() ? firstPrimary(reviewed) : null, reviewed));
+        }
+        return result;
+    }
+
+    public List<CatalogResponses.MuscleDefinition> muscleDirectory() {
+        return muscles.findAll().stream()
+                .sorted(Comparator.comparing(Muscle::getGroup)
+                        .thenComparing(Muscle::getDisplayOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(muscle -> muscle.getId().toString()))
+                .map(muscle -> new CatalogResponses.MuscleDefinition(muscle.getId(), muscle.getGroup(), muscle.getName(), muscle.getRecommendationBasis(), muscle.getRecommendationSource(), muscle.growthGuide())).toList();
+    }
+
+    private static UUID firstPrimary(List<CatalogResponses.MuscleItem> targets) {
+        return targets.stream().filter(target -> "PRIMARY".equals(target.role())).map(CatalogResponses.MuscleItem::id)
+                .findFirst().orElse(null);
+    }
+
     private Map<UUID, List<CatalogResponses.MuscleItem>> musclesByExercise() {
-        var muscles=new HashMap<UUID,List<CatalogResponses.MuscleItem>>();
-        for(var row:exercises.muscleRows())muscles.computeIfAbsent(row.getExerciseId(),ignored->new ArrayList<>()).add(new CatalogResponses.MuscleItem(row.getMuscleId(),row.getGroupCode(),row.getMuscleName(),row.getRole()));
+        return musclesByExercise(exercises.muscleRows());
+    }
+
+    private static Map<UUID, List<CatalogResponses.MuscleItem>> musclesByExercise(List<StandardExerciseRepository.MuscleRow> rows) {
+        var muscles = new HashMap<UUID, List<CatalogResponses.MuscleItem>>();
+        for (var row : rows) {
+            muscles.computeIfAbsent(row.getExerciseId(), ignored -> new ArrayList<>())
+                    .add(new CatalogResponses.MuscleItem(row.getMuscleId(), row.getGroupCode(), row.getMuscleName(), row.getRole()));
+        }
         return muscles;
     }
 

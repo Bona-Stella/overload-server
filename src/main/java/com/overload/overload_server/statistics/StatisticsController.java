@@ -20,6 +20,16 @@ public class StatisticsController {
         if(request.getContentLengthLong()>0||request.getHeader("Transfer-Encoding")!=null)throw StatisticsQuery.invalid();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.overview(principal.userId(),StatisticsQuery.parse(query)));
     }
+    @GetMapping("/api/v1/statistics/weekly-muscle-plan")
+    ResponseEntity<ClassifiedSets.Plan> weeklyMusclePlan(@AuthenticationPrincipal SessionPrincipal principal,
+            @RequestParam MultiValueMap<String, String> query, HttpServletRequest request) {
+        noBody(request);
+        var presetIds = query.get("presetId");
+        if (query.size() != 1 || presetIds == null || presetIds.size() != 1) throw StatisticsQuery.invalid();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.weeklyMusclePlan(principal.userId(), GrowthQuery.id(presetIds.getFirst())));
+    }
+
     @GetMapping("/api/v1/statistics/growth/exercises")
     ResponseEntity<GrowthResponse.Search> exercises(@AuthenticationPrincipal SessionPrincipal principal,@RequestParam MultiValueMap<String,String> query,HttpServletRequest request){
         noBody(request);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(growth.search(principal.userId(),GrowthQuery.parse(query,true,true)));

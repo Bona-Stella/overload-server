@@ -114,6 +114,8 @@ public class DeloadTemporaryPlans {
         if (!ids.isEmpty()) {
             jdbc.query("""
                     SELECT id, name, is_active AND muscle_targets_reviewed AND splits_reviewed AND record_method='SETS_REPS'
+                        AND front_back_split IS NOT NULL AND ppl_split IS NOT NULL AND reviewed_region_code IS NOT NULL
+                        AND catalog_has_first_primary(id)
                     FROM standard_exercise WHERE id IN (%s) ORDER BY id FOR SHARE
                     """.formatted(marks(ids.size())), (org.springframework.jdbc.core.RowCallbackHandler) row ->
                     catalogWeights.put(row.getObject(1, UUID.class), new CatalogWeight(row.getString(2), row.getBoolean(3))), ids.toArray());

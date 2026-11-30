@@ -30,6 +30,9 @@ public interface StandardExerciseRepository extends JpaRepository<StandardExerci
     @Query(value = MUSCLE_ROWS + MUSCLE_ORDER, nativeQuery = true)
     List<MuscleRow> muscleRows();
 
+    @Query(value = MUSCLE_ROWS + " WHERE em.standard_exercise_id IN (:exerciseIds)" + MUSCLE_ORDER, nativeQuery = true)
+    List<MuscleRow> muscleRows(Collection<UUID> exerciseIds);
+
     @Query(value = MUSCLE_ROWS + " WHERE em.standard_exercise_id = :exerciseId" + MUSCLE_ORDER, nativeQuery = true)
     List<MuscleRow> muscleRows(UUID exerciseId);
 }

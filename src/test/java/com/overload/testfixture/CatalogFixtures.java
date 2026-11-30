@@ -12,7 +12,10 @@ public final class CatalogFixtures {
         return id;
     }
     public static UUID reviewedExercise(JdbcTemplate jdbc) {
-        return reviewedExercise(jdbc, UUID.randomUUID(), "test standard");
+        UUID id = reviewedExercise(jdbc, UUID.randomUUID(), "test standard");
+        jdbc.update("UPDATE standard_exercise SET reviewed_region_code='CHEST', ppl_split='PUSH', front_back_split='FRONT' WHERE id=?", id);
+        jdbc.update("INSERT INTO exercise_muscle VALUES (?,'d3200000-0000-4000-8000-000000000001','PRIMARY',1)", id);
+        return id;
     }
     static UUID reviewedExercise(JdbcTemplate jdbc, UUID id, String name) {
         jdbc.update("""

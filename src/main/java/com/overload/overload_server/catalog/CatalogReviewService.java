@@ -37,7 +37,7 @@ public class CatalogReviewService {
                           StandardExercise.RecordMethod recordMethod, String equipmentDescription,
                           StandardExercise.JointType jointType, String instructionsKo, List<UUID> primary,
                           List<UUID> secondary, StandardExercise.PplSplit pplSplit,
-                          StandardExercise.FrontBackSplit frontBackSplit, boolean muscleTargetsReviewed,
+                          StandardExercise.FrontBackSplit frontBackSplit, Muscle.Group reviewedRegionCode, boolean muscleTargetsReviewed,
                           boolean splitsReviewed) { }
 
     public record SourceId(ExerciseSource.System system, String exerciseId) { }
@@ -46,7 +46,7 @@ public class CatalogReviewService {
     public record Review(UUID id, Instant updatedAt, boolean active, UUID cardioActivityId, Content content,
                          List<Source> sources, String representativeGifKey) { }
 
-    public enum Reason { EXERCISE_NOT_FOUND, WRITE_CONFLICT, INVALID_DETAILS, INVALID_TARGETS, PRIMARY_REQUIRED, INVALID_GIF_SOURCE }
+    public enum Reason { EXERCISE_NOT_FOUND, WRITE_CONFLICT, INVALID_DETAILS, INVALID_TARGETS, PRIMARY_REQUIRED, CLASSIFICATION_REQUIRED, INVALID_GIF_SOURCE }
 
     public static final class Rejected extends RuntimeException {
         private final Reason reason;
@@ -72,6 +72,7 @@ public class CatalogReviewService {
 
         var content = change.content();
         if (content == null || !validText(content.name()) || content.exerciseType() == null || content.recordMethod() == null
+                || content.reviewedRegionCode() != null && !content.splitsReviewed()
                 || content.equipmentDescription() != null && !validText(content.equipmentDescription())
                 || content.instructionsKo() != null && !validText(content.instructionsKo())
                 || exercise.getCardioActivityId() != null && content.recordMethod() != StandardExercise.RecordMethod.CARDIO) {
@@ -87,9 +88,8 @@ public class CatalogReviewService {
         if (!updatedAt.isAfter(exercise.getUpdatedAt())) updatedAt = exercise.getUpdatedAt().plus(1, ChronoUnit.MICROS);
         exercise.updateDetails(content.name(), content.jointType(), content.exerciseType(), content.recordMethod(),
                 content.instructionsKo(), content.equipmentDescription(), gifReference, updatedAt);
-        exercise.updateSplits(content.pplSplit(), content.frontBackSplit(), updatedAt);
+        exercise.updateClassification(content.pplSplit(), content.frontBackSplit(), content.reviewedRegionCode(), content.splitsReviewed(), updatedAt);
         exercise.reviewMuscleTargets(content.muscleTargetsReviewed(), updatedAt);
-        exercise.reviewSplits(content.splitsReviewed(), updatedAt);
         aliases.deleteAll(oldAliases);
         aliases.flush();
         aliases.saveAll(replacementAliases);
@@ -120,8 +120,13 @@ public class CatalogReviewService {
         var found = muscles.findAllById(ids);
         if (found.size() != ids.size()) throw new Rejected(Reason.INVALID_TARGETS);
         if (content.muscleTargetsReviewed() && content.recordMethod() == StandardExercise.RecordMethod.SETS_REPS
-                && found.stream().noneMatch(muscle -> muscle.isActive() && content.primary().contains(muscle.getId()))) {
+                && (content.primary().isEmpty() || found.stream().noneMatch(muscle -> muscle.isActive() && muscle.getId().equals(content.primary().getFirst())))) {
             throw new Rejected(Reason.PRIMARY_REQUIRED);
+        }
+        if (content.recordMethod() == StandardExercise.RecordMethod.SETS_REPS && content.muscleTargetsReviewed()
+                && content.splitsReviewed() && (content.pplSplit() == null || content.frontBackSplit() == null
+                    || content.reviewedRegionCode() == null)) {
+            throw new Rejected(Reason.CLASSIFICATION_REQUIRED);
         }
     }
 
@@ -145,7 +150,7 @@ public class CatalogReviewService {
                         source.getOriginalName(), source.getOriginalGifReference())).toList();
         var content = new Content(exercise.getName(), exerciseAliases, exercise.getExerciseType(), exercise.getRecordMethod(),
                 exercise.getEquipmentDescription(), exercise.getJointType(), exercise.getInstructionsKo(), List.copyOf(primary),
-                List.copyOf(secondary), exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.isMuscleTargetsReviewed(),
+                List.copyOf(secondary), exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(), exercise.isMuscleTargetsReviewed(),
                 exercise.isSplitsReviewed());
         return new Review(id, exercise.getUpdatedAt(), exercise.isActive(), exercise.getCardioActivityId(),
                 content, exerciseSources, exercise.getRepresentativeGifKey());

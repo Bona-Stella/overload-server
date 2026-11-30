@@ -38,6 +38,58 @@ class PostgresMigrationTests {
 			.withUsername("overload_test")
 			.withPassword(UUID.randomUUID().toString());
 
+    @Test
+    void rebuildsV44LinksWithPrimaryPrecedenceAndKeepsTheFirstReviewedPosition() {
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        Flyway.configure().dataSource(dataSource).target("44").load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        UUID primary = UUID.randomUUID(), secondary = UUID.randomUUID();
+        jdbc.update("INSERT INTO standard_exercise(id,name) VALUES (?,'primary merge'),(?,'secondary merge')", primary, secondary);
+        String root = "d3200000-0000-4000-8000-";
+        var triceps = UUID.fromString(root + "000000000023");
+        var lateral = UUID.fromString(root + "000000000024");
+        var medial = UUID.fromString(root + "000000000025");
+        var chest = UUID.fromString(root + "000000000001");
+        jdbc.update("""
+                INSERT INTO exercise_muscle VALUES (?,?,'PRIMARY',1),(?,?,'PRIMARY',2),(?,?,'SECONDARY',NULL),
+                    (?,?,'SECONDARY',NULL),(?,?,'SECONDARY',NULL)
+                """, primary, lateral, primary, chest, primary, medial, secondary, lateral, secondary, medial);
+        assertThat(Flyway.configure().dataSource(dataSource).load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT muscle_id FROM exercise_muscle WHERE standard_exercise_id=? ORDER BY primary_order",
+                UUID.class, primary)).containsExactly(triceps, chest);
+        assertThat(jdbc.queryForList("SELECT role FROM exercise_muscle WHERE standard_exercise_id=? AND muscle_id=?",
+                String.class, secondary, triceps)).containsExactly("SECONDARY");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM muscle WHERE id IN (?,?)", Integer.class, lateral, medial)).isZero();
+    }
+
+    @Test
+    void addsExplicitReviewedRegionWithoutInferringOrRewritingExistingClassification() {
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        Flyway.configure().dataSource(dataSource).target("42").load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        UUID exercise = UUID.randomUUID();
+        UUID first = UUID.fromString("d3200000-0000-4000-8000-000000000001");
+        jdbc.update("""
+                INSERT INTO standard_exercise(id,name,ppl_split,front_back_split,splits_reviewed,muscle_targets_reviewed)
+                VALUES (?,'reviewed exercise','PUSH','FRONT',true,true)
+                """, exercise);
+        jdbc.update("INSERT INTO exercise_muscle VALUES (?,?,'PRIMARY',1)", exercise, first);
+        var history = jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
+        var original = jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise);
+        var flyway = Flyway.configure().dataSource(dataSource).target("43").load();
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("43");
+        assertThat(jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise))
+                .containsAllEntriesOf(original).containsEntry("reviewed_region_code", null);
+        assertThat(jdbc.queryForObject("SELECT muscle_id FROM exercise_muscle WHERE standard_exercise_id=? AND primary_order=1",
+                UUID.class, exercise)).isEqualTo(first);
+        assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE installed_rank<=42 ORDER BY installed_rank"))
+                .isEqualTo(history);
+        flyway.validate();
+    }
+
 	@Test
 	void migratesEmptyDatabaseOnceAndPreservesUsersAcrossRestart() throws Exception {
 		try (var connection = DriverManager.getConnection(

@@ -85,7 +85,7 @@ class RoutineIntegrationTests {
 		var current = review.content();
 		var edited = new CatalogReviewService.Content("새 표준명", current.aliases(), current.exerciseType(), current.recordMethod(),
 				current.equipmentDescription(), current.jointType(), current.instructionsKo(), current.primary(), current.secondary(),
-				current.pplSplit(), current.frontBackSplit(), false, current.splitsReviewed());
+				current.pplSplit(), current.frontBackSplit(), current.reviewedRegionCode(), false, current.splitsReviewed());
 		reviews.replace(cardioStandard, new CatalogReviewService.Change(review.updatedAt(), edited, null));
 		assertThat(browser.get("/api/v1/standard-exercises/" + cardioStandard).statusCode()).isEqualTo(404);
 		assertThat(node(browser.get("/api/v1/standard-exercises/catalog")).get("exercises"))
@@ -284,7 +284,7 @@ class RoutineIntegrationTests {
 	}
 	@Test void existingPlacementRemainsUsableButNewPlacementRequiresReviewedSupportedExercise() throws Exception {
 		create();
-		jdbc.update("UPDATE standard_exercise SET splits_reviewed=false WHERE id=?", exercise);
+		jdbc.update("UPDATE standard_exercise SET splits_reviewed=false,reviewed_region_code=NULL WHERE id=?", exercise);
 		assertThat(put(updateBodyWithCount(0, 4)).statusCode()).isEqualTo(200);
 		var input = updateBody(1);
 		var added = newWeight(UUID.randomUUID(), "1");

@@ -139,7 +139,7 @@ public class ExerciseDbIntakeService {
                 draft.exerciseType() == null ? StandardExercise.ExerciseType.OTHER : draft.exerciseType(),
                 draft.recordMethod() == null ? StandardExercise.RecordMethod.UNSPECIFIED : draft.recordMethod(),
                 draft.equipmentDescription(), draft.jointType(), draft.instructionsKo(), draft.primary(), draft.secondary(),
-                null, null, false, false);
+                null, null, null, false, false);
         catalog.replace(newStandardId, new CatalogReviewService.Change(exercise.updatedAt(), content, null));
         insertLink(entry, newStandardId);
         return newStandardId;

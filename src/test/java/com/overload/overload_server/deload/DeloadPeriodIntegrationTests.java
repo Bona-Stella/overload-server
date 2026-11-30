@@ -391,7 +391,7 @@ class DeloadPeriodIntegrationTests {
         var current = review.content();
         var edited = new CatalogReviewService.Content(current.name(), current.aliases(), current.exerciseType(), current.recordMethod(),
                 current.equipmentDescription(), current.jointType(), current.instructionsKo(), primary, current.secondary(),
-                ppl, frontBack, current.muscleTargetsReviewed(), true);
+                ppl, frontBack, current.reviewedRegionCode(), current.muscleTargetsReviewed(), true);
         return reviews.replace(review.id(), new CatalogReviewService.Change(review.updatedAt(), edited, null));
     }
 

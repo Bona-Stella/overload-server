@@ -5,19 +5,19 @@ SET LOCAL standard_conforming_strings = on;
 
 DO $$
 BEGIN
-    IF (SELECT max(version::integer) FROM flyway_schema_history WHERE success AND version IS NOT NULL) IS DISTINCT FROM 37 THEN
-        RAISE EXCEPTION 'Expected V37 with the verified catalog contract';
+    IF NOT EXISTS (SELECT 1 FROM muscle WHERE recommendation_basis='EXCLUDED' AND name='회전근개') THEN
+        RAISE EXCEPTION 'The current reviewed-classification schema is required';
     END IF;
 END $$;
 
 LOCK TABLE manufacturer, standard_exercise, exercise_alias, exercise_muscle, exercise_source
     IN SHARE ROW EXCLUSIVE MODE;
 
-CREATE TEMP TABLE handoff_payload (data jsonb NOT NULL, reuse jsonb NOT NULL, approve boolean NOT NULL) ON COMMIT DROP;
-INSERT INTO handoff_payload VALUES (/* CATALOG_JSON */, /* REUSE_JSON */, /* APPROVE */);
+CREATE TEMP TABLE handoff_payload (data jsonb NOT NULL, reuse jsonb NOT NULL, approve boolean NOT NULL, regions jsonb NOT NULL) ON COMMIT DROP;
+INSERT INTO handoff_payload VALUES (/* CATALOG_JSON */, /* REUSE_JSON */, /* APPROVE */, /* REGIONS_JSON */);
 
 CREATE TEMP TABLE handoff_exercise ON COMMIT DROP AS
-SELECT x.*, x.id AS requested_id, COALESCE((p.reuse ->> x.key)::uuid, x.id) AS resolved_id
+SELECT x.*, p.regions->>x.key AS reviewed_region, x.id AS requested_id, COALESCE((p.reuse ->> x.key)::uuid, x.id) AS resolved_id
 FROM handoff_payload p
 CROSS JOIN LATERAL jsonb_to_recordset(p.data -> 'exercises') AS x(
     key text, id uuid, name text, english text, aliases jsonb, type text, method text, load text,
@@ -47,7 +47,7 @@ CROSS JOIN LATERAL (
     UNION ALL
     SELECT 'SECONDARY', NULL::int, name FROM jsonb_array_elements_text(h."secondary") AS a(name)
 ) target
-LEFT JOIN muscle m ON m.name = target.name AND m.is_active AND m.id::text LIKE 'd3200000-0000-4000-8000-0000000000__';
+LEFT JOIN muscle m ON m.name = target.name AND m.is_active AND m.display_order IS NOT NULL;
 
 CREATE TEMP TABLE handoff_cardio ON COMMIT DROP AS
 SELECT h.key, c.id, h."cardioKind"
@@ -92,7 +92,19 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM handoff_muscle WHERE muscle_id IS NULL)
         OR EXISTS (SELECT 1 FROM handoff_muscle GROUP BY key, name HAVING count(*) <> 1) THEN
-        RAISE EXCEPTION 'Unknown, ambiguous or repeated V32 muscle';
+        RAISE EXCEPTION 'Unknown, ambiguous or repeated standard muscle';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM handoff_payload p CROSS JOIN LATERAL jsonb_each_text(p.regions) AS r(key, code)
+        WHERE r.code IS NULL OR r.code NOT IN ('CHEST','BACK','SHOULDERS','ARMS','LEGS','CORE')
+            OR NOT EXISTS (SELECT 1 FROM handoff_exercise h WHERE h.key=r.key AND h.type='WEIGHT')
+    ) OR EXISTS (
+        SELECT 1 FROM handoff_exercise h CROSS JOIN handoff_payload p
+        WHERE p.approve AND h.type='WEIGHT' AND (h.reviewed_region IS NULL OR NOT EXISTS (
+            SELECT 1 FROM handoff_muscle m WHERE m.key=h.key AND m.role='PRIMARY' AND m.position=1))
+    ) THEN
+        RAISE EXCEPTION 'Review approval requires an explicit reviewed region and ordered PRIMARY for every weight exercise';
     END IF;
 
     SELECT string_agg(b.name, ', ' ORDER BY b.name) INTO conflict
@@ -198,6 +210,8 @@ BEGIN
     FROM handoff_exercise h
     JOIN standard_exercise e ON e.id = h.resolved_id
     WHERE NOT e.is_active OR
+        (h.type='WEIGHT' AND (NOT catalog_has_first_primary(e.id)
+            OR (e.reviewed_region_code IS NOT NULL AND e.reviewed_region_code IS DISTINCT FROM h.reviewed_region))) OR
         ROW(e.name, e.joint_type, e.ppl_split, e.front_back_split, e.instructions_ko, e.equipment_description)
             IS DISTINCT FROM ROW(h.name, h."jointType", h.ppl, h."frontBack",
                 (SELECT string_agg(step, E'\n' ORDER BY ordinal)
@@ -225,10 +239,10 @@ BEGIN
 END $$;
 
 UPDATE standard_exercise e
-SET muscle_targets_reviewed = true, splits_reviewed = true,
+SET muscle_targets_reviewed = true, splits_reviewed = true, reviewed_region_code=h.reviewed_region,
     updated_at = greatest(clock_timestamp(), e.updated_at + interval '1 microsecond')
 FROM handoff_exercise h CROSS JOIN handoff_payload p
-WHERE p.approve AND e.id = h.resolved_id AND (NOT e.muscle_targets_reviewed OR NOT e.splits_reviewed);
+WHERE p.approve AND e.id = h.resolved_id AND (NOT e.muscle_targets_reviewed OR NOT e.splits_reviewed OR e.reviewed_region_code IS DISTINCT FROM h.reviewed_region);
 
 SELECT h.key, h.name, h.resolved_id AS standard_exercise_id, e.cardio_activity_id, h."sourceId" AS source_id,
        n.key IS NOT NULL AS inserted, e.joint_type, e.ppl_split, e.front_back_split,

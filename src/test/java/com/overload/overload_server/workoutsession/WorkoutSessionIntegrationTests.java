@@ -1811,7 +1811,7 @@ class WorkoutSessionIntegrationTests {
         var current = review.content();
         var unpublished = new CatalogReviewService.Content("변경된 표준명", current.aliases(), current.exerciseType(),
                 current.recordMethod(), current.equipmentDescription(), current.jointType(), current.instructionsKo(),
-                current.primary(), current.secondary(), current.pplSplit(), current.frontBackSplit(), false, current.splitsReviewed());
+                current.primary(), current.secondary(), current.pplSplit(), current.frontBackSplit(), current.reviewedRegionCode(), false, current.splitsReviewed());
         reviews.replace(exercise, new CatalogReviewService.Change(review.updatedAt(), unpublished, null));
 
         var added = UUID.randomUUID();

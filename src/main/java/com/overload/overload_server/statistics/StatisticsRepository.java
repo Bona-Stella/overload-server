@@ -17,6 +17,12 @@ public class StatisticsRepository {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String OWNER_DATES = " ws.user_id=? AND ws.data_generation=? AND ws.workout_date>=? AND ws.workout_date<? AND ws.deleted_at IS NULL ";
     private static final String SCOPE = OWNER_DATES+" AND ws.status IN ('FINISHED','AUTO_CLOSED') ";
+    private static final String SET_SOURCE = """
+            FROM workout_sessions ws JOIN performed_sets ps ON ps.session_id=ws.id
+            JOIN session_exercises se ON se.id=ps.session_exercise_id AND se.session_id=ws.id
+                AND se.user_id=ws.user_id AND se.data_generation=ws.data_generation
+            """;
+    private static final String WEIGHT_SET = " WHERE ps.deleted_at IS NULL AND ps.kind='WEIGHT' AND ";
     private final JdbcTemplate jdbc;
     StatisticsRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     long generation(UUID owner) {
@@ -24,6 +30,38 @@ public class StatisticsRepository {
         if (rows.isEmpty()) throw new StatisticsFailure(401, "AUTHENTICATION_REQUIRED");
         return rows.getFirst();
     }
+    record PresetPlacement(String presetVersion, String scheduleVersion, Integer day, UUID routineId,
+                           String routineVersion, UUID standardExerciseId, int setCount, boolean hasCardio) { }
+
+    List<PresetPlacement> presetPlacements(UUID owner, long generation, UUID presetId) {
+        return jdbc.query("""
+                SELECT p.preset_version, s.state_version, assignment."dayOfWeek", r.id, r.version,
+                       w.standard_exercise_id, w.set_count,
+                       EXISTS (SELECT 1 FROM routine_cardio_placements c WHERE c.routine_id=r.id
+                           AND c.user_id=r.user_id AND c.data_generation=r.data_generation AND c.deleted_at IS NULL)
+                FROM weekly_schedule_presets p
+                JOIN weekly_schedule_state s USING (user_id, data_generation)
+                LEFT JOIN LATERAL jsonb_to_recordset(p.assignments) AS assignment("dayOfWeek" integer, "routineId" uuid) ON true
+                LEFT JOIN routines r ON r.user_id=p.user_id AND r.data_generation=p.data_generation
+                    AND r.id=assignment."routineId" AND r.deleted_at IS NULL
+                LEFT JOIN routine_weight_placements w ON w.user_id=r.user_id AND w.data_generation=r.data_generation
+                    AND w.routine_id=r.id AND w.deleted_at IS NULL
+                WHERE p.user_id=? AND p.data_generation=? AND p.id=?
+                ORDER BY assignment."dayOfWeek", w.position
+                """, (row, index) -> new PresetPlacement(row.getString(1), row.getString(2), row.getObject(3, Integer.class),
+                row.getObject(4, UUID.class), row.getString(5), row.getObject(6, UUID.class), row.getInt(7), row.getBoolean(8)),
+                owner, generation, presetId);
+    }
+
+    Map<UUID, Long> classifiedActualSetCounts(UUID owner, long generation, StatisticsQuery period) {
+        return jdbc.query("SELECT se.standard_exercise_id, count(*) " + SET_SOURCE + WEIGHT_SET + SCOPE
+                + " GROUP BY se.standard_exercise_id", rows -> {
+            var counts = new HashMap<UUID, Long>();
+            while (rows.next()) counts.put(rows.getObject(1, UUID.class), rows.getLong(2));
+            return counts;
+        }, owner, generation, period.fromDate(), period.toDateExclusive());
+    }
+
     Input read(UUID owner, long generation, StatisticsQuery period) {return read(owner,generation,period,false);}
     Input readGeneral(UUID owner,long generation,StatisticsQuery period){return read(owner,generation,period,true);}
     private Input read(UUID owner,long generation,StatisticsQuery period,boolean general){
@@ -50,11 +88,8 @@ public class StatisticsRepository {
     private List<SetFact> sets(String scope,Object[] args) {
         return jdbc.query("""
                 SELECT ps.id,ps.session_id,ps.session_exercise_id,se.standard_exercise_id,coalesce(se.name_at_addition,e.name),ps.weight,ps.reps,ps.load_type,(ps.bodyweight_load->>'additionalWeightKg')::numeric
-                FROM workout_sessions ws JOIN performed_sets ps ON ps.session_id=ws.id
-                JOIN session_exercises se ON se.id=ps.session_exercise_id AND se.session_id=ws.id AND se.user_id=ws.user_id AND se.data_generation=ws.data_generation
-                JOIN standard_exercise e ON e.id=se.standard_exercise_id
-                WHERE ps.deleted_at IS NULL AND ps.kind='WEIGHT' AND
-                """ + scope + " ORDER BY ps.id", (r, i) -> new SetFact(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5), r.getBigDecimal(6), r.getInt(7), r.getString(8),r.getBigDecimal(9)), args);
+                """ + SET_SOURCE + " JOIN standard_exercise e ON e.id=se.standard_exercise_id "
+                + WEIGHT_SET + scope + " ORDER BY ps.id", (r, i) -> new SetFact(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5), r.getBigDecimal(6), r.getInt(7), r.getString(8),r.getBigDecimal(9)), args);
     }
     private List<CardioFact> cardio(String scope,Object[] args) {
         return jdbc.query("SELECT c.session_id,c.session_activity_id,c.active_ms,c.distance,(c.measurement->>'actualSpeedKmh')::numeric,c.measurement->>'distanceSource' FROM workout_sessions ws JOIN cardio_results c ON c.session_id=ws.id WHERE c.deleted_at IS NULL AND c.status='COMPLETED' AND " + scope + " ORDER BY c.id",

@@ -18,6 +18,31 @@ public class Muscle {
     @Enumerated(EnumType.STRING) @Column(name = "default_front_back_split", columnDefinition = "text")
     private StandardExercise.FrontBackSplit defaultFrontBackSplit;
 
+    public enum RecommendationBasis { SOURCE, PRODUCT, EXCLUDED, MISSING }
+
+    @Column(name = "display_order") private Short displayOrder;
+    @Enumerated(EnumType.STRING) @Column(name = "recommendation_basis", columnDefinition = "text", nullable = false)
+    private RecommendationBasis recommendationBasis = RecommendationBasis.MISSING;
+
+    @Column(name = "baseline_min") private Short baselineMin;
+    @Column(name = "baseline_max") private Short baselineMax;
+    @Column(name = "focus_min") private Short focusMin;
+    @Column(name = "focus_max") private Short focusMax;
+    @Column(name = "guide_grade", columnDefinition = "text") private String guideGrade;
+    @Column(name = "guide_source", columnDefinition = "text") private String guideSource;
+
+    public record Range(short min, short max) { }
+    public record GrowthGuide(Range baseline, Range focus, String grade) { }
+
+    public GrowthGuide growthGuide() {
+        return baselineMin == null ? null : new GrowthGuide(new Range(baselineMin, baselineMax),
+                new Range(focusMin, focusMax), guideGrade);
+    }
+
+    public Short getDisplayOrder() { return displayOrder; }
+    public RecommendationBasis getRecommendationBasis() { return recommendationBasis; }
+    public String getRecommendationSource() { return guideSource; }
+
     protected Muscle() { }
 
     public void updateDefaultSplits(StandardExercise.PplSplit pplSplit, StandardExercise.FrontBackSplit frontBackSplit) {
