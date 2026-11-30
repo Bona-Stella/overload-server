@@ -33,6 +33,30 @@ public class WorkoutSessionRepository {
     boolean exists(UUID owner,long generation,UUID id) {
         return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE user_id=? AND data_generation=? AND id=?)",Boolean.class,owner,generation,id);
     }
+    Set<UUID> correctedSessions(UUID owner, long generation, List<UUID> sessions) {
+        if (sessions.isEmpty()) return Set.of();
+        return new HashSet<>(jdbc.query("""
+                SELECT s.id FROM workout_sessions s
+                WHERE s.user_id=? AND s.data_generation=? AND s.id=ANY(?)
+                    AND EXISTS (SELECT 1 FROM record_change_events e WHERE e.session_id=s.id
+                        AND e.record_kind IN ('SET','CARDIO'))
+                """, (row,index) -> row.getObject(1,UUID.class), owner,generation,sessions.toArray(UUID[]::new)));
+    }
+
+    Map<UUID, Long> cardioActiveBySession(UUID owner, long generation, List<UUID> sessions) {
+        var totals = new HashMap<UUID, Long>();
+        if (sessions.isEmpty()) return totals;
+        jdbc.query("""
+                SELECT c.session_id, sum(c.active_ms) FROM cardio_results c
+                JOIN workout_sessions s ON s.id = c.session_id
+                WHERE s.user_id=? AND s.data_generation=? AND c.session_id=ANY(?)
+                    AND c.deleted_at IS NULL AND c.status='COMPLETED'
+                GROUP BY c.session_id
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                totals.put(row.getObject(1,UUID.class),row.getLong(2)),owner,generation,sessions.toArray(UUID[]::new));
+        return totals;
+    }
+
     List<WorkoutSession> closed(UUID owner,long generation,WorkoutSessionRequests.ClosedQuery page) {
         var query=entityManager.createQuery("select s from WorkoutSession s where s.userId=:u and s.dataGeneration=:g and s.abandonedAt is null and s.status in ('FINISHED','AUTO_CLOSED')"
                 +(page.beforeId()==null?"":" and (s.closedAt<:at or (s.closedAt=:at and s.id<:id))")+" order by s.closedAt desc,s.id desc",WorkoutSession.class)

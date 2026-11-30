@@ -20,8 +20,6 @@ import static com.overload.overload_server.workoutsession.WorkoutSessionFailure.
 
 @Service
 public class WorkoutSnapshotService {
-    private static final Duration WEIGHT_TIMING_CLOCK_SKEW = Duration.ofSeconds(5);
-
     private final WorkoutSessionRepository sessions;
     private final WorkoutSnapshotRepository data;
     private final RoutineRepository routines;
@@ -70,7 +68,10 @@ public class WorkoutSnapshotService {
             var known=data.approvals(id).stream().map(r->r.id).collect(Collectors.toSet());
             for (var request:state.snapshot().approvalRequests()) if (!known.contains(request.id())&&request.occurredAt().isAfter(input.endedAt())) throw failure(CLOCK_CONTEXT_INVALID);
             boolean duplicateSnapshot=applySnapshot(session,state,locked.definitions(),locked.scope());
-            if(session.weightTiming!=null&&JSON.readValue(session.weightTiming,WeightTiming.class).intervals().stream().anyMatch(v->v.endedAt().isAfter(input.endedAt())))throw failure(CLOCK_CONTEXT_INVALID);
+            var timeline = WorkoutTiming.readTimeline(session.workoutTimeline);
+            if (timeline != null && !timeline.throughAt().equals(input.endedAt())) throw failure(CLOCK_CONTEXT_INVALID);
+            var weight = WorkoutTiming.readWeight(session.weightTiming);
+            if (weight != null && weight.intervals().stream().anyMatch(v -> v.endedAt().isAfter(input.endedAt()))) throw failure(CLOCK_CONTEXT_INVALID);
             for (var set:data.sets(id)) if (set.deletedAt==null&&set.completedAt.isAfter(input.endedAt())) throw failure(CLOCK_CONTEXT_INVALID);
             for (var cardio:data.cardio(id)) if (cardio.deletedAt==null&&cardio.occurredAt.isAfter(input.endedAt())) throw failure(CLOCK_CONTEXT_INVALID);
             if (duplicateSnapshot) { incrementable(session);session.version++; }
@@ -171,7 +172,18 @@ public class WorkoutSnapshotService {
         var approvals = index(data.approvals(id), r -> r.id);
         var applied = approvals(session, input.snapshot().approvalRequests(), items, approvals, scope, input.snapshot().appliedPlan(), false,null);
         boolean changed = facts(session, input.snapshot(), items, approvals);
-        if(input.snapshot().weightTiming()!=null){validateWeightTiming(session,input.snapshot().weightTiming());session.weightTiming=json(input.snapshot().weightTiming());}
+        var timeline = input.snapshot().timeline();
+        var previousTimeline = WorkoutTiming.readTimeline(session.workoutTimeline);
+        var weight = input.snapshot().weightTiming();
+        Instant latest = clock.instant().plus(WorkoutTiming.CLOCK_SKEW);
+        WorkoutTiming.validateTimeline(session,previousTimeline,timeline,items,latest);
+        WorkoutTiming.validateWeight(session,previousTimeline,timeline,WorkoutTiming.readWeight(session.weightTiming),
+                weight, items, weight == null ? List.of() : data.sets(id).stream().map(PerformedSet::value).toList(), latest);
+        if (timeline != null) {
+            session.workoutTimeline = json(timeline);
+            session.timingCompletedAtCheckpoint = WorkoutTiming.completedAtCheckpoint(input.snapshot(),timeline.throughAt());
+        }
+        if (weight != null) session.weightTiming = json(weight);
         if (!oldPlan.equals(input.snapshot().appliedPlan())) {
             session.appliedPlan = json(input.snapshot().appliedPlan());
             changed = true;
@@ -543,22 +555,6 @@ public class WorkoutSnapshotService {
         if (s.version==Long.MAX_VALUE)throw failure(WRITE_CONFLICT);
     }
 
-
-    private void validateWeightTiming(WorkoutSession session,WeightTiming next){
-        // Compare the device's measured interval with a bounded allowance on the server clock.
-        Instant latestAllowedEnd = clock.instant().plus(WEIGHT_TIMING_CLOCK_SKEW);
-        for (var interval : next.intervals()) {
-            afterStart(session, interval.startedAt());
-            if (interval.endedAt().isAfter(latestAllowedEnd)) throw failure(CLOCK_CONTEXT_INVALID);
-        }
-        if(session.weightTiming==null)return;
-        var old=JSON.readValue(session.weightTiming,WeightTiming.class);
-        if(!old.complete()&&next.complete()||next.intervals().size()<old.intervals().size())throw failure(INVALID_SNAPSHOT);
-        for(int i=0;i<old.intervals().size();i++){
-            var a=old.intervals().get(i);var b=next.intervals().get(i);
-            if(!a.startedAt().equals(b.startedAt())||i<old.intervals().size()-1&&!a.endedAt().equals(b.endedAt())||b.endedAt().isBefore(a.endedAt()))throw failure(INVALID_SNAPSHOT);
-        }
-    }
 
     private static void afterStart(WorkoutSession s, Instant time) {
         if (time.isBefore(s.startedAt))throw failure(CLOCK_CONTEXT_INVALID);

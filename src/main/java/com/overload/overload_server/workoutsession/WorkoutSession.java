@@ -40,6 +40,9 @@ public class WorkoutSession {
 
     @JdbcTypeCode(SqlTypes.JSON) @Column(name="completion_weight_review_snapshot",columnDefinition="jsonb") String completionWeightReview;
     @JdbcTypeCode(SqlTypes.JSON) @Column(name="weight_timing_snapshot",columnDefinition="jsonb") String weightTiming;
+    @JdbcTypeCode(SqlTypes.JSON) @Column(name="workout_timeline",columnDefinition="jsonb") String workoutTimeline;
+    @Column(name="timing_completed_at_checkpoint") boolean timingCompletedAtCheckpoint;
+    @Column(name="timing_editor_started_at") Instant timingEditorStartedAt;
     @Column(name="deload_period_id",updatable=false) UUID deloadPeriodId;
     @Column(name="deload_plan_id",updatable=false) UUID deloadPlanId;
     @Column(name="first_deload_activity_at",insertable=false,updatable=false) Instant firstDeloadActivityAt;
@@ -84,6 +87,15 @@ public class WorkoutSession {
         if (writerEpoch != input.expectedWriterEpoch()) throw new WorkoutSessionFailure(EDITOR_OWNERSHIP_LOST);
         if (writerEpoch == Long.MAX_VALUE || version == Long.MAX_VALUE) throw new WorkoutSessionFailure(WRITE_CONFLICT);
         editorDeviceId = input.editorDeviceId(); writerEpoch++; localRevision = 0; version++; updatedAt = now;
+        timingEditorStartedAt = now.truncatedTo(ChronoUnit.MILLIS);
+        var timeline = WorkoutTiming.readTimeline(workoutTimeline);
+        if (timeline != null && timeline.throughAt().isAfter(timingEditorStartedAt))
+            timingEditorStartedAt = timeline.throughAt();
+        var weight = WorkoutTiming.readWeight(weightTiming);
+        if (weight != null && !weight.intervals().isEmpty()) {
+            var lastObservedAt = weight.intervals().getLast().endedAt();
+            if (lastObservedAt.isAfter(timingEditorStartedAt)) timingEditorStartedAt = lastObservedAt;
+        }
         lastSnapshotHash=null; lastSnapshotSavedAt=null;
     }
 }

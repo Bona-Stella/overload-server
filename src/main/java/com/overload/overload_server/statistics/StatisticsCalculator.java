@@ -9,7 +9,8 @@ import static com.overload.overload_server.statistics.StatisticsResponse.*;
 
 /** Aggregates current facts; never changes plans, approval state or performed records. */
 final class StatisticsCalculator {
-    record Session(UUID id, LocalDate date, InitialPlan initial, WorkoutSnapshotData.Plan applied,boolean general) {
+    record Session(UUID id, LocalDate date, InitialPlan initial, WorkoutSnapshotData.Plan applied,boolean general,Long officialWorkoutMs) {
+        Session(UUID id,LocalDate date,InitialPlan initial,WorkoutSnapshotData.Plan applied,boolean general){this(id,date,initial,applied,general,null);}
         Session(UUID id,LocalDate date,InitialPlan initial,WorkoutSnapshotData.Plan applied){this(id,date,initial,applied,true);}
     }
     record SetFact(UUID id, UUID sessionId, UUID exerciseId, UUID standardId, String name,
@@ -79,6 +80,9 @@ final class StatisticsCalculator {
             dayCardio.merge(session.date(), fact.activeMs(), Math::addExact);
             if (fact.distance() == null) count.missing++; else { count.distance = count.distance.add(fact.distance()); count.distances++; }
         }
+        long missingTiming = input.sessions().stream().filter(s -> s.officialWorkoutMs() == null).count();
+        String officialWorkoutMs = !input.sessions().isEmpty() && missingTiming == input.sessions().size() ? null
+                : Long.toString(input.sessions().stream().map(Session::officialWorkoutMs).filter(Objects::nonNull).mapToLong(Long::longValue).sum());
         // The overview service supplies schedule coverage and achievement before exposing this result.
         return new StatisticsResponse(owner, Long.toString(generation), query.fromDate(), query.toDateExclusive(),
                 null, null, null, total.value(), Long.toString(cardioMs), Long.toString(unmapped),
@@ -94,7 +98,7 @@ final class StatisticsCalculator {
                         .map(e -> new Cardio(e.getKey().kind(), e.getKey().name(), Long.toString(e.getValue().ms),
                                 e.getValue().distances == 0 ? null : decimal(e.getValue().distance), Long.toString(e.getValue().missing))).toList(),
                 input.recent(), groupActuals.entrySet().stream()
-                        .map(entry -> new GroupActual(entry.getKey(), Long.toString(entry.getValue()))).toList());
+                        .map(entry -> new GroupActual(entry.getKey(), Long.toString(entry.getValue()))).toList(), officialWorkoutMs, Long.toString(missingTiming));
     }
     private static CardioKey cardioKey(Session session,CardioFact fact){
         return session.applied().cardioActivities().stream().filter(p->p.sessionActivityId().equals(fact.activityId()))

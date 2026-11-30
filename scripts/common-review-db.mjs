@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
@@ -9,6 +9,31 @@ const user = 'overload_review'
 const image = 'postgres:18.6-alpine'
 const label = 'com.overload.common-review'
 const mount = '/var/lib/postgresql'
+const reviewEmail = 'overload-review@example.invalid'
+const otpIdentifier = (scope, value) => createHash('sha256').update(scope + '\0' + value).digest('hex')
+
+function prepareReviewOtp(docker, containerId, cluster) {
+  const emailKey = otpIdentifier('email', reviewEmail)
+  const emailBucket = otpIdentifier('request-email', reviewEmail)
+  const loopbackBucket = otpIdentifier('request-ip', '127.0.0.1')
+  docker(['exec', containerId, 'psql', '-Xq', '-v', 'ON_ERROR_STOP=1', '-U', user, '-d', database, '-c', `BEGIN;
+DO $$
+BEGIN
+  IF current_database() <> '${database}' OR current_user <> '${user}'
+    OR (SELECT system_identifier::text FROM pg_control_system()) <> '${cluster}'
+    OR NOT EXISTS (
+      SELECT 1 FROM auth_identities
+      WHERE provider = 'email' AND issuer = 'overload:email' AND subject = '${reviewEmail}'
+    )
+  THEN RAISE EXCEPTION 'Dedicated common review login required';
+  END IF;
+END $$;
+UPDATE email_otp_rate_limits SET hits = 0, window_started_at = CURRENT_TIMESTAMP
+ WHERE purpose = 'LOGIN' AND bucket_key IN ('${emailBucket}', '${loopbackBucket}');
+UPDATE email_otp_limits SET last_issued_at = NULL
+ WHERE purpose = 'LOGIN' AND email_key = '${emailKey}';
+COMMIT;`])
+}
 
 function command(args, password) {
   const result = spawnSync('docker', args, {
@@ -109,7 +134,8 @@ export async function openReviewDatabase(docker, directory) {
       if (/^[0-9]+$/.test(cluster ?? '')) {
         if (previousCluster && cluster !== previousCluster) throw new Error('PostgreSQL cluster identity changed.')
         if (!previousCluster) await writeFile(clusterPath, cluster, { flag: 'wx', mode: 0o600 })
-        return { port, password, cluster, stop }
+        return { port, password, cluster, stop,
+          prepareOtpRequest: () => prepareReviewOtp(docker, container.Id, cluster) }
       }
       await setTimeout(1000)
     }

@@ -1994,7 +1994,7 @@ class WorkoutSessionIntegrationTests {
 
     State measuredState(State s,boolean complete,List<WeightInterval> intervals){return new State(s.sessionExercises(),s.appliedPlan(),s.performedSets(),s.cardioResults(),s.deletedPerformedSetIds(),s.deletedCardioResultIds(),s.approvalRequests(),new WeightTiming(1,complete,intervals));}
     @Test void eighthWeightTimingSurvivesFinishCorrectionAndCannotChangeAfterClosure()throws Exception{
-        var base=initialState();var interval=new WeightInterval(Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:02:30Z"));
+        var base=initialState();var interval=new WeightInterval(Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:02:30Z"),base.appliedPlan().weightExercises().getFirst().sessionExerciseId(),1,UUID.randomUUID());
         var value=measuredState(confirmed(base,new int[]{10,10,10},new Context("INITIAL_APPROVED",null)),true,List.of(interval));
         node(finish(1,value));
         var saved=node(browser.get(path())).get("snapshot").get("state").get("weightTiming");assertThat(saved.get("complete").asBoolean()).isTrue();assertThat(saved.get("intervals").size()).isEqualTo(1);
@@ -2003,12 +2003,12 @@ class WorkoutSessionIntegrationTests {
         assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET weight_timing_snapshot=NULL WHERE id=?",session)).isInstanceOf(org.springframework.dao.DataAccessException.class);
     }
     @Test void eighthWeightTimingRejectsOverlapClockOverflowAndRewritingMeasuredIntervals()throws Exception{
-        var base=initialState();var a=new WeightInterval(Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:02:00Z"));
+        var base=initialState();var a=new WeightInterval(Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:02:00Z"),base.appliedPlan().weightExercises().getFirst().sessionExerciseId(),1,UUID.randomUUID());
         var value=measuredState(base,true,List.of(a));node(save(1,value));
-        var rewrite=measuredState(base,true,List.of(new WeightInterval(a.startedAt().plusSeconds(1),a.endedAt())));
+        var rewrite=measuredState(base,true,List.of(new WeightInterval(a.startedAt().plusSeconds(1),a.endedAt(),a.sessionExerciseId(),a.setOrdinal(),a.attemptId())));
         error(save(2,rewrite),422,"INVALID_SNAPSHOT");assertThat(node(browser.get(path())).get("snapshot").get("state").get("weightTiming").get("intervals").get(0).get("startedAt").asString()).isEqualTo(a.startedAt().toString());
         assertThat(save(2,measuredState(base,true,List.of(a,a))).statusCode()).isEqualTo(400);
-        error(finish(2,measuredState(base,true,List.of(new WeightInterval(a.startedAt(),Instant.parse("2026-10-31T16:11:00Z"))))),422,"CLOCK_CONTEXT_INVALID");
+        error(finish(2,measuredState(base,true,List.of(new WeightInterval(a.startedAt(),Instant.parse("2026-10-31T16:11:00Z"),a.sessionExerciseId(),a.setOrdinal(),a.attemptId())))),422,"CLOCK_CONTEXT_INVALID");
     }
 
     @ParameterizedTest
@@ -2059,10 +2059,129 @@ class WorkoutSessionIntegrationTests {
         start.put("workoutDate", "2026-11-08");
         var base = JSON.treeToValue(node(start(start)).get("snapshot").get("state"), State.class);
         var exerciseId = base.appliedPlan().weightExercises().getFirst().sessionExerciseId();
-        var set = new SetValue(UUID.randomUUID(), exerciseId, 1, "60.123456", 8, intervalEnd.minusMillis(2),
+        var set = new SetValue(UUID.randomUUID(), exerciseId, 1, "60.123456", 8, intervalEnd,
                 new Context("TODAY_ONLY", null), null, null);
         return measuredState(state(base, List.of(set), List.of(), List.of(), List.of(), List.of()),
-                true, List.of(new WeightInterval(SCENARIO_START.plusSeconds(4), intervalEnd)));
+                true, List.of(new WeightInterval(SCENARIO_START.plusSeconds(4), intervalEnd,exerciseId,1,set.id())));
+    }
+
+    @Test void timelineFinishesWithWaitExcludedAndSameTimeInSummaryListAndOverview() throws Exception {
+        var base = initialState();
+        Instant start = Instant.parse(startBody().get("startedAt").toString());
+        var weight = base.appliedPlan().weightExercises().getFirst().sessionExerciseId();
+        var cardio = base.appliedPlan().cardioActivities().getFirst().sessionActivityId();
+        var attempt = UUID.randomUUID();
+        var set = new SetValue(attempt,weight,1,"60",8,start.plusSeconds(20),new Context("INITIAL_APPROVED",null),null,null);
+        var activity = new Cardio(UUID.randomUUID(),cardio,"COMPLETED",start.plusSeconds(40),start.plusSeconds(70),
+                new CardioValue(30_000L,45_000L,true,null,null));
+        var firstEvidence = List.of(
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.PREPARE_OR_MOVE,start,start.plusSeconds(10),weight),
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.WEIGHT,start.plusSeconds(10),start.plusSeconds(20),weight),
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.REST,start.plusSeconds(20),start.plusSeconds(30),weight),
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.PREPARE_OR_MOVE,start.plusSeconds(30),start.plusSeconds(40),cardio),
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.CARDIO,start.plusSeconds(40),start.plusSeconds(70),cardio),
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.COMPLETED_WAIT,start.plusSeconds(70),start.plusSeconds(90),null));
+        var frozenWeight = new WeightInterval(start.plusSeconds(10),start.plusSeconds(20),weight,1,attempt);
+        var value = new State(base.sessionExercises(),base.appliedPlan(),List.of(set),List.of(activity),List.of(),List.of(),List.of(),
+                new WeightTiming(1,true,List.of(frozenWeight)),null,new WorkoutTiming.Timeline(1,start.plusSeconds(90),true,firstEvidence));
+        node(save(1,value));
+        assertThat(node(save(1,value)).get("duplicate").asBoolean()).isTrue();
+        var full = new ArrayList<>(firstEvidence);
+        full.add(new WorkoutTiming.Interval(WorkoutTiming.Phase.WEIGHT,start.plusSeconds(90),start.plusSeconds(95),weight));
+        full.add(new WorkoutTiming.Interval(WorkoutTiming.Phase.COMPLETED_WAIT,start.plusSeconds(95),start.plusSeconds(100),null));
+        var incomplete = new WeightInterval(start.plusSeconds(90),start.plusSeconds(95),weight,2,UUID.randomUUID());
+        var ended = new State(value.sessionExercises(),value.appliedPlan(),value.performedSets(),value.cardioResults(),List.of(),List.of(),List.of(),
+                new WeightTiming(1,true,List.of(frozenWeight,incomplete)),null,new WorkoutTiming.Timeline(1,start.plusSeconds(100),true,full));
+        var changed = new ArrayList<>(full);
+        changed.set(0,new WorkoutTiming.Interval(WorkoutTiming.Phase.PREPARE_OR_MOVE,start,start.plusSeconds(9),weight));
+        var rewrite = new State(value.sessionExercises(),value.appliedPlan(),value.performedSets(),value.cardioResults(),List.of(),List.of(),List.of(),
+                value.weightTiming(),null,new WorkoutTiming.Timeline(1,start.plusSeconds(100),false,changed));
+        error(save(2,rewrite),422,"INVALID_SNAPSHOT");
+
+        var finish = finishBody(2,ended);
+        finish.put("endedAt",start.plusSeconds(100).toString());
+        node(sendFinish(finish));
+        assertThat(node(sendFinish(finish)).get("duplicate").asBoolean()).isTrue();
+        var detail = node(browser.get(path()));
+        var timing = detail.get("timing");
+        assertThat(timing.get("officialWorkoutMs").asString()).isEqualTo("75000");
+        assertThat(timing.get("observedWeightMs").asString()).isEqualTo("15000");
+        assertThat(timing.get("cardioActiveMs").asString()).isEqualTo("45000");
+        assertThat(node(browser.get(BASE+"/closed?limit=1")).at("/sessions/0/timing")).isEqualTo(timing);
+        var overview = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
+        assertThat(overview.at("/statistics/officialWorkoutMs").asString()).isEqualTo("75000");
+        assertThat(overview.at("/statistics/sessionsWithoutCompleteTiming").asString()).isEqualTo("0");
+
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(set.id(),"60",9)),List.of(),List.of(),List.of()));
+        var corrected = node(browser.get(path()));
+        assertThat(corrected.get("completionAssessment")).isEqualTo(detail.get("completionAssessment"));
+        assertThat(corrected.get("timing")).isEqualTo(timing);
+        assertThat(corrected.get("recordCorrected").asBoolean()).isTrue();
+        assertThat(node(browser.get(BASE+"/closed?limit=1")).at("/sessions/0/recordCorrected").asBoolean()).isTrue();
+        assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET workout_timeline=NULL WHERE id=?",session))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+
+    @Test void timelineTakeoverCannotExtendOldEvidenceAndExpiryOnlyUsesAcknowledgedTime() throws Exception {
+        var base = initialState();
+        Instant started = Instant.parse(startBody().get("startedAt").toString());
+        var prep = new WorkoutTiming.Interval(WorkoutTiming.Phase.PREPARE_OR_MOVE,started,started.plusSeconds(5),null);
+        var timeline = new WorkoutTiming.Timeline(1,prep.endedAt(),true,List.of(prep));
+        var first = new State(base.sessionExercises(),base.appliedPlan(),List.of(),List.of(),List.of(),List.of(),List.of(),null,null,timeline);
+        node(save(1,first));
+        UUID nextDevice = UUID.randomUUID();
+        setClock(SCENARIO_START.plusSeconds(20));
+        var taken = node(browser.send("POST",path()+"/takeover",json(takeoverBody(nextDevice,"0")),csrf));
+        assertThat(taken.at("/snapshot/state/timeline/throughAt").asString()).isEqualTo(prep.endedAt().toString());
+        error(save(2,first),409,"EDITOR_OWNERSHIP_LOST");
+        var forged = JSON.valueToTree(first);
+        var edited = (tools.jackson.databind.node.ObjectNode) forged.at("/timeline/phases/0");
+        edited.put("endedAt",SCENARIO_START.toString());
+        ((tools.jackson.databind.node.ObjectNode) forged.get("timeline")).put("throughAt",SCENARIO_START.toString());
+        var body = new LinkedHashMap<String,Object>(Map.of("dataGeneration","0","editorDeviceId",nextDevice,
+                "writerEpoch","1","localRevision","1","snapshot",forged));
+        error(browser.send("PUT",path()+"/snapshot",json(body),csrf),422,"INVALID_SNAPSHOT");
+
+        var second = new WorkoutTiming.Interval(WorkoutTiming.Phase.PREPARE_OR_MOVE,SCENARIO_START.plusSeconds(20),
+                SCENARIO_START.plusSeconds(22),null);
+        var exercise = base.appliedPlan().weightExercises().getFirst().sessionExerciseId();
+        var work = new WorkoutTiming.Interval(WorkoutTiming.Phase.WEIGHT,second.endedAt(),second.endedAt().plusSeconds(1),exercise);
+        var observed = new WeightTiming(1,false,List.of(new WeightInterval(work.startedAt(),work.endedAt(),exercise,1,UUID.randomUUID())));
+        var partial = new WorkoutTiming.Timeline(1,work.endedAt(),false,List.of(prep,second,work));
+        body.put("snapshot",new State(base.sessionExercises(),base.appliedPlan(),List.of(),List.of(),List.of(),List.of(),List.of(),observed,null,partial));
+        node(browser.send("PUT",path()+"/snapshot",json(body),csrf));
+        setClock(SCENARIO_START.plus(Duration.ofHours(24)).plusSeconds(30));
+        var detail = node(browser.get(path()));
+        assertThat(detail.get("status").asString()).isEqualTo("AUTO_CLOSED");
+        assertThat(detail.get("endedAt").isNull()).isTrue();
+        assertThat(detail.at("/timing/timingStatus").asString()).isEqualTo("PARTIAL");
+        assertThat(detail.at("/timing/officialWorkoutMs").isNull()).isTrue();
+        assertThat(detail.at("/timing/knownWorkoutMs").asString()).isEqualTo("8000");
+        assertThat(detail.at("/timing/nonPerformingMs").asString()).isEqualTo("7000");
+        assertThat(detail.at("/timing/observedWeightMs").asString()).isEqualTo("1000");
+    }
+
+    @Test void timelineAutoClosureUsesCompletionAcknowledgedBeforeAnyWaitWasMeasured() throws Exception {
+        var base = initialState();
+        Instant started = Instant.parse(startBody().get("startedAt").toString());
+        var facts = confirmed(base,new int[]{8,8,8},new Context("INITIAL_APPROVED",null));
+        var last = facts.performedSets().getLast().completedAt();
+        var cardio = completedCardio(base,UUID.randomUUID());
+        var phases = List.of(
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.PREPARE_OR_MOVE,started,cardio.startedAt(),null),
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.CARDIO,cardio.startedAt(),cardio.occurredAt(),cardio.sessionActivityId()),
+                new WorkoutTiming.Interval(WorkoutTiming.Phase.WEIGHT,cardio.occurredAt(),last,facts.performedSets().getFirst().sessionExerciseId()));
+        var timeline = new WorkoutTiming.Timeline(1,last,true,phases);
+        var done = new State(base.sessionExercises(),base.appliedPlan(),facts.performedSets(),List.of(cardio),List.of(),List.of(),List.of(),null,null,timeline);
+        node(save(1,done));
+
+        EmailOtpFixtures.CLOCK.advance(Duration.ofHours(24));
+        var closed = node(browser.get(path()));
+        assertThat(closed.get("status").asString()).isEqualTo("AUTO_CLOSED");
+        assertThat(closed.get("endedAt").isNull()).isTrue();
+        assertThat(closed.at("/timing/officialWorkoutMs").asString()).isEqualTo("122000");
+        node(patchRecords(List.of(),List.of(),List.of(facts.performedSets().getFirst().id()),List.of()));
+        assertThat(node(browser.get(path())).get("timing")).isEqualTo(closed.get("timing"));
     }
 
     @Test void eighthFinalApprovalStoresManualValueInsteadOfRecommendation()throws Exception{

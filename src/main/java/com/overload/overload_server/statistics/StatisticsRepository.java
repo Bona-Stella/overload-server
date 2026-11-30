@@ -5,6 +5,7 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 import com.overload.overload_server.workoutsession.InitialPlan;
 import com.overload.overload_server.workoutsession.WorkoutSnapshotData;
+import com.overload.overload_server.workoutsession.WorkoutTiming;
 import java.util.*;
 import java.time.*;
 import com.overload.overload_server.completion.InitialPlanCompletion.CardioEvidence;
@@ -28,8 +29,10 @@ public class StatisticsRepository {
     private Input read(UUID owner,long generation,StatisticsQuery period,boolean general){
         String scope=SCOPE+(general?" AND ws.deload_period_id IS NULL ":"");
         Object[] args = {owner, generation, period.fromDate(), period.toDateExclusive()};
-        var sessions = jdbc.query("SELECT ws.id,ws.workout_date,ws.initial_plan_snapshot::text,ws.applied_plan_snapshot::text,ws.deload_period_id IS NULL FROM workout_sessions ws WHERE " + scope + " ORDER BY ws.started_at DESC,ws.id", (r, i) ->
-                new Session(r.getObject(1, UUID.class), r.getObject(2, LocalDate.class), JSON.readValue(r.getString(3), InitialPlan.class), JSON.readValue(r.getString(4), WorkoutSnapshotData.Plan.class),r.getBoolean(5)), args);
+        var sessions = jdbc.query("SELECT ws.id,ws.workout_date,ws.initial_plan_snapshot::text,ws.applied_plan_snapshot::text,ws.deload_period_id IS NULL,ws.workout_timeline::text,ws.status,ws.ended_at,ws.timing_completed_at_checkpoint FROM workout_sessions ws WHERE " + scope + " ORDER BY ws.started_at DESC,ws.id", (r, i) ->
+                new Session(r.getObject(1, UUID.class), r.getObject(2, LocalDate.class), JSON.readValue(r.getString(3), InitialPlan.class), JSON.readValue(r.getString(4), WorkoutSnapshotData.Plan.class),r.getBoolean(5),
+                        WorkoutTiming.officialMs(r.getString(6),r.getString(7),
+                                r.getObject(8,OffsetDateTime.class) == null ? null : r.getObject(8,OffsetDateTime.class).toInstant(),r.getBoolean(9))), args);
         var sets = sets(scope,args);
         var cardio = cardio(scope,args);
         var mappings = jdbc.query("SELECT em.standard_exercise_id,m.id,m.name,m.group_code,em.role FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id WHERE m.is_active ORDER BY em.standard_exercise_id,m.id",

@@ -3,6 +3,9 @@ package com.overload.testfixture;
 import com.overload.overload_server.auth.email.EmailOtpService;
 import com.overload.overload_server.security.SessionPrincipal;
 import com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
+import com.overload.overload_server.workoutsession.WorkoutTiming.Interval;
+import com.overload.overload_server.workoutsession.WorkoutTiming.Phase;
+import com.overload.overload_server.workoutsession.WorkoutTiming.Timeline;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,12 +27,13 @@ import java.time.*;
 import java.util.*;
 
 import static com.overload.testfixture.CommonReviewEnvironment.EMAIL;
+import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 
 /** Synthetic scenario definitions. The public API owns routine, session and assessment writes. */
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -52,7 +56,7 @@ final class CommonReviewScenarios {
         if ("all".equals(input)) return SCENARIOS;
         var names = List.of(input.split(",", -1));
         if (!SCENARIOS.containsAll(names) || Set.copyOf(names).size() != names.size())
-            throw new IllegalArgumentException("Select all or a comma-separated list of routines,assessment,cardio");
+            throw new IllegalArgumentException("Select all or a comma-separated list of routines,assessment,cardio,timing,timing-feedback");
         return SCENARIOS.stream().filter(names::contains).toList();
     }
 
@@ -80,6 +84,8 @@ final class CommonReviewScenarios {
                     case "routines" -> seed.routines();
                     case "assessment" -> seed.assessment();
                     case "cardio" -> seed.cardio();
+                    case "timing" -> seed.timing();
+                    case "timing-feedback" -> seed.timingFeedback();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -217,6 +223,30 @@ final class CommonReviewScenarios {
         }
     }
 
+    private void timing() throws Exception {
+        CatalogFixtures.reviewedExercise(jdbc, BENCH, "벤치 프레스");
+        CatalogFixtures.reviewedExercise(jdbc, PULLUP, "풀업");
+        CatalogFixtures.manufacturer(jdbc, PLATE_MAKER, "검수 플레이트 장비");
+        var routine = routine("timing", "시간 검수 · 웨이트, 맨몸, 러닝머신",
+                List.of(weight("timing/bench", BENCH, PLATE_MAKER, "PLATE", "60", 2),
+                        weight("timing/pullup", PULLUP, null, "BODYWEIGHT", "0", 1)),
+                List.of(placement("timing/treadmill", cardioPlan(TREADMILL))));
+        var result = finish("timing-history", routine, date.minusDays(1), List.of(8, 8), false, 17, true);
+        if (!"1230000".equals(result.at("/timing/officialWorkoutMs").asString()))
+            throw new IllegalStateException("Timing review duration did not exclude completion waits");
+    }
+
+    private void timingFeedback() throws Exception {
+        CatalogFixtures.reviewedExercise(jdbc, BENCH, "벤치 프레스");
+        CatalogFixtures.manufacturer(jdbc, PLATE_MAKER, "검수 플레이트 장비");
+        var routine = routine("timing-feedback", "시간 검수 · 벤치 프레스 3세트",
+                List.of(weight("timing-feedback/bench", BENCH, PLATE_MAKER, "PLATE", "60", 3)), List.of());
+        var result = finish("timing-feedback-bench", routine, date.minusDays(1), List.of(8, 8, 8), false, 16);
+        if (!"180000".equals(result.at("/timing/officialWorkoutMs").asString())
+                || !"60000".equals(result.at("/timing/observedWeightMs").asString()))
+            throw new IllegalStateException("Missing measured bench review duration");
+    }
+
     private ObjectNode cardioPlan(String name) {
         String kind;
         UUID activity;
@@ -257,6 +287,11 @@ final class CommonReviewScenarios {
     }
 
     private JsonNode finish(String sample, UUID routine, LocalDate day, List<Integer> reps, boolean approve, int hour) throws Exception {
+        return finish(sample, routine, day, reps, approve, hour, false);
+    }
+
+    private JsonNode finish(String sample, UUID routine, LocalDate day, List<Integer> reps, boolean approve, int hour,
+                            boolean withTimeline) throws Exception {
         UUID session = key(sample);
         UUID device = key("seed-device");
         String path = SESSIONS + "/" + session;
@@ -301,6 +336,8 @@ final class CommonReviewScenarios {
             results.add(new Cardio(key(sample + "/cardio/" + results.size()), UUID.fromString(activity.get("sessionActivityId").asString()),
                     "COMPLETED", start, start.plusSeconds(600), value));
         }
+        if (withTimeline) addTimeline(sample, started, state, sets, results.getFirst());
+        else recordSeedTiming(started, state, sets, results);
         state.set("performedSets", JSON.valueToTree(sets));
         state.set("cardioResults", JSON.valueToTree(results));
         state.set("approvalRequests", JSON.valueToTree(approvals));
@@ -310,9 +347,70 @@ final class CommonReviewScenarios {
         return get(path);
     }
 
+    private static void recordSeedTiming(Instant start, ObjectNode state, List<SetValue> sets, List<Cardio> cardio) {
+        var phases = new ArrayList<Interval>();
+        var weights = new ArrayList<WeightInterval>();
+        Instant cursor = start;
+        UUID previous = null;
+        for (var set : sets) {
+            Instant workStart = set.completedAt().minusSeconds(20);
+            boolean rest = set.sessionExerciseId().equals(previous);
+            addPhase(phases,rest ? REST : PREPARE_OR_MOVE,cursor,workStart,set.sessionExerciseId());
+            addPhase(phases,WEIGHT,workStart,set.completedAt(),set.sessionExerciseId());
+            weights.add(new WeightInterval(workStart,set.completedAt(),set.sessionExerciseId(),set.ordinal(),set.id()));
+            cursor = set.completedAt();
+            previous = set.sessionExerciseId();
+        }
+        for (var activity : cardio) {
+            if (cursor.isBefore(activity.startedAt())) addPhase(phases,PREPARE_OR_MOVE,cursor,activity.startedAt(),activity.sessionActivityId());
+            addPhase(phases,CARDIO,activity.startedAt(),activity.occurredAt(),activity.sessionActivityId());
+            cursor = activity.occurredAt();
+        }
+        Instant end = start.plusSeconds(2700);
+        addPhase(phases,COMPLETED_WAIT,cursor,end,null);
+        state.set("timeline",JSON.valueToTree(new Timeline(1,end,true,phases)));
+        state.set("weightTiming",JSON.valueToTree(new WeightTiming(1,true,weights)));
+    }
+
+    private void addTimeline(String sample, Instant start, ObjectNode state, List<SetValue> sets, Cardio cardio) {
+        var phases = new ArrayList<Interval>();
+        var weights = new ArrayList<WeightInterval>();
+        var first = sets.get(0);
+        var second = sets.get(1);
+        var third = sets.get(2);
+        var resumed = new SetValue(key(sample + "/extra"),third.sessionExerciseId(),2,third.weightKg(),8,start.plusSeconds(1350),
+                third.weightContext(),third.manufacturerId(),third.loadType(),third.bodyweightLoad());
+        sets.add(resumed);
+        ((ObjectNode) state.at("/appliedPlan/weightExercises/1")).put("setCount",2);
+        addPhase(phases,PREPARE_OR_MOVE,start,start.plusSeconds(25),null);
+        for (int i = 0; i < sets.size(); i++) {
+            var set = sets.get(i);
+            if (i == 3) {
+                addPhase(phases,PREPARE_OR_MOVE,third.completedAt(),cardio.startedAt(),cardio.sessionActivityId());
+                addPhase(phases,CARDIO,cardio.startedAt(),cardio.occurredAt(),cardio.sessionActivityId());
+                addPhase(phases,COMPLETED_WAIT,cardio.occurredAt(),start.plusSeconds(1320),null);
+            }
+            Instant workStart = i == 0 ? start.plusSeconds(25) : set.completedAt().minusSeconds(30);
+            addPhase(phases,WEIGHT,workStart,set.completedAt(),set.sessionExerciseId());
+            weights.add(new WeightInterval(workStart,set.completedAt(),set.sessionExerciseId(),set.ordinal(),set.id()));
+            if (i < 2) {
+                addPhase(phases,i == 0 ? REST : PREPARE_OR_MOVE,set.completedAt(),
+                        set.completedAt().plusSeconds(30),i == 0 ? first.sessionExerciseId() : second.sessionExerciseId());
+            }
+        }
+        Instant end = start.plusSeconds(2700);
+        addPhase(phases,COMPLETED_WAIT,resumed.completedAt(),end,null);
+        state.set("timeline",JSON.valueToTree(new Timeline(1,end,true,phases)));
+        state.set("weightTiming",JSON.valueToTree(new WeightTiming(1,true,weights)));
+    }
+
+    private static void addPhase(List<Interval> phases, Phase phase, Instant start, Instant end, UUID exercise) {
+        phases.add(new Interval(phase,start,end,exercise));
+    }
+
     private boolean ownsSampleWorkout(UUID active) {
         return List.of("mixed-history", "benchmark-first", "benchmark-best", "benchmark-compared", "approval",
-                "cardio-correction", "cardio-delete", "cardio-tombstone", "cardio-time-only").stream().map(this::key).anyMatch(active::equals);
+                "cardio-correction", "cardio-delete", "cardio-tombstone", "cardio-time-only", "timing-history", "timing-feedback-bench").stream().map(this::key).anyMatch(active::equals);
     }
 
     private UUID routine(String sample, String name, List<ObjectNode> weights, List<ObjectNode> cardio) throws Exception {

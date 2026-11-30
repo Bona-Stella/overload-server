@@ -50,15 +50,26 @@ public class WorkoutSessionController {
     }
     @PostMapping(value="/{id}/finish",consumes="application/json")
     ResponseEntity<WorkoutSnapshotData.FinishAck> finish(@AuthenticationPrincipal SessionPrincipal principal,
-            @PathVariable String id,@RequestBody String body,HttpServletRequest request) {
+            @PathVariable String id,HttpServletRequest request) {
         validate(request,false);
-        return ok(snapshots.finish(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutSnapshotRequests.finish(body)));
+        return ok(snapshots.finish(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutSnapshotRequests.finish(snapshotBody(request))));
     }
     @PutMapping(value="/{id}/snapshot",consumes="application/json")
     ResponseEntity<WorkoutSnapshotData.Ack> snapshot(@AuthenticationPrincipal SessionPrincipal principal,
-            @PathVariable String id,@RequestBody String body,HttpServletRequest request){
-        validate(request,false);return ok(snapshots.save(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutSnapshotRequests.save(body)));
+            @PathVariable String id,HttpServletRequest request){
+        validate(request,false);return ok(snapshots.save(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutSnapshotRequests.save(snapshotBody(request))));
     }
+    private static String snapshotBody(HttpServletRequest request) {
+        int max = WorkoutSnapshotRequests.MAX_SNAPSHOT_BYTES;
+        try {
+            byte[] body = request.getInputStream().readNBytes(max + 1);
+            if (body.length > max) throw WorkoutSnapshotRequests.invalid();
+            return java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(body)).toString();
+        } catch (java.io.IOException error) {
+            throw WorkoutSnapshotRequests.invalid();
+        }
+    }
+
     @PostMapping(value="/{id}/approval-resolutions",consumes="application/json")
     ResponseEntity<WorkoutSnapshotData.Resolution> resolve(@AuthenticationPrincipal SessionPrincipal principal,
             @PathVariable String id,@RequestBody String body,HttpServletRequest request){

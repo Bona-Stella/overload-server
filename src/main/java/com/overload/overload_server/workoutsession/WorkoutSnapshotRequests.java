@@ -12,22 +12,26 @@ import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
 import static com.overload.overload_server.workoutsession.WorkoutSessionFailure.Reason.*;
 final class WorkoutSnapshotRequests {
     private static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+    static final int MAX_SNAPSHOT_BYTES = 6_000_000;
+
     static Finish finish(String raw) {
-        var body=parse(raw);
+        var body=parseSnapshot(raw);
         fields(body,"dataGeneration","editorDeviceId","writerEpoch","localRevision","snapshot","endedAt");
-        var state=new LinkedHashMap<String,JsonNode>();
-        for (String field:List.of("dataGeneration","editorDeviceId","writerEpoch","localRevision","snapshot")) state.put(field,body.get(field));
-        return new Finish(save(JSON.writeValueAsString(state)),time(body,"endedAt"));
+        return new Finish(snapshotBody(body),time(body,"endedAt"));
     }
     static Save save(String raw) {
-        var body = parse(raw);
+        var body = parseSnapshot(raw);
         fields(body, "dataGeneration", "editorDeviceId", "writerEpoch", "localRevision", "snapshot");
+        return snapshotBody(body);
+    }
+
+    private static Save snapshotBody(JsonNode body) {
         long revision = counter(body, "localRevision");
         if (revision==0) throw invalid();
         var s = body.get("snapshot");
         var required = List.of("sessionExercises", "appliedPlan", "performedSets", "cardioResults", "deletedPerformedSetIds", "deletedCardioResultIds", "approvalRequests");
         var allowed = new HashSet<>(required);
-        allowed.addAll(List.of("weightTiming", "originalCombinationChanged"));
+        allowed.addAll(List.of("weightTiming", "originalCombinationChanged", "timeline"));
         if (!s.isObject() || required.stream().anyMatch(n->!s.has(n))) throw invalid();
         for (var n:s.propertyNames()) if (!allowed.contains(n)) throw invalid();
         if (s.has("originalCombinationChanged") && !s.get("originalCombinationChanged").isBoolean()) throw invalid();
@@ -79,7 +83,7 @@ final class WorkoutSnapshotRequests {
         cardio.sort(Comparator.comparing(p -> p.id().toString()));
         approvals.sort(Comparator.comparing((Approval p) -> p.sessionExerciseId().toString()).thenComparingLong(Approval::sequence));
         return new Save(counter(body, "dataGeneration"), uuid(body, "editorDeviceId"), counter(body, "writerEpoch"), revision,
-            new State(List.copyOf(identities), new Plan(2, List.copyOf(weights), List.copyOf(cardioPlans)), List.copyOf(sets), List.copyOf(cardio), ids(s, "deletedPerformedSetIds"), ids(s, "deletedCardioResultIds"), List.copyOf(approvals),weightTiming(s),s.path("originalCombinationChanged").asBoolean(false)?Boolean.TRUE:null));
+            new State(List.copyOf(identities), new Plan(2, List.copyOf(weights), List.copyOf(cardioPlans)), List.copyOf(sets), List.copyOf(cardio), ids(s, "deletedPerformedSetIds"), ids(s, "deletedCardioResultIds"), List.copyOf(approvals),weightTiming(s),s.path("originalCombinationChanged").asBoolean(false)?Boolean.TRUE:null, timeline(s)));
     }
 
     static void countCompletedSet(Map<UUID, Integer> counts, UUID exerciseId) {
@@ -177,6 +181,11 @@ final class WorkoutSnapshotRequests {
         return new Approval(uuid(p, "id"), uuid(p, "sessionExerciseId"), seq, nullableUuid(p, "previousRequestId"), counter(p, "expectedRoutineVersion"), weightKg(p, "previousApprovedWeightKg"), weightKg(p, "nextApprovedWeightKg"), time(p, "occurredAt"));
     }
 
+    private static JsonNode parseSnapshot(String raw) {
+        if (raw == null || raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_SNAPSHOT_BYTES) throw invalid();
+        return parse(raw);
+    }
+
     static JsonNode parse(String raw) {
         try(var p = JSON.createParser(raw)) {
             JsonNode b = JSON.readTree(p);
@@ -195,13 +204,39 @@ final class WorkoutSnapshotRequests {
         if(count(v,"schemaVersion")!=1||!v.get("complete").isBoolean())throw invalid();
         var rows=new ArrayList<WeightInterval>();Instant previous=null;long total=0;
         for(var row:array(v,"intervals")){
-            fields(row,"startedAt","endedAt");Instant start=time(row,"startedAt"),end=time(row,"endedAt");
+            fields(row,"startedAt","endedAt","sessionExerciseId","setOrdinal","attemptId");Instant start=time(row,"startedAt"),end=time(row,"endedAt");
             if(!end.isAfter(start)||previous!=null&&start.isBefore(previous)||rows.size()>=10000)throw invalid();
             try{total=Math.addExact(total,java.time.Duration.between(start,end).toMillis());}catch(ArithmeticException e){throw invalid();}
             if(total>86400000)throw invalid();
-            rows.add(new WeightInterval(start,end));previous=end;
+            rows.add(new WeightInterval(start, end, uuid(row,"sessionExerciseId"), count(row,"setOrdinal"), uuid(row,"attemptId")));
+            previous=end;
         }
         return new WeightTiming(1,v.get("complete").asBoolean(),List.copyOf(rows));
+    }
+
+    private static WorkoutTiming.Timeline timeline(JsonNode snapshot) {
+        if (!snapshot.has("timeline")) return null;
+        var value = snapshot.get("timeline");
+        fields(value,"schemaVersion","throughAt","complete","phases");
+        if (count(value,"schemaVersion") != 1 || !value.get("complete").isBoolean()) throw invalid();
+        Instant through = time(value,"throughAt");
+        var phases = new ArrayList<WorkoutTiming.Interval>();
+        Instant previousEnd = null;
+        for (var row : array(value,"phases")) {
+            fields(row,"phase","startedAt","endedAt","sessionExerciseId");
+            WorkoutTiming.Phase phase;
+            try {
+                phase = WorkoutTiming.Phase.valueOf(text(row,"phase"));
+            } catch (IllegalArgumentException e) {
+                throw invalid();
+            }
+            Instant start = time(row,"startedAt"), end = time(row,"endedAt");
+            if (!end.isAfter(start) || end.isAfter(through) || previousEnd != null && start.isBefore(previousEnd)
+                    || phases.size() >= WorkoutTiming.MAX_INTERVALS) throw invalid();
+            phases.add(new WorkoutTiming.Interval(phase,start,end,nullableUuid(row,"sessionExerciseId")));
+            previousEnd = end;
+        }
+        return new WorkoutTiming.Timeline(1,through,value.get("complete").booleanValue(),List.copyOf(phases));
     }
 
     static void fields(JsonNode p, String... names) {
