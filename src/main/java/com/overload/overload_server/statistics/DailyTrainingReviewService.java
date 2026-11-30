@@ -53,7 +53,7 @@ public class DailyTrainingReviewService {
         var end=from.plusDays(31);if(end.isAfter(due.plusDays(1)))end=due.plusDays(1);
         weekly.preserveDirtyWeeks(owner,generation,from,end,now);
         var stopped=periods.stoppedDates(owner,generation,from,end);
-        var period=new StatisticsQuery(from,end);var actual=facts.readGeneral(owner,generation,period);var evidence=planning.read(owner,generation,period);
+        var period=new StatisticsQuery(from,end);var range=facts.read(owner,generation,period,true);var actual=range.facts();var evidence=planning.read(owner,generation,period,range);
         var result=PlanningCalculator.calculate(owner,generation,period,actual,evidence);
         var performedSessions=new HashSet<UUID>();actual.sets().forEach(s->performedSessions.add(s.sessionId()));actual.cardio().stream().filter(a->a.activeMs()>0).forEach(a->performedSessions.add(a.sessionId()));
         var performedDates=new HashSet<LocalDate>();actual.sessions().stream().filter(s->performedSessions.contains(s.id())).forEach(s->performedDates.add(s.date()));
@@ -62,7 +62,7 @@ public class DailyTrainingReviewService {
             var existing=evidence.daily().get(day.date());var anchor=PlanningCalculator.firstStart(evidence,day.date());
             String state=evidence.activeDates().contains(day.date())?"PENDING_ACTIVE":performedDates.contains(day.date())?"PERFORMED":
                 day.status().equals("REST")||day.status().equals("BEFORE_REGISTRATION")?"EMPTY":
-                day.plan()==null||day.date().isBefore(c.reviewFrom())||day.plannedExercises()==null||day.plannedExercises()==0?"UNKNOWN":"MISSED";
+                day.plan()==null||day.date().isBefore(c.reviewFrom())||day.achievement().plannedExercises()==null||day.achievement().plannedExercises()==0?"UNKNOWN":"MISSED";
             if(state.equals("EMPTY")&&existing==null)continue; // Rest checks advance only the cursor.
             boolean miss=state.equals("MISSED"),pending=state.equals("UNKNOWN")||state.equals("PENDING_ACTIVE");
             jdbc.update("""

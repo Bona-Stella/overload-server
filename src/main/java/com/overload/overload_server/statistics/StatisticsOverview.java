@@ -6,15 +6,21 @@ import java.util.*;
 
 public record StatisticsOverview(StatisticsResponse statistics, String effectiveWorkoutDays, int unknownPlanDays,
                                  int unverifiableDays, List<PlannedDay> plannedDays,List<CardioTotal> cardioByKind,
-                                 List<CardioCategoryTotal> cardioByCategory) {
+                                 List<CardioCategoryTotal> cardioByCategory, String plannedCardioMs,
+                                 ClassifiedSets.PlannedGroups plannedGroups, ClassifiedSets.ActualGroups actualGroups) {
     public record CardioCategoryTotal(String category, String activeMs, String distanceKm, String recordsWithoutDistance) { }
     public record CardioTotal(String kind,String activeMs,String distanceKm,String manualDistanceKm,String calculatedDistanceKm,String unknownSourceDistanceKm,
             String manualRecords,String calculatedRecords,String unknownSourceRecords,String recordsWithoutDistance) { }
     public record Fraction(String numerator, String denominator) { }
-    public record PlannedDay(LocalDate date,String status,String scheduleVersion,RoutineResponses.Detail plan,
-                             Integer plannedExercises,Integer completedExercises,String effectiveDay,UUID selectedSessionId,String reviewStatus,String reviewRevision,
-                             String displayStatus, Fraction officialFraction) {
-        public PlannedDay(LocalDate date,String status,String version,RoutineResponses.Detail plan,Integer planned,Integer done,String effective,UUID session){this(date,status,version,plan,planned,done,effective,session,null,null,
-                    "REST".equals(status) || "BEFORE_REGISTRATION".equals(status) ? "REST" : "UNVERIFIABLE", null);}
+    public record Achievement(Integer plannedExercises, Integer completedExercises, UUID selectedSessionId,
+                              Fraction officialFraction, String displayStatus) { }
+    public record PlannedDay(LocalDate date, String status, String scheduleVersion, RoutineResponses.Detail plan,
+                             String reviewStatus, String reviewRevision, Achievement achievement) {
+        public PlannedDay(LocalDate date, String status, String version, RoutineResponses.Detail plan) {
+            this(date, status, version, plan, null, null,
+                    "REST".equals(status)
+                            ? new Achievement(0, 0, null, null, "REST")
+                            : new Achievement(null, null, null, null, "UNVERIFIABLE"));
+        }
     }
 }

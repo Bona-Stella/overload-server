@@ -87,14 +87,36 @@ public class StatisticsService {
     }
     StatisticsOverview overview(UUID owner,StatisticsQuery period) {
         long generation=repository.generation(owner);
-        var facts=repository.read(owner,generation,period);
-        var plan=PlanningCalculator.calculate(owner,generation,period,facts,planning.read(owner,generation,period));
+        var range = repository.read(owner, generation, period, false);
+        var facts = range.facts();
+        var plan = PlanningCalculator.calculate(owner, generation, period, facts, planning.read(owner, generation, period, range));
         var weights=plan.days().stream().filter(d->d.plan()!=null).flatMap(d->d.plan().weightPlacements().stream()
                 .map(w->new StatisticsCalculator.PlannedWeight(d.date(),w.standardExerciseId(),w.exerciseName(),w.setCount()))).toList();
         boolean known=plan.unknownDays()==0,verifiable=known&&plan.unverifiableDays()==0;
         boolean week=period.fromDate().getDayOfWeek()==java.time.DayOfWeek.MONDAY&&period.toDateExclusive().equals(period.fromDate().plusDays(7));
         var statistics=StatisticsCalculator.calculate(owner,generation,period,facts,weights).withPlanning(known?"FULL_SCHEDULE_HISTORY":"PARTIAL_SCHEDULE_HISTORY",
                 known?plan.knownPlannedDays():null,verifiable&&week&&plan.knownPlannedDays()>0?plan.effective().percent(plan.knownPlannedDays()):null);
-        return new StatisticsOverview(statistics,verifiable?plan.effective().decimal():null,plan.unknownDays(),plan.unverifiableDays(),plan.days(),StatisticsCalculator.cardioByKind(facts), StatisticsCalculator.cardioByCategory(facts));
+        var plannedSets = new HashMap<UUID, Long>();
+        for (var weight : weights) plannedSets.merge(weight.standardId(), (long) weight.sets(), Math::addExact);
+        var actualSets = new HashMap<UUID, Long>();
+        var actualVolumes = new HashMap<UUID, java.math.BigDecimal>();
+        for (var set : facts.sets()) {
+            actualSets.merge(set.standardId(), 1L, Math::addExact);
+            var volume = set.volume();
+            if (volume != null) actualVolumes.merge(set.standardId(), volume, java.math.BigDecimal::add);
+        }
+        var exerciseIds = new HashSet<>(plannedSets.keySet());
+        exerciseIds.addAll(actualSets.keySet());
+        var classifications = catalog.classifications(exerciseIds);
+        var muscles = catalog.muscleDirectory();
+        var planned = ClassifiedSets.count(plannedSets, classifications);
+        var actual = ClassifiedSets.count(actualSets, classifications, actualVolumes);
+        String plannedCardioMs = known ? Long.toString(plan.days().stream().filter(day -> day.plan() != null)
+                .flatMap(day -> day.plan().cardioPlacements().stream())
+                .mapToLong(placement -> placement.plan().targetSeconds() * 1000L).sum()) : null;
+        return new StatisticsOverview(statistics, verifiable ? plan.effective().decimal() : null, plan.unknownDays(),
+                plan.unverifiableDays(), plan.days(), StatisticsCalculator.cardioByKind(facts), StatisticsCalculator.cardioByCategory(facts),
+                plannedCardioMs, new ClassifiedSets.PlannedGroups(planned.plannedDimensions(muscles), planned.unknown()),
+                new ClassifiedSets.ActualGroups(actual.actualDimensions(muscles), actual.unknown()));
     }
 }

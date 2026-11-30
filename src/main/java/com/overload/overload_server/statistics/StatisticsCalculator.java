@@ -16,21 +16,21 @@ final class StatisticsCalculator {
     record SetFact(UUID id, UUID sessionId, UUID exerciseId, UUID standardId, String name,
                    BigDecimal weight, int reps, String loadType,BigDecimal additionalWeight) {
         SetFact(UUID id,UUID sessionId,UUID exerciseId,UUID standardId,String name,BigDecimal weight,int reps,String loadType){this(id,sessionId,exerciseId,standardId,name,weight,reps,loadType,null);}
+        BigDecimal volume() {
+            var load = "BODYWEIGHT".equals(loadType) ? additionalWeight : weight;
+            return load == null ? null : load.multiply(BigDecimal.valueOf(reps));
+        }
     }
     record CardioFact(UUID sessionId, UUID activityId, long activeMs, BigDecimal distance,BigDecimal actualSpeedKmh,String distanceSource) {
         CardioFact(UUID sessionId,UUID activityId,long activeMs,BigDecimal distance){this(sessionId,activityId,activeMs,distance,null,null);}
     }
-    record Mapping(UUID standardId, UUID muscleId, String name, String group, String role) { }
-    record Input(List<Session> sessions, List<SetFact> sets, List<CardioFact> cardio, List<Mapping> mappings,
-                 List<Recent> recent, Map<UUID, String> cardioCategories,
+    record Input(List<Session> sessions, List<SetFact> sets, List<CardioFact> cardio, Map<UUID, String> cardioCategories,
                  Map<UUID, Map<UUID, com.overload.overload_server.completion.InitialPlanCompletion.Replacement>> replacements) {
-        Input(List<Session> sessions, List<SetFact> sets, List<CardioFact> cardio, List<Mapping> mappings, List<Recent> recent) {
-            this(sessions, sets, cardio, mappings, recent, Map.of(), Map.of());
+        Input(List<Session> sessions, List<SetFact> sets, List<CardioFact> cardio) {
+            this(sessions, sets, cardio, Map.of(), Map.of());
         }
     }
     record PlannedWeight(LocalDate date, UUID standardId, String name, int sets) { }
-    private record MuscleKey(UUID id, String name, String group, String role) { }
-    private record GroupKey(String group, String role) { }
     private record CardioKey(String kind, String name) { }
 
     static StatisticsResponse calculate(UUID owner, long generation, StatisticsQuery query, Input input, List<PlannedWeight> plans) {
@@ -41,11 +41,6 @@ final class StatisticsCalculator {
         var sessions = new HashMap<UUID, Session>();
         var exerciseNames = new HashMap<UUID, String>();
         var exercises = new TreeMap<UUID, Count>();
-        var muscles = new LinkedHashMap<MuscleKey, Count>();
-        var groups = new LinkedHashMap<GroupKey, Count>();
-        var groupActuals = new TreeMap<String, Long>();
-        var mappings = new HashMap<UUID, List<Mapping>>();
-        input.mappings().forEach(m -> mappings.computeIfAbsent(m.standardId(), ignored -> new ArrayList<>()).add(m));
         for (var session : input.sessions()) {
             sessions.put(session.id(), session);
         }
@@ -54,9 +49,7 @@ final class StatisticsCalculator {
             total.planned += weight.sets();
             dayWeights.get(weight.date()).planned += weight.sets();
             exercises.computeIfAbsent(weight.standardId(), ignored -> new Count()).planned += weight.sets();
-            contribute(mappings.getOrDefault(weight.standardId(), List.of()), muscles, groups, weight.sets(), null);
         }
-        long unmapped = 0;
         for (var set : input.sets()) {
             var session = sessions.get(set.sessionId());
             if (session == null) throw new IllegalStateException("Set outside selected sessions");
@@ -64,10 +57,6 @@ final class StatisticsCalculator {
             total.add(set);
             dayWeights.get(session.date()).add(set);
             exercises.computeIfAbsent(set.standardId(), ignored -> new Count()).add(set);
-            var links = mappings.getOrDefault(set.standardId(), List.of());
-            if (links.stream().noneMatch(m -> m.role().equals("PRIMARY"))) unmapped++;
-            contribute(links, muscles, groups, 0, set);
-            links.stream().map(Mapping::group).distinct().forEach(group -> groupActuals.merge(group, 1L, Math::addExact));
         }
         var cardio = new LinkedHashMap<CardioKey, CardioCount>();
         long cardioMs = 0;
@@ -86,20 +75,13 @@ final class StatisticsCalculator {
                 : Long.toString(input.sessions().stream().map(Session::officialWorkoutMs).filter(Objects::nonNull).mapToLong(Long::longValue).sum());
         // The overview service supplies schedule coverage and achievement before exposing this result.
         return new StatisticsResponse(owner, Long.toString(generation), query.fromDate(), query.toDateExclusive(),
-                null, null, null, total.value(), Long.toString(cardioMs), Long.toString(unmapped),
+                null, null, null, total.value(), Long.toString(cardioMs), Integer.toString(dayCardio.size()),
                 dayWeights.entrySet().stream().map(e -> new Day(e.getKey(), e.getValue().value(), Long.toString(dayCardio.getOrDefault(e.getKey(), 0L)))).toList(),
                 exercises.entrySet().stream().map(e -> new Exercise(e.getKey(), exerciseNames.get(e.getKey()), e.getValue().value())).toList(),
-                muscles.entrySet().stream().sorted(Comparator.comparing(e -> e.getKey().id().toString() + e.getKey().role()))
-                        .map(e -> new Muscle(e.getKey().id(), e.getKey().name(), e.getKey().group(), e.getKey().role(), e.getValue().value(),
-                                BigDecimal.valueOf(e.getValue().completed).multiply(
-                                        "PRIMARY".equals(e.getKey().role()) ? BigDecimal.ONE.setScale(1) : new BigDecimal("0.5")).toPlainString())).toList(),
-                groups.entrySet().stream().sorted(Comparator.comparing(e -> e.getKey().group() + e.getKey().role()))
-                        .map(e -> new Group(e.getKey().group(), e.getKey().role(), e.getValue().value())).toList(),
                 cardio.entrySet().stream().sorted(Comparator.comparing(e -> e.getKey().kind() + e.getKey().name()))
                         .map(e -> new Cardio(e.getKey().kind(), e.getKey().name(), Long.toString(e.getValue().ms),
                                 e.getValue().distances == 0 ? null : decimal(e.getValue().distance), Long.toString(e.getValue().missing))).toList(),
-                input.recent(), groupActuals.entrySet().stream()
-                        .map(entry -> new GroupActual(entry.getKey(), Long.toString(entry.getValue()))).toList(), officialWorkoutMs, Long.toString(missingTiming));
+                officialWorkoutMs, Long.toString(missingTiming));
     }
     private static CardioKey cardioKey(Session session,CardioFact fact){
         return session.applied().cardioActivities().stream().filter(p->p.sessionActivityId().equals(fact.activityId()))
@@ -156,17 +138,6 @@ final class StatisticsCalculator {
         }).toList();
     }
 
-    private static void contribute(List<Mapping> links, Map<MuscleKey, Count> muscles, Map<GroupKey, Count> groups, int planned, SetFact set) {
-        var seenMuscles = new HashSet<MuscleKey>();
-        var seenGroups = new HashSet<GroupKey>();
-        for (var mapping : links) {
-            var muscle = new MuscleKey(mapping.muscleId(), mapping.name(), mapping.group(), mapping.role());
-            var group = new GroupKey(mapping.group(), mapping.role());
-            if (seenMuscles.add(muscle)) add(muscles.computeIfAbsent(muscle, ignored -> new Count()), planned, set);
-            if (seenGroups.add(group)) add(groups.computeIfAbsent(group, ignored -> new Count()), planned, set);
-        }
-    }
-    private static void add(Count count, int planned, SetFact set) { count.planned += planned; if (set != null) count.add(set); }
     private static String decimal(BigDecimal value) { return value.stripTrailingZeros().toPlainString(); }
     private static final class Count {
         long planned, completed, reps, withoutVolume;
@@ -175,9 +146,9 @@ final class StatisticsCalculator {
             completed++;
             reps = Math.addExact(reps, set.reps());
             // Only explicit extra load is evidence for BODYWEIGHT; never infer it from weight.
-            var load="BODYWEIGHT".equals(set.loadType())?set.additionalWeight():set.weight();
-            if (load==null) withoutVolume++;
-            else volume = volume.add(load.multiply(BigDecimal.valueOf(set.reps())));
+            var performedVolume = set.volume();
+            if (performedVolume == null) withoutVolume++;
+            else volume = volume.add(performedVolume);
         }
         Weight value() { return new Weight(Long.toString(planned), Long.toString(completed), Long.toString(reps),
                 completed == withoutVolume ? null : decimal(volume), Long.toString(withoutVolume)); }

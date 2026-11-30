@@ -38,8 +38,8 @@ final class PlanningCalculator {
                     evidence.schedules().stream().filter(s->s.version().equals(daily.missedSchedule())).findFirst().orElse(null):atDayEnd(evidence,date);
             if(schedule==null){
                 if(registration!=null&&date.isBefore(registration)&&!date.isBefore(firstMonday))
-                    result.add(new PlannedDay(date,"BEFORE_REGISTRATION",null,null,null,null,null,null));
-                else {unknown++;result.add(new PlannedDay(date,"UNKNOWN",null,null,null,null,null,null));}
+                    result.add(new PlannedDay(date,"BEFORE_REGISTRATION",null,null));
+                else {unknown++;result.add(new PlannedDay(date,"UNKNOWN",null,null));}
                 continue;
             }
             UUID routine=schedule.assignments().stream().filter(a->a.dayOfWeek()==date.getDayOfWeek().getValue()).map(WeeklySchedule.Assignment::routineId).findFirst().orElse(null);
@@ -51,7 +51,7 @@ final class PlanningCalculator {
                 var revision=evidence.plans().stream().filter(p->p.plan().id().equals(routine)&&p.recordedAt().isBefore(cutoff)
                             &&(daily==null||daily.firstMissed()==null||daily.missedPlan()==null||p.plan().version().equals(daily.missedPlan())))
                         .max(Comparator.comparing(Revision::recordedAt).thenComparing(p->new BigInteger(p.plan().version()))).orElse(null);
-                if(revision==null){unknown++;result.add(new PlannedDay(date,"UNKNOWN",schedule.version(),null,null,null,null,null));continue;}
+                if(revision==null){unknown++;result.add(new PlannedDay(date,"UNKNOWN",schedule.version(),null));continue;}
                 plan=revision.plan();
             }
             planned++;
@@ -67,10 +67,9 @@ final class PlanningCalculator {
             String displayStatus = pending ? "PENDING" : displayStatus(candidates, size, daily);
             var fraction = known ? new StatisticsOverview.Fraction(lower.numerator().toString(), lower.denominator().toString()) : null;
             result.add(new PlannedDay(date,pending?"PENDING":known?"PLANNED":"UNVERIFIABLE",schedule.version(),plan,
-                    best==null?size:best.planned(),known?(best==null?0:best.completed()):null,
-                    known?lower.decimal():null,best==null?null:best.session(),
                     daily==null?null:daily.dirty()?"PENDING":daily.state(),daily==null?null:Long.toString(daily.revision()),
-                    displayStatus, fraction));
+                    new StatisticsOverview.Achievement(best==null?size:best.planned(), known?(best==null?0:best.completed()):null,
+                            best==null?null:best.session(), fraction, displayStatus)));
         }
         return new Result(List.copyOf(result),planned,unknown,unverifiable,effective);
     }
@@ -82,7 +81,7 @@ final class PlanningCalculator {
         if (candidates.isEmpty()) return daily != null && "MISSED".equals(daily.state()) ? "MISSED" : "SCHEDULED";
         return "BELOW";
     }
-    private static PlannedDay rest(LocalDate day,String version){return new PlannedDay(day,"REST",version,null,0,0,"0",null);}
+    private static PlannedDay rest(LocalDate day,String version){return new PlannedDay(day,"REST",version,null);}
     static Anchor firstStart(Evidence e,LocalDate day){
         var d=e.daily().get(day);
         if(d!=null&&d.firstSession()!=null)return e.anchors().stream().filter(a->a.id().equals(d.firstSession())).findFirst().orElse(null);

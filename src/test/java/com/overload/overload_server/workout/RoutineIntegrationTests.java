@@ -132,6 +132,27 @@ class RoutineIntegrationTests {
 		assertThat(browser.get("/api/v1/standard-exercises/search-data").statusCode()).isEqualTo(200);
 		assertThat(browser.get("/api/v1/workout-settings").statusCode()).isEqualTo(200);
 	}
+    @Test void scheduleSummaryCountsOnlyActivePlacementsAndKeepsWeightBeforeCardio() throws Exception {
+        var detail = node(create());
+        var list = node(browser.get("/api/v1/routines")).at("/routines/0");
+        String weightName = detail.at("/weightPlacements/0/exerciseName").asString();
+        assertThat(list.at("/scheduleSummary/representativeExerciseNames").valueStream().map(JsonNode::asString))
+                .containsExactly(weightName, weightName);
+        assertThat(list.at("/scheduleSummary/plannedWeightSets").asString()).isEqualTo("6");
+        assertThat(list.at("/scheduleSummary/cardioExerciseCount").asInt()).isEqualTo(2);
+        var edit = updateBody(0);
+        edit.put("weightPlacements", List.of(weight(second, "EXISTING", 4)));
+        edit.put("cardioPlacements", List.of(cardio(otherCardio, "EXISTING")));
+        node(put(edit));
+        list = node(browser.get("/api/v1/routines")).at("/routines/0");
+        assertThat(list.get("version").asString()).isEqualTo("1");
+        assertThat(list.at("/scheduleSummary/weightExerciseCount").asInt()).isEqualTo(1);
+        assertThat(list.at("/scheduleSummary/cardioExerciseCount").asInt()).isEqualTo(1);
+        assertThat(list.at("/scheduleSummary/plannedWeightSets").asString()).isEqualTo("4");
+        assertThat(list.at("/scheduleSummary/representativeExerciseNames").valueStream().map(JsonNode::asString))
+                .containsExactly(weightName, detail.at("/cardioPlacements/1/plan/name").asString());
+    }
+
 	@Test void childChangesSwapsAndApprovalIncrementParentExactlyOnceAndNoopDoesNotWrite() throws Exception {
 		create(); var input = updateBody(0);
 		input.put("weightPlacements", List.of(weight(second, "EXISTING", 4), weight(first, "EXISTING", 3)));

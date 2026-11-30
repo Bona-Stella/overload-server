@@ -223,13 +223,9 @@ class StatisticsIntegrationTests {
         assertThat(data.get("summary").get("plannedSets").asString()).isEqualTo("0");
         assertThat(data.get("planCoverage").asString()).isEqualTo("PARTIAL_SCHEDULE_HISTORY");
         assertThat(data.get("plannedWorkoutDays").isNull()).isTrue();assertThat(data.get("routineAchievementPercent").isNull()).isTrue();
-        assertThat(data.get("muscles").size()).isEqualTo(3);assertThat(data.get("groups").size()).isEqualTo(2);
-        for(var group:data.get("groups"))assertThat(group.get("weights").get("completedSets").asString()).isEqualTo("3");
-        assertThat(data.get("groupActuals")).isEqualTo(JSON.readTree("[{\"groupCode\":\"LEGS\",\"completedSets\":\"3\"}]"));
-        for (var muscle : data.get("muscles")) {
-            assertThat(muscle.get("contributionSets").asString()).isEqualTo(
-                    muscle.get("role").asString().equals("PRIMARY") ? "3.0" : "1.5");
-        }
+        var groups = success(browser.get(PATH)).get("actualGroups");
+        assertThat(groups.at("/unknownByDimension/region").asString()).isEqualTo("3");
+        assertThat(groups.at("/byDimension/muscles").size()).isGreaterThanOrEqualTo(32);
         assertThat(data.get("days").get(6).get("date").asString()).isEqualTo("2026-11-01");
         assertThat(data.get("days").get(6).get("weights").get("volumeLoadKg").asString()).isEqualTo("2140");
         assertThat(success(browser.get("/api/v1/statistics/overview?fromDate=2026-11-02&toDateExclusive=2026-11-09")).get("statistics").get("summary").get("completedSets").asString()).isEqualTo("0");
@@ -273,6 +269,16 @@ class StatisticsIntegrationTests {
         var overview = success(browser.get(PATH));
         assertThat(overview.at("/statistics/summary/completedSets").asString()).isEqualTo("5");
         assertThat(overview.at("/statistics/summary/volumeLoadKg").asString()).isEqualTo("3480");
+        assertThat(overview.at("/statistics/officialWorkoutMs").isNull()).isTrue();
+        assertThat(overview.at("/statistics/sessionsWithoutCompleteTiming").asString()).isEqualTo("2");
+        assertThat(overview.at("/actualGroups/unknownByDimension/region").asString()).isEqualTo("2");
+        for (var dimension : List.of("frontBack", "ppl", "region")) {
+            assertThat(overview.at("/actualGroups/byDimension/" + dimension).valueStream()
+                    .mapToInt(row -> Integer.parseInt(row.get("completedSets").asString())).sum()).isEqualTo(3);
+            assertThat(overview.at("/plannedGroups/byDimension/" + dimension).valueStream()
+                    .allMatch(row -> "0".equals(row.get("plannedSets").asString()))).isTrue();
+        }
+
         String trend = "/api/v1/statistics/trend?fromDate=2026-10-26&toDateExclusive=2026-11-02&dimension=";
         assertThat(success(browser.get(trend+"ALL")).at("/totals/completedSets").asString()).isEqualTo("5");
         assertThat(success(browser.get(trend+"REGION&target=LEGS")).at("/totals/completedSets").asString()).isEqualTo("3");
@@ -282,7 +288,7 @@ class StatisticsIntegrationTests {
         var source = seed(owner,"FINISHED",false,"2026-11-01T14:30:00Z","2026-11-01");
         var standard = jdbc.queryForObject("SELECT standard_exercise_id FROM session_exercises WHERE session_id=?", UUID.class, source.session());
         var sets = jdbc.queryForList("SELECT * FROM performed_sets WHERE session_id=? ORDER BY ordinal", source.session());
-        var original = success(browser.get(PATH)).get("statistics");
+        var original = success(browser.get(PATH));
         var primary = jdbc.queryForObject("SELECT muscle_id FROM exercise_muscle WHERE standard_exercise_id=? AND primary_order=1", UUID.class, standard);
         UUID core = UUID.randomUUID();
         jdbc.update("INSERT INTO muscle(id,group_code,name) VALUES (?,'CORE','new assist')", core);
@@ -293,12 +299,16 @@ class StatisticsIntegrationTests {
                 content.exerciseType(), content.recordMethod(), content.equipmentDescription(), content.jointType(), content.instructionsKo(),
                 List.of(primary), List.of(core), content.pplSplit(), content.frontBackSplit(), content.reviewedRegionCode(), true, content.splitsReviewed());
         reviews.replace(standard, new com.overload.overload_server.catalog.CatalogReviewService.Change(review.updatedAt(), edited, null));
-        var updated = success(browser.get(PATH)).get("statistics");
-        assertThat(updated.get("summary")).isEqualTo(original.get("summary"));
-        assertThat(updated.get("muscles")).extracting(m -> m.get("contributionSets").asString()).containsExactlyInAnyOrder("3.0","1.5");
-        assertThat(updated.get("groupActuals")).isEqualTo(JSON.readTree("""
-                [{"groupCode":"CORE","completedSets":"3"},{"groupCode":"LEGS","completedSets":"3"}]
-                """));
+        var updated = success(browser.get(PATH));
+        assertThat(updated.at("/statistics/summary")).isEqualTo(original.at("/statistics/summary"));
+        var muscles = updated.at("/actualGroups/byDimension/muscles").valueStream()
+                .filter(m -> !"0".equals(m.get("participatingSets").asString())).toList();
+        assertThat(muscles).extracting(m -> m.get("contributionSets").asString()).containsExactlyInAnyOrder("3", "1.5");
+        assertThat(muscles).filteredOn(m -> m.get("muscleId").asString().equals(core.toString()))
+                .singleElement().satisfies(m -> {
+                    assertThat(m.get("participatingSets").asString()).isEqualTo("3");
+                    assertThat(m.get("volumeKg").isNull()).isTrue();
+                });
         assertThat(jdbc.queryForList("SELECT * FROM performed_sets WHERE session_id=? ORDER BY ordinal", source.session())).isEqualTo(sets);
     }
 
@@ -313,8 +323,6 @@ class StatisticsIntegrationTests {
         var data=success(browser.get(PATH)).get("statistics");
         assertThat(data.get("summary").get("completedSets").asString()).isEqualTo("2");
         assertThat(data.get("summary").get("volumeLoadKg").asString()).isEqualTo("1429");
-        assertThat(data.get("groupActuals").get(0).get("completedSets").asString()).isEqualTo("2");
-        assertThat(data.get("recentSessions").size()).isEqualTo(1);
         // Simulates a newly recovered missing UUID, never resurrection of the deleted UUID.
         jdbc.update("""
                 INSERT INTO performed_sets(id,session_id,session_exercise_id,ordinal,weight,reps,completed_at,context_kind,approval_state_at_recording)
@@ -322,8 +330,7 @@ class StatisticsIntegrationTests {
                 """,UUID.randomUUID(),source.sets().get(0));
         var recovered = success(browser.get(PATH)).get("statistics");
         assertThat(recovered.get("summary").get("volumeLoadKg").asString()).isEqualTo("1479");
-        assertThat(recovered.get("muscles")).extracting(m -> m.get("contributionSets").asString())
-                .containsExactlyInAnyOrder("3.0","3.0","1.5");
+        assertThat(recovered.at("/summary/completedSets").asString()).isEqualTo("3");
         jdbc.update("UPDATE workout_sessions SET deleted_at=now() WHERE id=?",source.session());
         assertThat(success(browser.get(PATH)).get("statistics").get("summary").get("completedSets").asString()).isEqualTo("0");
     }
@@ -341,7 +348,8 @@ class StatisticsIntegrationTests {
             catch(java.sql.SQLException failure){throw new AssertionError(failure);}
         }};
         success(browser.get(PATH));WorkoutReadFixtures.observer=null;
-        assertThat(selects).hasSize(scheduled?12:11);
+        assertThat(selects).hasSize(scheduled ? 13 : 12);
+        assertThat(selects.stream().filter(sql -> sql.contains("ws.initial_plan_snapshot::text"))).hasSize(1);
     }
     @Test void authenticationAndStrictQueryContractRejectForgedScopeAndInvalidRanges() throws Exception {
         try(var anonymous=new Browser()){assertThat(anonymous.get(PATH).statusCode()).isEqualTo(401);}
@@ -465,7 +473,7 @@ class StatisticsIntegrationTests {
         assertThat(stats.get("plannedWorkoutDays").asInt()).isEqualTo(4);assertThat(stats.get("routineAchievementPercent").asString()).isEqualTo("56.25");
         assertThat(result.get("effectiveWorkoutDays").asString()).isEqualTo("2.25");assertThat(stats.get("summary").get("plannedSets").asString()).isEqualTo("16");
         assertThat(stats.get("summary").get("completedSets").asString()).isEqualTo("14");
-        assertThat(result.get("plannedDays").get(4).get("effectiveDay").asString()).isEqualTo("0");
+        assertThat(result.get("plannedDays").get(4).at("/achievement/officialFraction/numerator").asString()).isEqualTo("0");
         assertThat(overview(monday.minusDays(14)).get("statistics").get("plannedWorkoutDays").isNull()).isTrue();
     }
     @Test void sharedJudgmentKeepsScheduledBestSingleResultAndStoredFactsUnchanged() throws Exception {
@@ -474,7 +482,7 @@ class StatisticsIntegrationTests {
         var extra=routine(1);perform(extra,monday,4);perform(r,monday.plusDays(2),4);
         var before=jdbc.queryForList("SELECT to_jsonb(s)::text FROM workout_sessions s WHERE user_id=? ORDER BY id",String.class,owner);
         var setsBefore=jdbc.queryForList("SELECT to_jsonb(p)::text FROM performed_sets p WHERE session_id IN(SELECT id FROM workout_sessions WHERE user_id=?) ORDER BY id",String.class,owner);
-        var facts=app.getBean(StatisticsRepository.class).read(owner,0,new StatisticsQuery(monday,monday.plusDays(7)));
+        var facts=app.getBean(StatisticsRepository.class).read(owner,0,new StatisticsQuery(monday,monday.plusDays(7)),false).facts();
         var fractions=new ArrayList<com.overload.overload_server.completion.ExactFraction>();
         for(var s:facts.sessions())if(s.date().equals(monday)&&s.initial().routineId().toString().equals(r.get("id").asString())) {
             var counts=new HashMap<UUID,Integer>();facts.sets().stream().filter(p->p.sessionId().equals(s.id())).forEach(p->counts.merge(p.exerciseId(),1,Integer::sum));
@@ -524,8 +532,8 @@ class StatisticsIntegrationTests {
         assertThat(first.get("effectiveWorkoutDays").asString()).isEqualTo("2");assertThat(first.get("unknownPlanDays").asInt()).isZero();
         assertThat(first.get("statistics").get("summary").get("plannedSets").asString()).isEqualTo("12");
         assertThat(first.get("statistics").get("summary").get("completedSets").asString()).isEqualTo("12");
-        for(int day=0;day<3;day++){var before=first.get("plannedDays").get(day);assertThat(before.get("status").asString()).isEqualTo("BEFORE_REGISTRATION");assertThat(before.get("plan").isNull()).isTrue();assertThat(before.get("effectiveDay").isNull()).isTrue();}
-        assertThat(first.get("plannedDays").get(5).get("effectiveDay").asString()).isEqualTo("0");
+        for(int day=0;day<3;day++){var before=first.get("plannedDays").get(day);assertThat(before.get("status").asString()).isEqualTo("BEFORE_REGISTRATION");assertThat(before.get("plan").isNull()).isTrue();assertThat(before.at("/achievement/officialFraction").isNull()).isTrue();}
+        assertThat(first.get("plannedDays").get(5).at("/achievement/officialFraction/numerator").asString()).isEqualTo("0");
         assertThat(overview(monday.plusDays(7)).get("statistics").get("plannedWorkoutDays").asInt()).isEqualTo(4);
         var changed=schedule(r,"1",List.of(2,4));assertThat(changed.get("appliedAt").asString().substring(0,10)).isEqualTo(thursday.toString());
         assertThat(overview(monday).get("plannedDays").get(3).get("plan")).isEqualTo(first.get("plannedDays").get(3).get("plan"));assertThat(overview(monday.plusDays(7)).get("statistics").get("plannedWorkoutDays").asInt()).isEqualTo(2);

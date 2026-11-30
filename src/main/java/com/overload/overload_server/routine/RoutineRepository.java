@@ -113,9 +113,44 @@ public class RoutineRepository {
 				Boolean.class,owner,generation,routine)))throw new RoutineFailure(RoutineFailure.Reason.ACTIVE_SESSION_EXISTS);
 	}
 	boolean selectableCardio(RoutineRequests.Plan plan) { return cardioCatalog.selectable(plan); }
-	List<Routine> list(UUID owner, long generation) {
-		return entityManager.createQuery("select r from Routine r where r.userId=:owner and r.dataGeneration=:generation and r.deletedAt is null order by r.createdAt desc, r.id desc", Routine.class)
-				.setParameter("owner", owner).setParameter("generation", generation).getResultList();
+	List<RoutineResponses.Summary> list(UUID owner, long generation) {
+		return jdbc.query("""
+				WITH active_routines AS (
+				    SELECT id, user_id, data_generation, name, version, tag, created_at
+				    FROM routines WHERE user_id=? AND data_generation=? AND deleted_at IS NULL
+				), placements AS (
+				    SELECT r.id AS routine_id, 0 AS kind, p.position, e.name, p.set_count
+				    FROM active_routines r JOIN routine_weight_placements p
+				      ON (p.routine_id,p.user_id,p.data_generation)=(r.id,r.user_id,r.data_generation)
+				    JOIN standard_exercise e ON e.id=p.standard_exercise_id
+				    WHERE p.deleted_at IS NULL
+				    UNION ALL
+				    SELECT r.id, 1, p.position, p.name, 0
+				    FROM active_routines r JOIN routine_cardio_placements p
+				      ON (p.routine_id,p.user_id,p.data_generation)=(r.id,r.user_id,r.data_generation)
+				    WHERE p.deleted_at IS NULL
+				), ranked AS (
+				    SELECT *, row_number() OVER (PARTITION BY routine_id ORDER BY kind, position) AS ordinal
+				    FROM placements
+				), summaries AS MATERIALIZED (
+				    SELECT routine_id, count(*) FILTER (WHERE kind=0) AS weights,
+				           count(*) FILTER (WHERE kind=1) AS cardio, sum(set_count) AS planned_sets,
+				           array_agg(name ORDER BY ordinal) FILTER (WHERE ordinal<=2) AS names,
+				           (array_agg(name ORDER BY ordinal) FILTER (WHERE kind=1))[1] AS first_cardio
+				    FROM ranked GROUP BY routine_id
+				)
+				SELECT r.id,r.name,r.version,r.tag,r.created_at,s.weights,s.cardio,s.planned_sets,s.names,s.first_cardio
+				FROM active_routines r LEFT JOIN summaries s ON s.routine_id=r.id
+				ORDER BY r.created_at DESC,r.id DESC
+				""", (row, index) -> {
+			var names = row.getArray("names");
+			var summary = new RoutineResponses.ScheduleSummary(row.getInt("weights"), row.getInt("cardio"),
+					Long.toString(row.getLong("planned_sets")),
+					names == null ? List.of() : List.of((String[]) names.getArray()));
+			return new RoutineResponses.Summary(row.getObject("id", UUID.class), row.getString("name"),
+					row.getString("version"), row.getString("tag"), row.getTimestamp("created_at").toInstant(),
+					summary, row.getString("first_cardio"));
+		}, owner, generation);
 	}
 	Routine find(UUID owner, long generation, UUID id, boolean lock) {
 		var query = entityManager.createQuery("select r from Routine r where r.userId=:owner and r.dataGeneration=:generation and r.id=:id", Routine.class)

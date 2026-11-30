@@ -36,7 +36,7 @@ import static com.overload.overload_server.workoutsession.WorkoutTiming.Phase.*;
 final class CommonReviewScenarios {
     static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records", "activity-statistics");
+    private static final List<String> SCENARIOS = List.of("routines", "assessment", "cardio", "timing", "timing-feedback", "classification", "classification-complete", "taxonomy", "achievement", "recent-performance", "closed-records", "activity-statistics", "overview");
     private static final String ROUTINES = "/api/v1/routines";
     private static final String SESSIONS = "/api/v1/workout-sessions";
     private static final String TREADMILL = "러닝머신";
@@ -99,6 +99,7 @@ final class CommonReviewScenarios {
                     case "recent-performance" -> seed.recentPerformance();
                     case "closed-records" -> seed.closedRecords();
                     case "activity-statistics" -> seed.activityStatistics();
+                    case "overview" -> seed.overview();
                     default -> throw new IllegalArgumentException("Unknown review scenario");
                 }
                 Files.writeString(directory.resolve("seed-" + scenario), "", StandardOpenOption.CREATE_NEW);
@@ -339,6 +340,40 @@ final class CommonReviewScenarios {
         }
     }
 
+    private void overview() throws Exception {
+        var monday = date.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1);
+        var mixed = key("routine/mixed");
+        var reorder = key("routine/reorder");
+        String overview = "/api/v1/statistics/overview?fromDate=" + monday + "&toDateExclusive=" + monday.plusWeeks(1);
+        var days = get(overview).get("plannedDays");
+        if (!mixed.toString().equals(days.at("/0/plan/id").asString())
+                || !reorder.toString().equals(days.at("/2/plan/id").asString())
+                || !mixed.toString().equals(days.at("/4/plan/id").asString())) {
+            throw new IllegalStateException("Overview review requires the existing routines scenario and its historical assignments");
+        }
+        var full = finish("overview/full", mixed, monday, List.of(8, 8, 8), false, 7);
+        if (!"FULL".equals(full.at("/achievement/displayStatus").asString())) {
+            clock.at(monday, 8);
+            String path = SESSIONS + "/" + key("overview/full");
+            var corrected = call("PATCH", path + "/records", Map.of("dataGeneration", generation,
+                    "expectedVersion", full.get("version").asString(), "setCorrections", List.of(),
+                    "cardioCorrections", List.of(Map.of("id", key("overview/full/cardio/0"), "distanceKm", "1.6",
+                            "measurement", Map.of("distanceSource", "MANUAL"))),
+                    "deletedPerformedSetIds", List.of(), "deletedCardioResultIds", List.of()), 200);
+            expectAchievement(corrected, "FULL");
+        }
+        achievementRecord("overview/partial", reorder, monday.plusDays(2), 7, null, 3, 0, null, "PARTIAL");
+        achievementRecord("overview/same-day-below", reorder, monday.plusDays(2), 9, null, 1, 0, null, "BELOW");
+        achievementRecord("overview/below", mixed, monday.plusDays(4), 7, null, 1, 0, null, "BELOW");
+        var confirmed = get(overview).get("plannedDays");
+        if (!"FULL".equals(confirmed.at("/0/achievement/displayStatus").asString())
+                || !"REST".equals(confirmed.at("/1/achievement/displayStatus").asString())
+                || !"PARTIAL".equals(confirmed.at("/2/achievement/displayStatus").asString())
+                || !"BELOW".equals(confirmed.at("/4/achievement/displayStatus").asString())) {
+            throw new IllegalStateException("Expected scheduled Overview review achievements");
+        }
+    }
+
     private JsonNode achievementRecord(String sample, UUID routine, LocalDate day, int hour, UUID replacement,
                                       int originalSets, int replacementSets, CardioValue cardio, String expected) throws Exception {
         UUID session = key(sample), device = key("seed-device");
@@ -354,8 +389,11 @@ final class CommonReviewScenarios {
         var sets = new ArrayList<SetValue>();
         var results = new ArrayList<Cardio>();
         if (cardio == null) {
-            UUID root = UUID.fromString(sessionData.at("/initialPlan/weightExercises/0/sessionExerciseId").asString());
-            addAchievementSets(sample + "/original", root, originalSets, start, sets);
+            var original = sessionData.at("/initialPlan/weightExercises/0");
+            UUID root = UUID.fromString(original.get("sessionExerciseId").asString());
+            UUID manufacturer = original.get("manufacturerId").isNull() ? null : UUID.fromString(original.get("manufacturerId").asString());
+            String loadType = original.get("loadType").isNull() ? null : original.get("loadType").asString();
+            addAchievementSets(sample + "/original", root, originalSets, start, sets, manufacturer, loadType);
             if (replacement != null) {
                 UUID added = key(sample + "/replacement");
                 ((ArrayNode) snapshot.get("sessionExercises")).addObject().put("id", added.toString())
@@ -364,7 +402,7 @@ final class CommonReviewScenarios {
                 if (originalSets == 0) weights.removeAll();
                 weights.add(JSON.valueToTree(new WeightPlan(added, 4, 6, 10, null, null)));
                 snapshot.put("originalCombinationChanged", true);
-                addAchievementSets(sample + "/replacement", added, replacementSets, start, sets);
+                addAchievementSets(sample + "/replacement", added, replacementSets, start, sets, null, null);
             }
         } else {
             UUID activity = UUID.fromString(sessionData.at("/initialPlan/cardioActivities/0/sessionActivityId").asString());
@@ -380,10 +418,11 @@ final class CommonReviewScenarios {
         return get(path);
     }
 
-    private void addAchievementSets(String sample, UUID id, int count, Instant started, List<SetValue> sets) {
+    private void addAchievementSets(String sample, UUID id, int count, Instant started, List<SetValue> sets,
+                                    UUID manufacturer, String loadType) {
         for (int i = 1; i <= count; i++) {
             sets.add(new SetValue(key(sample + "/" + i), id, i, "30", 8, started.plusSeconds(30L * (sets.size() + 1)),
-                    new Context("TODAY_ONLY", null), null, null));
+                    new Context("TODAY_ONLY", null), manufacturer, loadType));
         }
     }
 
@@ -712,7 +751,8 @@ final class CommonReviewScenarios {
         return List.of("mixed-history", "benchmark-first", "benchmark-best", "benchmark-compared", "approval",
                 "cardio-correction", "cardio-delete", "cardio-tombstone", "cardio-time-only", "timing-history", "timing-feedback-bench", "achievement/distance-off", "achievement/distance-on",
                 "achievement/no-sum", "achievement/replacement-full", "achievement/corrected", "recent-performance/history",
-                "closed-records/historical", "closed-records/before-window", "closed-records/after-midnight", "closed-records/current")
+                "closed-records/historical", "closed-records/before-window", "closed-records/after-midnight", "closed-records/current",
+                "overview/full", "overview/partial", "overview/same-day-below", "overview/below")
                 .stream().map(this::key).anyMatch(active::equals)
                 || java.util.stream.IntStream.range(0, 20).mapToObj(i -> key("closed-records/archive/" + i)).anyMatch(active::equals);
     }

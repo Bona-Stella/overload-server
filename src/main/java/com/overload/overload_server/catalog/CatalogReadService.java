@@ -98,7 +98,7 @@ public class CatalogReadService {
     }
 
     public List<CatalogResponses.MuscleDefinition> muscleDirectory() {
-        return muscles.findAll().stream()
+        return muscles.findAll().stream().filter(Muscle::isActive)
                 .sorted(Comparator.comparing(Muscle::getGroup)
                         .thenComparing(Muscle::getDisplayOrder, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(muscle -> muscle.getId().toString()))

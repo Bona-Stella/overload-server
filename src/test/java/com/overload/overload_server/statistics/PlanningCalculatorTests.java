@@ -24,27 +24,27 @@ class PlanningCalculatorTests {
         return new PlanningCalculator.Evidence(List.of(schedule()),revisions,sessions.stream().map(s->new PlanningCalculator.Anchor(s.id(),s.date(),s.date().atTime(10,0).toInstant(ZoneOffset.UTC),s.initial())).toList());
     }
     List<PlanningCalculator.Revision> baseline(){return List.of(new PlanningCalculator.Revision(monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),false,plan(1,"0")));}
-    PlanningCalculator.Result calc(List<Session> sessions,List<SetFact> sets,PlanningCalculator.Evidence evidence){return PlanningCalculator.calculate(owner,0,period,new Input(sessions,sets,List.of(),List.of(),List.of()),evidence);}
+    PlanningCalculator.Result calc(List<Session> sessions,List<SetFact> sets,PlanningCalculator.Evidence evidence){return PlanningCalculator.calculate(owner,0,period,new Input(sessions,sets,List.of()),evidence);}
 
     @Test void fourPlannedDaysIncludeMissedDayAnd225EffectiveDaysYield5625Percent() {
         var a=session(1,1);var b=session(2,1);var c=session(4,1);var sets=new ArrayList<SetFact>();sets.addAll(completed(a,4,1));sets.addAll(completed(b,2,1));sets.addAll(completed(c,3,1));
         var result=calc(List.of(a,b,c),sets,evidence(List.of(a,b,c),baseline()));
         assertThat(result.knownPlannedDays()).isEqualTo(4);assertThat(result.unknownDays()).isZero();assertThat(result.unverifiableDays()).isZero();
         assertThat(result.effective().decimal()).isEqualTo("2.25");assertThat(result.effective().percent(4)).isEqualTo("56.25");
-        assertThat(result.days().get(4).status()).isEqualTo("PLANNED");assertThat(result.days().get(4).effectiveDay()).isEqualTo("0");
+        assertThat(result.days().get(4).status()).isEqualTo("PLANNED");assertThat(result.days().get(4).achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("0", "1"));
     }
     @Test void deloadActivityRemainsVolumeButCannotFillNormalPlanningCompletion() {
         var original=session(1,1);var deload=new Session(original.id(),original.date(),original.initial(),original.applied(),false);
-        var sets=completed(deload,4,1);var facts=new Input(List.of(deload),sets,List.of(),List.of(),List.of());
+        var sets=completed(deload,4,1);var facts=new Input(List.of(deload),sets,List.of());
         var result=PlanningCalculator.calculate(owner,0,period,facts,evidence(List.of(),baseline()));
-        assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().selectedSessionId()).isNull();
+        assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().achievement().selectedSessionId()).isNull();
         assertThat(StatisticsCalculator.calculate(owner,0,period,facts,List.of()).summary().volumeLoadKg()).isEqualTo("320");
     }
     @Test void partialSetsAndAddedExercisesDoNotSatisfyInitialPlanEvenWhenAppliedPlanIsLowered() {
         var a=session(1,4);var sets=new ArrayList<>(completed(a,4,3));
         sets.add(new SetFact(UUID.randomUUID(),a.id(),UUID.randomUUID(),standard,"extra",BigDecimal.TEN,8,null));
         var result=calc(List.of(a),sets,evidence(List.of(a),baseline()));
-        assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().completedExercises()).isZero();
+        assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().achievement().completedExercises()).isZero();
         assertThat(result.days().getFirst().plan().weightPlacements()).allSatisfy(w->assertThat(w.setCount()).isEqualTo(4));
     }
     @Test void bestSingleSessionWinsWithoutCombiningDisjointHalfSessionsAndRestDayDoesNotFillPlan() {
@@ -53,6 +53,7 @@ class PlanningCalculatorTests {
         sets.addAll(completed(rest,4,1));
         var result=calc(List.of(a,b,rest),sets,evidence(List.of(a,b,rest),baseline()));
         assertThat(result.effective().decimal()).isEqualTo("0.5");assertThat(result.days().get(2).status()).isEqualTo("REST");
+        assertThat(result.days().get(2).achievement().officialFraction()).isNull();
     }
     @Test void withoutScheduleEvidenceThePastIsUnknownNotAnInventedZeroDaySchedule() {
         var a=session(1,1);var result=calc(List.of(a),completed(a,4,1),new PlanningCalculator.Evidence(List.of(),baseline(),List.of()));
@@ -66,11 +67,11 @@ class PlanningCalculatorTests {
         var result=calc(List.of(a,b,extra),sets,proof);
         assertThat(result.knownPlannedDays()).isEqualTo(3);assertThat(result.unknownDays()).isZero();
         assertThat(result.effective().decimal()).isEqualTo("2");assertThat(result.effective().percent(3)).isEqualTo("66.666667");
-        assertThat(result.days().subList(0,3)).allSatisfy(d->{assertThat(d.status()).isEqualTo("BEFORE_REGISTRATION");assertThat(d.plan()).isNull();assertThat(d.effectiveDay()).isNull();});
-        assertThat(result.days().get(5).effectiveDay()).isEqualTo("0");
-        var next=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.plusDays(7),monday.plusDays(14)),new Input(List.of(),List.of(),List.of(),List.of(),List.of()),proof);
+        assertThat(result.days().subList(0,3)).allSatisfy(d->{assertThat(d.status()).isEqualTo("BEFORE_REGISTRATION");assertThat(d.plan()).isNull();assertThat(d.achievement().officialFraction()).isNull();});
+        assertThat(result.days().get(5).achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("0", "1"));
+        var next=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.plusDays(7),monday.plusDays(14)),new Input(List.of(),List.of(),List.of()),proof);
         assertThat(next.knownPlannedDays()).isEqualTo(4);assertThat(next.unknownDays()).isZero();
-        var past=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.minusDays(7),monday),new Input(List.of(),List.of(),List.of(),List.of(),List.of()),proof);
+        var past=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.minusDays(7),monday),new Input(List.of(),List.of(),List.of()),proof);
         assertThat(past.unknownDays()).isEqualTo(7);
     }
     @Test void sundayRegistrationWithNoRemainingWorkoutDayHasKnownZeroDenominator() {
@@ -103,11 +104,11 @@ class PlanningCalculatorTests {
         var one=new SetFact(UUID.randomUUID(),a.id(),exercise,standard,"lift",BigDecimal.TEN,8,null);
         var two=new SetFact(UUID.randomUUID(),b.id(),exercise,standard,"lift",BigDecimal.TEN,8,null);
         var unknownCardio=new CardioFact(a.id(),activity,0,null);
-        var uncertain=PlanningCalculator.calculate(owner,0,period,new Input(List.of(a),List.of(one),List.of(unknownCardio),List.of(),List.of()),evidence(List.of(a),baseline()));
-        assertThat(uncertain.days().getFirst().status()).isEqualTo("UNVERIFIABLE");assertThat(uncertain.days().getFirst().effectiveDay()).isNull();
+        var uncertain=PlanningCalculator.calculate(owner,0,period,new Input(List.of(a),List.of(one),List.of(unknownCardio)),evidence(List.of(a),baseline()));
+        assertThat(uncertain.days().getFirst().status()).isEqualTo("UNVERIFIABLE");assertThat(uncertain.days().getFirst().achievement().officialFraction()).isNull();
         var knownCardio=new CardioFact(b.id(),activity,100000,null,new BigDecimal("8"),null);
-        var result=PlanningCalculator.calculate(owner,0,period,new Input(List.of(a,b),List.of(one,two),List.of(unknownCardio,knownCardio),List.of(),List.of()),evidence(List.of(a,b),baseline()));
-        assertThat(result.days().getFirst().effectiveDay()).isEqualTo("1");assertThat(result.days().getFirst().selectedSessionId()).isEqualTo(b.id());
+        var result=PlanningCalculator.calculate(owner,0,period,new Input(List.of(a,b),List.of(one,two),List.of(unknownCardio,knownCardio)),evidence(List.of(a,b),baseline()));
+        assertThat(result.days().getFirst().achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("1", "1"));assertThat(result.days().getFirst().achievement().selectedSessionId()).isEqualTo(b.id());
         assertThat(result.knownPlannedDays()).isEqualTo(4);
     }
     @Test void cardioUsesInitialTimeAndDistanceWhileIntensityDoesNotAffectTheOfficialFraction() {
@@ -115,20 +116,20 @@ class PlanningCalculatorTests {
         var initial=new InitialPlan(2,routine,"r","0",List.of(),List.of(new InitialPlan.Cardio(activity,UUID.randomUUID(),target)));
         var s=new Session(UUID.randomUUID(),monday,initial,new WorkoutSnapshotData.Plan(2,List.of(),List.of()));
         var proof=new PlanningCalculator.Evidence(List.of(schedule()),baseline(),List.of(new PlanningCalculator.Anchor(s.id(),monday,monday.atStartOfDay(ZoneOffset.UTC).toInstant(),initial)));
-        var facts=new Input(List.of(s),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("1"))),List.of(),List.of());
+        var facts=new Input(List.of(s),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("1"))));
         var result=PlanningCalculator.calculate(owner,0,period,facts,proof);assertThat(result.effective().decimal()).isEqualTo("1");
         var speed=new RoutineResponses.Plan("TREADMILL","run",100,null,new RoutineResponses.Intensity("SPEED","8"),null,null);
         var speedInitial=new InitialPlan(2,routine,"r","0",List.of(),List.of(new InitialPlan.Cardio(activity,UUID.randomUUID(),speed)));
         var s2=new Session(s.id(),monday,speedInitial,s.applied());
-        var unknown=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),facts.cardio(),List.of(),List.of()),proof);
-        assertThat(unknown.unverifiableDays()).isZero();assertThat(unknown.days().getFirst().effectiveDay()).isEqualTo("1");
-        var measured=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("0.222222"),new BigDecimal("8"),"CALCULATED")),List.of(),List.of()),proof);
-        assertThat(measured.unverifiableDays()).isZero();assertThat(measured.days().getFirst().effectiveDay()).isEqualTo("1");
-        var slow=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("0.194444"),new BigDecimal("7"),"CALCULATED")),List.of(),List.of()),proof);
-        assertThat(slow.unverifiableDays()).isZero();assertThat(slow.days().getFirst().effectiveDay()).isEqualTo("1");
-        var shortRun=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,50000,null)),List.of(),List.of()),proof);
-        assertThat(shortRun.unverifiableDays()).isZero();assertThat(shortRun.days().getFirst().effectiveDay()).isEqualTo("0");
-        assertThat(shortRun.days().getFirst().displayStatus()).isEqualTo("PARTIAL");
-        assertThat(shortRun.days().getFirst().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("0", "1"));
+        var unknown=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),facts.cardio()),proof);
+        assertThat(unknown.unverifiableDays()).isZero();assertThat(unknown.days().getFirst().achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("1", "1"));
+        var measured=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("0.222222"),new BigDecimal("8"),"CALCULATED"))),proof);
+        assertThat(measured.unverifiableDays()).isZero();assertThat(measured.days().getFirst().achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("1", "1"));
+        var slow=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("0.194444"),new BigDecimal("7"),"CALCULATED"))),proof);
+        assertThat(slow.unverifiableDays()).isZero();assertThat(slow.days().getFirst().achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("1", "1"));
+        var shortRun=PlanningCalculator.calculate(owner,0,period,new Input(List.of(s2),List.of(),List.of(new CardioFact(s.id(),activity,50000,null))),proof);
+        assertThat(shortRun.unverifiableDays()).isZero();assertThat(shortRun.days().getFirst().achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("0", "1"));
+        assertThat(shortRun.days().getFirst().achievement().displayStatus()).isEqualTo("PARTIAL");
+        assertThat(shortRun.days().getFirst().achievement().officialFraction()).isEqualTo(new StatisticsOverview.Fraction("0", "1"));
     }
 }

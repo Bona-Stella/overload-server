@@ -33,8 +33,7 @@ public class RoutineService {
 	public RoutineResponses.Listing list(UUID user) {
 		return TransactionExecution.execute(reads, () -> {
 			long generation = repository.generation(user, false);
-			return new RoutineResponses.Listing(user, Long.toString(generation), repository.list(user, generation).stream()
-					.map(value -> new RoutineResponses.Summary(value.id, value.name, Long.toString(value.version),value.tag,value.createdAt)).toList());
+			return new RoutineResponses.Listing(user, Long.toString(generation), repository.list(user, generation));
 		});
 	}
 	public RoutineResponses.Detail detail(UUID user, UUID id, boolean removed) {

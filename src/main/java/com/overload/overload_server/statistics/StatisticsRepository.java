@@ -212,28 +212,42 @@ public class StatisticsRepository {
         }, owner, generation, period.fromDate(), period.toDateExclusive());
     }
 
-    Input read(UUID owner, long generation, StatisticsQuery period) {return read(owner,generation,period,false);}
-    Input readGeneral(UUID owner,long generation,StatisticsQuery period){return read(owner,generation,period,true);}
-    private Input read(UUID owner,long generation,StatisticsQuery period,boolean general){
-        String scope=SCOPE+(general?" AND ws.deload_period_id IS NULL ":"");
+    record PeriodRead(Input facts, List<PlanningCalculator.Anchor> anchors, Set<LocalDate> activeDates) { }
+
+    PeriodRead read(UUID owner, long generation, StatisticsQuery period, boolean generalOnly) {
+        String scope = SCOPE + (generalOnly ? " AND ws.deload_period_id IS NULL " : "");
         Object[] args = {owner, generation, period.fromDate(), period.toDateExclusive()};
-        var sessions = jdbc.query("SELECT ws.id,ws.workout_date,ws.initial_plan_snapshot::text,ws.applied_plan_snapshot::text,ws.deload_period_id IS NULL,ws.workout_timeline::text,ws.status,ws.ended_at,ws.timing_completed_at_checkpoint FROM workout_sessions ws WHERE " + scope + " ORDER BY ws.started_at DESC,ws.id", (r, i) ->
-                new Session(r.getObject(1, UUID.class), r.getObject(2, LocalDate.class), JSON.readValue(r.getString(3), InitialPlan.class), JSON.readValue(r.getString(4), WorkoutSnapshotData.Plan.class),r.getBoolean(5),
-                        WorkoutTiming.officialMs(r.getString(6),r.getString(7),
-                                r.getObject(8,OffsetDateTime.class) == null ? null : r.getObject(8,OffsetDateTime.class).toInstant(),r.getBoolean(9))), args);
+        var sessions = new ArrayList<Session>();
+        var anchors = new ArrayList<PlanningCalculator.Anchor>();
+        var activeDates = new HashSet<LocalDate>();
+        jdbc.query("""
+                SELECT ws.id, ws.workout_date, ws.initial_plan_snapshot::text, ws.applied_plan_snapshot::text,
+                       ws.deload_period_id IS NULL AS general, ws.workout_timeline::text, ws.status, ws.ended_at,
+                       ws.timing_completed_at_checkpoint, ws.started_at, ws.schedule_version_at_start,
+                """ + PerformedFacts.CLOSED + " AS closed FROM workout_sessions ws WHERE " + OWNER_RANGE
+                + " AND (ws.deload_period_id IS NULL OR (" + (generalOnly ? "FALSE" : PerformedFacts.CLOSED) + "))", row -> {
+            var id = row.getObject(1, UUID.class);
+            var day = row.getObject(2, LocalDate.class);
+            var initial = JSON.readValue(row.getString(3), InitialPlan.class);
+            boolean general = row.getBoolean(5);
+            var status = row.getString(7);
+            // Deleted and active sessions still anchor the immutable plan at first start.
+            if (general) {
+                anchors.add(new PlanningCalculator.Anchor(id, day, row.getTimestamp(10).toInstant(), initial, row.getObject(11, Long.class)));
+                if ("ACTIVE".equals(status)) activeDates.add(day);
+            }
+            if (row.getBoolean(12)) {
+                var endedAt = row.getObject(8, OffsetDateTime.class);
+                sessions.add(new Session(id, day, initial, JSON.readValue(row.getString(4), WorkoutSnapshotData.Plan.class), general,
+                        WorkoutTiming.officialMs(row.getString(6), status, endedAt == null ? null : endedAt.toInstant(), row.getBoolean(9))));
+            }
+        }, args);
         var sets = sets(scope,args);
         var cardio = cardio(scope,args);
-        var mappings = jdbc.query("SELECT em.standard_exercise_id,m.id,m.name,m.group_code,em.role FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id WHERE m.is_active ORDER BY em.standard_exercise_id,m.id",
-                (r, i) -> new Mapping(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getString(3), r.getString(4), r.getString(5)));
-        var recent = jdbc.query("""
-                SELECT id,initial_plan_snapshot->>'routineName',workout_date,started_at,status FROM workout_sessions
-                WHERE user_id=? AND data_generation=? AND status IN ('FINISHED','AUTO_CLOSED') AND deleted_at IS NULL
-                ORDER BY started_at DESC,id LIMIT 3
-                """, (r, i) -> new StatisticsResponse.Recent(r.getObject(1, UUID.class), r.getString(2), r.getObject(3, LocalDate.class), r.getTimestamp(4).toInstant(), r.getString(5)), owner, generation);
         var categories = new HashMap<UUID, String>();
         if (!cardio.isEmpty()) jdbc.query("SELECT id, category FROM cardio_activity_catalog",
                 (org.springframework.jdbc.core.RowCallbackHandler) row -> categories.put(row.getObject(1, UUID.class), row.getString(2)));
-        return new Input(sessions, sets, cardio, mappings, recent, categories, replacements(scope, args));
+        return new PeriodRead(new Input(sessions, sets, cardio, categories, replacements(scope, args)), anchors, activeDates);
     }
     private List<SetFact> sets(String scope,Object[] args) {
         return jdbc.query("""

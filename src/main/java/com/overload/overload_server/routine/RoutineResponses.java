@@ -7,7 +7,10 @@ import java.util.UUID;
 
 public final class RoutineResponses {
 	private RoutineResponses() { }
-	public record Summary(UUID id, String name, String version, String tag, Instant createdAt) { public Summary(UUID id,String name,String version){this(id,name,version,null,null);} }
+	public record Summary(UUID id, String name, String version, String tag, Instant createdAt,
+            ScheduleSummary scheduleSummary, String firstCardioExerciseName) { }
+    public record ScheduleSummary(int weightExerciseCount, int cardioExerciseCount, String plannedWeightSets,
+                                  List<String> representativeExerciseNames) { }
 	public record Listing(UUID userId, String dataGeneration, List<Summary> routines) { }
 	public record Weight(UUID id, UUID standardExerciseId, String exerciseName, UUID manufacturerId, String loadType, int setCount, int minReps,
 			int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt) { }

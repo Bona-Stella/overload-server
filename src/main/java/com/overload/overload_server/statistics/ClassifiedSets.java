@@ -7,7 +7,7 @@ import com.overload.overload_server.catalog.StandardExercise;
 import java.math.BigDecimal;
 import java.util.*;
 
-final class ClassifiedSets {
+public final class ClassifiedSets {
     record Bucket(String code, String plannedSets) { }
     record MuscleBucket(UUID muscleId, Muscle.Group groupCode, String name, Muscle.RecommendationBasis recommendationBasis,
                         String recommendationSource, Muscle.GrowthGuide growthGuide,
@@ -18,6 +18,16 @@ final class ClassifiedSets {
             return !"0".equals(frontBack) || !"0".equals(ppl) || !"0".equals(region) || !"0".equals(muscles);
         }
     }
+    public record PlannedGroups(PlannedDimensions byDimension, Unknown unknownByDimension) { }
+    record PlannedDimensions(List<Bucket> frontBack, List<Bucket> ppl, List<Bucket> region, List<PlannedMuscle> muscles) { }
+    record PlannedMuscle(UUID muscleId, String participatingSets, String contributionSets) { }
+    public record ActualGroups(ActualDimensions byDimension, Unknown unknownByDimension) { }
+    record ActualDimensions(List<ActualBucket> frontBack, List<ActualBucket> ppl,
+                            List<ActualBucket> region, List<ActualMuscle> muscles) { }
+    record ActualBucket(String code, String completedSets, String volumeKg) { }
+    record ActualMuscle(UUID muscleId, Muscle.Group groupCode, String name, String participatingSets,
+                        String contributionSets, String volumeKg) { }
+
     record Plan(UUID userId, String dataGeneration, UUID presetId, String presetVersion, String scheduleVersion,
                 List<RoutineVersion> routineVersions, String plannedSets, int plannedWorkoutDays,
                 Dimensions byDimension, Map<Muscle.Group, String> muscleGroupSubtotals) { }
@@ -25,7 +35,10 @@ final class ClassifiedSets {
 
     record Counts(long total, Map<StandardExercise.FrontBackSplit, Long> frontBack,
                   Map<StandardExercise.PplSplit, Long> ppl, Map<Muscle.Group, Long> region,
-                  Map<UUID, Participation> muscles, Unknown unknown) {
+                  Map<UUID, Participation> muscles, Unknown unknown,
+                  Map<StandardExercise.FrontBackSplit, BigDecimal> frontBackVolume,
+                  Map<StandardExercise.PplSplit, BigDecimal> pplVolume, Map<Muscle.Group, BigDecimal> regionVolume,
+                  Map<UUID, BigDecimal> muscleVolume) {
         Dimensions planDimensions(List<MuscleDefinition> directory) {
             return new Dimensions(buckets(frontBack, StandardExercise.FrontBackSplit.values()),
                     buckets(ppl, StandardExercise.PplSplit.values()), buckets(region, Muscle.Group.values()),
@@ -33,6 +46,26 @@ final class ClassifiedSets {
                         var count = muscles.getOrDefault(muscle.id(), Participation.ZERO);
                         return new MuscleBucket(muscle.id(), muscle.groupCode(), muscle.name(), muscle.recommendationBasis(), muscle.recommendationSource(), muscle.growthGuide(),
                                 Long.toString(count.sets()), count.contribution());
+                    }).toList());
+        }
+
+        PlannedDimensions plannedDimensions(List<MuscleDefinition> directory) {
+            return new PlannedDimensions(buckets(frontBack, StandardExercise.FrontBackSplit.values()),
+                    buckets(ppl, StandardExercise.PplSplit.values()), buckets(region, Muscle.Group.values()),
+                    directory.stream().map(muscle -> {
+                        var count = muscles.getOrDefault(muscle.id(), Participation.ZERO);
+                        return new PlannedMuscle(muscle.id(), Long.toString(count.sets()), count.contribution());
+                    }).toList());
+        }
+
+        ActualDimensions actualDimensions(List<MuscleDefinition> directory) {
+            return new ActualDimensions(actualBuckets(frontBack, frontBackVolume, StandardExercise.FrontBackSplit.values()),
+                    actualBuckets(ppl, pplVolume, StandardExercise.PplSplit.values()),
+                    actualBuckets(region, regionVolume, Muscle.Group.values()),
+                    directory.stream().map(muscle -> {
+                        var count = muscles.getOrDefault(muscle.id(), Participation.ZERO);
+                        return new ActualMuscle(muscle.id(), muscle.groupCode(), muscle.name(), Long.toString(count.sets()),
+                                count.contribution(), decimal(muscleVolume.get(muscle.id())));
                     }).toList());
         }
 
@@ -61,10 +94,18 @@ final class ClassifiedSets {
     }
 
     static Counts count(Map<UUID, Long> sets, Map<UUID, Classification> classifications) {
+        return count(sets, classifications, Map.of());
+    }
+
+    static Counts count(Map<UUID, Long> sets, Map<UUID, Classification> classifications, Map<UUID, BigDecimal> volumes) {
         var frontBack = new EnumMap<StandardExercise.FrontBackSplit, Long>(StandardExercise.FrontBackSplit.class);
         var ppl = new EnumMap<StandardExercise.PplSplit, Long>(StandardExercise.PplSplit.class);
         var region = new EnumMap<Muscle.Group, Long>(Muscle.Group.class);
         var muscles = new HashMap<UUID, Participation>();
+        var frontBackVolume = new EnumMap<StandardExercise.FrontBackSplit, BigDecimal>(StandardExercise.FrontBackSplit.class);
+        var pplVolume = new EnumMap<StandardExercise.PplSplit, BigDecimal>(StandardExercise.PplSplit.class);
+        var regionVolume = new EnumMap<Muscle.Group, BigDecimal>(Muscle.Group.class);
+        var muscleVolume = new HashMap<UUID, BigDecimal>();
         long total = 0, missingTargets = 0;
         for (var entry : sets.entrySet()) {
             long count = entry.getValue();
@@ -77,14 +118,33 @@ final class ClassifiedSets {
             add(frontBack, exercise.frontBackSplit(), count);
             add(ppl, exercise.pplSplit(), count);
             add(region, exercise.reviewedRegionCode(), count);
+            var volume = volumes.get(entry.getKey());
+            addVolume(frontBackVolume, exercise.frontBackSplit(), volume);
+            addVolume(pplVolume, exercise.pplSplit(), volume);
+            addVolume(regionVolume, exercise.reviewedRegionCode(), volume);
             if (exercise.firstPrimaryMuscleId() == null) missingTargets = Math.addExact(missingTargets, count);
             // The mapping key is unique per exercise and muscle, regardless of role.
             for (var muscle : exercise.muscles()) {
                 muscles.compute(muscle.id(), (id, value) -> (value == null ? Participation.ZERO : value).add(muscle.role(), count));
+                if ("PRIMARY".equals(muscle.role())) addVolume(muscleVolume, muscle.id(), volume);
             }
         }
         return new Counts(total, Map.copyOf(frontBack), Map.copyOf(ppl), Map.copyOf(region), Map.copyOf(muscles),
-                new Unknown(missing(total, frontBack), missing(total, ppl), missing(total, region), Long.toString(missingTargets)));
+                new Unknown(missing(total, frontBack), missing(total, ppl), missing(total, region), Long.toString(missingTargets)),
+                frontBackVolume, pplVolume, regionVolume, muscleVolume);
+    }
+
+    private static <T> void addVolume(Map<T, BigDecimal> totals, T code, BigDecimal volume) {
+        if (code != null && volume != null) totals.merge(code, volume, BigDecimal::add);
+    }
+
+    private static String decimal(BigDecimal value) {
+        return value == null ? null : value.stripTrailingZeros().toPlainString();
+    }
+
+    private static <T extends Enum<T>> List<ActualBucket> actualBuckets(Map<T, Long> counts, Map<T, BigDecimal> volumes, T[] codes) {
+        return Arrays.stream(codes).map(code -> new ActualBucket(code.name(),
+                Long.toString(counts.getOrDefault(code, 0L)), decimal(volumes.get(code)))).toList();
     }
 
     private static <T> void add(Map<T, Long> buckets, T code, long count) {
