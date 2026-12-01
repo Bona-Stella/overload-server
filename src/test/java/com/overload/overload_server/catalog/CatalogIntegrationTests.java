@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("49");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("53");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -145,9 +145,7 @@ class CatalogIntegrationTests {
     }
 
     @Test void emptyCatalogRespondsWithoutSeedingOrMixingPersonalExercises() throws Exception {
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class)).isZero();
         var owner=jdbc.queryForObject("SELECT id FROM users LIMIT 1",UUID.class);
-        CatalogFixtures.personalExercises(jdbc,owner);
         var search = success(browser.get(SEARCH));
         assertThat(search.get("exercises").isEmpty()).isTrue();
 
@@ -992,6 +990,21 @@ class CatalogIntegrationTests {
         error(browser.send("GET", path, "{}", null), 400, "INVALID_REQUEST");
         assertThat(queries).isEmpty(); WorkoutReadFixtures.observer = null;
         assertThat(browser.send("POST", path, "{}", browser.csrf()).statusCode()).isEqualTo(405);
+    }
+
+    @Test void demoVideoIsIndependentAndDisabledByDefault() throws Exception {
+        String path = "/api/v1/standard-exercises/demo-video";
+        try (var anonymous = new Browser()) {
+            error(anonymous.get(path), 401, "AUTHENTICATION_REQUIRED");
+        }
+        var disabled = browser.get(path);
+        assertThat(disabled.statusCode()).isEqualTo(204);
+        assertThat(disabled.body()).isEmpty();
+        assertThat(disabled.headers().firstValue("Cache-Control")).contains("no-store");
+        error(browser.get(path + "?exerciseId=exr_Test"), 400, "INVALID_REQUEST");
+        error(browser.send("GET", path, "{}", null), 400, "INVALID_REQUEST");
+        assertThat(browser.send("HEAD", path, null, null).statusCode()).isEqualTo(405);
+        assertThat(browser.get("/api/v1/cardio-activities").statusCode()).isEqualTo(404);
     }
 
     @ParameterizedTest @ValueSource(strings = {SEARCH, MANUFACTURERS})

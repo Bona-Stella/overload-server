@@ -8,6 +8,9 @@ import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.context.annotation.Import;
 import com.overload.overload_server.security.SecurityConfiguration;
+import com.overload.overload_server.security.AuthDeviceSessions;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -16,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(HealthController.class)
 @Import(SecurityConfiguration.class)
+@MockitoBean(types = {AuthDeviceSessions.class, PlatformTransactionManager.class})
 class HealthControllerTests {
 
 	private final MockMvc mockMvc;

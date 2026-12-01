@@ -102,7 +102,7 @@ class GoogleOidcIntegrationTests {
 		jdbc.update("DELETE FROM spring_session"); jdbc.update("DELETE FROM email_otp_login_claims");
 		jdbc.update("UPDATE email_otp_limits SET active_challenge_id=NULL");
 		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits",
-				"deload_weekly_assessments", "deload_analysis_versions", "exercise_definitions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) { jdbc.update("DELETE FROM " + table); }
+				"deload_weekly_assessments", "deload_analysis_versions", "routines", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) { jdbc.update("DELETE FROM " + table); }
 		application.getBean(EmailOtpFixtures.FakeSender.class).reset();
 		browser = new Browser();
 	}
@@ -176,7 +176,7 @@ class GoogleOidcIntegrationTests {
 		assertThat(flow.oldCookie.equals(browser.cookie())).isFalse();
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='google' AND issuer='https://accounts.google.com'")).isEqualTo(1);
-		assertThat(count("SELECT count(*) FROM exercise_definitions")).isZero();
+		assertThat(count("SELECT count(*) FROM routines")).isZero();
 		assertThat(count("SELECT count(*) FROM user_workout_settings WHERE reps1_to5_seconds=180 AND reps11_to12_seconds=120 AND reps13_plus_seconds=90")).isEqualTo(1);
 		var status = get(browser, "/api/v1/auth/session");
 		assertThat(status.statusCode()).isEqualTo(200);
@@ -301,7 +301,7 @@ class GoogleOidcIntegrationTests {
 			assertThat(responses.stream().filter(this::success).count()).isEqualTo(1);
 			assertThat(provider.exchanges.get()).isEqualTo(1);
 			assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
-			assertThat(count("SELECT count(*) FROM exercise_definitions")).isZero();
+			assertThat(count("SELECT count(*) FROM routines")).isZero();
 		}
 		assertNoProviderStorage();
 	}
@@ -315,18 +315,18 @@ class GoogleOidcIntegrationTests {
 			assertSuccess(first.get(20, TimeUnit.SECONDS)); assertSuccess(second.get(20, TimeUnit.SECONDS));
 			assertThat(userId(browser)).isEqualTo(userId(other));
 			assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
-			assertThat(count("SELECT count(*) FROM exercise_definitions")).isZero();
+			assertThat(count("SELECT count(*) FROM routines")).isZero();
 		}
 	}
 
 	@Test
 	void changedEmailWithTheSameSubjectPreservesUserGenerationAndEditedData() throws Exception {
 		assertSuccess(complete(browser, begin(browser))); var user = userId(browser);
-		var exercise = UUID.randomUUID();
-		jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", user); jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", user);
+		var routine = UUID.randomUUID();
+		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", user);
 		WeeklyPresetFixtures.clear(jdbc, user);
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", user); jdbc.update("UPDATE users SET data_generation=7,nickname='edited nickname' WHERE id=?", user);
-		jdbc.update("INSERT INTO exercise_definitions(id,user_id,data_generation,name) VALUES(?,?,7,'edited definition')", exercise, user);
+		jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES(?,?,7,'edited routine',now(),now())", routine, user);
 		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,reps1_to5_seconds,reps11_to12_seconds,reps13_plus_seconds) VALUES(?,7,210,150,100)", user);
 		post(browser, "/api/v1/auth/logout", Map.of(), csrf(browser));
 		provider.email = "changed-address@example.test";
@@ -334,7 +334,7 @@ class GoogleOidcIntegrationTests {
 		assertThat(userId(browser)).isEqualTo(user);
 		assertThat(jdbc.queryForObject("SELECT data_generation FROM users WHERE id=?", Long.class, user)).isEqualTo(7L);
 		assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, user)).isEqualTo("edited nickname");
-		assertThat(jdbc.queryForObject("SELECT id FROM exercise_definitions WHERE user_id=?", UUID.class, user)).isEqualTo(exercise);
+		assertThat(jdbc.queryForObject("SELECT id FROM routines WHERE user_id=?", UUID.class, user)).isEqualTo(routine);
 		assertThat(count("SELECT count(*) FROM user_workout_settings WHERE reps1_to5_seconds=210 AND reps11_to12_seconds=150 AND reps13_plus_seconds=100")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
 	}
@@ -359,7 +359,7 @@ class GoogleOidcIntegrationTests {
 		provider.subject = "different-google-sub";
 		try (var another = new Browser()) { assertSuccess(complete(another, begin(another))); }
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(3);
-		assertThat(count("SELECT count(*) FROM exercise_definitions")).isZero();
+		assertThat(count("SELECT count(*) FROM routines")).isZero();
 		assertThat(count("SELECT count(*) FROM user_workout_settings")).isEqualTo(3);
 	}
 
@@ -382,7 +382,7 @@ class GoogleOidcIntegrationTests {
 		assertFailure(complete(browser, begin(browser))); assertAnonymousAndNoAccount(browser);
 		jdbc.execute("DROP TRIGGER google_test_fail ON user_workout_settings");
 		assertSuccess(complete(browser, begin(browser)));
-		assertThat(count("SELECT count(*) FROM exercise_definitions")).isZero();
+		assertThat(count("SELECT count(*) FROM routines")).isZero();
 	}
 
 	@Test
@@ -391,7 +391,7 @@ class GoogleOidcIntegrationTests {
 		assertFailure(complete(browser, begin(browser)));
 		assertThat(get(browser, "/api/v1/auth/session").statusCode()).isEqualTo(401);
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
-		assertThat(count("SELECT count(*) FROM exercise_definitions")).isZero();
+		assertThat(count("SELECT count(*) FROM routines")).isZero();
 		assertThat(count("SELECT count(*) FROM spring_session WHERE principal_name IS NOT NULL")).isZero();
 		jdbc.execute("DROP TRIGGER google_test_fail ON spring_session_attributes");
 		assertSuccess(complete(browser, begin(browser))); assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
@@ -482,7 +482,7 @@ class GoogleOidcIntegrationTests {
 	private void assertFailure(HttpResponse<String> response) { assertThat(response.statusCode()).isEqualTo(302); assertThat(response.headers().firstValue("Location").orElse("").equals("/auth/google/failure")).as("only the fixed failure redirect is allowed").isTrue(); }
 	private void assertAnonymousAndNoAccount(Browser current) throws Exception {
 		assertThat(get(current, "/api/v1/auth/session").statusCode()).isEqualTo(401);
-		for (var table : List.of("users", "auth_identities", "exercise_definitions", "user_workout_settings")) { assertThat(count("SELECT count(*) FROM " + table)).isZero(); }
+		for (var table : List.of("users", "auth_identities", "routines", "user_workout_settings")) { assertThat(count("SELECT count(*) FROM " + table)).isZero(); }
 		assertThat(count("SELECT count(*) FROM spring_session WHERE principal_name IS NOT NULL")).isZero();
 	}
 	private Session stored(Browser current) { return application.getBean(SessionRepository.class).findById(current.cookie()); }

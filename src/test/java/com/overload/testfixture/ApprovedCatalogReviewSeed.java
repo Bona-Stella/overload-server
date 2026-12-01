@@ -31,8 +31,8 @@ final class ApprovedCatalogReviewSeed {
         require("USER_APPROVED".equals(approval.path("approval_context").path("catalog_muscle_and_split_review").asString("")),
                 "Local handoff must carry the user's catalog approval");
         String email = input.path("targetAccount").asString("");
-        require(input.path("formatVersion").asInt() == 1 && email.contains("@") && input.path("grantGifAccess").asBoolean(),
-                "Local review account and GIF grant must be configured");
+        require(input.path("formatVersion").asInt() == 1 && email.contains("@"),
+                "Local review account must be configured");
         String zone = ZoneId.of(input.get("timeZone").asString()).getId();
         var plans = input.get("routines");
         require(plans.valueStream().map(row -> row.get("day").asString()).toList()
@@ -113,12 +113,10 @@ final class ApprovedCatalogReviewSeed {
             require(saved.get("presets").get(0).get("assignments").equals(JSON.valueToTree(assignments))
                             && !saved.get("appliedScheduleVersion").isNull(), "Active weekly schedule was not applied");
 
-            jdbc.update("INSERT INTO exercise_gif_access(user_id) VALUES (?) ON CONFLICT DO NOTHING", owner);
-            require(jdbc.queryForObject("SELECT count(*) FROM exercise_gif_access WHERE user_id=?", Integer.class, owner) == 1
-                            && jdbc.queryForObject("SELECT count(*) FROM standard_exercise WHERE representative_gif_key IS NOT NULL",
+            require(jdbc.queryForObject("SELECT count(*) FROM standard_exercise WHERE representative_gif_key IS NOT NULL",
                             Integer.class) == 0
                             && jdbc.queryForObject("SELECT count(*) FROM workout_sessions", Integer.class) == 0,
-                    "GIF grant or test history verification failed");
+                    "Catalog or test history verification failed");
             V22BrowserEnvironment.send(client, origin, "/api/v1/auth/logout", "POST", null, csrf, 204);
             // Clear only the already consumed setup challenge's cooldown in this empty test database.
             require(jdbc.update("""
@@ -128,7 +126,7 @@ final class ApprovedCatalogReviewSeed {
                     """, challenge, challenge) == 1, "Setup OTP cooldown could not be cleared");
             sender.messages.remove(challenge);
             return Map.of("userId", owner.toString(), "approvedExercises", catalog.size(), "routines", assignments.size(),
-                    "weightPlacements", 33, "runningSeconds", RUN_SECONDS, "gifAccessGranted", true,
+                    "weightPlacements", 33, "runningSeconds", RUN_SECONDS,
                     "appliedScheduleVersion", saved.get("appliedScheduleVersion").asString());
         }
     }

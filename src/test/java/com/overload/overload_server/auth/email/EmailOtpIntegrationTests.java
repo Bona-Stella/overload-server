@@ -89,7 +89,7 @@ class EmailOtpIntegrationTests {
 		jdbc.update("DELETE FROM email_otp_login_claims");
 		jdbc.update("UPDATE email_otp_limits SET active_challenge_id = NULL");
 		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits",
-				"deload_weekly_assessments", "deload_analysis_versions", "exercise_definitions", "user_workout_settings",
+				"deload_weekly_assessments", "deload_analysis_versions", "routines", "user_workout_settings",
 				"weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) {
 			jdbc.update("DELETE FROM " + table);
 		}
@@ -151,13 +151,13 @@ class EmailOtpIntegrationTests {
 		var accounts = application.getBean(AccountProvisioningService.class);
 		var google = accounts.provision(VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER, "a@example.com"), null);
 		var email = accounts.provision(VerifiedIdentity.email("a@example.com"), "보존할 닉네임");
-		jdbc.update("DELETE FROM exercise_definitions WHERE user_id = ?", email.id());
+
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id = ?", email.id());
 		WeeklyPresetFixtures.clear(jdbc, email.id());
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", email.id()); jdbc.update("UPDATE users SET data_generation = 7 WHERE id = ?", email.id());
-		var definition = UUID.randomUUID();
-		jdbc.update("INSERT INTO exercise_definitions (id, user_id, data_generation, name) VALUES (?, ?, 7, '개인 종목')",
-				definition, email.id());
+		var routine = UUID.randomUUID();
+		jdbc.update("INSERT INTO routines (id, user_id, data_generation, name, created_at, updated_at) VALUES (?, ?, 7, '개인 루틴', now(), now())",
+				routine, email.id());
 		jdbc.update("""
 				INSERT INTO user_workout_settings (user_id, data_generation, reps1_to5_seconds, reps11_to12_seconds, reps13_plus_seconds)
 				VALUES (?, 7, 77, 66, 55)
@@ -170,7 +170,7 @@ class EmailOtpIntegrationTests {
 		assertThat(me.get("id").asString()).isEqualTo(email.id().toString());
 		assertThat(me.get("data_generation").asLong()).isEqualTo(7);
 		assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id = ?", String.class, email.id())).isEqualTo("보존할 닉네임");
-		assertThat(jdbc.queryForObject("SELECT id FROM exercise_definitions WHERE user_id = ?", UUID.class, email.id())).isEqualTo(definition);
+		assertThat(jdbc.queryForObject("SELECT id FROM routines WHERE user_id = ?", UUID.class, email.id())).isEqualTo(routine);
 		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?", Integer.class, email.id()))
 				.isEqualTo(77);
 		assertCounts(2, 2, 1, 2);
@@ -526,7 +526,7 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void schemaHasDurableConstraintsAndIndexesAndMigrationIsNotRepeated() {
-		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("51");
+		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("53");
 		assertThat(application.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
 		assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'email_otp_challenges'", String.class))
 				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index");
@@ -556,10 +556,10 @@ class EmailOtpIntegrationTests {
 		try { if (!latch.await(15, TimeUnit.SECONDS)) { throw new AssertionError("Test coordination timeout"); } }
 		catch (InterruptedException exception) { Thread.currentThread().interrupt(); throw new AssertionError("Test interrupted"); }
 	}
-	private static void assertCounts(int users, int identities, int exercises, int settings) {
+	private static void assertCounts(int users, int identities, int routines, int settings) {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isEqualTo(users);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_identities", Integer.class)).isEqualTo(identities);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class)).isEqualTo(exercises);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM routines", Integer.class)).isEqualTo(routines);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM user_workout_settings", Integer.class)).isEqualTo(settings);
 	}
 	private static void trigger(String table, String condition) {

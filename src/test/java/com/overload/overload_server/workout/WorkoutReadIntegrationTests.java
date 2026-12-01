@@ -100,7 +100,6 @@ class WorkoutReadIntegrationTests {
 		try (var missing = new Browser()) {
 			missing.login(UUID.randomUUID() + "@example.test");
 			var id = UUID.fromString(JSON.readTree(missing.get("/api/v1/auth/session").body()).get("userId").asString());
-			jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", id);
 			jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", id);
 			jdbc.update("DELETE FROM auth_identities WHERE user_id=?", id);
 			WeeklyPresetFixtures.clear(jdbc, id);
@@ -152,7 +151,6 @@ class WorkoutReadIntegrationTests {
 	}
 
 	@Test void missingSettingsNeverRepairTheSeed() throws Exception {
-		jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", owner.id());
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
 		var before = snapshot();
 		error(browser.get(SETTINGS), 500, "WORKOUT_SETTINGS_MISSING");
@@ -207,7 +205,7 @@ class WorkoutReadIntegrationTests {
 		assertThat(executions.stream().filter(WorkoutReadIntegrationTests::workoutSql).toList()).hasSize(2)
 				.allMatch(sql -> sql.toLowerCase(Locale.ROOT).startsWith("select "))
 				.noneMatch(sql -> sql.toLowerCase(Locale.ROOT).contains("for update") || sql.toLowerCase(Locale.ROOT).contains("for share"));
-		assertThat(executions).noneMatch(sql -> sql.toLowerCase(Locale.ROOT).matches("(?s).*(insert into|update|delete from) (users|exercise_definitions|user_workout_settings).*"));
+		assertThat(executions).noneMatch(sql -> sql.toLowerCase(Locale.ROOT).matches("(?s).*(insert into|update|delete from) (users|routines|user_workout_settings).*"));
 		var current = success(browser.get(path));
 		assertThat(current.get("dataGeneration").asString()).isEqualTo("1");
 		assertThat(current.get("rest").get("reps1To5Seconds").asInt()).isEqualTo(77);
@@ -286,7 +284,7 @@ class WorkoutReadIntegrationTests {
 
 	Object snapshot() {
 		return List.of(jdbc.queryForList("SELECT * FROM users WHERE id=?", owner.id()),
-				jdbc.queryForList("SELECT * FROM exercise_definitions WHERE user_id=? ORDER BY id", owner.id()),
+				jdbc.queryForList("SELECT * FROM routines WHERE user_id=? ORDER BY id", owner.id()),
 				jdbc.queryForList("SELECT * FROM user_workout_settings WHERE user_id=?", owner.id()));
 	}
 
@@ -295,7 +293,6 @@ class WorkoutReadIntegrationTests {
 			connection.setAutoCommit(false);
 			try {
 				var writer = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
-				writer.update("DELETE FROM exercise_definitions WHERE user_id=?", owner.id());
 				writer.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
 				WeeklyPresetFixtures.clear(writer, owner.id());
 				writer.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); writer.update("UPDATE users SET data_generation=? WHERE id=?", generation, owner.id());
@@ -315,7 +312,7 @@ class WorkoutReadIntegrationTests {
 		} catch (SQLException exception) { throw new IllegalStateException(exception); }
 	}
 	static boolean workoutSql(String sql) {
-		return sql.contains("FROM users") || sql.contains("exercise_definitions") || sql.contains("user_workout_settings");
+		return sql.contains("FROM users") || sql.contains("FROM routines") || sql.contains("user_workout_settings");
 	}
 	static JsonNode success(HttpResponse<String> response) {
 		assertThat(response.statusCode()).isEqualTo(200);

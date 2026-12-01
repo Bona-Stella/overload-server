@@ -35,7 +35,7 @@ class RoutineRequestsTests {
 	static Map<String, Object> weight() { var value = new LinkedHashMap<String,Object>(Map.of("id", ID, "standardExerciseId", EXERCISE, "setCount", 3, "minReps", 6, "maxReps", 10, "initialWeightKg", "61.3")); value.put("manufacturerId", null); value.put("loadType", null); return value; }
 	static Map<String, Object> plan() {
 		var value = new LinkedHashMap<String, Object>(); value.put("kind", "TREADMILL"); value.put("name", "러닝머신"); value.put("targetSeconds", 86400);
-		value.put("targetDistanceKm", "1000"); value.put("intensity", Map.of("mode", "PACE", "value", "120")); value.put("inclinePercent", "50"); value.put("resistance", null); return value;
+		value.put("targetDistanceKm", "500"); value.put("intensity", Map.of("mode", "PACE", "value", "60")); value.put("inclinePercent", "50"); value.put("resistance", null); return value;
 	}
 	static Map<String, Object> create(Object weight, Object cardio) { return Map.of("id", UUID.randomUUID(), "dataGeneration", "0", "name", "  Ω 루틴  ", "weightPlacements", weight, "cardioPlacements", cardio); }
 	static String json(Object value) { return JSON.writeValueAsString(value); }
@@ -56,7 +56,7 @@ class RoutineRequestsTests {
 	}
 	static Stream<Arguments> invalidCardio() {
 		return Stream.of(Arguments.of("targetSeconds", 0), Arguments.of("targetSeconds", 86401), Arguments.of("targetSeconds", 1.0),
-				Arguments.of("targetDistanceKm", "0"), Arguments.of("targetDistanceKm", "1000.000001"), Arguments.of("targetDistanceKm", "0.000999"),
+				Arguments.of("targetDistanceKm", "0"), Arguments.of("targetDistanceKm", "500.000001"), Arguments.of("targetDistanceKm", "0.000999"),
 				Arguments.of("targetDistanceKm", "0.0010001"), Arguments.of("inclinePercent", "50.000001"), Arguments.of("resistance", "1"),
 				Arguments.of("kind", "STAIRS"), Arguments.of("kind", "treadmill"), Arguments.of("intensity", Map.of("mode", "SPEED", "value", "100.000001")),
 				Arguments.of("intensity", Map.of("mode", "PACE", "value", "0.099999")), Arguments.of("name", " "), Arguments.of("name", "x".repeat(101)),
@@ -72,6 +72,9 @@ class RoutineRequestsTests {
 		var result = RoutineRequests.create(json(create(List.of(weight), List.of())));
 		assertThat(result.name()).isEqualTo("  Ω 루틴  "); assertThat(result.weightPlacements().getFirst().setCount()).isEqualTo(100);
 		assertThat(result.weightPlacements().getFirst().initialWeightKg()).isEqualByComparingTo("1000");
+		var treadmill = RoutineRequests.readCanonicalCardioPlan(JSON.valueToTree(plan()));
+		assertThat(treadmill.targetDistanceKm()).isEqualByComparingTo("500");
+		assertThat(treadmill.intensityValue()).isEqualByComparingTo("60");
 		var plan = plan(); plan.put("kind", "BIKE"); plan.put("inclinePercent", null); plan.put("resistance", "1.000001");
 		assertThat(RoutineRequests.create(json(create(List.of(), List.of(Map.of("id", ID, "plan", plan))))).cardioPlacements().getFirst().plan().resistance()).isEqualByComparingTo("1.000001");
 	}

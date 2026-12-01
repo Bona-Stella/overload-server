@@ -144,10 +144,9 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
         app.getBean(Flyway.class).validate();
         var versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 51).mapToObj(Integer::toString).toList()), "V1 through V51 required");
+        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 52).mapToObj(Integer::toString).toList()), "V1 through V52 required");
         require(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class) == 0, "Failed migration");
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 0, "Fresh users required");
-        require(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class) == 0, "Personal seed prohibited");
         for (var table : List.of("spring_session", "spring_session_attributes", "routine_plan_history", "weekly_schedule_versions")) {
             require(jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table), "Required table missing");
         }
@@ -179,7 +178,6 @@ public final class V22BrowserEnvironment implements AutoCloseable {
             evidence.put("httpSmokePassed", true);
         }
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 1, "One normal OTP account required");
-        require(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class) == 0, "Personal seed prohibited");
         control = new V22BrowserControl(app.getBean(EmailOtpFixtures.FakeSender.class), jdbc, identityHeaders(origin));
         evidence.put("browserControlOrigin", control.origin());
         evidence.put("instanceId", instanceId.toString());
@@ -193,7 +191,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
 
     private void seedCatalog(JdbcTemplate jdbc) {
         UUID weight = UUID.randomUUID(), body = UUID.randomUUID(), primary = UUID.randomUUID(), secondary = UUID.randomUUID(), manufacturer = UUID.randomUUID();
-        jdbc.update("INSERT INTO standard_exercise(id,name,joint_type,muscle_targets_reviewed,splits_reviewed) VALUES (?,'V22 synthetic weight','COMPOUND',true,true),(?,'V22 synthetic bodyweight','COMPOUND',true,true)", weight, body);
+        jdbc.update("INSERT INTO standard_exercise(id,name,joint_type,muscle_targets_reviewed,splits_reviewed,ppl_split,front_back_split,reviewed_region_code) VALUES (?,'V22 synthetic weight','COMPOUND',true,true,'PUSH','FRONT','CHEST'),(?,'V22 synthetic bodyweight','COMPOUND',true,true,'PUSH','FRONT','CHEST')", weight, body);
         jdbc.update("INSERT INTO muscle(id,group_code,name) VALUES (?,'CHEST','V22 synthetic primary'),(?,'ARMS','V22 synthetic secondary')", primary, secondary);
         for (UUID exercise : List.of(weight, body)) {
             jdbc.update("INSERT INTO exercise_muscle(standard_exercise_id,muscle_id,role,primary_order) VALUES (?,?,'PRIMARY',1),(?,?,'SECONDARY',NULL)", exercise, primary, exercise, secondary);

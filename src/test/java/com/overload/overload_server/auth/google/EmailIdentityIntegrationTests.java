@@ -58,7 +58,7 @@ class EmailIdentityIntegrationTests {
         jdbc.execute("DROP TRIGGER IF EXISTS identity_fail ON auth_identities");
         jdbc.execute("DROP TRIGGER IF EXISTS proof_fail ON spring_session_attributes");
         jdbc.update("DELETE FROM spring_session");jdbc.update("DELETE FROM email_otp_login_claims");jdbc.update("UPDATE email_otp_limits SET active_challenge_id=NULL");
-        for(var table:List.of("email_otp_challenges","email_otp_limits","email_otp_rate_limits","reauth_email_candidates","user_reauthentication_emails","deload_weekly_assessments", "deload_analysis_versions", "exercise_definitions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")){jdbc.update("DELETE FROM "+table);}
+        for(var table:List.of("email_otp_challenges","email_otp_limits","email_otp_rate_limits","reauth_email_candidates","user_reauthentication_emails","deload_weekly_assessments", "deload_analysis_versions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")){jdbc.update("DELETE FROM "+table);}
         browser=new Browser();
     }
     @AfterEach void close(){ReauthenticationFixtures.reset();GoogleOidcFixtures.onSessionRead=null;browser.close();}
@@ -311,7 +311,7 @@ class EmailIdentityIntegrationTests {
         assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='email'")).isZero();assertThat(proof(browser)).isEqualTo(evidence);
     }
 
-    private Map<String,Object> business(){return Map.of("users",jdbc.queryForList("SELECT * FROM users ORDER BY id"),"exercises",jdbc.queryForList("SELECT * FROM exercise_definitions ORDER BY id"),"settings",jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
+    private Map<String,Object> business(){return Map.of("users",jdbc.queryForList("SELECT * FROM users ORDER BY id"),"routines",jdbc.queryForList("SELECT * FROM routines ORDER BY id"),"settings",jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
     private void dropProof(Browser current){setProof(current,null);}
     private static void setProof(Browser current,EmailOwnershipProof value){SessionRepository repository=app.getBean(SessionRepository.class);Session s=(Session)repository.findById(current.cookie());if(value==null)s.removeAttribute(EmailOwnershipProof.ATTRIBUTE);else s.setAttribute(EmailOwnershipProof.ATTRIBUTE,value);repository.save(s);}
     private static EmailOwnershipProof proof(Browser current){Session s=(Session)app.getBean(SessionRepository.class).findById(current.cookie());return s.getAttribute(EmailOwnershipProof.ATTRIBUTE);}

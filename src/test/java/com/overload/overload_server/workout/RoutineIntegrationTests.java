@@ -68,7 +68,9 @@ class RoutineIntegrationTests {
    assertThat(jdbc.queryForMap("SELECT * FROM routine_cardio_placements WHERE id=?",cardio)).isEqualTo(before);
    body=updateBody(1);assertThat(node(put(body)).get("tag").asString()).isEqualTo("MIXED");
    body.put("tag",null);assertThat(node(put(body)).get("tag").isNull()).isTrue();
-   var catalog=node(browser.get("/api/v1/cardio-activities"));assertThat(catalog.get("activities").size()).isEqualTo(8);
+   var catalog=node(browser.get("/api/v1/standard-exercises/cardio-choices"));
+   assertThat(catalog.get("activities")).anyMatch(choice -> choice.path("id").asString().equals(cardioStandard.toString())
+           && choice.path("activityId").asString().equals(CatalogFixtures.TREADMILL.toString()));
    EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(1));
    var newer=createBody();var next=UUID.randomUUID();newer.put("id",next);newer.put("tag","CARDIO");newer.put("weightPlacements",List.of());
    var p=new LinkedHashMap<String,Object>();p.put("kind","TREADMILL");p.put("name","러닝머신");p.put("targetSeconds",600);p.put("targetDistanceKm",null);p.put("intensity",null);p.put("inclinePercent",null);p.put("resistance",null);p.put("activityId",CatalogFixtures.TREADMILL);p.put("standardExerciseId",cardioStandard);
@@ -322,7 +324,7 @@ class RoutineIntegrationTests {
 				.isEqualTo(exercise.toString());
 	}
 	@Test void largeGenerationIsExactAndOldGenerationCannotWrite() throws Exception {
-		jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", owner.id()); jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
+		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
 		long generation = 9007199254740993L;
 		WeeklyPresetFixtures.clear(jdbc, owner.id());
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); jdbc.update("UPDATE users SET data_generation=? WHERE id=?", generation, owner.id());
@@ -475,7 +477,7 @@ class RoutineIntegrationTests {
 		input.put("name","must roll back");input.put("weightPlacements",List.of(weight));error(put(input),400,"INVALID_REQUEST");assertThat(snapshot()).isEqualTo(before);
 		UUID inactive=CatalogFixtures.manufacturer(jdbc);jdbc.update("UPDATE manufacturer SET is_active=false WHERE id=?",inactive);weight.put("manufacturerId",inactive);
 		error(put(input),400,"INVALID_REQUEST");assertThat(snapshot()).isEqualTo(before);
-		CatalogFixtures.personalExercises(jdbc,owner.id());UUID personal=jdbc.queryForObject("SELECT id FROM exercise_definitions WHERE user_id=? LIMIT 1",UUID.class,owner.id());
+		UUID personal=UUID.randomUUID();
 		var fresh=newWeight(UUID.randomUUID(),"1");fresh.put("mode","NEW");fresh.put("standardExerciseId",personal);input.put("weightPlacements",List.of(fresh));
 		error(put(input),404,"EXERCISE_NOT_FOUND");assertThat(snapshot()).isEqualTo(before);
 	}

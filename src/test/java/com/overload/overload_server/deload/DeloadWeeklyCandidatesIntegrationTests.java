@@ -92,13 +92,13 @@ class DeloadWeeklyCandidatesIntegrationTests {
         assertThatThrownBy(()->service.calculate(owner,1,0,monday)).hasMessage("DATA_GENERATION_MISMATCH");
         assertThat(service.calculate(other,1,0,monday).n()).isEqualTo(1);
     }
-    @Test void completedPositiveCardioIsActivityButMissingGoalEvidenceRemainsUnknown() {
+    @Test void completedPositiveCardioUsesTimeWhenDistanceIsOmitted() {
         for(int day=0;day<5;day++) {
             var s=seed(owner,0,day,at(day),0,0,"AUTO_CLOSED",true,false);
             cardio(s,day==3?"SKIPPED":"COMPLETED",day==1?1:100000,day==2||day==3?null:"1",day==4);
         }
-        var result=read();assertThat(result.n()).isEqualTo(3);assertThat(result.e()).isNull();assertThat(result.pending()).contains(UNKNOWN_COMPLETION);
-        assertThat(result.lowerE()).isEqualTo(ExactFraction.of(1,1));assertThat(result.upperE()).isEqualTo(ExactFraction.of(2,1));
+        var result=read();assertThat(result.n()).isEqualTo(3);assertThat(result.e()).isEqualTo(ExactFraction.of(1,1));assertThat(result.pending()).doesNotContain(UNKNOWN_COMPLETION);
+        assertThat(result.lowerE()).isEqualTo(ExactFraction.of(1,1));assertThat(result.upperE()).isEqualTo(ExactFraction.of(1,1));
         assertThat(result.days().get(1).candidates().getFirst().completion().completed()).isZero();
         var invalid=seed(owner,0,5,at(5),0,0,"AUTO_CLOSED",true,false);
         assertThatThrownBy(()->cardio(invalid,"COMPLETED",0,null,false)).isInstanceOf(DataIntegrityViolationException.class);

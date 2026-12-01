@@ -39,6 +39,43 @@ class PostgresMigrationTests {
 			.withPassword(UUID.randomUUID().toString());
 
     @Test
+    void v52ProtectsLegacyRowsAndPreservesTheV51CatalogAndMembership() {
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        Flyway.configure().dataSource(source).target("51").load().migrate();
+        var jdbc = new JdbcTemplate(source);
+        UUID user = UUID.randomUUID(), legacy = UUID.randomUUID(), standard = UUID.randomUUID(), routine = UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id) VALUES (?)", user);
+        jdbc.update("INSERT INTO exercise_definitions(id,user_id,data_generation,name) VALUES (?,?,0,'preserve')", legacy, user);
+        jdbc.update("INSERT INTO exercise_gif_access(user_id) VALUES (?)", user);
+        jdbc.update("INSERT INTO standard_exercise(id,name) VALUES (?,'standard')", standard);
+        jdbc.update("""
+                INSERT INTO exercise_source(source_system,source_exercise_id,standard_exercise_id,original_name)
+                VALUES ('EXERCISEDB_V1','Test123',?,'source')
+                """, standard);
+        jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'plan',now(),now())", routine, user);
+        var preservedTables = List.of("users", "routines", "standard_exercise", "exercise_source",
+                "exercise_gif_access", "cardio_activity_catalog", "flyway_schema_history");
+        var rows = preservedTables.stream()
+                .map(table -> jdbc.queryForList("SELECT * FROM " + table + (table.equals("flyway_schema_history") ? " ORDER BY installed_rank" : " ORDER BY 1,2")))
+                .toList();
+        var latest = Flyway.configure().dataSource(source).target("52").load();
+        assertThatThrownBy(latest::migrate).hasMessageContaining("V52 requires an empty exercise_definitions table");
+        assertThat(jdbc.queryForObject("SELECT name FROM exercise_definitions WHERE id=?", String.class, legacy)).isEqualTo("preserve");
+        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("51");
+
+        jdbc.update("DELETE FROM exercise_definitions WHERE id=?", legacy);
+        assertThat(latest.migrate().migrationsExecuted).isOne();
+        assertThat(jdbc.queryForObject("SELECT to_regclass('public.exercise_definitions')::text", String.class)).isNull();
+        for (int index = 0; index < preservedTables.size() - 1; index++) {
+            assertThat(jdbc.queryForList("SELECT * FROM " + preservedTables.get(index) + " ORDER BY 1,2")).isEqualTo(rows.get(index));
+        }
+        assertThat(jdbc.queryForList("SELECT * FROM flyway_schema_history WHERE installed_rank <= 51 ORDER BY installed_rank"))
+                .isEqualTo(rows.getLast());
+        latest.validate();
+    }
+
+    @Test
     void rebuildsV44LinksWithPrimaryPrecedenceAndKeepsTheFirstReviewedPosition() {
         var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -55,7 +92,7 @@ class PostgresMigrationTests {
                 INSERT INTO exercise_muscle VALUES (?,?,'PRIMARY',1),(?,?,'PRIMARY',2),(?,?,'SECONDARY',NULL),
                     (?,?,'SECONDARY',NULL),(?,?,'SECONDARY',NULL)
                 """, primary, lateral, primary, chest, primary, medial, secondary, lateral, secondary, medial);
-        assertThat(Flyway.configure().dataSource(dataSource).load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(Flyway.configure().dataSource(dataSource).target("45").load().migrate().migrationsExecuted).isEqualTo(1);
         assertThat(jdbc.queryForList("SELECT muscle_id FROM exercise_muscle WHERE standard_exercise_id=? ORDER BY primary_order",
                 UUID.class, primary)).containsExactly(triceps, chest);
         assertThat(jdbc.queryForList("SELECT role FROM exercise_muscle WHERE standard_exercise_id=? AND muscle_id=?",
@@ -109,19 +146,29 @@ class PostgresMigrationTests {
 			assertThat(jdbc.queryForList("""
 					SELECT table_name FROM information_schema.tables
 					WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
-					""", String.class)).containsExactly("auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments", "deload_analysis_versions", "deload_periods", "deload_temporary_plans", "deload_weekly_assessments", "email_otp_challenges", "email_otp_limits",
-					"email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_db_v1_candidate", "exercise_definitions", "exercise_gif_access", "exercise_muscle", "exercise_source",
-					"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets", "progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise", "user_reauthentication_emails", "user_workout_settings", "users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_calendar_control", "workout_sessions");
+					""", String.class)).containsExactly(
+					"auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
+					"deload_analysis_versions", "deload_periods", "deload_temporary_plans", "deload_weekly_assessments", "email_otp_challenges",
+					"email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers",
+					"exercise_combination_memos", "exercise_db_v1_candidate", "exercise_gif_access", "exercise_muscle", "exercise_source",
+					"exercise_video_usage", "flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets",
+					"progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history",
+					"routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session",
+					"spring_session_attributes", "standard_exercise", "user_reauthentication_emails", "user_workout_settings", "users",
+					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
+					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("37");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("53");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_gif_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(37);
-			assertThat(history.getLast()).containsEntry("version", "37")
-					.containsEntry("script", "V37__persist_weight_activity_intervals.sql").containsEntry("success", true);
+			assertThat(history).hasSize(53);
+			assertThat(history.getLast()).containsEntry("version", "53")
+					.containsEntry("script", "V53__create_exercise_video_usage.sql").containsEntry("success", true);
+			assertThat(history.get(51)).containsEntry("version", "52")
+					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
 					.containsEntry("script", "V34__stage_exercisedb_v1_candidates.sql").containsEntry("success", true);
 			assertThat(history.get(32)).containsEntry("version", "33")
@@ -436,7 +483,7 @@ class PostgresMigrationTests {
 			assertThat(jdbc.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '1'",
 					Integer.class)).isEqualTo(1980645960);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_identities", Integer.class)).isZero();
-			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class)).isZero();
+			assertThat(jdbc.queryForObject("SELECT to_regclass('public.exercise_definitions')::text", String.class)).isNull();
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM user_workout_settings", Integer.class)).isZero();
 			assertThat(context.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
 		}
@@ -450,7 +497,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("37");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("53");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();
@@ -673,8 +720,9 @@ class PostgresMigrationTests {
 		var tables = List.of("users", "auth_identities", "exercise_definitions", "user_workout_settings", "email_otp_limits", "email_otp_rate_limits", "spring_session");
 		var snapshots = tables.stream().map(table -> legacyRows(jdbc, table)).toList();
 		var bytes = jdbc.queryForObject("SELECT attribute_bytes FROM spring_session_attributes", byte[].class);
-		try (var context = startApplication(WebApplicationType.NONE)) {
-			var latest = context.getBean(Flyway.class);
+		{
+			var latest = Flyway.configure().dataSource(dataSource).target("49").load();
+			latest.migrate();
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(4).map(info -> info.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(tables.stream().map(table -> legacyRows(jdbc, table)).toList()).isEqualTo(snapshots);
 			assertThat(jdbc.queryForObject("SELECT attribute_bytes FROM spring_session_attributes", byte[].class)).isEqualTo(bytes);

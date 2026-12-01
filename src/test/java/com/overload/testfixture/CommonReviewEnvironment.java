@@ -11,9 +11,11 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.BufferedReader;
@@ -34,6 +36,7 @@ public final class CommonReviewEnvironment {
     static final String USER = "overload_review";
     static final String EMAIL = "overload-review@example.invalid";
     private static final String HOST = "127.0.0.1";
+    private static final String EXERCISE_DEMO_SCHEMA = "53";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public static void main(String[] args) throws Exception {
@@ -49,6 +52,7 @@ public final class CommonReviewEnvironment {
             var pid = ProcessHandle.current().pid();
             var date = LocalDate.parse(config.get("date").asString());
             var scenarios = CommonReviewScenarios.select(config.get("scenarios").asString());
+            var exerciseDemo = exerciseDemoProperties(config.path("exerciseDemo"));
             var directory = Path.of(args[0]);
             var pending = CommonReviewScenarios.pending(directory, scenarios);
             int port = config.get("databasePort").asInt();
@@ -62,12 +66,23 @@ public final class CommonReviewEnvironment {
             String url = "jdbc:postgresql://" + HOST + ":" + port + "/" + DATABASE + "?connectTimeout=3&sslmode=disable";
             var direct = new JdbcTemplate(new DriverManagerDataSource(url, USER, password));
             verifyDatabase(direct, cluster); // Before Spring/Flyway can write anything.
+            if (!exerciseDemo.isEmpty()) {
+                var version = direct.queryForObject("""
+                        SELECT version FROM flyway_schema_history
+                        WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1
+                        """, String.class);
+                require(EXERCISE_DEMO_SCHEMA.equals(version), "Exercise demo requires the existing V53 review schema");
+            }
             byte[] otpKey = new byte[32];
             new SecureRandom().nextBytes(otpKey);
             var clock = new HomeReviewEnvironment.ReviewClock();
             if (!pending.isEmpty()) clock.at(date.minusDays(15), 9);
             try (var app = new SpringApplicationBuilder(OverloadServerApplication.class, WorkoutBrowserEnvironment.TestEmail.class)
                     .initializers(context -> {
+                if (!exerciseDemo.isEmpty()) {
+                    context.getEnvironment().getPropertySources()
+                            .addFirst(new MapPropertySource("commonReviewExerciseDemo", exerciseDemo));
+                }
                 ((GenericApplicationContext) context).registerBean(HomeReviewEnvironment.ReviewClock.class,
                         () -> clock, definition -> definition.setPrimary(true));
                 var identity = new FilterRegistrationBean<Filter>((request, response, chain) -> {
@@ -115,6 +130,17 @@ public final class CommonReviewEnvironment {
                 }
             }
         }
+    }
+
+    private static Map<String, Object> exerciseDemoProperties(JsonNode config) {
+        if (config.isMissingNode()) return Map.of();
+        var key = config.path("rapidApiKey");
+        require(key.isString() && key.asString().matches("[A-Za-z0-9_-]+"),
+                "Invalid common review exercise demo configuration");
+        return Map.of("overload.exercise-demo.enabled", true,
+                "overload.exercise-demo.confirmed-free-plan", true,
+                "overload.exercise-demo.rapidapi-key", key.asString(),
+                "spring.flyway.target", EXERCISE_DEMO_SCHEMA);
     }
 
     private static Map<String, String> identity(UUID run, UUID instance, long pid, String origin) {

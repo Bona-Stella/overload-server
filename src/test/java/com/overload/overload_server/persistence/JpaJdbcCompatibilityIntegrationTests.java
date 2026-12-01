@@ -151,7 +151,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		jdbc = app.getBean(JdbcTemplate.class);
 		factory = app.getBean(EntityManagerFactory.class);
 		assertThat(rows()).isEqualTo(before);
-		assertThat(jdbc.queryForList("SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank")).isEqualTo(history).hasSize(51);
+		assertThat(jdbc.queryForList("SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank")).isEqualTo(history).hasSize(53);
 	}
 
 	@Test
@@ -292,7 +292,6 @@ class JpaJdbcCompatibilityIntegrationTests {
 			return result;
 		});
 		assertThat(medium()).isNotEqualTo(228);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=?",Integer.class,created.id())).isZero();
 		assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(created.id(), 0)).isPresent();
 		assertThat(accounts.provision(VerifiedIdentity.email(email), "ignored")).isEqualTo(created);
 	}
@@ -357,7 +356,6 @@ class JpaJdbcCompatibilityIntegrationTests {
 			var oldId = browser.cookie();
 			var metadata = (SessionMetadata) sessions.findById(oldId).getAttribute(SessionMetadata.ATTRIBUTE);
 			var owner = metadata.userId();
-			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=?",Integer.class,owner)).isZero();
 			var proof = message(browser.post("/api/v1/auth/reauth/email/request", Map.of(), browser.csrf()));
 			var body = Map.of("challengeId", proof.issuanceId(), "code", proof.code());
 			jdbc.execute("CREATE OR REPLACE FUNCTION compat_rotation_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic rotation fault' USING ERRCODE='23514'; END $$");

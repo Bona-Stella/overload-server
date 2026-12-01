@@ -73,7 +73,6 @@ public final class WorkoutBrowserEnvironment {
 							case "snapshot" -> { }
 							case "decorate-owner" -> {
 								Objects.requireNonNull(userId);
-								jdbc.update("UPDATE exercise_definitions SET name='격리 검증 A 전용 종목' WHERE id=(SELECT id FROM exercise_definitions WHERE user_id=? ORDER BY id LIMIT 1)", userId);
 								jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=17,reps6_to10_seconds=23,reps11_to12_seconds=29,reps13_plus_seconds=43 WHERE user_id=?", userId);
 							}
 							case "remove-settings" -> {
@@ -127,7 +126,7 @@ public final class WorkoutBrowserEnvironment {
 			} catch (java.security.NoSuchAlgorithmException failure) { throw new IllegalStateException(failure); }
 		});
 		return Map.of("users", jdbc.queryForList("SELECT id::text AS id,data_generation::text AS generation FROM users ORDER BY id"),
-				"exercises", jdbc.queryForList("SELECT id::text,user_id::text,data_generation::text,name,created_at::text,updated_at::text FROM exercise_definitions ORDER BY user_id,id"),
+				"exercises", jdbc.queryForList("SELECT id::text,name FROM standard_exercise ORDER BY id"),
 				"settings", jdbc.queryForList("SELECT to_jsonb(s)::text FROM user_workout_settings s ORDER BY user_id"),
 				"identities", jdbc.queryForList("SELECT id::text,user_id::text,provider FROM auth_identities ORDER BY user_id,id"), "sessions", sessions);
 	}

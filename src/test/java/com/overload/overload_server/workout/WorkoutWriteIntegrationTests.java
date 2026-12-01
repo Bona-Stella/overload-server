@@ -71,8 +71,7 @@ class WorkoutWriteIntegrationTests {
 		jdbc.update("DELETE FROM email_otp_rate_limits");
 		String email = ownerEmail = UUID.randomUUID() + "@example.test";
 		owner = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null);
-		CatalogFixtures.personalExercises(jdbc, owner.id());
-		exercise = jdbc.queryForObject("SELECT id FROM exercise_definitions WHERE user_id=? ORDER BY id LIMIT 1", UUID.class, owner.id());
+		exercise = CatalogFixtures.exercise(jdbc);
 		browser = new Browser(); browser.login(email); csrf = browser.csrf();
 	}
 
@@ -247,7 +246,6 @@ class WorkoutWriteIntegrationTests {
 
 	@Test
 	void authenticatedSessionCannotRecreateAMissingOwner() throws Exception {
-		jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?",owner.id());
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?",owner.id());
 		jdbc.update("DELETE FROM auth_identities WHERE user_id=?",owner.id());
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner.id());
@@ -260,7 +258,6 @@ class WorkoutWriteIntegrationTests {
 	@Test
 	void staleGenerationIsRejectedAndLargeGenerationRemainsExact() throws Exception {
 		long generation = 9007199254740993L;
-		jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", owner.id());
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
 		WeeklyPresetFixtures.clear(jdbc, owner.id());
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); jdbc.update("UPDATE users SET data_generation=? WHERE id=?", generation, owner.id());
@@ -384,7 +381,7 @@ class WorkoutWriteIntegrationTests {
 	static boolean domainDml(String sql) { String value=sql.toLowerCase(Locale.ROOT); return (value.startsWith("update")||value.startsWith("insert")) && value.contains("user_workout_settings"); }
 	static JdbcTemplate independent() { return new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword())); }
 	static Map<String,Object> snapshot(UUID user) {
-		return Map.of("exercises",jdbc.queryForList("SELECT to_jsonb(e)::text FROM exercise_definitions e WHERE user_id=? ORDER BY id",String.class,user),
+		return Map.of("exercises",jdbc.queryForList("SELECT to_jsonb(e)::text FROM standard_exercise e ORDER BY id",String.class),
 				"settings",jdbc.queryForList("SELECT to_jsonb(s)::text FROM user_workout_settings s WHERE user_id=?",String.class,user),
 				"user",jdbc.queryForList("SELECT to_jsonb(u)::text FROM users u WHERE id=?",String.class,user));
 	}

@@ -75,7 +75,7 @@ class GoogleReauthenticationIntegrationTests {
 		jdbc.execute("DROP TRIGGER IF EXISTS google_reauth_fail ON spring_session_attributes");
 		jdbc.update("DELETE FROM spring_session"); jdbc.update("DELETE FROM email_otp_login_claims"); jdbc.update("UPDATE email_otp_limits SET active_challenge_id=NULL");
 		// Exclusively this class's disposable Testcontainer. Never the developer Compose DB.
-		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits", "reauth_email_candidates", "user_reauthentication_emails", "deload_weekly_assessments", "deload_analysis_versions", "exercise_definitions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) { jdbc.update("DELETE FROM " + table); }
+		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits", "reauth_email_candidates", "user_reauthentication_emails", "deload_weekly_assessments", "deload_analysis_versions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) { jdbc.update("DELETE FROM " + table); }
 		app.getBean(EmailOtpFixtures.FakeSender.class).reset(); browser = new Browser();
 	}
 	@AfterEach void close() { GoogleReauthenticationFixtures.reset(); browser.close(); }
@@ -396,7 +396,7 @@ class GoogleReauthenticationIntegrationTests {
 	private static Session stored(Browser current){return app.getBean(SessionRepository.class).findById(current.cookie());}
 	private static SessionMetadata metadata(Browser current){var session=stored(current); assertThat(session!=null).isTrue();return session.getAttribute(SessionMetadata.ATTRIBUTE);}
 	private long count(String sql){return jdbc.queryForObject(sql,Long.class);}
-	private Object data(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id"),jdbc.queryForList("SELECT * FROM exercise_definitions ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
+	private Object data(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
 	private Map<String,String> attributes(Browser current){return jdbc.query("SELECT attribute_name,encode(attribute_bytes,'hex') FROM spring_session_attributes WHERE session_primary_id=(SELECT primary_id FROM spring_session WHERE session_id=?) AND attribute_name NOT LIKE '%GoogleReauthenticationRequests%'",rs->{var result=new HashMap<String,String>();while(rs.next()){result.put(rs.getString(1),rs.getString(2));}return result;},current.cookie());}
 	private void attribute(String id,String name,Object value){jdbc.update("UPDATE spring_session_attributes SET attribute_bytes=? WHERE attribute_name=? AND session_primary_id=(SELECT primary_id FROM spring_session WHERE session_id=?)",new SerializingConverter().convert(value),name,id);}
 	private boolean success(HttpResponse<String> response){return response.statusCode()==302&&response.headers().firstValue("Location").orElse("").equals("/api/v1/auth/session");}

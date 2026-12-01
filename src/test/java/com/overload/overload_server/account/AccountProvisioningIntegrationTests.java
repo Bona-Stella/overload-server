@@ -72,14 +72,22 @@ class AccountProvisioningIntegrationTests {
 		assertSeed(first);
 		assertSeed(second);
 		assertThat(presetId(first)).isNotEqualTo(presetId(second));
-		assertThat(exerciseIds(first)).isEmpty();assertThat(exerciseIds(second)).isEmpty();
+		assertThat(routineIds(first)).isEmpty();assertThat(routineIds(second)).isEmpty();
 		assertCounts(2, 2, 0, 2);
 		assertThat(jdbc.queryForList("""
 				SELECT table_name FROM information_schema.tables
 				WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
-				""", String.class)).containsExactly("auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments", "deload_analysis_versions", "deload_periods", "deload_temporary_plans", "deload_weekly_assessments", "email_otp_challenges", "email_otp_limits",
-				"email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers", "exercise_combination_memos", "exercise_db_v1_candidate", "exercise_definitions", "exercise_gif_access", "exercise_muscle", "exercise_source",
-				"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets", "progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise", "user_reauthentication_emails", "user_workout_settings", "users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control", "workout_sessions");
+				""", String.class)).containsExactly(
+				"auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
+				"deload_analysis_versions", "deload_periods", "deload_temporary_plans", "deload_weekly_assessments", "email_otp_challenges",
+				"email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers",
+				"exercise_combination_memos", "exercise_db_v1_candidate", "exercise_gif_access", "exercise_muscle", "exercise_source",
+				"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets",
+				"progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history",
+				"routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session",
+				"spring_session_attributes", "standard_exercise", "user_reauthentication_emails", "user_workout_settings", "users",
+				"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
+				"workout_sessions");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_versions",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM routine_plan_history",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_calendar_control", Integer.class)).isZero();
@@ -87,37 +95,37 @@ class AccountProvisioningIntegrationTests {
 	}
 
 	@Test
-	void reentryPreservesExistingNamesSettingsAndPersonalExerciseIds() {
+	void reentryPreservesExistingNamesSettingsAndRoutineIds() {
 		var identity = VerifiedIdentity.email("First.Last+Tag@EXAMPLE.COM");
 		var first = service.provision(identity, "원래 닉네임");
 		var initialPreset = presetId(first);
-		com.overload.testfixture.CatalogFixtures.personalExercises(jdbc, first.id());
-		var ids = exerciseIds(first);
-		jdbc.update("UPDATE exercise_definitions SET name = '개인 편집' WHERE id = ? AND user_id = ?",
+		addRoutine(first, "벤치프레스");
+		var ids = routineIds(first);
+		jdbc.update("UPDATE routines SET name = '개인 편집' WHERE id = ? AND user_id = ?",
 				ids.getFirst(), first.id());
 		jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds = 77 WHERE user_id = ?", first.id());
 		var again = service.provision(VerifiedIdentity.email("First.Last+Tag@example.com"), "새 닉네임");
 		assertThat(again).isEqualTo(first);
 		assertThat(presetId(again)).isEqualTo(initialPreset);
-		assertThat(exerciseIds(again)).containsExactlyElementsOf(ids);
+		assertThat(routineIds(again)).containsExactlyElementsOf(ids);
 		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?",
 				Integer.class, first.id())).isEqualTo(77);
-		assertThat(jdbc.queryForObject("SELECT name FROM exercise_definitions WHERE id = ?", String.class,
+		assertThat(jdbc.queryForObject("SELECT name FROM routines WHERE id = ?", String.class,
 				ids.getFirst())).isEqualTo("개인 편집");
-		assertCounts(1, 1, 20, 1);
+		assertCounts(1, 1, 1, 1);
 	}
 
 	@Test
 	void reentryReturnsTheCurrentGenerationWithoutReseedingAnExistingAccount() {
 		var userId = UUID.randomUUID();
-		var exerciseId = UUID.randomUUID();
+		var routineId = UUID.randomUUID();
 		jdbc.update("INSERT INTO users (id, data_generation, nickname) VALUES (?, 7, '기존 계정')", userId);
 		jdbc.update("""
 				INSERT INTO auth_identities (id, user_id, provider, issuer, subject)
 				VALUES (?, ?, 'email', 'overload:email', 'existing@example.com')
 				""", UUID.randomUUID(), userId);
-		jdbc.update("INSERT INTO exercise_definitions (id, user_id, data_generation, name) VALUES (?, ?, 7, '개인 종목')",
-				exerciseId, userId);
+		jdbc.update("INSERT INTO routines (id, user_id, data_generation, name, created_at, updated_at) VALUES (?, ?, 7, '개인 루틴', now(), now())",
+				routineId, userId);
 		jdbc.update("""
 				INSERT INTO user_workout_settings
 				(user_id, data_generation, reps1_to5_seconds, reps11_to12_seconds, reps13_plus_seconds)
@@ -128,7 +136,7 @@ class AccountProvisioningIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_presets", Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_state", Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Integer.class,userId)).isZero();
-		assertThat(exerciseIds(account)).containsExactly(exerciseId);
+		assertThat(routineIds(account)).containsExactly(routineId);
 		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?",
 				Integer.class, userId)).isEqualTo(100);
 		assertCounts(1, 1, 1, 1);
@@ -192,7 +200,7 @@ class AccountProvisioningIntegrationTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"users", "auth_identities", "exercise_definitions", "user_workout_settings", "deload_analysis_versions",
+	@ValueSource(strings = {"users", "auth_identities", "user_workout_settings", "deload_analysis_versions",
 			"weekly_schedule_presets", "weekly_schedule_state"})
 	void sqlFailureAtEachStageRollsBackTheEntireAccountAndAllowsRetry(String table) {
 		jdbc.execute("""
@@ -202,11 +210,6 @@ class AccountProvisioningIntegrationTests {
 		jdbc.execute("CREATE TRIGGER task007_fail BEFORE INSERT ON " + table
 				+ " FOR EACH ROW EXECUTE FUNCTION task007_fail_insert()");
 		var identity = VerifiedIdentity.email("rollback@example.com");
-		if (table.equals("exercise_definitions")) {
-			// This former seed stage must no longer be touched, even when inserts would fail.
-			assertSeed(service.provision(identity, null));assertCounts(1,1,0,1);
-			jdbc.execute("DROP TRIGGER task007_fail ON " + table);return;
-		}
 		assertThatThrownBy(() -> service.provision(identity, null))
 				.isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("task007 forced SQL failure");
 		assertCounts(0, 0, 0, 0);
@@ -220,27 +223,27 @@ class AccountProvisioningIntegrationTests {
 	void permitsDuplicateDisplayNamesButRejectsForeignOwnerAndGenerationReferences() {
 		var first = service.provision(VerifiedIdentity.email("owner-a@example.com"), null);
 		var second = service.provision(VerifiedIdentity.email("owner-b@example.com"), null);
-		com.overload.testfixture.CatalogFixtures.personalExercises(jdbc, first.id());
-		var firstExercise = exerciseIds(first).getFirst();
-		jdbc.update("INSERT INTO exercise_definitions (id, user_id, data_generation, name) VALUES (?, ?, 0, ?)",
+		addRoutine(first, "벤치프레스");
+		var firstRoutine = routineIds(first).getFirst();
+		jdbc.update("INSERT INTO routines (id, user_id, data_generation, name, created_at, updated_at) VALUES (?, ?, 0, ?, now(), now())",
 				UUID.randomUUID(), first.id(), "벤치프레스");
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id = ? AND name = ?",
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM routines WHERE user_id = ? AND name = ?",
 				Integer.class, first.id(), "벤치프레스")).isEqualTo(2);
 		// Test-only consumer of the production composite key; no future workout tables are introduced.
 		jdbc.execute("""
 				CREATE TABLE task007_owner_reference_probe (
-				    user_id UUID, data_generation BIGINT, exercise_id UUID,
-				    FOREIGN KEY (user_id, data_generation, exercise_id)
-				        REFERENCES exercise_definitions (user_id, data_generation, id)
+				    user_id UUID, data_generation BIGINT, routine_id UUID,
+				    FOREIGN KEY (user_id, data_generation, routine_id)
+				        REFERENCES routines (user_id, data_generation, id)
 				)
 				""");
-		jdbc.update("INSERT INTO task007_owner_reference_probe VALUES (?, 0, ?)", first.id(), firstExercise);
+		jdbc.update("INSERT INTO task007_owner_reference_probe VALUES (?, 0, ?)", first.id(), firstRoutine);
 		assertThatThrownBy(() -> jdbc.update("INSERT INTO task007_owner_reference_probe VALUES (?, 0, ?)",
-				second.id(), firstExercise)).isInstanceOf(DataIntegrityViolationException.class);
+				second.id(), firstRoutine)).isInstanceOf(DataIntegrityViolationException.class);
 		assertThatThrownBy(() -> jdbc.update("INSERT INTO task007_owner_reference_probe VALUES (?, 1, ?)",
-				first.id(), firstExercise)).isInstanceOf(DataIntegrityViolationException.class);
+				first.id(), firstRoutine)).isInstanceOf(DataIntegrityViolationException.class);
 		assertThatThrownBy(() -> jdbc.update(
-				"INSERT INTO exercise_definitions (id, user_id, data_generation, name) VALUES (?, ?, 1, 'stale')",
+				"INSERT INTO routines (id, user_id, data_generation, name, created_at, updated_at) VALUES (?, ?, 1, 'stale', now(), now())",
 				UUID.randomUUID(), first.id())).isInstanceOf(DataIntegrityViolationException.class);
 		assertThatThrownBy(() -> jdbc.update("UPDATE users SET data_generation = 1 WHERE id = ?", first.id()))
 				.isInstanceOf(DataIntegrityViolationException.class);
@@ -325,9 +328,15 @@ class AccountProvisioningIntegrationTests {
 				""", UUID.class, account.id(), account.dataGeneration());
 	}
 
-	private List<UUID> exerciseIds(Account account) {
+	private void addRoutine(Account account, String name) {
+		jdbc.update("""
+				INSERT INTO routines (id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,?,?,now(),now())
+				""", UUID.randomUUID(), account.id(), account.dataGeneration(), name);
+	}
+
+	private List<UUID> routineIds(Account account) {
 		return jdbc.queryForList("""
-				SELECT id FROM exercise_definitions WHERE user_id = ? AND data_generation = ? ORDER BY id
+				SELECT id FROM routines WHERE user_id = ? AND data_generation = ? ORDER BY id
 				""", UUID.class, account.id(), account.dataGeneration());
 	}
 
@@ -345,7 +354,7 @@ class AccountProvisioningIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=? AND data_generation=? AND version=0 AND epoch=0 AND enabled AND reason='INITIAL' AND time_zone IS NULL", Integer.class, account.id(), account.dataGeneration())).isEqualTo(1);
 		assertThat(jdbc.queryForObject("SELECT a.epoch_started_at=u.created_at FROM deload_analysis_versions a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND a.version=0",Boolean.class,account.id())).isTrue();
 		assertThat(jdbc.queryForList("""
-				SELECT name FROM exercise_definitions WHERE user_id = ? AND data_generation = ?
+				SELECT name FROM routines WHERE user_id = ? AND data_generation = ?
 				""", String.class, account.id(), account.dataGeneration()))
 				.isEmpty();
 		var settings = jdbc.queryForMap("""
@@ -362,7 +371,7 @@ class AccountProvisioningIntegrationTests {
 				java.util.Map.entry("volume", 70), java.util.Map.entry("version", 0L)));
 	}
 
-	private void assertCounts(int users, int identities, int exercises, int settings) {
+	private void assertCounts(int users, int identities, int routines, int settings) {
 		if (users == 0) {
 			for (var table : List.of("deload_analysis_versions", "weekly_schedule_presets", "weekly_schedule_state")) {
 				assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).isZero();
@@ -370,7 +379,7 @@ class AccountProvisioningIntegrationTests {
 		}
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isEqualTo(users);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_identities", Integer.class)).isEqualTo(identities);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions", Integer.class)).isEqualTo(exercises);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM routines", Integer.class)).isEqualTo(routines);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM user_workout_settings", Integer.class)).isEqualTo(settings);
 	}
 
