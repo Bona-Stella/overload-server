@@ -21,7 +21,11 @@ class PlanningCalculatorTests {
     Session session(int weekday,int sets){return new Session(UUID.randomUUID(),monday.plusDays(weekday-1),new InitialPlan(2,routine,"routine","0",placements.stream().map(id->new InitialPlan.Weight(UUID.randomUUID(),id,standard,"lift",null,null,sets,6,10,"80","80")).toList(),List.of()),new WorkoutSnapshotData.Plan(2,List.of(),List.of()));}
     List<SetFact> completed(Session session,int count,int sets){var result=new ArrayList<SetFact>();for(int n=0;n<count;n++)for(int s=0;s<sets;s++)result.add(new SetFact(UUID.randomUUID(),session.id(),session.initial().weightExercises().get(n).sessionExerciseId(),standard,"lift",BigDecimal.TEN,8,null));return result;}
     PlanningCalculator.Evidence evidence(List<Session> sessions,List<PlanningCalculator.Revision> revisions) {
-        return new PlanningCalculator.Evidence(List.of(schedule()),revisions,sessions.stream().map(s->new PlanningCalculator.Anchor(s.id(),s.date(),s.date().atTime(10,0).toInstant(ZoneOffset.UTC),s.initial())).toList());
+        return scheduleEvidence(List.of(schedule()),revisions,sessions.stream().map(s->new PlanningCalculator.Anchor(s.id(),s.date(),s.date().atTime(10,0).toInstant(ZoneOffset.UTC),s.initial(),null)).toList());
+    }
+    private static PlanningCalculator.Evidence scheduleEvidence(List<WeeklySchedule.Version> schedules,
+            List<PlanningCalculator.Revision> revisions, List<PlanningCalculator.Anchor> anchors) {
+        return new PlanningCalculator.Evidence(schedules, revisions, anchors, null, null, Map.of(), Set.of());
     }
     List<PlanningCalculator.Revision> baseline(){return List.of(new PlanningCalculator.Revision(monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),false,plan(1,"0")));}
     PlanningCalculator.Result calc(List<Session> sessions,List<SetFact> sets,PlanningCalculator.Evidence evidence){return PlanningCalculator.calculate(owner,0,period,new Input(sessions,sets,List.of()),evidence);}
@@ -56,14 +60,14 @@ class PlanningCalculatorTests {
         assertThat(result.days().get(2).achievement().officialFraction()).isNull();
     }
     @Test void withoutScheduleEvidenceThePastIsUnknownNotAnInventedZeroDaySchedule() {
-        var a=session(1,1);var result=calc(List.of(a),completed(a,4,1),new PlanningCalculator.Evidence(List.of(),baseline(),List.of()));
+        var a=session(1,1);var result=calc(List.of(a),completed(a,4,1),scheduleEvidence(List.of(),baseline(),List.of()));
         assertThat(result.unknownDays()).isEqualTo(7);assertThat(result.days()).allSatisfy(d->assertThat(d.status()).isEqualTo("UNKNOWN"));
     }
     @Test void thursdayFirstRegistrationExcludesEarlierDaysAndCountsOnlyThreeRemainingPlannedDays() {
         var thursday=monday.plusDays(3);
         var first=new WeeklySchedule.Version("1",thursday,"Asia/Seoul",thursday.atStartOfDay(ZoneOffset.UTC).toInstant(),List.of(1,4,5,6).stream().map(d->new WeeklySchedule.Assignment(d,routine)).toList());
         var a=session(4,1);var b=session(5,1);var extra=session(1,1);var sets=new ArrayList<>(completed(a,4,1));sets.addAll(completed(b,4,1));sets.addAll(completed(extra,4,1));
-        var proof=new PlanningCalculator.Evidence(List.of(first),baseline(),evidence(List.of(a,b),baseline()).anchors());
+        var proof=scheduleEvidence(List.of(first),baseline(),evidence(List.of(a,b),baseline()).anchors());
         var result=calc(List.of(a,b,extra),sets,proof);
         assertThat(result.knownPlannedDays()).isEqualTo(3);assertThat(result.unknownDays()).isZero();
         assertThat(result.effective().decimal()).isEqualTo("2");assertThat(result.effective().percent(3)).isEqualTo("66.666667");
@@ -76,7 +80,7 @@ class PlanningCalculatorTests {
     }
     @Test void sundayRegistrationWithNoRemainingWorkoutDayHasKnownZeroDenominator() {
         var first=new WeeklySchedule.Version("1",monday.plusDays(6),"Asia/Seoul",Instant.EPOCH,List.of(new WeeklySchedule.Assignment(1,routine)));
-        var result=calc(List.of(),List.of(),new PlanningCalculator.Evidence(List.of(first),baseline(),List.of()));
+        var result=calc(List.of(),List.of(),scheduleEvidence(List.of(first),baseline(),List.of()));
         assertThat(result.knownPlannedDays()).isZero();assertThat(result.unknownDays()).isZero();assertThat(result.effective().decimal()).isEqualTo("0");
         assertThat(result.days().getLast().status()).isEqualTo("REST");
     }
@@ -92,7 +96,7 @@ class PlanningCalculatorTests {
     }
     @Test void explicitRestScheduleIsKnownAndScheduleChangesDoNotRewriteEarlierWeek() {
         var newer=new WeeklySchedule.Version("2",monday.plusDays(7),"Asia/Seoul",monday.atStartOfDay(ZoneOffset.UTC).toInstant(),List.of());
-        var result=calc(List.of(),List.of(),new PlanningCalculator.Evidence(List.of(schedule(),newer),baseline(),List.of()));
+        var result=calc(List.of(),List.of(),scheduleEvidence(List.of(schedule(),newer),baseline(),List.of()));
         assertThat(result.knownPlannedDays()).isEqualTo(4);assertThat(result.unknownDays()).isZero();
     }
     @Test void knownFullSessionDominatesUnknownUpperBoundWithoutChangingGeneralSelection() {
@@ -115,7 +119,7 @@ class PlanningCalculatorTests {
         UUID activity=UUID.randomUUID();var target=new RoutineResponses.Plan("TREADMILL","run",100,"1",null,null,null);
         var initial=new InitialPlan(2,routine,"r","0",List.of(),List.of(new InitialPlan.Cardio(activity,UUID.randomUUID(),target)));
         var s=new Session(UUID.randomUUID(),monday,initial,new WorkoutSnapshotData.Plan(2,List.of(),List.of()));
-        var proof=new PlanningCalculator.Evidence(List.of(schedule()),baseline(),List.of(new PlanningCalculator.Anchor(s.id(),monday,monday.atStartOfDay(ZoneOffset.UTC).toInstant(),initial)));
+        var proof=scheduleEvidence(List.of(schedule()),baseline(),List.of(new PlanningCalculator.Anchor(s.id(),monday,monday.atStartOfDay(ZoneOffset.UTC).toInstant(),initial,null)));
         var facts=new Input(List.of(s),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("1"))));
         var result=PlanningCalculator.calculate(owner,0,period,facts,proof);assertThat(result.effective().decimal()).isEqualTo("1");
         var speed=new RoutineResponses.Plan("TREADMILL","run",100,null,new RoutineResponses.Intensity("SPEED","8"),null,null);

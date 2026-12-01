@@ -12,14 +12,10 @@ import static com.overload.overload_server.statistics.StatisticsOverview.Planned
 /** Schedule evidence supplies the denominator; each candidate is judged against its own InitialPlan. */
 final class PlanningCalculator {
     record Revision(Instant recordedAt,boolean deleted,RoutineResponses.Detail plan) { }
-    record Anchor(UUID id,LocalDate date,Instant startedAt,InitialPlan initial,Long scheduleVersion) {
-        Anchor(UUID id,LocalDate date,Instant at,InitialPlan plan){this(id,date,at,plan,null);}
-    }
+    record Anchor(UUID id,LocalDate date,Instant startedAt,InitialPlan initial,Long scheduleVersion) { }
     record Daily(UUID firstSession,Instant firstMissed,String missedSchedule,UUID missedRoutine,String missedPlan,String state,long revision,boolean dirty) { }
     record Evidence(List<WeeklySchedule.Version> schedules,List<Revision> plans,List<Anchor> anchors,
-                    Long boundaryVersion,Instant boundary,Map<LocalDate,Daily> daily,Set<LocalDate> activeDates) {
-        Evidence(List<WeeklySchedule.Version> schedules,List<Revision> plans,List<Anchor> anchors){this(schedules,plans,anchors,null,null,Map.of(),Set.of());}
-    }
+                    Long boundaryVersion,Instant boundary,Map<LocalDate,Daily> daily,Set<LocalDate> activeDates) { }
     record Result(List<PlannedDay> days,int knownPlannedDays,int unknownDays,int unverifiableDays,ExactFraction effective) { }
     static Result calculate(UUID owner,long generation,StatisticsQuery query,StatisticsCalculator.Input facts,Evidence evidence) {
         var result=new ArrayList<PlannedDay>();int planned=0,unknown=0,unverifiable=0;var effective=ExactFraction.ZERO;
