@@ -23,6 +23,11 @@ final class ApprovedCatalogReviewSeed {
     private static final List<Integer> RUN_SECONDS = List.of(2100, 1200, 2100, 1200);
 
     private record Exercise(String id, String activityId) { }
+    @FunctionalInterface
+    interface Seed {
+        Map<String, Object> apply(DataSource dataSource, JdbcTemplate jdbc, String origin,
+                                  EmailOtpFixtures.FakeSender sender) throws Exception;
+    }
 
     static Map<String, Object> apply(DataSource dataSource, JdbcTemplate jdbc, String origin,
                                       EmailOtpFixtures.FakeSender sender) throws Exception {
@@ -30,6 +35,11 @@ final class ApprovedCatalogReviewSeed {
         var approval = JSON.readTree(Files.readString(INPUT.resolve("handoff.local.json")));
         require("USER_APPROVED".equals(approval.path("approval_context").path("catalog_muscle_and_split_review").asString("")),
                 "Local handoff must carry the user's catalog approval");
+        return apply(dataSource, jdbc, origin, sender, input, Files.readString(INPUT.resolve("reviewed-regions.local.json")));
+    }
+
+    static Map<String, Object> apply(DataSource dataSource, JdbcTemplate jdbc, String origin,
+                                      EmailOtpFixtures.FakeSender sender, JsonNode input, String regions) throws Exception {
         String email = input.path("targetAccount").asString("");
         require(input.path("formatVersion").asInt() == 1 && email.contains("@"),
                 "Local review account must be configured");
@@ -42,8 +52,8 @@ final class ApprovedCatalogReviewSeed {
                                 .map(row -> row.get("targetSeconds").asInt()).toList().equals(RUN_SECONDS),
                 "Expected Monday to Saturday, 33 weight placements and the four approved running times");
 
-        var catalog = loadCatalog(dataSource);
-        require(catalog.equals(loadCatalog(dataSource)), "Catalog restore must be repeatable");
+        var catalog = loadCatalog(dataSource, regions);
+        require(catalog.equals(loadCatalog(dataSource, regions)), "Catalog restore must be repeatable");
         var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         try (var client = HttpClient.newBuilder().cookieHandler(cookies).build()) {
             var csrf = get(client, origin, "/api/v1/auth/csrf");
@@ -131,9 +141,9 @@ final class ApprovedCatalogReviewSeed {
         }
     }
 
-    private static Map<String, Exercise> loadCatalog(DataSource dataSource) throws Exception {
+    private static Map<String, Exercise> loadCatalog(DataSource dataSource, String regions) throws Exception {
         String payload = Files.readString(INPUT.resolve("catalog.json")).replace("'", "''");
-        String reviewed = Files.readString(INPUT.resolve("reviewed-regions.local.json")).replace("'", "''");
+        String reviewed = regions.replace("'", "''");
         String script = Files.readString(INPUT.resolve("catalog-plan.sql"))
                 .replace("/* CATALOG_JSON */", "'" + payload + "'::jsonb")
                 .replace("/* REUSE_JSON */", "'{}'::jsonb")

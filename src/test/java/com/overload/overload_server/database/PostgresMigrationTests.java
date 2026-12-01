@@ -39,7 +39,7 @@ class PostgresMigrationTests {
 			.withPassword(UUID.randomUUID().toString());
 
     @Test
-    void v52ProtectsLegacyRowsAndPreservesTheV51CatalogAndMembership() {
+    void v52GuardsLegacyRowsAndV53PreservesExistingDataAndAddsVideoUsage() {
         var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         Flyway.configure().dataSource(source).target("51").load().migrate();
@@ -67,12 +67,24 @@ class PostgresMigrationTests {
         jdbc.update("DELETE FROM exercise_definitions WHERE id=?", legacy);
         assertThat(latest.migrate().migrationsExecuted).isOne();
         assertThat(jdbc.queryForObject("SELECT to_regclass('public.exercise_definitions')::text", String.class)).isNull();
+        var v52History = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
+        assertThat(v52History.subList(0, 51)).isEqualTo(rows.getLast());
+
+        var v53 = Flyway.configure().dataSource(source).target("53").load();
+        assertThat(v53.migrate().migrationsExecuted).isOne();
+        v53.validate();
+        assertThat(v53.info().current().getVersion().getVersion()).isEqualTo("53");
         for (int index = 0; index < preservedTables.size() - 1; index++) {
             assertThat(jdbc.queryForList("SELECT * FROM " + preservedTables.get(index) + " ORDER BY 1,2")).isEqualTo(rows.get(index));
         }
-        assertThat(jdbc.queryForList("SELECT * FROM flyway_schema_history WHERE installed_rank <= 51 ORDER BY installed_rank"))
-                .isEqualTo(rows.getLast());
-        latest.validate();
+        assertThat(jdbc.queryForList("SELECT * FROM flyway_schema_history WHERE installed_rank <= 52 ORDER BY installed_rank"))
+                .isEqualTo(v52History);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_usage", Integer.class)).isZero();
+        jdbc.update("INSERT INTO exercise_video_usage(user_id) VALUES (?)", user);
+        assertThat(jdbc.queryForMap("SELECT daily_attempts, monthly_attempts FROM exercise_video_usage WHERE user_id=?", user))
+                .containsEntry("daily_attempts", 0).containsEntry("monthly_attempts", 0);
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO exercise_video_usage(user_id) VALUES (?)", UUID.randomUUID()))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

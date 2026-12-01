@@ -57,8 +57,11 @@ class InitialPlanCompletionTests {
         assertThat(cardio(goal, 900000L, "2.499999", null).displayStatus()).isEqualTo(BELOW);
         assertThat(cardio(goal, 899999L, "5", null).displayStatus()).isEqualTo(BELOW);
         var missing = cardio(goal, 1800000L, null, "10");
-        assertThat(missing.displayStatus()).isEqualTo(BELOW);
-        assertThat(missing.details().getFirst().reasonCodes()).containsExactly(InitialPlanCompletion.Reason.DISTANCE_NOT_RECORDED);
+        assertThat(missing.displayStatus()).isEqualTo(FULL);
+        assertThat(missing.details().getFirst().reasonCodes()).isEmpty();
+        assertThat(cardio(goal, 900000L, null, null).displayStatus()).isEqualTo(PARTIAL);
+        assertThat(cardio(goal, 899999L, null, null).displayStatus()).isEqualTo(BELOW);
+        assertThat(cardio(goal, 1800000L, "0", "0").displayStatus()).isEqualTo(BELOW);
     }
     @Test void timeOnlyIgnoresOptionalGoalsWhileCorruptRequiredFactsRemainUnverifiable() {
         assertThat(cardio(goal(null, "PACE", "7.5", "1", "3"), 100000L, null, "1").displayStatus()).isEqualTo(FULL);
@@ -68,8 +71,8 @@ class InitialPlanCompletionTests {
         assertThat(damaged.lower()).isEqualTo(ExactFraction.ZERO);
         assertThat(damaged.upper()).isEqualTo(ExactFraction.of(1, 1));
         var missing = cardio(goal("1", null, null, null, null), null, null, null);
-        assertThat(missing.displayStatus()).isEqualTo(BELOW);
-        assertThat(missing.details().getFirst().reasonCodes()).contains(InitialPlanCompletion.Reason.DISTANCE_NOT_RECORDED);
+        assertThat(missing.displayStatus()).isEqualTo(UNVERIFIABLE);
+        assertThat(missing.details().getFirst().reasonCodes()).containsExactly(InitialPlanCompletion.Reason.EVIDENCE_UNAVAILABLE);
     }
     @Test void partialRequiresBothHalfThresholdsAndCapsExcessSets() {
         var a = UUID.randomUUID(); var b = UUID.randomUUID(); var c = UUID.randomUUID();
@@ -113,7 +116,7 @@ class InitialPlanCompletionTests {
     }
     @Test void mixedSessionHasExactBoundsAndIgnoresAdditionalCardio() {
         var p=plan(List.of(weight(weight,4)),goal("1",null,null,null,null));
-        var evidence=Map.of(activity,new InitialPlanCompletion.CardioEvidence(100000L,null,null),UUID.randomUUID(),new InitialPlanCompletion.CardioEvidence(100000L,new BigDecimal("100"),null));
+        var evidence=Map.of(activity,new InitialPlanCompletion.CardioEvidence(30000L,null,null),UUID.randomUUID(),new InitialPlanCompletion.CardioEvidence(100000L,new BigDecimal("100"),null));
         var r=InitialPlanCompletion.judge(session,p,Map.of(weight,4),evidence);
         assertThat(r.planned()).isEqualTo(2);assertThat(r.completed()).isEqualTo(1);assertThat(r.unknown()).isZero();
         assertThat(r.lower()).isEqualTo(ExactFraction.of(1,2));assertThat(r.upper()).isEqualTo(r.lower());

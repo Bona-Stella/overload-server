@@ -78,7 +78,9 @@ class DeloadWeeklyPolicyTests {
         var f=new DeloadCandidateCalculatorTests();
         var outside=DeloadCandidateCalculator.calculate(f.owner,0,f.epoch(),f.monday.minusWeeks(1),f.observed,List.of(),Map.of(),null,null);
         assertThat(DeloadWeeklyPolicy.excluded(outside)).isTrue();assertThat(DeloadWeeklyPolicy.resolvable(outside)).isTrue();
-        var unknown=DeloadCandidateCalculator.calculate(f.owner,0,f.epoch(),f.monday,f.observed,List.of(f.cardio(0,100000,null)),Map.of(),null,null);
+        var timeOnly=DeloadCandidateCalculator.calculate(f.owner,0,f.epoch(),f.monday,f.observed,List.of(f.cardio(0,100000,null)),Map.of(),null,null);
+        assertThat(DeloadWeeklyPolicy.excluded(timeOnly)).isFalse();assertThat(DeloadWeeklyPolicy.resolvable(timeOnly)).isTrue();
+        var unknown=DeloadCandidateCalculator.calculate(f.owner,0,f.epoch(),f.monday,f.observed,List.of(f.cardio(0,100000,"-1")),Map.of(),null,null);
         assertThat(DeloadWeeklyPolicy.excluded(unknown)).isFalse();assertThat(DeloadWeeklyPolicy.resolvable(unknown)).isFalse();
         var active=f.weight(0,0,1);active=f.alter(active,active.startedAt(),"ACTIVE",active.initialJson());
         var waiting=DeloadCandidateCalculator.calculate(f.owner,0,f.epoch(),f.monday,f.observed,List.of(active),Map.of(),null,f.monday);

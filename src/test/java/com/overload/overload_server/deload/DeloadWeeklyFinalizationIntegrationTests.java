@@ -84,10 +84,10 @@ class DeloadWeeklyFinalizationIntegrationTests {
         UUID routine=routine(user,generation),session=UUID.randomUUID(),item=UUID.randomUUID(),standard=UUID.randomUUID();
         jdbc.update("INSERT INTO standard_exercise(id,name,is_active) VALUES (?,'fixture lift',false)",standard);
         UUID second=UUID.randomUUID();
-        var goal=new RoutineResponses.Plan("TREADMILL","run",100,"1",null,null,null);
+        var goal=new RoutineResponses.Plan("TREADMILL","run",100,damaged ? "invalid" : "1",null,null,null);
         var initial=new InitialPlan(2,routine,"sealed fixture","0",cardio?List.of():(half?List.of(new InitialPlan.Weight(item,UUID.randomUUID(),standard,"lift",null,null,1,6,10,"60","60"),new InitialPlan.Weight(second,UUID.randomUUID(),standard,"second",null,null,1,6,10,"60","60")):List.of(new InitialPlan.Weight(item,UUID.randomUUID(),standard,"lift",null,null,planned,6,10,"60","60"))),
             cardio?List.of(new InitialPlan.Cardio(item,UUID.randomUUID(),goal)):List.of());
-        String json=damaged?"{\"schemaVersion\":2,\"weightExercises\":null}":JSON.writeValueAsString(initial);
+        String json=damaged && !cardio?"{\"schemaVersion\":2,\"weightExercises\":null}":JSON.writeValueAsString(initial);
         var applied=new WorkoutSnapshotData.Plan(2,List.of(),List.of());
         jdbc.update("""
             INSERT INTO workout_sessions(id,user_id,data_generation,source_routine_id,started_at,workout_date,started_time_zone,started_device_id,editor_device_id,
@@ -150,7 +150,8 @@ class DeloadWeeklyFinalizationIntegrationTests {
         assertThat(finalizer.accumulated(owner,0).weeks()).isEqualTo(ExactFraction.of(1,1));
     }
     @Test void activeAndUnknownSundayRemainPendingAfterFour() {
-        var s=seed(owner,0,6,at(6),0,0,"AUTO_CLOSED",true,false);cardio(s,"COMPLETED",100000,null,false);
+        var s=seed(owner,0,6,at(6),0,0,"AUTO_CLOSED",true,true);
+        cardio(s,"COMPLETED",100000,"1",false);
         assertThat(finish().status()).isEqualTo(PENDING);assertThat(weeklyRows().getFirst().e()).isNull();
         seed(owner,0,6,at(6),1,0,"ACTIVE",false,false);assertThat(finish().status()).isEqualTo(PENDING);
         assertThat(jdbc.queryForObject("SELECT status FROM workout_sessions WHERE user_id=? AND status='ACTIVE'",String.class,owner)).isEqualTo("ACTIVE");

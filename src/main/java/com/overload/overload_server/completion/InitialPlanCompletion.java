@@ -112,15 +112,14 @@ public final class InitialPlanCompletion {
             boolean durationKnown = goal != null && goal.targetSeconds() > 0 && actual.activeMs() != null && actual.activeMs() > 0;
             boolean fullTime = durationKnown && actual.activeMs() >= goal.targetSeconds() * 1000L;
             boolean halfTime = durationKnown && actual.activeMs() * 2 >= goal.targetSeconds() * 1000L;
-            boolean distanceRequired = goal != null && goal.targetDistanceKm() != null;
+            boolean distanceRequired = goal != null && goal.targetDistanceKm() != null && actual.distance() != null;
             BigDecimal target = distanceRequired ? number(goal.targetDistanceKm()) : null;
             boolean distanceKnown = !distanceRequired || target != null && target.signum() > 0
-                    && (actual.distance() == null || actual.distance().signum() >= 0);
-            boolean fullDistance = !distanceRequired || distanceKnown && actual.distance() != null && actual.distance().compareTo(target) >= 0;
-            boolean halfDistance = !distanceRequired || distanceKnown && actual.distance() != null && actual.distance().multiply(BigDecimal.TWO).compareTo(target) >= 0;
+                    && actual.distance().signum() >= 0;
+            boolean fullDistance = !distanceRequired || distanceKnown && actual.distance().compareTo(target) >= 0;
+            boolean halfDistance = !distanceRequired || distanceKnown && actual.distance().multiply(BigDecimal.TWO).compareTo(target) >= 0;
             if (durationKnown && !fullTime) reasons.add(Reason.TIME_BELOW_GOAL);
-            if (distanceRequired && distanceKnown && !fullDistance)
-                reasons.add(actual.distance() == null ? Reason.DISTANCE_NOT_RECORDED : Reason.DISTANCE_BELOW_GOAL);
+            if (distanceRequired && distanceKnown && !fullDistance) reasons.add(Reason.DISTANCE_BELOW_GOAL);
             if (!durationKnown || !distanceKnown) reasons.add(Reason.EVIDENCE_UNAVAILABLE);
             boolean full = fullTime && fullDistance, partial = halfTime && halfDistance;
             boolean possibleFull = (fullTime || !durationKnown) && (fullDistance || !distanceKnown);

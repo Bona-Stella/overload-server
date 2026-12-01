@@ -82,10 +82,10 @@ class DeloadAnalysisQueryIntegrationTests {
         UUID routine=routine(user,generation),session=UUID.randomUUID(),item=UUID.randomUUID(),standard=UUID.randomUUID();
         jdbc.update("INSERT INTO standard_exercise(id,name,is_active) VALUES (?,'fixture lift',false)",standard);
         UUID second=UUID.randomUUID();UUID device=UUID.randomUUID();
-        var goal=new RoutineResponses.Plan("TREADMILL","run",100,"1",null,null,null);
+        var goal=new RoutineResponses.Plan("TREADMILL","run",100,damaged ? "invalid" : "1",null,null,null);
         var initial=new InitialPlan(2,routine,"sealed fixture","0",cardio?List.of():(half?List.of(new InitialPlan.Weight(item,UUID.randomUUID(),standard,"lift",null,null,1,6,10,"60","60"),new InitialPlan.Weight(second,UUID.randomUUID(),standard,"second",null,null,1,6,10,"60","60")):List.of(new InitialPlan.Weight(item,UUID.randomUUID(),standard,"lift",null,null,planned,6,10,"60","60"))),
             cardio?List.of(new InitialPlan.Cardio(item,UUID.randomUUID(),goal)):List.of());
-        String json=damaged?"{\"schemaVersion\":2,\"weightExercises\":null}":JSON.writeValueAsString(initial);
+        String json=damaged && !cardio?"{\"schemaVersion\":2,\"weightExercises\":null}":JSON.writeValueAsString(initial);
         var applied=new WorkoutSnapshotData.Plan(2,List.of(),List.of());
         jdbc.update("""
             INSERT INTO workout_sessions(id,user_id,data_generation,source_routine_id,started_at,workout_date,started_time_zone,started_device_id,editor_device_id,
@@ -166,8 +166,9 @@ class DeloadAnalysisQueryIntegrationTests {
         HistoricalWorkoutFacts.seed(jdbc,early.id(),List.of(missing(early,1)),List.of());status(api(),"RECALCULATING");assertThat(finalizer.runBatch()).isEqualTo(3);fraction(api(),"confirmedWeeks",2,1);
     }
     @Test void dirtyRevisionIsDetectedBeforeJobAndUnknownStopsAtTrustedPrefix()throws Exception {
-        fullWeeks(1);weight(7,1,1);var s=seed(owner,0,8,at(8),0,0,"FINISHED",true,false);cardio(s,"COMPLETED",100000,"1",false);weight(14,1,1);weight(15,1,1);due(3);assertThat(finalizer.runBatch()).isEqualTo(3);
-        var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).putNull("distanceKm")),List.of(),List.of());
+        fullWeeks(1);weight(7,1,1);var s=seed(owner,0,8,at(8),0,0,"FINISHED",true,true);
+        cardio(s,"COMPLETED",100000,null,false);weight(14,1,1);weight(15,1,1);due(3);assertThat(finalizer.runBatch()).isEqualTo(3);
+        var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).put("distanceKm", "1")),List.of(),List.of());
         assertThat(weeklyRows().get(1).dirty()).isFalse();var value=api();status(value,"RECALCULATING");fraction(value,"confirmedWeeks",1,1);through(value,monday);assertThat(value.get("blockedAt").asString()).isEqualTo(monday.plusWeeks(1).toString());
         assertThat(weeklyRows().get(1).dirty()).isFalse();assertThat(finalizer.runBatch()).isZero();value=api();status(value,"RECALCULATING");fraction(value,"confirmedWeeks",1,1);
     }

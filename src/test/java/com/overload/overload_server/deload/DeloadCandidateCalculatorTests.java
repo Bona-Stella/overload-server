@@ -62,7 +62,7 @@ class DeloadCandidateCalculatorTests {
     }
     @Test void positiveCardioActualActivityAndGoalAchievementAreDifferent() {
         var failed=run(List.of(cardio(0,1,"1")));assertThat(failed.n()).isEqualTo(1);assertThat(failed.e()).isEqualTo(ExactFraction.ZERO);
-        var missing=run(List.of(cardio(0,100000,null)));assertThat(missing.e()).isEqualTo(ExactFraction.ZERO);assertThat(missing.pending()).doesNotContain(Pending.UNKNOWN_COMPLETION);
+        var missing=run(List.of(cardio(0,100000,null)));assertThat(missing.e()).isEqualTo(ExactFraction.of(1,1));assertThat(missing.pending()).doesNotContain(Pending.UNKNOWN_COMPLETION);
         assertThat(run(List.of(cardio(0,100000,"1"))).e()).isEqualTo(ExactFraction.of(1,1));
         assertThat(run(List.of(cardio(0,0,null))).n()).isZero();
     }

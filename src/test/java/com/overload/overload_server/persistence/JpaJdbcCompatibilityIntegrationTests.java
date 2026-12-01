@@ -313,31 +313,34 @@ class JpaJdbcCompatibilityIntegrationTests {
 
 	@Test
 	@SuppressWarnings("unchecked")
-	void tx06SessionRequiresNewUsesAnotherConnectionAndSurvivesOuterRollback() {
+	void tx06SessionWritesJoinOuterJdbcAndRollBackTogether() {
 		var sessions = (SessionRepository<org.springframework.session.Session>) app.getBean(SessionRepository.class);
 		var observations = new ArrayList<JpaCompatibilityFixtures.SessionTransaction>();
 		JpaCompatibilityFixtures.sessionObserver = observations::add;
 		var outer = new TransactionTemplate(primary.getTransactionManager());
-		outer.setReadOnly(true);
 		var id = outer.execute(status -> {
 			var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
 			var session = sessions.createSession();
 			session.setAttribute("compatibility", "synthetic");
 			sessions.save(session);
 			assertThat(observations).isNotEmpty().allSatisfy(sample -> {
-				assertThat(sample.backendPid()).isNotEqualTo(pid);
+				assertThat(sample.backendPid()).isEqualTo(pid);
 				assertThat(sample.jpaBound()).isFalse();
 				assertThat(sample.readOnly()).isFalse();
 				assertThat(sample.original().getTransactionManager()).isSameAs(primary.getTransactionManager());
-				assertThat(sample.original().getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+				assertThat(sample.original().getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRED);
 			});
 			assertThat(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)).isEqualTo(pid);
 			status.setRollbackOnly();
 			return session.getId();
 		});
-		assertThat(sessions.findById(id)).isNotNull();
-		primary.executeWithoutResult(status -> { sessions.deleteById(id); status.setRollbackOnly(); });
 		assertThat(sessions.findById(id)).isNull();
+		var committed = sessions.createSession();
+		sessions.save(committed);
+		primary.executeWithoutResult(status -> { sessions.deleteById(committed.getId()); status.setRollbackOnly(); });
+		assertThat(sessions.findById(committed.getId())).isNotNull();
+		sessions.deleteById(committed.getId());
+		assertThat(sessions.findById(committed.getId())).isNull();
 	}
 
 	@Test

@@ -162,9 +162,13 @@ class DeloadSessionIntegrationTests {
         var assessment=detail(s).get("completionAssessment");assertThat(assessment.get("ruleVersion").asString()).isEqualTo("deload-record-only-v1");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM progress_change_events WHERE session_id=?",Integer.class,UUID.fromString(s.get("id").asString()))).isZero();assertThat(current().hasActivity()).isTrue();assertThat(original).isNotEmpty();
         assertThat(ok(browser.get("/api/v1/workout-sessions/deload/"+current().id())).get("sessions").size()).isEqualTo(1);
-        var statistics = ok(browser.get("/api/v1/statistics/overview?fromDate=2026-11-08&toDateExclusive=2026-11-09")).get("statistics");
-        assertThat(statistics.get("groupActuals").get(0).get("completedSets").asString()).isEqualTo("1");
-        assertThat(statistics.get("muscles").get(0).get("contributionSets").asString()).isEqualTo("1.0");
+        var overview = ok(browser.get("/api/v1/statistics/overview?fromDate=2026-11-08&toDateExclusive=2026-11-09"));
+        assertThat(overview.at("/actualGroups/byDimension/region").valueStream()
+                .filter(row -> row.get("code").asString().equals("CHEST")).findFirst().orElseThrow()
+                .get("completedSets").asString()).isEqualTo("1");
+        assertThat(overview.at("/actualGroups/byDimension/muscles").valueStream()
+                .filter(row -> row.get("participatingSets").asString().equals("1")).findFirst().orElseThrow()
+                .get("contributionSets").asString()).isEqualTo("1");
         var cardio = s.get("initialPlan").get("cardioActivities").get(0);
         assertThat(cardio.get("plan").get("standardExerciseId").asString()).isNotBlank();
         assertThat(cardio.get("plan").get("activityId").asString()).isEqualTo(CatalogFixtures.TREADMILL.toString());
@@ -245,7 +249,8 @@ class DeloadSessionIntegrationTests {
     }
     @Test void actualDeloadVolumeAndMusclesAreIncludedWhileGeneralPlanningAndG4CandidatesExcludeIt()throws Exception {
         begin(7);var url="/api/v1/statistics/overview?fromDate=2026-11-02&toDateExclusive=2026-11-09";var before=ok(browser.get(url));var s=session(todayPlan());finish(s,1,withSets(s,1));var after=ok(browser.get(url));
-        assertThat(new BigDecimal(after.get("statistics").get("summary").get("volumeLoadKg").asString()).subtract(new BigDecimal(before.get("statistics").get("summary").get("volumeLoadKg").asString()))).isEqualByComparingTo("400");assertThat(after.get("statistics").get("muscles").size()).isGreaterThan(0);
+        assertThat(new BigDecimal(after.at("/statistics/summary/volumeLoadKg").asString()).subtract(new BigDecimal(before.at("/statistics/summary/volumeLoadKg").asString()))).isEqualByComparingTo("400");
+        assertThat(after.at("/actualGroups/byDimension/muscles").valueStream().anyMatch(row -> "1".equals(row.get("participatingSets").asString()))).isTrue();
         var facts=app.getBean(com.overload.overload_server.statistics.StatisticsRepository.class).completionFacts(owner,0,monday,monday.plusDays(7),from,null);assertThat(facts).noneMatch(f->f.id().toString().equals(s.get("id").asString()));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND first_session_id=?",Integer.class,owner,UUID.fromString(s.get("id").asString()))).isZero();
     }

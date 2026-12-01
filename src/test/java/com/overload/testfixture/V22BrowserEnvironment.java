@@ -58,10 +58,10 @@ public final class V22BrowserEnvironment implements AutoCloseable {
     }
 
     static V22BrowserEnvironment start(UUID runId, boolean failBeforeReady, Class<?>... additionalSources) throws Exception {
-        return start(runId, failBeforeReady, false, additionalSources);
+        return start(runId, failBeforeReady, (ApprovedCatalogReviewSeed.Seed) null, additionalSources);
     }
 
-    static V22BrowserEnvironment start(UUID runId, boolean failBeforeReady, boolean approvedCatalog,
+    static V22BrowserEnvironment start(UUID runId, boolean failBeforeReady, ApprovedCatalogReviewSeed.Seed approvedCatalog,
                                                 Class<?>... additionalSources) throws Exception {
         // The local HTTP cookie profile is safe only with the test resource overlay.
         var overlay = V22BrowserEnvironment.class.getClassLoader().getResource("application-local.yaml");
@@ -82,7 +82,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
     }
 
-    private void startBackend(boolean approvedCatalog, Class<?>... additionalSources) throws Exception {
+    private void startBackend(ApprovedCatalogReviewSeed.Seed approvedCatalog, Class<?>... additionalSources) throws Exception {
         postgres = new PostgreSQLContainer("postgres:18.6-alpine")
                 .withDatabaseName(DATABASE).withUsername("overload_test").withPassword(UUID.randomUUID().toString())
                 .withReuse(false).withLabel(RUN_LABEL, runId.toString())
@@ -144,7 +144,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
         app.getBean(Flyway.class).validate();
         var versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 52).mapToObj(Integer::toString).toList()), "V1 through V52 required");
+        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 53).mapToObj(Integer::toString).toList()), "V1 through V53 required");
         require(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class) == 0, "Failed migration");
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 0, "Fresh users required");
         for (var table : List.of("spring_session", "spring_session_attributes", "routine_plan_history", "weekly_schedule_versions")) {
@@ -166,12 +166,12 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         evidence.put("externalAuthDisabled", true);
         String origin = "http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort();
         evidence.put("backendOrigin", origin);
-        if (!approvedCatalog) {
+        if (approvedCatalog == null) {
             seedCatalog(jdbc);
             smoke(origin);
         } else {
             var sender = app.getBean(EmailOtpFixtures.FakeSender.class);
-            evidence.put("approvedCatalogReview", ApprovedCatalogReviewSeed.apply(
+            evidence.put("approvedCatalogReview", approvedCatalog.apply(
                     app.getBean(javax.sql.DataSource.class), jdbc, origin, sender));
             evidence.put("accountFlow", "EMAIL_OTP");
             evidence.put("preparedUsers", 1);
@@ -273,7 +273,8 @@ public final class V22BrowserEnvironment implements AutoCloseable {
             require(args.length == 1 || (args.length == 2 && "--approved-catalog".equals(args[1])),
                     "Supply a new run UUID and optionally --approved-catalog");
             boolean approvedCatalog = args.length == 2;
-            try (var environment = start(UUID.fromString(args[0]), false, approvedCatalog)) {
+            try (var environment = start(UUID.fromString(args[0]), false,
+                    approvedCatalog ? ApprovedCatalogReviewSeed::apply : (ApprovedCatalogReviewSeed.Seed) null)) {
                 var hook = new Thread(() -> { try { environment.close(); } catch (Exception ignored) { System.err.println("V22 cleanup failed"); } });
                 Runtime.getRuntime().addShutdownHook(hook);
                 System.out.println("V22_READY run=" + environment.runId + " origin=" + environment.evidence.get("backendOrigin"));

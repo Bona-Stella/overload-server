@@ -123,7 +123,10 @@ class DeloadPeriodIntegrationTests {
     UUID planRoutine() {
         var muscle=UUID.randomUUID();var standard=UUID.randomUUID();
         jdbc.update("INSERT INTO muscle(id,group_code,name,is_active) VALUES (?,'CHEST','대흉근',true)",muscle);
-        jdbc.update("INSERT INTO standard_exercise(id,name,is_active,joint_type,muscle_targets_reviewed,splits_reviewed) VALUES (?,'fixture bench',true,'COMPOUND',true,true)",standard);
+        jdbc.update("""
+            INSERT INTO standard_exercise(id,name,is_active,joint_type,muscle_targets_reviewed,splits_reviewed,ppl_split,front_back_split,reviewed_region_code)
+            VALUES (?,'fixture bench',true,'COMPOUND',true,true,'PUSH','FRONT','CHEST')
+            """,standard);
         jdbc.update("INSERT INTO exercise_muscle(standard_exercise_id,muscle_id,role,primary_order) VALUES (?,?,'PRIMARY',1)",standard,muscle);
         UUID id=UUID.randomUUID();var w=new RoutineRequests.Weight(RoutineRequests.Mode.NEW,UUID.randomUUID(),standard,null,"PLATE",3,6,10,new BigDecimal("60"));
         app.getBean(RoutineService.class).create(owner,new RoutineRequests.Create(id,0,"immutable source",List.of(w),List.of()));return id;
@@ -362,7 +365,7 @@ class DeloadPeriodIntegrationTests {
         var old = preview(choice);
         var reviews = app.getBean(CatalogReviewService.class);
         var original = reviews.get(standard);
-        var split = editClassification(reviews, original, PplSplit.PUSH, FrontBackSplit.FRONT, original.content().primary());
+        var split = editClassification(reviews, original, PplSplit.PULL, FrontBackSplit.BACK, original.content().primary());
         conflict(() -> service().start(owner,request(old)), "DELOAD_PREVIEW_STALE");
 
         var current = preview(choice);
