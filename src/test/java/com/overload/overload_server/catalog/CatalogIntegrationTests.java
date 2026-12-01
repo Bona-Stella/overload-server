@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("53");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("55");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -687,7 +687,7 @@ class CatalogIntegrationTests {
         UUID owner = jdbc.queryForObject("SELECT id FROM users LIMIT 1", UUID.class);
         UUID routine = UUID.randomUUID(), placement = UUID.randomUUID(), session = UUID.randomUUID(), item = UUID.randomUUID();
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'keep',now(),now())", routine, owner);
-        jdbc.update("INSERT INTO exercise_gif_access(user_id) VALUES (?)", owner);
+        jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", owner);
         manufacturer(1, "파나타", true);
         try {
             exercise(2, "기존 운동", true);
@@ -775,7 +775,7 @@ class CatalogIntegrationTests {
             jdbc.update("DELETE FROM session_exercises WHERE session_id=?", session);
             jdbc.update("DELETE FROM workout_sessions WHERE id=?", session);
             jdbc.update("DELETE FROM routine_weight_placements WHERE id=?", placement);
-            jdbc.update("DELETE FROM exercise_gif_access WHERE user_id=?", owner);
+            jdbc.update("DELETE FROM exercise_video_access WHERE user_id=?", owner);
             jdbc.update("DELETE FROM routines WHERE id=?", routine);
         }
     }
@@ -897,7 +897,7 @@ class CatalogIntegrationTests {
 
     private static List<String> protectedRows() {
         return List.of("routines", "routine_weight_placements", "routine_cardio_placements",
-                "workout_sessions", "session_exercises", "performed_sets", "exercise_gif_access")
+                "workout_sessions", "session_exercises", "performed_sets", "exercise_video_access")
                 .stream().map(table -> jdbc.queryForObject(
                         "SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t))::text, '[]') FROM " + table + " t", String.class))
                 .toList();

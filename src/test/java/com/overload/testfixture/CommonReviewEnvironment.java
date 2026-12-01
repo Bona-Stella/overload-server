@@ -36,7 +36,7 @@ public final class CommonReviewEnvironment {
     static final String USER = "overload_review";
     static final String EMAIL = "overload-review@example.invalid";
     private static final String HOST = "127.0.0.1";
-    private static final String EXERCISE_DEMO_SCHEMA = "53";
+    private static final String EXERCISE_DEMO_SCHEMA = "55";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public static void main(String[] args) throws Exception {
@@ -71,13 +71,13 @@ public final class CommonReviewEnvironment {
                         SELECT version FROM flyway_schema_history
                         WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1
                         """, String.class);
-                require(EXERCISE_DEMO_SCHEMA.equals(version), "Exercise demo requires the existing V53 review schema");
+                require(EXERCISE_DEMO_SCHEMA.equals(version), "Exercise demo requires the existing V55 review schema");
             }
             byte[] otpKey = new byte[32];
             new SecureRandom().nextBytes(otpKey);
             var clock = new HomeReviewEnvironment.ReviewClock();
             if (!pending.isEmpty()) clock.at(date.minusDays(15), 9);
-            try (var app = new SpringApplicationBuilder(OverloadServerApplication.class, WorkoutBrowserEnvironment.TestEmail.class)
+            try (var app = new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class)
                     .initializers(context -> {
                 if (!exerciseDemo.isEmpty()) {
                     context.getEnvironment().getPropertySources()

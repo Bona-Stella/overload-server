@@ -114,7 +114,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         evidence.put("tmpfsOnly", true);
 
         var key = new byte[32]; new SecureRandom().nextBytes(key);
-        app = new SpringApplicationBuilder(OverloadServerApplication.class, WorkoutBrowserEnvironment.TestEmail.class)
+        app = new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class)
                 .sources(additionalSources)
                 .initializers(context -> {
                     var identity = new FilterRegistrationBean<Filter>((request, response, chain) -> {
@@ -144,7 +144,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
         app.getBean(Flyway.class).validate();
         var versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 53).mapToObj(Integer::toString).toList()), "V1 through V53 required");
+        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 55).mapToObj(Integer::toString).toList()), "V1 through V55 required");
         require(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class) == 0, "Failed migration");
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 0, "Fresh users required");
         for (var table : List.of("spring_session", "spring_session_attributes", "routine_plan_history", "weekly_schedule_versions")) {

@@ -25,9 +25,9 @@ SELECT EXISTS (SELECT 1 FROM users WHERE id = :'user_id'::uuid) AS member_exists
     SELECT 1/0;
 \endif
 \if :grant_access
-    INSERT INTO exercise_gif_access(user_id) VALUES (:'user_id'::uuid) ON CONFLICT DO NOTHING;
+    INSERT INTO exercise_video_access(user_id) VALUES (:'user_id'::uuid) ON CONFLICT DO NOTHING;
 \else
-    DELETE FROM exercise_gif_access WHERE user_id = :'user_id'::uuid;
+    DELETE FROM exercise_video_access WHERE user_id = :'user_id'::uuid;
 \endif
-SELECT user_id, granted_at FROM exercise_gif_access WHERE user_id = :'user_id'::uuid;
+SELECT user_id, granted_at FROM exercise_video_access WHERE user_id = :'user_id'::uuid;
 COMMIT;

@@ -91,7 +91,7 @@ class ExerciseDemoVideoService {
 
     private boolean memberAllowed(UUID userId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM exercise_gif_access WHERE user_id = ?)", Boolean.class, userId));
+                "SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, userId));
     }
 
     private static boolean validVideoUrl(String value) {

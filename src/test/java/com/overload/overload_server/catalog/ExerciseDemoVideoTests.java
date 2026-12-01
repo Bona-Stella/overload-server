@@ -33,7 +33,7 @@ class ExerciseDemoVideoTests {
 
     @BeforeEach
     void grant() {
-        when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_gif_access WHERE user_id = ?)", Boolean.class, member))
+        when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, member))
                 .thenReturn(true);
     }
 
@@ -54,7 +54,7 @@ class ExerciseDemoVideoTests {
         String updated = VIDEO + "?rotation=current";
         respond(200, response(EXERCISE_ID, updated));
         assertThat(videos.videoUrl(member)).isEqualTo(updated);
-        when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_gif_access WHERE user_id = ?)", Boolean.class, member))
+        when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, member))
                 .thenReturn(false);
         assertThat(videos.videoUrl(member)).isNull();
         var sent = ArgumentCaptor.forClass(HttpRequest.class);
@@ -70,7 +70,7 @@ class ExerciseDemoVideoTests {
 
     @Test
     void aRevocationWhileTheProviderIsRespondingPreventsIssuance() throws Exception {
-        when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_gif_access WHERE user_id = ?)", Boolean.class, member))
+        when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, member))
                 .thenReturn(true, false);
         respond(200, response(EXERCISE_ID, VIDEO));
         assertThat(service().videoUrl(member)).isNull();

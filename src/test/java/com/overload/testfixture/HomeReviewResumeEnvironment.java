@@ -55,7 +55,7 @@ public final class HomeReviewResumeEnvironment {
         var directory = Path.of("build/verification-v22", run).toAbsolutePath().normalize();
         Files.createDirectories(directory);Files.deleteIfExists(directory.resolve("preserve-stop"));
         long pid = ProcessHandle.current().pid();
-        var app = new SpringApplicationBuilder(OverloadServerApplication.class, WorkoutBrowserEnvironment.TestEmail.class, HomeReviewEnvironment.ReviewTime.class)
+        var app = new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class, HomeReviewEnvironment.ReviewTime.class)
                 .initializers(context -> {
                     var filter = new FilterRegistrationBean<Filter>((request, response, chain) -> {
                         var incoming = (HttpServletRequest) request;var http = (HttpServletResponse) response;

@@ -47,21 +47,28 @@ class ExerciseVideoQuotaIntegrationTests {
     private UUID user;
 
     @BeforeAll
-    static void upgradeExistingV52() {
+    static void upgradeExistingV53() {
         var source = source();
         jdbc = new JdbcTemplate(source);
-        Flyway.configure().dataSource(source).target("52").load().migrate();
+        Flyway.configure().dataSource(source).target("53").load().migrate();
         jdbc.update("INSERT INTO users(id, nickname) VALUES (?, 'existing')", EXISTING);
         jdbc.update("INSERT INTO exercise_gif_access(user_id) VALUES (?)", EXISTING);
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'existing plan',now(),now())",
                 UUID.randomUUID(), EXISTING);
+        var grant = jdbc.queryForMap("SELECT * FROM exercise_gif_access WHERE user_id = ?", EXISTING);
+        var history = jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
+
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isOne();
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("53");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("55");
         assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id = ?", String.class, EXISTING)).isEqualTo("existing");
         assertThat(jdbc.queryForObject("SELECT name FROM routines WHERE user_id = ?", String.class, EXISTING)).isEqualTo("existing plan");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_gif_access WHERE user_id = ?", Integer.class, EXISTING)).isOne();
+        assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_access WHERE user_id = ?", EXISTING)).isEqualTo(grant);
+        assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE installed_rank <= 53 ORDER BY installed_rank"))
+                .isEqualTo(history);
+        assertThat(jdbc.queryForObject("SELECT to_regclass('public.exercise_gif_access')::text", String.class)).isNull();
+        assertThat(jdbc.queryForObject("SELECT to_regprocedure('public.initialize_workout_calendar(uuid,bigint)')::text", String.class)).isNull();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_usage", Integer.class)).isZero();
     }
 
@@ -124,7 +131,7 @@ class ExerciseVideoQuotaIntegrationTests {
         var service = new ExerciseDemoVideoService(jdbc, quota, true, "test-key", "exr_Test", http);
         assertThat(service.videoUrl(user)).isNull();
         assertThat(counts(user)).isEmpty();
-        jdbc.update("INSERT INTO exercise_gif_access(user_id) VALUES (?)", user);
+        jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", user);
         assertThat(new ExerciseDemoVideoService(jdbc, quota, false, "test-key", "exr_Test", http).videoUrl(user)).isNull();
         assertThat(counts(user)).isEmpty();
         verifyNoInteractions(http);
@@ -139,7 +146,7 @@ class ExerciseVideoQuotaIntegrationTests {
         doReturn(response).when(http).send(any(), any());
         assertThatThrownBy(() -> service.videoUrl(user)).isInstanceOf(ExerciseDemoVideoService.VideoFailure.class);
         assertThat(counts(user)).containsExactly(2, 2);
-        jdbc.update("DELETE FROM exercise_gif_access WHERE user_id = ?", user);
+        jdbc.update("DELETE FROM exercise_video_access WHERE user_id = ?", user);
         assertThat(jdbc.update("DELETE FROM users WHERE id = ?", user)).isOne();
         assertThat(counts(user)).isEmpty();
     }
