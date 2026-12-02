@@ -1,6 +1,6 @@
 # 디로딩 분석 설정·epoch·확정 누적 API — G4
 
-**2026-11-16 정책 3-1·3-5의 공통 완료 입력:** [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준)의 실제 거리 미입력은 확인 가능한 시간만 비교한다. 현재 DeloadCandidateCalculator가 사용하는 InitialPlanCompletion은 거리null을 unknown으로 처리하므로 전환 영향과 재계산 연결을 확인해야 한다. 원슬롯 연결도 미구현이다. E/N·월요일 확정·epoch·일일 상한·단일 최고 등 기존 G4 산식이나 일반 공식 중량 평가를 바꾸는 정책이 아니며 이번 작업에서 코드/DB/주별 결과를 변경하지 않았다.
+**공통 완료 입력.** 현행 디로딩 예상 산정은 최초 계획과 인정된 원슬롯 대체 근거를 사용한다. 유산소 실제 거리 미입력에는 [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준)의 시간 비교를 적용한다. E/N·월요일 확정·epoch·일일 상한·단일 최고 등 G4 산식은 이 완료 정책과 독립적이다.
 
 > **2026-11-13 DL-08 후속 정책 / 대체 슬롯 연결 미구현:** 현행 제품 기준은 v1.7이며 v1.6은 과거 근거다. [v1.7 DL-08](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md)의 인정된 대체 수행은 원계획 슬롯 완료로 G4에 반영한다. 공식 증감 평가 전체 제외 여부와 별개이며 3/3=1, 4/5=0.8의 부분 완료율·동일 날짜 단일 최고 세션·기존 E/N 및 유효 훈련 주수 계산은 유지한다. 현재 원래 운동 ID 기반 공통 완료 판정에 대체 연결을 추가해야 하며, 새 피로 점수·별도 계산식·확정 HTTP 변경을 도입하지 않는다.
 

@@ -1,45 +1,47 @@
-# 일반 온라인 휴식 설정과 개인 운동 접근 경계
+# 운동 계정 설정과 기구 세팅 메모 API
 
-현재 휴식 설정 GET/PATCH는 [Task009 v1.0](../tasks/task-009-redesign-v1.0.md)을 따른다. [Task008 GET 보고서](../tasks/task-008-1a-workout-read-api-report.md)는 제거 전 개인 운동 조회도 포함한 과거 기록이다. 현재 운동 선택은 [표준 카탈로그](standard-exercise-catalog.md)를 사용한다. 온라인 호출만 제공하며 클라이언트의 자동 재전송 큐는 제공하지 않는다.
+운동 진행과 기록 쓰기는 [운동 세션](workout-sessions.md), 루틴 편집은 [루틴 관리](routine-management.md)가 담당한다. 이 문서는 로그인 계정의 운동 설정과 조합별 메모를 정의한다.
 
-## V17 현재 접근 경계
+<a id="patch-apiv1workout-settings"></a>
 
-일반 사용자 POST /api/v1/exercises 및 PATCH /api/v1/exercises/{id}는 제품 Security 경계에서403 ACCESS_DENIED로 차단한다. 익명/만료401과 CSRF403은 기존 정책을 따른다. 차단된 개인 생성·이름 변경의 Controller·Service·전용 DTO와 Entity/Repository 쓰기 함수는 제거했다. 일반 사용자에게 성공 경로를 제공하지 않는다. 2026-11-03 승인으로 GET /api/v1/exercises와 전용 Entity·Repository도 제거했다. exercise_definitions 테이블·기존 데이터·Flyway 이력은 보존하고 휴식 설정 GET/PATCH와 표준 카탈로그 API는 유지한다. 이전 경로의 거절 테스트는 현재 보안 경계를 검증한다.
+## GET·PATCH /api/v1/workout-settings
 
-가입 시 개인 운동 정의는0개이며 사용자·신원·휴식 기본값만 생성한다. 새 루틴·세션은 표준 카탈로그 UUID만 사용한다.
+두 메서드는 세션에서 소유자와 현재 데이터 세대를 확인하며 query를 허용하지 않는다. GET은 본문 없이 설정 전체를 읽는다. PATCH는 JSON과 [세션 CSRF 헤더](../engineering/security-session.md)를 요구한다. 성공은 모두 200, `Cache-Control: no-store`와 같은 응답 형식이다.
 
-## 요청과 응답
+```json
+{
+  "userId": "11111111-1111-4111-8111-111111111111",
+  "dataGeneration": "0",
+  "version": "0",
+  "rest": {"reps1To5Seconds": 180, "reps6To10Seconds": 150, "reps11To12Seconds": 120, "reps13PlusSeconds": 90},
+  "alerts": {"visual": "FLASH", "top": true, "bottom": true, "thresholdSeconds": 5,
+             "endSound": true, "middleSound": false, "middleAtSeconds": 30, "volume": 70}
+}
+```
 
-모두 인증 세션 쿠키가 필요하며 PATCH에는 `X-CSRF-TOKEN`과 Content-Type application/json이 필요하다. query·미지원 필드·null·잘못된 타입을 거부하고 GET 본문도 거절한다. `dataGeneration`은 GET에서 받은 현재 세대의 정규화된 음이 아닌 long 십진 **문자열**이다. userId는 입력받지 않고 세션에서 결정한다.
+위 값은 신규 계정 기본값이다. 네 휴식 구간은 현재 웨이트 계획의 목표 반복 상한 1~5, 6~10, 11~12, 13 이상으로 나뉜다. 각 값은 0~3600초 정수이고 0초는 해당 구간 자동 휴식 비활성이다. `visual`은 `OFF|DIM|FLASH`, `top`·`bottom`·`endSound`·`middleSound`는 boolean, `thresholdSeconds`는 3·5·10초, `middleAtSeconds`는 20·30·60초, `volume`은 0~100 정수다.
 
-| 메서드·URL | JSON 요청 | 성공 |
-|---|---|---|
-| GET /api/v1/workout-settings | 없음 | 200 |
-| PATCH /api/v1/workout-settings | `{"dataGeneration":"0","restLowSeconds":180,"restMediumSeconds":120,"restHighSeconds":90}` | 200 |
+PATCH는 음이 아닌 정수의 정규 문자열 `dataGeneration`과 `expectedVersion`, `rest` 또는 `alerts` 아래의 변경 필드 하나 이상을 요구한다. 예를 들어 `{"dataGeneration":"0","expectedVersion":"0","alerts":{"volume":40}}`은 볼륨만 바꾼다. 생략한 필드와 객체는 유지한다. 명시적 null과 알 수 없는 필드는 거부한다. 계정 세대 확인과 설정 행 잠금, 예상 버전 비교와 저장을 한 트랜잭션에서 처리한다. 실제 변경 후 버전이 증가하며 현재 버전의 같은 값은 변경 없이 반환한다. 기기 오디오 준비와 유산소 임시 추정은 별도 클라이언트 상태다. [FRONT의 설정 사용과 휴식 앵커](../../../overload-pwa/docs/engineering/frontend.md#t035-휴식-타이머-시각효과음-알림) · [V50 저장 구조](../database/schema.md#user_workout_settings)
 
-설정 응답은 GET/PATCH 모두 `{userId,dataGeneration,restLowSeconds,restMediumSeconds,restHighSeconds}`이며 세 휴식 시간은 정수 초다. 모든 성공/명시적 오류는 no-store이며 기존 X-Request-ID를 유지한다. 개인 운동 목록·상세·생성 응답이나 Location 계약은 현재 제공하지 않는다.
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | INVALID_REQUEST | query, GET 본문, 잘못된 PATCH 필드·형식·범위 |
+| 401 | AUTHENTICATION_REQUIRED | 인증 또는 현재 계정 확인 실패 |
+| 403 | CSRF_INVALID / ACCESS_DENIED | 보안 경계에서 거부 |
+| 409 | DATA_GENERATION_MISMATCH | PATCH의 데이터 세대 불일치 |
+| 409 | WRITE_CONFLICT | PATCH의 예상 버전 불일치. 최신 설정을 다시 조회한다. |
+| 500 | WORKOUT_SETTINGS_MISSING | 현재 계정·세대의 설정 행 누락 |
+| 500 | WORKOUT_DATA_READ_FAILED / WORKOUT_DATA_WRITE_FAILED | 예기치 않은 DB 읽기·쓰기 실패 |
+| 503 | WORKOUT_DATA_UNAVAILABLE | 일시적 DB 접근 실패 |
 
-휴식은 기존 INTEGER/설정 모델에 맞춰 1~2147483647의 정수 초다. 소수·문자열 숫자·boolean은 허용하지 않는다. 세 값을 모두 지정해 원자적으로 변경한다.
+## GET·PUT /api/v1/exercise-combination-memos/{exerciseId}
 
-## 오류·트랜잭션
+표준 운동 UUID와 선택적 query `manufacturerId`·`loadType`으로 조합을 식별한다. `loadType`은 `PLATE`, `STACK`, `DUMBBELL`, `BODYWEIGHT` 중 하나다. 각 query의 생략은 조합에서 NULL을 뜻한다. GET은 본문 없이 현재 계정·세대의 `{userId,dataGeneration,text,version,updatedAt}`을 200으로 반환한다. 최초 미저장은 `text: null`, `version: "0"`, `updatedAt: null`이다.
 
-오류 본문은 기존 형식인 `{"code":"..."}`뿐이다.
+PUT은 CSRF와 JSON `{dataGeneration,writerId,writerRevision,text}`를 요구한다. `writerId`는 UUID, `writerRevision`은 양의 정수 문자열이고 `text`는 최대 500 유니코드 코드포인트다. null과 공백만 있는 문자열은 삭제로 정규화한다. 성공은 GET 필드에 `outcome`을 더한다. 새 writer 또는 높은 writer revision은 `APPLIED`다. 같은 writer·revision과 동일한 정규 본문은 `CONFIRMED`, 낮은 revision은 `SUPERSEDED`로 현재 응답을 반환한다. 같은 revision에 다른 본문은 409 `MEMO_REVISION_CONFLICT`다. 세대 불일치 409, 운동·제조사 미확인 404(`MEMO_EXERCISE_NOT_FOUND`, `MEMO_MANUFACTURER_NOT_FOUND`), 잘못된 입력 400을 공통 오류 본문 `{code}`로 반환한다. 응답은 no-store다. [메모 테이블과 writer](../database/schema.md#exercise_combination_memos) · [요청 파서](../../src/main/java/com/overload/overload_server/workout/CombinationMemoRequests.java) · [저장 및 결과](../../src/main/java/com/overload/overload_server/workout/CombinationMemoService.java)
 
-| HTTP | code | 의미 |
-|---|---|---|
-| 400 | INVALID_REQUEST | 잘못된 JSON/타입/값·미지원 필드/query/UUID |
-| 401 | AUTHENTICATION_REQUIRED | 비로그인·만료·users 부재 |
-| 403 | CSRF_INVALID / ACCESS_DENIED | 기존 보안 처리 |
-| 409 | DATA_GENERATION_MISMATCH | 요청 세대가 현재 계정 세대와 다름 |
-| 409 | WRITE_CONFLICT | JPA 낙관적 잠금·직렬화/교착 충돌. 자동 재시도 없음 |
-| 500 | WORKOUT_SETTINGS_MISSING | 현재 세대 설정 부재. 자동 복구/seed하지 않음 |
-| 500 | WORKOUT_DATA_READ_FAILED / WORKOUT_DATA_WRITE_FAILED | 예상 밖 조회/쓰기 DB·내부 오류 |
-| 503 | WORKOUT_DATA_UNAVAILABLE | 확인된 연결·timeout·일시 종료 오류 |
+<a id="v17-현재-접근-경계"></a>
 
-GET은 read-only REPEATABLE_READ, PATCH는 기존 workoutTransactionManager의 JPA 트랜잭션 하나에서 실행한다. PATCH는 같은 연결의 users FOR SHARE로 작업 도중 계정 삭제/세대 변경을 막고, 설정은 반드시 owner+generation으로 조회한다. 공유 잠금은 같은 사용자 쓰기끼리 직렬화하지 않는다. 필요한 변경만 dirty checking하고 flush/commit 시 기존 @Version으로 중첩된 수정의 유실을 방지한다. 같은 값의 순차 재요청은 timestamp/version을 바꾸지 않는다.
+## 폐기된 개인 운동 HTTP 경계
 
-기존 GET에는 version이 없으므로 새 expectedVersion 계약을 강제하지 않는다. @Version은 **동시에 겹친 DB 트랜잭션**을 보호하며 이미 완료된 다른 수정 이후 도착한 명시적 PATCH까지 오래된 화면으로 판정하는 것은 아니다. 클라이언트는409에서 다시 조회하고 사용자가 재시도할지 결정해야 한다. 오프라인 큐·자동 병합·receipt/feed·추가 schema/의존성은 없다.
-
-## 일반 운동 UI 연결 상태 — 2026-11-13
-
-일반 운동은 위 GET의 세 휴식 시간과 기존 min/max 반복 구간 선택을 사용한다. 마지막 계획 세트는 휴식을 만들지 않고, 수동 종료/30초 연장은 현재 기기 타이머에 적용한다. 5~1초 기본 효과음·시각 강조와 수동 무음 종료를 구현했으나 독립 휴식 알림 토글/리드 시간의 서버 필드는 없다. 현재 UI 시연이나 로컬 효과음을 설정 PATCH의 새 필드로 문서화하지 않는다. 기구 메모 서버 저장도 이 API 범위에 없다.
+개인 운동의 GET·생성·수정 구현은 제거했다. `POST /api/v1/exercises`와 `PATCH /api/v1/exercises/{id}`는 기존 Security에서 403으로 차단하며, 새 운동 선택은 [표준 카탈로그](standard-exercise-catalog.md)를 사용한다. V52는 비어 있던 정의 테이블을 제거했다. [현행 DB](../database/schema.md#exercise_definitions)

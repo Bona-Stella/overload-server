@@ -16,11 +16,11 @@
 
 공통 query에 선택 `q`(trim 후 최대100자), `offset`, `groupCode`를 받는다. 현재 루틴 목록이나 활성 카탈로그로 제한하지 않는다. 기간 내 현재 유효 종료 세션의 실제 WEIGHT 완료 세트가 있는 종목과 기간 내 승인 사건이 있는 종목을 합쳐 표준 운동 ID별로 반환한다. 추가 운동·비활성 표준 운동·삭제 루틴/배치의 승인 이력도 포함한다. 실제 수행은 세션/세트 논리 삭제를 반영한다.
 
-`{...공통,query,offset,exercises:[{standardExerciseId,name,lastPerformedAt,lastApprovalAt}],nextOffset:null|integer}`
+`{...공통,query,offset,exercises:[{standardExerciseId,name,aliases,regionCode,hasMuscleInfo,lastPerformedAt,lastApprovalAt}],nextOffset:null|integer}`
 
-최근 수행 우선(lastPerformedAt DESC NULLS LAST), 이어 최근 승인·표준UUID 순이다. 현재 표준 이름과 당시 InitialPlan/추가 종목 이름/승인 사건 이름에서 대소문자 무관 부분 검색한다. `%`/`_`는 와일드카드가 아니며 SQL 문자열에 요청값을 삽입하지 않는다. 실제 완료 없는 계획이나 승인 없는 현재 중량을 검색 사실로 만들지 않는다. 50개+다음 페이지 존재 여부를 읽는다.
+최근 수행 우선(lastPerformedAt DESC NULLS LAST), 이어 최근 승인·표준UUID 순이다. 현재 표준 이름·별칭과 당시 InitialPlan/추가 종목 이름/승인 사건 이름에서 대소문자 무관 부분 검색한다. `%`/`_`는 와일드카드가 아니며 SQL 문자열에 요청값을 삽입하지 않는다. 실제 완료 없는 계획이나 승인 없는 현재 중량을 검색 사실로 만들지 않는다. 50개+다음 페이지 존재 여부를 읽는다.
 
-선택 groupCode는 CHEST/BACK/SHOULDERS/ARMS/LEGS/CORE/CARDIO/OTHER만 허용한다. 전체는 query를 생략한다. 표준 운동의 PRIMARY 근육 중 연결 group_code가 있는지 EXISTS로 검사하며 OTHER는 PRIMARY 매핑이 없는 운동이다. 필터를 페이지 LIMIT/OFFSET 전에 적용하므로 페이지를 받은 뒤 보조근 이름으로 임의 분류하지 않는다. 이는 성장 후보 검색 규칙이며 ST-27의 검수된 운동 부위 독립 집계나 단일 대표 부위 보장이 아니다.
+선택 groupCode는 CHEST/BACK/SHOULDERS/ARMS/LEGS/CORE/CARDIO/OTHER만 허용한다. 전체는 query를 생략한다. 표준 운동의 reviewed_region_code를 사용하며 OTHER에는 미분류도 포함한다. 필터를 LIMIT/OFFSET 전에 적용한다.
 
 Frontend GrowthPanel은 검색 열림·기간·검색어·태그를 조회 조건으로 관리하고 바뀌면 offset=0부터 다시 읽는다. 이전 조건의 늦은 응답을 배제하고 더 보기에서만 다음 offset을 읽는다. 선택하면 해당 종목의 배치 목록, 배치를 선택하면 승인 점을 조회한다. 선택 해제는 관련 조회를 해제하되 부위 태그는 유지한다. 기간 변경은 후보·배치/점 조회를 새 기간으로 갱신하며 임의의 기간 밖 점을 만들지 않는다.
 
@@ -30,7 +30,7 @@ query는 period/timeZone뿐이다. 본인 수행 또는 승인 이력으로 접�
 
 `{...공통,standardExerciseId,name,placements:[{routineId,placementId,routineName,deleted,lastApprovalAt}]}`
 
-배치는 최근 승인·배치UUID 순이다. deleted는 부모 또는 배치의 논리 삭제이며 조회 제외 조건이 아니다. UI는 하나의 배치를 명시 선택한다. 같은 표준 운동/이름/조합이라는 이유로 서로 다른 배치의 승인값을 평균·최댓값·하나의 성장선으로 합치지 않는다. 기존 배치 내 제조사·부하 변경을 허용하는 현재 쓰기 구현은 후속 전환 대상이다. 확정 정책의 조합 변경은 NEW 배치이므로 기존 배치의 승인 계보는 보존하고 새 배치와 연결하지 않는다.
+배치는 최근 승인·배치UUID 순이다. deleted는 부모 또는 배치의 논리 삭제이며 조회 제외 조건이 아니다. UI는 하나의 배치를 명시 선택한다. 같은 표준 운동/이름/조합이라는 이유로 서로 다른 배치의 승인값을 평균·최댓값·하나의 성장선으로 합치지 않는다. 현행 루틴 쓰기는 조합 변경 시 NEW 배치를 사용한다. 확정 정책의 조합 변경은 NEW 배치이므로 기존 배치의 승인 계보는 보존하고 새 배치와 연결하지 않는다.
 
 ## GET /api/v1/statistics/growth/exercises/{standardId}/placements/{placementId}
 
@@ -42,7 +42,7 @@ Point는 `{id,previousWeightKg,approvedWeightKg,occurredAt,recordedAt,source,ses
 
 그래프는 next_weight만 점으로 표시한다. initial_weight/current approved_weight 또는 기간 밖 값을 첫 점으로 만들지 않는다. 연결 근거는 같은 배치·선택 기간의 인접 사건에 대해 previous_weight=앞 사건 next_weight이고 발생/서버 기록 시각이 모두 엄격히 증가할 때만 true다. 같은 시각·역전/불일치는 점을 보존하되 선으로 연결하지 않는다. `previousPointId`가 실제 로드한 앞 점 UUID와도 일치해야 연결하므로 페이지 사이 끼어든 사건을 건너뛰어 선을 만들지 않는다. UUID를 승인 적용 순서로 간주하지 않는다. 이 그래프는 보존 사건의 발생 시각별 변경 기록이며 중간 시점의 승인 상태를 보간하지 않는다.
 
-실제 수행 중량·현재 평가·TODAY_ONLY·PENDING/NOT_APPLIED 요청을 승인 사건 대신 사용하지 않는다. 기존 세션 정정·삭제·복구가 이미 적용한 불변 승인 사건을 소급 취소하지 않는 계약도 유지한다. 해당 사건이 가리키는 세션의 논리 삭제만으로 일반 승인 성장 이력을 지우지 않는다.
+실제 수행 중량·현재 평가·TODAY_ONLY·PENDING/NOT_APPLIED 요청을 승인 사건 대신 사용하지 않는다. 기존 세션 정정·삭제가 이미 적용한 불변 승인 사건을 소급 취소하지 않는 계약도 유지한다. 해당 사건이 가리키는 세션의 논리 삭제만으로 일반 승인 성장 이력을 지우지 않는다.
 
 ## 데이터 경계와 디로딩
 

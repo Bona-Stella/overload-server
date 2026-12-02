@@ -1,39 +1,15 @@
 # 운동 세션 API — Task 009 / 표준 운동 V17
 
-> **2026-11-29 제품 정책 확정:** [FRONT 최종 승인](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-record-detail-final)은 종료 당시 평가·권고 및 승인 사건을 보존하고, 사후 정정·삭제에 따른 새로운 중량 평가를 폐기한다. 아래의 `GET assessment` 및 현재 평가 설명은 전환 전 실제 서버 계약이다. 실제 수행과 통계 갱신은 계속 적용한다. [후속 범위](../engineering/backend.md#workout-record-server-follow-up)
+> **2026-11-29 제품 정책과 CD-02 적용.** 종료 당시 공식 평가·권고·승인 사건은 보존한다. 사후 정정·삭제는 실제 수행·현재 달성 및 통계를 갱신한다. 종료 평가를 사후 재계산하던 GET assessment는 폐기됐다. [최종 승인](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-record-detail-final)
 
-> **제품 정책과 HTTP 계약:** [오프라인 운동 데이터 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)은 권한 상실 또는 종료 확인 뒤 로컬 상태를 폐기하고, 종료 세션에 이전 로컬 수행·종료 요청을 재제출하는 기능을 지원 범위에서 제외한다. V15 복구 경로는 현행 서버에 남아 있는 폐기 예정 계약이다. 이 정책 반영으로 요청·응답·DB 계약을 변경하지 않는다.
+현행 V55 세션은 START·takeover·전체 snapshot·FINISH, 종료 조회·정정·삭제·공식 승인과 실제 최근 수행 조회를 제공한다. 날짜별 달성은 최초 계획과 인정 가능한 대체 슬롯, 실제 유산소 측정 또는 거리 미입력 시 시간 근거로 계산한다. 공식 중량 평가는 별도 비교 문맥을 사용하며 종료 시 결과와 Benchmark를 봉인한다. [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준) · [제품 오프라인 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)
 
-## 2026-11-16 확정 정책과 현행 코드의 차이
+<a id="2026-11-16-확정-정책과-현행-코드의-차이"></a>
+<a id="2026-11-13-후속-확정-정책과-구현-경계"></a>
 
-[최신 결정 10.25절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계)의 정책 3-1~3-8을 적용한다. 정책 확정이 현재 HTTP 구현 완료를 뜻하지 않는다.
+## 이전 정책 점검과 적용
 
-- **3-1 일부 구현:** InitialPlan이 달성의 공통 기준이다. Frontend summaryData는 아직 AppliedPlan 분모와 별도 전체 완료 조건을 사용하며 통일이 필요하다. 서버 InitialPlanCompletion과 Frontend cardioComplete/partialAchievement는 최초 거리 목표+실제 거리null을 unknown으로 처리하므로, 새 ST-19의 ‘거리 미입력은 확인 가능한 시간만 비교’로 전환해야 한다. 기존 실제 시간·정정/측정 출처·다른 강도 근거 보호는 유지하며 API 필드를 추가한 계약이 아니다.
-- **3-2 구현 확인:** WorkoutAssessment.benchmarkOrder의 첫 N개 총 반복 DESC → endedAt DESC → UUID ASC를 사용자가 채택했다. 초기 동점 이전 기준 유지는 과거 정책이며 별도 변경 구현은 필요하지 않다.
-- **3-3 현행 유지:** V37의 확인 가능한 활성 화면 구간 측정 A안이다. 잠금/백그라운드 추정은 현행 요구사항이 아니다.
-- **3-4~6 구현 필요 범위:** 서버의 조합 변경 NEW 강제·공식 세션 전체 제외·원슬롯 연결, FINISHED 최근 실제값/blur 온라인 LWW 메모는 [루틴 계약](routine-management.md#후속-조회메모-api-설계-범위)을 따른다. V36 봉인 권고 제외만으로 공식 evaluate 전체 제외 완료를 인정하지 않는다.
-- **3-7 유지 / 미완성:** 이력 검색은 전체 과거 서버 필터·페이지 조회가 목표다. 아래 closed의20건 순차 조회·로드된 루틴명 필터는 이를 충족하지 않으며 전체 다운로드를 대안으로 확정하지 않는다.
-- **3-8 유지 / 일부 구현:** 독립 분류 집계·선택 대상 실제 일별 추이는 [통계 계약](statistics.md#1차-frontend-연결과-계산의-실제-범위--2026-11-16)의 부족 범위를 유지한다.
-
-## 2026-11-13 후속 확정 정책과 구현 경계
-
-**제품 확정 / HTTP·DTO 변경 구현 전.** [제품 결정 10.21절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1021--루틴-중심-중량메모대체-정책--2026-11-13-후속-확정)이 아래 기존 구현의 조합·평가·메모 관련 상충 설명보다 우선한다. 기존 schemaVersion/ruleVersion·응답·오류는 현재 코드 계약이며 후속 값이나 경로를 이 문서에서 임의 확정하지 않는다.
-
-- START는 조합을 변경하지 않은 정규 배치의 현재 승인 중량을 InitialPlan에 복사한다. 조합 신규 선택·변경의 최근 실제값 제안과 구분하며, [루틴 저장](routine-management.md#2026-11-13-후속-확정-정책과-현재-http의-경계)으로 확정한 NEW 배치의 평가·benchmark를 새로 시작한다. 첫 운동 평가 유예는 없다.
-- 원계획 표준 운동·제조사·중량 방식을 오늘만 변경·대체한 세션은 **공식 증감 평가 전체 제외**다. 다른 정상 종목만 개별 공식 평가하는 방안은 폐기했다. 단순 추가 운동·초과 세트는 실제 기록에 남기되 계획 첫 N개 평가에 더하지 않고, 추가만으로 정상 정규 수행의 자격을 박탈하지 않는다. 일반 미수행의 전체 완료 제한도 유지한다.
-- `WorkoutAssessment.evaluate`의 공식 평가에는 현재 장비 비교가 없다. V36의 freeze는 별도로 원계획 누락/장비 변경을 봉인 권고 전체 제외에 반영하므로 공식 평가와 구현 범위를 구별한다. 후속 구현은 공식 제외 근거, 원계획·실제 세트·승인 대상 조합을 검증해야 한다. 최종 AppliedPlan만으로 오늘만 대체와 단순 추가를 혼동하지 않게 원계획 슬롯과 실제 대체 운동의 연결·확정 적용 근거를 표현한다. 연결 저장 위치·DTO·판정 결과 및 제외 이유의 구체 형식은 구현 확인 대상이다.
-- 대체 슬롯 완료는 공식 자격과 별개다. 제품 10.21.4절의 네 분류·관리자 순서상 첫 PRIMARY·원계획 세트 조건을 모두 충족하면 원래 슬롯을 완료시킨다. 현재 `InitialPlanCompletion`의 원래 sessionExerciseId별 판정에는 이 연결이 없다. 후속 구현은 통계·G4에 동일 인정 결과를 전달하되 실제 운동·중량·세트 정체성을 바꾸지 않는다.
-- 최초 FINISH 평가와 정정 후 현재 평가를 구분하고 기존 첫 N개·증감 권고·정정/삭제/복구·확정 요청 재전송·오프라인 초안 보호를 유지한다. `weightReview`의 미완료 감량은 화면 권고이며 공식 자격을 부여하지 않는다. 공식 제외/슬롯 완료/권고를 같은 상태로 합치지 않는다. 새 제외 상태가 권고·ACTIVE 잠정 응답에 전달되는 구체 DTO 표현은 후속 계약에서 검증한다.
-- 메모는 [루틴 API의 후속 메모 설계 범위](routine-management.md#후속-조회메모-api-설계-범위)를 따르는 조합별 최신 서버값이다. 수행 snapshot·최초 평가·기록별 메모 이력을 추가하지 않는다. 현재 마운트 메모리 초안만 있는 상태와 blur 온라인 LWW 서버 저장의 확정 목표를 구분한다.
-
-2E의 선택 bodyweightLoad와 V22는 [맨몸 추가 부하 계약](bodyweight-additional-load.md)을 따른다. 기존 weight/승인 평가·구9필드 JSON/hash·고정 요청을 보존하며, 생략과 명시적 제거를 구분한다. 개인 DB V18~V22는 미적용이다.
-
-현행 유산소 실제 속도·거리 보완은 [2D 측정 계약](cardio-actual-measurements.md)을 따른다. 선택 measurement와 V21은 기존5필드 JSON·고정 요청/hash를 보존하며, 아래 과거 본문보다 이 확장 설명이 우선한다. 개인 DB는 승인된 V17 상태이고 V18~V21은 미적용이다.
-
-상태: START·조회·takeover·snapshot·승인 요청/해결, FINISH·최초 평가 봉인·24시간 AUTO_CLOSED, 종료 후 수행 정정·삭제·현재 평가·승인 해결 구현. 기존 명시 복구는 폐기 대상이며 동작은 아래에 기록한다. V12~V15 격리 검증 후 2026-11-01 사용자 명시 승인으로 개인 개발 DB도 V1~V15 신규 구성을 완료했다. [실제 재구성 보고서](../tasks/task-009-dev-v15-rebuild-report.md)를 따르며 다른 DB·후속 파괴적 작업에는 별도 승인이 필요하다.
-기준: [현행 설계와 후속 승인 보완](../tasks/task-009-redesign-v1.0.md), [루틴 계약](routine-management.md), 기존 인증·CSRF·Task 008 영속성 경계.
-
-V17 Backend는 [표준 운동 설계](../tasks/standard-exercise-catalog-design-analysis.md)의 단일 UUID·장비 계약을 구현한다. 아래 문서의 운동 계획/평가 schemaVersion은2다. Frontend/IndexedDB3·local schema2 전환과 당시 V17 개발 DB 연동은 [4단계 보고서](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 기록돼 있다. 6A에서는 개인 DB를 조회하지 않았으며 최신 조합의 종합 검증은6B에 남아 있다.
+2026-11-13~16에 기록된 달성·평가·복구·목록의 미연결 범위는 CD-02~06으로 전환했다. 실제 확정된 과거 수행·감사·승인에 대해 기존 의미를 보존한다. V12~V15와 V17 개인 개발 적용은 당시 기록이다. [CD 계획과 현행 연결](../tasks/backend-cd-development-plan.md) · [현행 DB와 실제 검수](../database/schema.md)
 
 ## 최종 중량 검토 UI와 정정·승인의 경계 — 2026-11-14
 
@@ -49,7 +25,7 @@ V17 Backend는 [표준 운동 설계](../tasks/standard-exercise-catalog-design-
 
 ### 조회와 봉인
 
-`GET /api/v1/workout-sessions/{id}/weight-review`는 본인 현재 세대의 세션에서 아래 값을 읽는다. 세션 일반 상세·assessment의 읽기 전용 weightReview와 구별된 응답이다. frozen은 이전 데이터·명시 FINISH가 없는 상태에서 null일 수 있으며 과거 평가를 소급 생성하지 않는다.
+`GET /api/v1/workout-sessions/{id}/weight-review`는 본인 현재 세대의 세션에서 아래 값을 읽는다. 세션 상세의 최초 평가와 별도 응답이다. frozen은 이전 데이터·명시 FINISH가 없는 상태에서 null일 수 있으며 과거 평가를 소급 생성하지 않는다.
 
 ```text
 View = {userId,dataGeneration,sessionId,version,frozen:Frozen|null,
@@ -63,7 +39,7 @@ Applied = {id,eventId,sessionExerciseId,sourcePlacementId,
            source:"WORKOUT_REVIEW"|"WORKOUT"|"CLOSED_PENDING_RESOLUTION"}
 ```
 
-- FINISH에서 기존 completionAssessment와 별개로 당시 guidance와 recommendedWeightKg를 completion_weight_review_snapshot에 저장한다. 이후 실제 수행 정정·루틴 편집·승인으로 바뀌지 않는다. assessment.weightReview는 현재 수행에서 재계산하므로 정정 후 달라질 수 있다.
+- FINISH에서 기존 completionAssessment와 별개로 당시 guidance와 recommendedWeightKg를 completion_weight_review_snapshot에 저장한다. 이후 실제 수행 정정·루틴 편집·승인으로 바뀌지 않는다.
 - 원계획 종목 누락 또는 제조사/부하 방식 변경은 봉인 권고 전체를 SESSION_COMBINATION_CHANGED로 제외하고 디로딩은 DELOAD_SESSION으로 제외한다. 단순 종목 추가만으로는 제외하지 않는다. 원래 슬롯 대체 연결·공식 evaluate의 전체 제외는 [아직 남은 정책 차이](#2026-11-13-후속-확정-정책과-구현-경계)다.
 - 정상 문맥에서 실제 수행이 없으면 NO_PERFORMED_SETS, 문맥/목표 불일치 등은 UNAVAILABLE이다. 미완료 또는 첫 N개 중 최소 반복 미달은 DECREASE, 모두 최대 이상은 INCREASE, 그 외는 MAINTAIN이다. 권고 폭은 PLATE/STACK 5kg·그 외 2kg이며 감량 하한은 0이다. 기준은 당시 승인 문맥이며 첫 실제 세트 중량이 아니다.
 - current는 현재 원배치·표준 운동·제조사·부하 방식·세트/반복 목표의 일치와 최신 승인값을 나타낸다. approvals는 실제 APPLIED 요청과 progress_change_events가 연결된 사건만 반환한다. source는 이 응답의 출처이며 성장 Point.source의 ROUTINE_EDITOR/WORKOUT과 별개다.
@@ -112,7 +88,7 @@ weightTiming = {schemaVersion:1,complete:boolean,
 - recordSummary는 전체=endedAt−startedAt, 웨이트=확인 가능한 구간 합, 유산소=현재 유효 COMPLETED activeMs 합, 비수행=전체−웨이트−유산소로 계산한다. 필요한 원본 누락/불완전·합계 초과는 미확인이며 임의 0·음수로 보정하지 않는다. 웨이트 유형 자체가 없을 때의 0과 측정 누락을 구분한다.
 - 자동 타이머 원본·기록 시각·밀리초 정밀도는 보존한다. 최근 목록의 HH:MM 표시와 상세의 초 단위 표시는 원본 변경이 아니다.
 
-근거: [WorkoutSnapshotRequests](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSnapshotRequests.java), [WorkoutSnapshotService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSnapshotService.java)의 validateWeightTiming/finish, [V37](../../src/main/resources/db/migration/V37__persist_weight_activity_intervals.sql), [weight-timing](../../../overload-pwa/src/features/workout-local/weight-timing.ts), [record-summary](../../../overload-pwa/src/features/workout-online/record-summary.ts).
+근거: [WorkoutSnapshotRequests](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSnapshotRequests.java), [WorkoutSnapshotService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSnapshotService.java)의 validateWeightTiming/finish, [V37](../../src/main/resources/db/migration/V37__persist_weight_activity_intervals.sql), [session-clock](../../../overload-pwa/src/features/workout-local/session-clock.ts), [record-summary](../../../overload-pwa/src/features/workout-online/record-summary.ts).
 
 ## 현재 제공 범위
 
@@ -134,17 +110,18 @@ JSON 중복 키·추가 필드·필수 필드 누락·명시적으로 허용하�
 | POST | /api/v1/workout-sessions | 신규201+Location, 동일 시작 재확인200 |
 | GET | /api/v1/workout-sessions/active | 200, session은 상세 또는null |
 | GET | /api/v1/workout-sessions/closed | 200, 본인 현재 세대 종료 메타의 제한 페이지 |
+| POST | /api/v1/workout-sessions/recent-performance/lookup | 200 · 웨이트 조합의 최근 실제값과 반복 근거 |
+| POST | /api/v1/workout-sessions/recent-cardio/lookup | 200 · 최근 실제 유산소 참고값 |
 | GET | /api/v1/workout-sessions/{id} | 200, 본인 현재 세대 상세 |
 | POST | /api/v1/workout-sessions/{id}/takeover | 200, 새 epoch 또는 동일 인수 확인 |
 | PUT | /api/v1/workout-sessions/{id}/snapshot | 200, 전체 확정 상태 저장 또는 중복 ACK |
 | POST | /api/v1/workout-sessions/{id}/approval-resolutions | 200, 미해결 승인 명시 해결 또는 결과 재확인 |
 | POST | /api/v1/workout-sessions/{id}/finish | 200, 최종 snapshot·최초 평가·종료 또는 동일 종료 재확인 |
 | PATCH | /api/v1/workout-sessions/{id}/records | 200, 종료 후 선택 수행 정정·명시 삭제 |
-| POST | /api/v1/workout-sessions/{id}/recoveries | **폐기 예정** · 기존 서버는 200 및 선택 복구 결과를 반환 |
 | DELETE | /api/v1/workout-sessions/{id} | 200, 종료 세션 전체 논리 삭제 |
 | POST | /api/v1/workout-sessions/{id}/closed-approval-resolutions | 200, 종료 후 PENDING 해결 |
 | GET | /api/v1/workout-sessions/{id}/progress-assessment | 200, ACTIVE 종목별 잠정 평가 |
-| GET | /api/v1/workout-sessions/{id}/assessment | 200, 최초 공식 평가·현재 공식 평가·화면 weightReview 구분 |
+| GET | /api/v1/workout-sessions/{id}/benchmarks | 200 · 비교 문맥별 Benchmark 읽기 |
 | GET | /api/v1/workout-sessions/{id}/weight-review | 200, 종료 봉인 권고·현재 문맥·실제 승인 사건 |
 | POST | /api/v1/workout-sessions/{id}/weight-review-approvals | 200, 명시 전체/선택 승인 또는 동일 요청 재확인 |
 | GET | /api/v1/workout-sessions/{id}/record-change-events | 200, 본인 세션 변경 이력 |
@@ -249,7 +226,7 @@ InitialPlan.weightExercises의 각 항목은 기존 목표·출처·중량에 ma
 
 장비 필드는 canonical snapshot hash·계획 동등성에 포함한다. 같은 revision의 장비 차이는409 REVISION_PAYLOAD_MISMATCH다. 장비 계획의 실제 변경은 lastWorkoutSyncedAt을 갱신하고 높은 revision의 동일 내용은 연장하지 않는다.
 
-**현재 코드의 변경 전 동작:** 공식 비교 Context에는 standardExerciseId만 있고 제조사/부하는 비교 키·승인 조건에 없다. 장비만 바뀐 루틴 편집은 기존 version 경합 규칙상 PENDING/ROUTINE_CHANGED가 될 수 있지만 승인값을 유지한다. 이 동작은 위 후속 확정 정책과 다르므로 향후 조합 변경 NEW·오늘만 변경의 세션 공식 평가 전체 제외 및 승인 문맥 검증으로 교체해야 한다.
+**장비 정책 적용 전 코드 이력.** 공식 비교 Context에는 standardExerciseId만 있고 제조사/부하는 비교 키·승인 조건에 없다. 장비만 바뀐 루틴 편집은 기존 version 경합 규칙상 PENDING/ROUTINE_CHANGED가 될 수 있지만 승인값을 유지한다. 현행 루틴 교체의 NEW 계약과 저장 전 원복의 소스 차이는 [루틴 계약](routine-management.md)을 따른다. 현재 공식 평가 문맥은 [벤치마크 조회](#workout-benchmarks-api)에서 확인한다.
 
 사후 일반 정정은 장비를 입력받지 않고 원본을 유지한다. 복구에는 원본 장비를 포함하며 동일 UUID 내용 비교·감사 before/after에도 포함한다. UNVERIFIED 복구 역시 장비를 보존한다. 최초 계획·봉인 계획·최초 평가·FINISH 재확인은 변경하지 않는다. record-change-events.changeContext의 schemaVersion은 감사 문맥 자체의 기존1로서 계획 schema2와 별개다.
 
@@ -285,10 +262,10 @@ InitialPlan.weightExercises의 각 항목은 기존 목표·출처·중량에 ma
 }
 ```
 
-`sessionExercises.kind`: WEIGHT는 standardExerciseId UUID 필수다. V33의 새 CARDIO는 표준 UUID를 저장하고, 기존 연결 없는 CARDIO는 null을 유지한다. ID·종류·표준 운동은 불변이며 누락된 기존 registry를 삭제하지 않는다.
+`sessionExercises.kind`: WEIGHT는 standardExerciseId UUID 필수다. V33의 새 CARDIO는 표준 UUID를 저장하고, 기존 연결 없는 CARDIO는 null을 유지한다. ID·종류·표준 운동은 불변이며 누락된 기존 registry를 삭제하지 않는다. WEIGHT는 선택 `replacesInitialExerciseId`로 최초 슬롯을 가리킬 수 있다. snapshot은 종목별 시간 근거의 `weightTiming`·전체 시계의 `timeline` 및 조합 변경 표시 `originalCombinationChanged`를 선택 필드로 받는다.
 AppliedPlan의 배열 순서가 현재 계획 순서다. CARDIO 항목은 `{sessionActivityId,plan}`이며 plan은 기존 [루틴 CardioPlan](routine-management.md)의 키·제약을 그대로 사용한다.
-setCount/반복 목표/ordinal/reps는 1..2147483647 JSON 정수이고 minReps≤maxReps다. ordinal은 계획 세트 수를 초과해도 허용한다.
-중량은 0 이상, 정수부 최대14자리·소수 최대6자리의 기존 정규 문자열(불필요한 소수 끝0 없음)이다. 시각은 START와 같은 UTC 밀리초 이하 형식이다.
+`setCount`와 종목별 확정 세트 수는 최대 100, 반복 목표와 실제 `reps`는 1~999의 JSON 정수다. `minReps`≤`maxReps`다. `ordinal`은 1~2147483647이며 계획 세트 수를 초과할 수 있다. snapshot·FINISH의 UTF-8 본문 상한은 6,000,000바이트다.
+중량은 0~1000 kg, 소수 최대 6자리의 정규 문자열(불필요한 소수 끝0 없음)이다. 시각은 START와 같은 UTC 밀리초 이하 형식이다.
 
 `weightContext`는 다음 중 하나다. 어떤 경우에도 실제 weightKg와 승인 중량을 동일하다고 추정하지 않는다.
 
@@ -300,12 +277,12 @@ CARDIO 확정 항목의 모든 키:
 
 ```text
 {id,sessionActivityId,status:"COMPLETED"|"SKIPPED",startedAt:Instant|null,occurredAt:Instant,result:CardioResult|null}
-CardioResult = {timerMs:Integer,activeMs:Integer,corrected:Boolean,distanceKm:Decimal|null,averageBpm:Integer|null}
+CardioResult = {timerMs:Integer,activeMs:Integer,corrected:Boolean,distanceKm:Decimal|null,averageBpm:Integer|null,measurement?:Object|null}
 ```
 
 COMPLETED는 startedAt/result 필수, SKIPPED는 result=null이며 미완료 값을 생성하지 않는다.
 timerMs는 0..9007199254740991, activeMs는 1..86400000이다. corrected=false이면 둘이 같아야 한다.
-distanceKm는 0.001..1000, TREADMILL/BIKE/OUTDOOR만 허용한다. BPM은20..300이다.
+직접 거리 0.001~500 km, 계산 거리 0~500 km를 TREADMILL/BIKE/OUTDOOR에서 받는다. 평균 심박은 20~250이다. 속도·경사·거리 출처는 [실제 측정](cardio-actual-measurements.md)을 따른다.
 초안·현재 running/paused 상태·타이머 앵커는 이 API에 저장하지 않는다.
 모든 수행/승인 시각은 시작 이후, 유산소 종료는 시작 이후, timerMs는 해당 경과시간 이하여야 한다. 승인 문맥을 참조한 세트는 승인 요청 시각 이후여야 한다.
 sequence가 뒤인 승인 시각이 선행 보존 요청보다 앞서면 CLOCK_CONTEXT_INVALID다. 서버 시각으로 보정하지 않는다.
@@ -387,38 +364,31 @@ CSRF·소유권·세대·편집 기기·epoch 검증은 중복 ACK와 해결 재
 추가400 INVALID_REQUEST,404 RECORD_NOT_FOUND/EXERCISE_NOT_FOUND,409 RECORD_ID_CONFLICT(다른 문맥이 점유한 수행/종목 UUID),422 INVALID_SNAPSHOT/IMMUTABLE_RECORD_CONTEXT/RECORD_DELETED와 위 도메인 오류를 사용한다. 기존503/500 저장소 오류 경계는 유지한다.
 위 snapshot/approval-resolutions는 ACTIVE 전용이다. 종료 후 수정은 아래 별도 계약을 사용한다.
 
-## 종료 운동 목록 — Frontend 5D 최소 읽기 계약
+<a id="종료-운동-목록--frontend-5d-최소-읽기-계약"></a>
+<a id="월간-이력최근-7일검색-요구와-현행-목록의-차이"></a>
 
-`GET /api/v1/workout-sessions/closed?limit=20`. 로그인 principal의 본인·현재 dataGeneration 중 FINISHED/AUTO_CLOSED만 조회한다. 논리 삭제된 세션도 삭제 메타를 반환하며 ACTIVE는 제외한다. 목록 조회는 만료 전이·운동 저장·평가 계산을 수행하지 않는다. 기존 세션 필터의 인증 접근 처리는 그대로다. no-store와 GET body 거절을 유지한다.
+## 종료 운동 목록
 
-query는 `limit`, `beforeClosedAt`, `beforeId`만 허용하고 중복/추가 키는400이다. limit은 기본20, 정규 양수1~50이다. cursor 두 필드는 둘 다 없거나 둘 다 있어야 한다. beforeClosedAt은 UTC Z 시각(소수 최대6자리), beforeId는 UUID다. `closedAt DESC → id DESC`의 엄격한 다음 페이지를 가져오며 cursor는 불변 종료 메타를 사용한다. 임의 sort/filter/userId/dataGeneration query를 받지 않는다.
+`GET /api/v1/workout-sessions/closed`는 인증 principal과 현재 세대에 속한 삭제되지 않은 FINISHED/AUTO_CLOSED를 읽는다. 필수 query는 `view`다. `limit`는 기본 20, 1~50이고 `cursor`는 반환받은 `nextCursor`를 사용한다. 커서는 계정·세대·필터와 실제 범위에 묶인다. 중복·알 수 없는 query 또는 GET body는 400이다.
 
-```text
-{userId,dataGeneration,sessions:[
- {id,routineName,status:"FINISHED"|"AUTO_CLOSED",version,workoutDate,startedAt,
-  endedAt:Instant|null,closedAt,deletedAt:Instant|null}
-],next:{beforeClosedAt,beforeId}|null}
-```
+| view | 조건 |
+| --- | --- |
+| `MONTH` | `month=YYYY-MM` 필수. 운동 시작일인 `workoutDate`로 월 범위를 계산. |
+| `RECENT_7_DAYS` | 스케줄 시간대 우선, 없으면 유효한 IANA `timeZone` 필수. 오늘 포함 7일을 실제 종료일(미확정 종료 시 `closedAt`)로 조회. |
+| `ALL` | 전체 기간. |
+| `SEARCH` | `searchBy=ROUTINE\|EXERCISE`와 `q` 필수. `match=CONTAINS\|EXACT`, 기본 CONTAINS. 루틴 이름 또는 수행 운동 이름으로 검색. |
+| `RECENT_PERFORMED` | 홈 최근 카드용 유효 수행 목록. |
 
-routineName은 불변 InitialPlan의 시작 당시 이름이다. Counter는 정규 문자열이다. 수행 요약·통계·달력·메모·평가·전체 상세를 추가하지 않는다. 종료/삭제 메타의 의미는 상세 계약과 같다. UI는 AUTO_CLOSED의 closedAt을 실제 endedAt으로 대신 표시하지 않는다. DB 스키마/기존 V1~V15 migration 변경은 없다.
+200 응답은 `{userId,dataGeneration,range,sessions,nextCursor,suggestions?}`다. 각 `sessions`는 `id,version,routineId,routineName,status,startedAt,endedAt,closedAt,workoutDate,recordDate,displayTimeZone,achievement,timing,recordCorrected`다. `range`는 `fromDate,toDateExclusive,dateBasis,timeZone`를 전달한다. 목록과 후보는 계정·세대별이고, 보존된 START 이름과 종료·활동 근거를 사용한다. 단건 상세는 별도 GET을 사용한다. [query 파서](../../src/main/java/com/overload/overload_server/workoutsession/ClosedRecordQuery.java) · [응답 DTO](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionResponses.java)
 
-## 월간 이력·최근 7일·검색 요구와 현행 목록의 차이
+## 조합별 최근 수행 조회
 
-**2026-11-16 현재 연결:** React RecordFeed는 closed를 기본20건씩 더 읽고 단건 상세를 최대4개 동시 조회한다. 상세 캐시는 계정/세대·갱신 문맥·세션 ID/version을 키로 갱신하고 인증 재확인 중 새 조회를 중단한다. 기록 메인은 스케줄 시간대의 종료일(endedAt, 없으면 closedAt) 기준 최근7일, 전체 이력은 workoutDate 기준 선택 월로 필터한다. 정렬은 실제 endedAt(없으면 closedAt) 최신순이다. 이는 서버 cursor 순서와 달라 전체 과거/월의 완전성을 보장하지 않으며 일부 로드 상태를 알린다.
+`POST /api/v1/workout-sessions/recent-performance/lookup`과 `POST /api/v1/workout-sessions/recent-cardio/lookup`은 읽기 전용 성격의 JSON 요청이며 인증과 CSRF를 적용한다. 공통 본문은 `{items:[...]}`, 항목은 1~50개 및 고유 `key`를 요구한다. 응답은 `{userId,dataGeneration,items}`이고 근거가 없으면 해당 참고값은 null이다.
 
-루틴 검색은 월 제한을 해제하되 **불러온 페이지**의 불변 루틴명을 검색한다. 실제 계정의 운동별 검색은 연결 대기 안내와 빈 결과이며 프리뷰에서만 실제 세션 운동명 검색이 동작한다. 검색 해제 시 선택 월을 복원한다. 최근/전체/상세는 공통 recordSummary로 현재 유효 실적을 계산하므로 같은 세션에 별도 합성 합계를 만들지 않는다. 홈의 최대3건 조회와 최근7일 목록은 범위가 다르다. 아래 표는 아직 남은 서버 조회 능력의 차이를 설명한다. 새 query를 임의로 추가하지 않았다. [10.24.5절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#10245-최근-7일과-월간-운동-이력)의 기록 메인 최근7일과 전체 이력 월간/전체 기간 검색을 적용한다. 최신 UI를 아래 현행 GET의 구현 완료로 표시하지 않는다.
+- 웨이트 항목은 `key,standardExerciseId,manufacturerId,loadType,sourcePlacementId`를 받는다. 제조사·부하·배치의 미지정은 nullable이다. 같은 조합의 최신 수행 `latestWeight`와 같은 배치의 순번별 `previousRepetitions`를 구분한다.
+- 유산소 항목은 `key,standardExerciseId,activityId,kind`를 받는다. `kind`는 TREADMILL, BIKE, OUTDOOR, STAIRS, OTHER이며 `previous`의 선택 거리·평균 심박·실제 속도를 반환한다. 참고 실적은 현재 실제값의 명시적 입력을 대신하지 않는다.
 
-| 요구 | 현재 GET /api/v1/workout-sessions/closed | 후속 확인 |
-|---|---|---|
-| 기본 월·최근7일 | limit(기본20·1~50), beforeClosedAt/beforeId만 허용. 날짜 query 없음 | 저장 운동일·계정 시간대에 맞는 날짜 범위와 유효 완료/삭제/자동 마감 경계를 검토 |
-| 루틴별/운동별 전체 과거 검색 | 불변 InitialPlan routineName은 목록에 있으나 이름 query·세션 운동명/별칭 필터 없음 | 후보 이름과 실제 이력 결과를 분리하고 실제 세션 운동명·과거 이름·전체 과거 범위·색인·페이지네이션 확인 |
-| 최신 종료순·월 경계 | closedAt DESC → id DESC cursor. 실제 endedAt과 workoutDate가 별도이고 AUTO_CLOSED endedAt은 null | UI 종료 시점 정렬과 현재 cursor 차이를 확인. workoutDate는 closedAt과 단조 관계가 아니므로 한 페이지 또는 날짜만 보고 조회 종료하지 않음 |
-| 기존 기록 카드 | 세션/루틴명·상태·운동일·시작/종료·삭제/디로딩 참조를 제공. 수행 세트·유산소 요약·총중량은 없음 | 단건 상세로 파생 검증은 가능하나 목록 전체 상세 N+1이나 전체 이력 다운로드를 기본 해법으로 삼지 않고 요약 조회 능력 검토 |
-| 주차 구분선 | UI 표시이며 서버 주차 ID 없음 | 월/검색 필터 후 월~일의 첫 카드에만 얇은 제목·실제 범위 표시. 빈 주·큰 컨테이너·접기 없음. 월/연 경계와 페이지 경계 중복 헤더 확인 |
-
-현재 목록은 FINISHED/AUTO_CLOSED 및 삭제 메타를 반환한다. 새 피드의 노출/미동기화/삭제 처리와 AUTO_CLOSED의 실제 종료 시각 없는 상태는 기존 데이터 보호·표시 계약을 기준으로 후속 확인한다. HTML이 endedAt 존재 여부로 거른다고 해서 새 Backend 상태 정책으로 확정하지 않는다. ST-53의 운동 시작일 귀속을 업로드/서버 종료일로 바꾸지 않는다.
-
-조사 근거: [엄격 query 파서](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionRequests.java), [현재 목록 응답](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionResponses.java), [cursor 조회](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionRepository.java). 기존 detail/정정/복구·평가·PENDING 해결은 재사용하고 승인/최초 계획·문맥을 바꾸지 않는다. 새 경로·DTO·정렬 query·색인 SQL은 이번에 확정하거나 구현하지 않는다.
+[검증](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionRequests.java) · [조회와 응답](../../src/main/java/com/overload/overload_server/workoutsession/RecentWorkoutPerformance.java)
 
 ## FINISH — 최종 snapshot과 최초 종료 평가
 
@@ -476,7 +446,7 @@ START·snapshot·종료의 서버 저장 메타 시각은 PostgreSQL과 동일�
 - 위 중복 응답은 현재 서버의 멱등 처리 계약이다. 클라이언트는 종료 확정 뒤 보존 중이던 이전 FINISH 또는 스냅샷을 다시 보내지 않는다.
 - 종료 식별에는 기존 snapshot hash·epoch·revision과 endedAt을 사용한다. 별도 finish 요청 ID·영구 영수증·추가 fingerprint 컬럼은 없다.
 - 다른 내용·종료 시각·revision의 finish는409 FINISH_REQUEST_MISMATCH, 구 기기/epoch는409 EDITOR_OWNERSHIP_LOST다. 동일 종료 재확인은 24시간 이후에도 최초 결과를 반환한다.
-- FINISHED 이후 일반 snapshot·takeover·ACTIVE 승인 해결은409 SESSION_NOT_ACTIVE다. 종료 후 승인 해결은 별도 온라인 API를 사용한다. 수행 복구 API는 아래 폐기 예정 항목에 기록한다. 논리 삭제된 세션의 일반 쓰기는409 SESSION_DELETED다.
+- FINISHED 이후 일반 snapshot·takeover·ACTIVE 승인 해결은409 SESSION_NOT_ACTIVE다. 종료 후 승인 해결은 별도 온라인 API를 사용한다. 논리 삭제된 세션의 일반 쓰기는409 SESSION_DELETED다.
 - AUTO_CLOSED에는 성공한 명시 finish가 없으므로409 SESSION_AUTO_CLOSED이며 허위 finish ACK를 만들지 않는다.
 
 ## 최초 공식 평가 — 확정 규칙
@@ -486,9 +456,9 @@ START·snapshot·종료의 서버 저장 메타 시각은 PostgreSQL과 동일�
 InitialPlan 대상 종목의 삭제되지 않은 완료 수행을 ordinal ASC→UUID ASC로 정렬해 처음 N개를 선택한다. 승인 검사는 선택 후에 한다. 임시/PENDING 수행을 건너뛰어 뒤의 정상 수행으로 바꾸지 않는다. N개 이후 수행은 모두 저장하지만 그 자체로 자격을 박탈하지 않는다.
 전체 원계획 웨이트 완료 여부, 최종 목표 세트 수·반복 범위 일치, 수행 당시의 정상 승인 문맥과 실제 중량 일치를 검사한다. 중간 구조 변경 flag·루틴 이름·표시 정렬로 판단하지 않는다. 현재 루틴 승인값이나 나중의 재승인으로 최초 수행 문맥을 바꾸지 않는다.
 
-제외 사유는 INCOMPLETE_INITIAL_WEIGHT_PLAN, INITIAL_EXERCISE_REMOVED, SET_COUNT_MISMATCH, COMPARISON_CONTEXT_MISMATCH, INSUFFICIENT_PERFORMED_SETS, TEMPORARY_WEIGHT, NO_APPROVED_CONTEXT, MIXED_WEIGHT다. 유산소 skip/미입력 자체를 웨이트 제외 사유로 사용하지 않는다.
+제외 사유는 SESSION_COMBINATION_CHANGED, INCOMPLETE_INITIAL_WEIGHT_PLAN, INITIAL_EXERCISE_REMOVED, SET_COUNT_MISMATCH, COMPARISON_CONTEXT_MISMATCH, INSUFFICIENT_PERFORMED_SETS, TEMPORARY_WEIGHT, NO_APPROVED_CONTEXT, MIXED_WEIGHT다. 유산소 skip/미입력 자체를 웨이트 제외 사유로 사용하지 않는다.
 
-과거 후보는 본인 현재 세대의 FINISHED 중 `candidate.endedAt <= current.startedAt`이고 비교 문맥이 같은 단일 세션이다. AUTO_CLOSED·현재 세션은 제외한다. 첫 N개 합계 DESC→실제 endedAt DESC→UUID ASC로 선택하며 여러 세션의 반복을 합성하지 않는다. 별도 benchmark 캐시 테이블은 없다.
+과거 후보는 본인 현재 세대의 FINISHED 중 `candidate.endedAt <= current.startedAt`이고 비교 문맥이 같은 단일 세션이다. AUTO_CLOSED·현재 세션은 제외한다. 첫 N개 합계 DESC→실제 endedAt DESC→UUID ASC로 선택하며 여러 세션의 반복을 합성하지 않는다. V39의 workout_assessment_benchmarks에서 종료 시 봉인한 근거를 조회한다. 현재 수행을 수정해도 근거를 새로 계산하지 않는다.
 
 이번 수행 권고는 후보 순위와 독립이다. 자격 미충족은 UNAVAILABLE/INELIGIBLE, 첫 N개 중 하나라도 하한 미달은 DECREASE/BELOW_MIN_REPS, 전부 상한 이상은 INCREASE/ALL_AT_OR_ABOVE_MAX_REPS, 나머지는 MAINTAIN/TARGET_NOT_EXCEEDED_BY_ALL_SETS다. 비교 대상이 없더라도 정상 수행 자체의 권고는 계산한다. 중량 변경 폭·1RM·최근 약한 수행과 최고 기준을 합친 새 공식은 만들지 않는다. 승인 중량/사건을 자동 변경하지 않는다.
 이 산식은 2026-10-31 사용자가 확정한 초기 안내 정책이다. 결과는 사용자의 판단을 돕는 권고이며 승인 중량 변경은 별도의 명시적 승인을 통해서만 처리한다.
@@ -497,7 +467,7 @@ InitialPlan 대상 종목의 삭제되지 않은 완료 수행을 ordinal ASC→
 
 `GET /api/v1/workout-sessions/{id}/progress-assessment`는 로그인한 본인의 현재 세대 ACTIVE 세션에만 허용한다. query·GET 본문을 받지 않으며 응답은 no-store다. 다른 소유자/세대는 404, 종료된 세션은 409 SESSION_NOT_ACTIVE다.
 
-응답은 `{userId,dataGeneration,sessionId,status:"ACTIVE",version,writerEpoch,localRevision,kind:"PROVISIONAL",reasonCodes,evaluation}`이다. Counter는 기존 십진 문자열 계약을 따른다. 일반 운동의 evaluation은 schemaVersion 2·task009-completion-v1 결과이며 sessionVersion은 외부 version과 일치한다. 디로딩은 reasonCodes=[DELOAD_SESSION], evaluation=null이다.
+응답은 `{userId,dataGeneration,sessionId,status:"ACTIVE",version,writerEpoch,localRevision,kind:"PROVISIONAL",reasonCodes,evaluation}`이다. Counter는 기존 십진 문자열 계약을 따른다. 일반 운동의 evaluation은 schemaVersion 2의 현행 공식 평가이며 sessionVersion은 외부 version과 일치한다. 디로딩은 reasonCodes=[DELOAD_SESSION], evaluation=null이다.
 
 현재 서버에 저장된 수행으로 위의 첫 N개 선택·목표 일치·수행 당시 승인 문맥·실제 중량·반복 범위 규칙을 그대로 적용한다. **잠정 안내는 해당 종목 완료만 필요**하며 INCOMPLETE_INITIAL_WEIGHT_PLAN 사유를 적용하지 않는다. overallWeightPlanComplete는 실제 전체 원계획 상태를 그대로 반환한다. 미완료·오늘만 중량·PENDING·혼합 중량·변경 목표는 자격 제외이며 추가한 세션 전용 종목의 권고를 임의 생성하지 않는다.
 
@@ -507,31 +477,11 @@ PWA는 CLEAN 및 localRevision=serverRevision인 사본에서만 요청한다. �
 
 ## 종료 화면의 중량 검토 권고 — 공식 평가와 분리
 
-2026-11-13 사용자 확인으로 **미완료 세트의 감량은 종료 화면의 권고에만 적용**한다. 기존 공식 평가·기준 기록의 전체 원계획 완료·첫 N개·승인 문맥·과거 비교 자격과 최초 종료 스냅샷은 변경하지 않는다.
+미완료 세트 감량 권고는 사용자가 확인하는 종료 검토에만 적용한다. FINISH는 최초 공식 평가와 종료 권고를 각각 봉인한다. 표시와 명시 승인은 [weight-review 계약](#종료-후-중량-검토와-명시-승인--v36)을 사용한다. 최초 공식 비교 자격과 이후 수행 정정은 별개다.
 
-기존 `GET /api/v1/workout-sessions/{id}/assessment` 응답에 필수 nullable `weightReview`를 추가한다. 이 assessment 필드 자체는 별도 DB 컬럼 없이 계산한다. 종료 당시 봉인·실제 승인은 별도 V36 endpoint/컬럼을 사용하며 [V36 계약](#종료-후-중량-검토와-명시-승인--v36)을 따른다. 이 값은 현재 저장 수행의 읽기 전용 권고이며 `completionAssessment`를 재작성하거나 승인 중량을 변경하지 않는다.
+<a id="workout-benchmarks-api"></a>
 
-```text
-weightReview = {
-  schemaVersion:1, ruleVersion:"workout-weight-review-v1",
-  sessionVersion, assessedAt,
-  exercises:[{
-    sessionExerciseId, advice:"INCREASE"|"DECREASE"|"MAINTAIN"|"UNAVAILABLE",
-    reasonCodes, referenceWeightKg:Decimal|null,
-    plannedSetCount, completedSetCount, minReps, maxReps, incomplete,
-    sets:[{performedSetId,ordinal,reps,contributes}]
-  }]
-}
-```
-
-- sessionVersion은 외부 version과 같다. Counter·Decimal·UUID·시각은 기존 계약을 따른다. 세트 수와 ordinal·reps는 JSON 정수이며 completedSetCount는 0 이상이다.
-- FINISHED·현재 세대·본인·비삭제·일반 운동에만 결과를 제공한다. AUTO_CLOSED·삭제·디로딩은 weightReview=null이며 기존 currentAssessment 제외 사유를 유지한다.
-- 원계획의 각 종목에 대해 삭제되지 않은 수행을 ordinal→UUID로 정렬한다. 기존과 같이 첫 N개를 판단 근거로 사용한다. 목표/구성 불일치·오늘만 중량·PENDING/승인 확인 불가·혼합 중량은 UNAVAILABLE이다. 수행이 전혀 없으면 NO_PERFORMED_SETS로 제외하며 임의 반복이나 기준값을 만들지 않는다.
-- 위 정상 문맥이 확인된 경우에만, 계획 세트 미완료 또는 첫 N개 중 최소 반복 미달이면 DECREASE, 전체 세트 완료 및 첫 N개 전부 최대 반복 이상이면 INCREASE, 나머지는 MAINTAIN이다. 다른 종목 미완료만으로 정상 완료한 종목의 권고를 제외하지 않는다.
-- referenceWeightKg는 판단에 사용한 수행 당시의 **서버 승인 중량**이다. 단순 첫 실제 수행값이나 현재 루틴 중량으로 대체하지 않는다. 초기 승인 및 APPLIED 승인 문맥을 재사용하며 기준이 없으면 null/UNAVAILABLE이다.
-- completedSetCount와 sets는 해당 종목의 실제 유효 완료 수행 전체다. 추가 세트를 포함하되 미완료 세트를 가공하지 않는다. contributes는 첫 N개 판단 근거 중 INCREASE에서는 전부, DECREASE에서는 최소 반복 미달인 수행에만 true다. 미완료만으로 감량한 경우 정상 반복은 false이며 incomplete=true로 완료/계획 수를 강조한다.
-- PWA는 세션·사용자·세대·서버 version과 수행 UUID·ordinal·reps를 대조해 연결한다. 유지와 판단 불가/조회 오류를 구분하고 공식 평가의 eligible을 이 권고의 표시 조건으로 재해석하지 않는다.
-- 권고는 기록 정정·복구 후 현재 서버 수행으로 다시 조회한다. 각 과거 정정 시점의 권고 스냅샷을 제공하는 계약은 아니다. 기존 최초/현재 공식 평가와 수행 변경 전후 이력을 구분해 표시한다.
+`GET /api/v1/workout-sessions/{id}/benchmarks`는 유효한 ACTIVE의 본인·현재 세대에서 `{userId,dataGeneration,sessionId,version,writerEpoch,items}`를 반환한다. 각 항목은 `{sessionExerciseId,context,reasonCode,benchmark}`다. 현재 비교 문맥이 유효할 때 같은 조합으로 봉인한 비교 근거를 사용한다. 원래 조합의 변경·출처 없음·디로딩·후보 없음 등은 명시 사유이며 비교할 수 없는 근거는 null이다. [Benchmark 저장과 조회](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutBenchmarks.java)
 
 ## 24시간 AUTO_CLOSED와 만료 경합
 
@@ -554,7 +504,9 @@ snapshot/finish/takeover/승인 해결에서 만료 전환은 트랜잭션 결�
 후보는 잠그지 않고 최대1000개 조회하며 후보별 독립 트랜잭션에서 users FOR SHARE→session FOR UPDATE SKIP LOCKED 순으로 잠그고 재검사한다. 처리 실패는 경고를 기록하고 롤백하며 다음 실행에서 재시도한다. 기동 시 DB에서 만료 후보를 다시 읽으므로 별도 작업 영수증/메모리 만료 상태/분산 잠금은 없다.
 요청과 작업이 경합하면 세션 잠금 아래 최신 상태·기한을 재확인한다. 기한 전에 잠금을 얻어 유효성을 확인한 저장/종료와 만료 후 전이를 구분한다. AUTO_CLOSED 이후의 오래된 업로드는 결과를 덮어쓰거나 재개하지 못한다.
 
-## 종료 후 정정·삭제·복구 — V15
+<a id="종료-후-정정삭제복구--v15"></a>
+
+## 종료 후 정정·삭제
 
 FINISHED와 AUTO_CLOSED에만 허용한다. 로그인·CSRF·principal 소유권·현재 dataGeneration과 expectedVersion을 검증한다. ACTIVE writerEpoch/localRevision 계약을 사용하거나 해당 필드를 받지 않는다. 모든 Counter·Decimal·UUID·실제 발생 시각의 형식과 수치 범위는 V13과 동일하다. 추가/중복/누락 필드와 중복 대상 UUID는400 INVALID_REQUEST다. 모든 경로는 query를 받지 않는다.
 
@@ -570,7 +522,7 @@ PATCH records의 정확한 필드:
 }
 ```
 
-cardioCorrections의 항목은 `{id,activeMs,corrected,distanceKm,averageBpm}`이며 nullable 거리/심박을 명시한다. 타이머 원본은 입력받지 않는다. COMPLETED 수치만 정정하며 corrected=false이면 저장된 timerMs와 activeMs가 같아야 한다. 유산소 kind에 따른 거리 허용과 기존 범위도 검사한다.
+`cardioCorrections`는 `id`와 함께 `activeMs,corrected,distanceKm,averageBpm,measurement` 중 하나 이상을 명시한다. 생략과 명시적 null은 [유산소 실측 정정](cardio-actual-measurements.md#사후-정정생략-필드의-보호)을 적용한다. 타이머 원본은 입력받지 않는다. COMPLETED 수치만 정정하며 corrected=false이면 저장된 timerMs와 activeMs가 같아야 한다. 유산소 kind에 따른 거리 허용과 기존 범위도 검사한다.
 배열 네 개는 필수이며 적어도 한 대상을 지정한다. 같은 종류의 UUID를 정정/삭제 양쪽에 넣지 않는다. 누락된 수행은 변경하지 않는다. UUID·종목·ordinal·실제 완료 시각·원래 weightContext·최초 승인 상태/중량과 유산소 status/시작·완료 시각/timerMs는 변경하지 않는다.
 각 변경은 before/after 이력을 저장하고 논리 삭제는 deleted_at을 기록한다. 같은 값 정정이나 이미 삭제된 ID의 삭제 확인은 expectedVersion이 현재일 때 changed=false이며 이력·version을 추가하지 않는다. tombstone의 값 정정은422 RECORD_DELETED다.
 
@@ -578,74 +530,37 @@ cardioCorrections의 항목은 `{id,activeMs,corrected,distanceKm,averageBpm}`�
 
 ### 누락 완료 수행 복구
 
-**폐기 예정 · 현재 서버 계약.** 아래 요청과 검증은 서버에 남아 있는 경로를 설명한다. 최종 승인된 FRONT는 이 API를 호출하지 않는다. 제품은 수동 복구, 복구 사본 선택 및 이전 권한이나 종료 세션의 수행 추가를 지원 범위에서 제외한다. 이미 서버에 확정된 과거 복구 수행과 감사·공식 평가 이력은 보존한다. 전용 API·서비스 제거는 후속 작업이며 DB 테이블·컬럼·이력의 물리적 제거는 별도 승인 대상이다.
-
-POST recoveries의 정확한 필드:
-
-```json
-{
-  "dataGeneration":"0","expectedVersion":"8","confirm":true,
-  "origin":{"editorDeviceId":"22222222-2222-4222-8222-222222222222","writerEpoch":"0","localRevision":"12"},
-  "performedSets":[],"cardioResults":[]
-}
-```
-
-위 배열은 위에서 정의한 V17 SetValue(장비2필드 포함)/기존 Cardio 구조이며, 적어도 하나의 실제 완료 수행을 선택한다. 유산소는 COMPLETED만 허용하고 미완료/SKIPPED를 새로 만들지 않는다. 서버에 이미 등록된 같은 세션 종목만 대상으로 한다. 표준 운동이 비활성화되거나 원본 루틴이 논리 삭제돼도 기존 registry와 보존 계획을 사용한다. 유산소 계획이 InitialPlan·봉인 AppliedPlan 어디에도 없어 검증할 수 없다면422 RECOVERY_CONTEXT_UNAVAILABLE다. 새 계획이나 종목을 받아 보완하지 않는다.
-confirm=true는 명시적 사용자 선택이다. origin은 원래 로컬 문맥을 보존하는 이력이며 인증·편집권 증명이 아니다. source epoch가 마지막 epoch보다 크거나, 알려진 최초/마지막 epoch의 기기와 모순되면422 INVALID_RECOVERY_ORIGIN이다. 중간 epoch의 기기 이력을 가지고 있다고 주장하지 않는다. 이전 epoch를 현재 epoch로 재태깅하거나 localRevision을 서버에 적용하지 않는다.
-
-FINISHED는 `startedAt <= completedAt/occurredAt <= endedAt`을 요구한다. AUTO_CLOSED는 시작 이후와 타이머·시각 선후 관계만 검사하며 closedAt 뒤의 실제 완료라는 이유만으로 거절하지 않는다. 클라이언트 원래 시각을 유지하고 서버 시각으로 보정하지 않는다. AUTO_CLOSED 상태·endedAt=null·completionAssessment=null은 그대로다.
-
-같은 UUID의 동일 수행은 alreadyPresentIds로 반환한다. 같은 UUID의 다른 값은409 RECORD_ID_CONFLICT, 기존 tombstone은422 RECORD_DELETED다. 다른 UUID가 유효 ordinal 또는 유산소 활동을 점유하면409 RECORD_SLOT_CONFLICT다. 자동 정정·병합·재번호·tombstone 해제는 하지 않는다. 한 항목이라도 실패하면 업로드 전체를 롤백한다. 원본은 향후 IndexedDB에 남겨 사용자가 다시 확인한다.
-
-복구 승인 문맥은 서버가 결정한다. 클라이언트가 승인 처리 상태나 승인 중량을 지정하지 않는다.
-
-- INITIAL_APPROVED: 보존 InitialPlan에 해당 종목이 있으면 그 승인값을 유지한다. 실제 중량이 다르면 현재 공식 평가에서 제외될 수 있다.
-- TODAY_ONLY: 기존 비승인 문맥을 유지한다.
-- APPROVAL_REQUEST: 같은 세션·종목의 보존 요청이 ACTIVE 중 생성된 APPLIED/PENDING이면 해당 사실을 유지하고 승인 시각 이후 수행인지 검사한다. 현재 루틴 승인값을 읽어 대신 쓰지 않는다.
-- 확인할 수 없는 주장, 이미 해결되어 당시 상태를 확인할 수 없는 요청, 종료 후 새 재승인을 근거로 한 주장은 UNVERIFIED로 저장한다. 원래 Context와 관련 UUID는 복구 사건 changeContext.claimedWeightContext에 보존한다. 실제 수행 행의 context_kind/approval_state_at_recording은 UNVERIFIED, 승인 FK·승인값은 null이다.
-
-UNVERIFIED/null 참조를 명시적으로 제출할 수도 있다. 상세 snapshot의 weightContext.kind와 recordedContexts.approvalStateAtRecording에도 UNVERIFIED가 추가된다. 이는 복구/조회 계약 확장이며 ACTIVE snapshot의 허용 입력은 기존 세 가지다. UNVERIFIED를 첫 N개에서 건너뛰거나 이후 승인으로 정상화하지 않는다.
+**폐기된 HTTP 경로.** 과거 명시 복구 API `POST /api/v1/workout-sessions/{id}/recoveries`와 그 클라이언트 쓰기는 제거됐다. 과거 확정 수행·감사·공식 평가 근거는 보존한다. 현행 오프라인 복귀는 아직 유효한 ACTIVE와 편집권을 검증한 뒤 고정 요청을 이어 보내거나, 종료가 확인된 경우 기존 종료 결과를 읽는다. 동일 FINISH 재시도는 멱등 확인으로 남는다. [FINISH](#finish--최종-snapshot과-최초-종료-평가)
 
 ### 세션 전체 논리 삭제
 
-DELETE body는 정확히 `{dataGeneration,expectedVersion}`이다. 세션 deletedAt만 기록하고 상태·종료 메타·계획·최초 평가·하위 수행·승인 사건은 보존한다. SESSION/DELETED 사건을 하나 기록한다. 상세 GET은 본인 tombstone과 보존 사실을 반환한다. deletedAt이 있으면 수정·복구·승인 해결을 거절하고 현재 공식 평가/다른 세션의 비교 후보에서 제외한다. 원래 FINISH 확인 외 일반 쓰기는 SESSION_DELETED다. 전체 삭제 해제 API는 제공하지 않는다.
+DELETE body는 정확히 `{dataGeneration,expectedVersion}`이다. 세션 deletedAt만 기록하고 상태·종료 메타·계획·최초 평가·하위 수행·승인 사건은 보존한다. SESSION/DELETED 사건을 하나 기록한다. 상세 GET은 본인 tombstone과 보존 사실을 반환한다. deletedAt이 있으면 수정·승인 해결을 거절하고 다른 세션의 비교 후보에서 제외한다. 원래 FINISH 확인 외 일반 쓰기는 SESSION_DELETED다. 전체 삭제 해제 API는 제공하지 않는다.
 
-정정·복구·전체 삭제의 정확한 성공 응답:
+정정·전체 삭제의 성공 응답:
 
 ```text
 {userId,dataGeneration,sessionId,status,version,changed,changeEventIds:[UUID],
- recoveredIds:[UUID],alreadyPresentIds:[UUID],deletedAt:Instant|null}
+ deletedAt:Instant|null,achievement}
 ```
 
 ### 종료 후 PENDING 해결
 
-POST closed-approval-resolutions body는 `{dataGeneration,expectedVersion,sessionExerciseId,pendingRequestIds,decision,occurredAt,newApprovalRequest}`다. newApprovalRequest의 키와 KEEP_CURRENT/REAPPROVE 의미는 ACTIVE 해결과 동일하다. 해당 종목의 현재 PENDING 전체를 명시해야 하며 재승인은 현재 루틴 version/승인값·활성 출처를 검증한 새 UUID/시각/순번이다.
-성공 응답은 `{userId,dataGeneration,sessionId,status,version,changed,approvalResults}`다. 기존 요청의 NOT_APPLIED/해결 시각/새 참조는 보존한다. 종료 후 생성된 요청은 created_after_closure=true로 구분하여 이후 복구의 과거 정상 승인 근거로 사용하지 않는다. 기존 수행 문맥과 최초 평가는 변경하지 않는다. 값이 같은 명시 재승인도 요청 사실은 보존하며 실제 중량 변화가 있을 때만 기존 V11 방식의 승인 사건과 루틴 version 변경을 만든다.
+POST closed-approval-resolutions body는 `{dataGeneration,expectedVersion,sessionExerciseId,pendingRequestIds,decision,occurredAt,newApprovalRequest,expectedApprovalEventId}`다. newApprovalRequest의 키와 KEEP_CURRENT/REAPPROVE 의미는 ACTIVE 해결과 동일하다. 해당 종목의 현재 PENDING 전체를 명시해야 하며 재승인은 현재 루틴 version/승인값·활성 출처를 검증한 새 UUID/시각/순번이다.
+성공 응답은 `{userId,dataGeneration,sessionId,status,version,changed,approvalResults}`다. 기존 요청의 NOT_APPLIED/해결 시각/새 참조는 보존한다. 종료 후 생성된 요청은 created_after_closure=true로 구분하여 과거 수행 승인 문맥으로 소급하지 않는다. 기존 수행 문맥과 최초 평가는 변경하지 않는다. 값이 같은 명시 재승인도 요청 사실은 보존하며 실제 중량 변화가 있을 때만 기존 V11 방식의 승인 사건과 루틴 version 변경을 만든다.
 
-### 현재 평가·변경 이력 조회
+<a id="현재-평가변경-이력-조회"></a>
 
-```text
-GET assessment -> {userId,dataGeneration,sessionId,status,version,completionAssessment,
- currentAssessment:{state:"EVALUATED"|"EXCLUDED",reasonCodes:[String],advice:null|"UNAVAILABLE",evaluation:CompletionAssessment|null}}
-GET record-change-events -> {userId,dataGeneration,sessionId,version,events:[
- {id,recordKind:"SET"|"CARDIO"|"SESSION",recordId,changeKind:"CORRECTED"|"DELETED"|"RECOVERED",
-  before:Object|null,after:Object|null,changeContext:Object|null,recordedAt}]}
-```
+### 기록 변경 이력 조회
 
-현재 평가는 readOnly REPEATABLE_READ 한 트랜잭션에서 수행과 과거 후보의 현재 유효 사실을 재평가한다. 기존 첫 N개/순위/시간 조건/권고 규칙과 버전을 유지한다. 과거 후보를 정정·삭제하면 다음 조회에 반영되지만 최초 평가를 연쇄 변경하지 않는다. 평가 JSONB/캐시/백그라운드 재계산 테이블은 없다. 비교 후보 변경은 대상 세션 자체 version을 바꾸지 않으므로 그 version만을 전체 평가 캐시 key로 사용하지 않는다.
+`GET /api/v1/workout-sessions/{id}/record-change-events`는 `{userId,dataGeneration,sessionId,version,events}`를 반환한다. 각 사건은 `id,recordKind,recordId,changeKind,before,after,changeContext,recordedAt`을 담는다. 이력은 시각과 ID 순이며 계정 전체 변경 feed가 아니다. 정정·삭제는 같은 세션 버전의 감사로 연결한다. 과거에 저장된 RECOVERED와 당시 `changeContext`는 그대로 조회하며 새 복구 경로는 없다.
 
-현재 WorkoutAssessment는 현재 수행을 먼저 평가하고 eligible 종목이 하나도 없을 때만 과거 비교 조회를 생략한다. eligible이 하나라도 있으면 DECREASE를 포함해 기존 과거 종료 세션 후보·비교·순위·동률 정책을 유지한다. 과거 수행은 전체 후보를100개 세션씩 조회해 세션별로 분류하며 수행이 없는 후보도 평가한다. FINISH 결과 구성 전 변경 가시성은 비교 조회의 자동 flush 또는 조회를 생략하는 분기의 명시적 flush로 유지한다.
-
-평가 함수 내부 SELECT는 코드 경로 기준으로 비교가 불필요하면 현재 수행 조회1회, 필요하면 후보 H개에 대해 `2 + ceil(H/100)`회다(H=0은2회). 호출자의 다른 조회·자동 flush DML은 제외하며 처리 시간 측정값이 아니다. 전체 후보와 JPA 관리 엔티티의 선형 증가는 남아 있으며 운영 성능을 보장하지 않는다. JSON Mapper 구조와 복구·이력·잠금·rollback 계약은 변경하지 않는다.
-
-AUTO_CLOSED/삭제 세션은 EXCLUDED, 이유 AUTO_CLOSED/SESSION_DELETED, advice=UNAVAILABLE, evaluation=null이다. 최초 평가가 없던 AUTO_CLOSED에는 계속 null이다. ACTIVE 평가 조회는409 SESSION_NOT_CLOSED다. 이력은 본인 세션의 운동 중 이력까지 포함하고 recordedAt ASC→UUID ASC로 전체 반환한다. 전역 feed/cursor가 아니다.
-새 사건 changeContext는 `{schemaVersion:1,sessionVersion:Counter,origin?:Origin,claimedWeightContext?:Context}`다. 기존 V13 사건은 context=null 그대로다. RECOVERED는 before=null/after=추가 수행, 삭제 수행은 tombstone과 before를 보존한다. 계정은 불변 session 소유권으로 확인하며 기기 값은 원본 주장으로만 표시한다.
+현재 달성은 세션 상세의 `achievement`·`achievementDetails`와 정정 응답의 `achievement`로 읽는다. 최초 완료 평가·권고와 승인 사실은 detail·weight-review에서 보존한 값을 사용한다. 정정 뒤 새 공식 중량 평가를 별도 조회하는 경로는 폐기됐다.
 
 ### 동시성·롤백·응답 유실
 
 실제 변경 트랜잭션당 세션 version/updatedAt만 한 번 갱신한다. InitialPlan·봉인 AppliedPlan·최초 평가·종료 시각·writerEpoch·localRevision·hash·lastSnapshotSavedAt·lastWorkoutSyncedAt은 변경하지 않는다. stale expectedVersion은 무변경/동일 재요청에도409 SESSION_VERSION_CONFLICT다. ACK 유실 시 상세·이력·승인 해결 사실을 재조회하고 사용자 확인 없이 새 version을 붙여 재적용하지 않는다. 새 영구 요청 영수증은 없다.
-일반 정정/복구/삭제는 users FOR SHARE→session FOR UPDATE, 재승인은 users→routine FOR UPDATE→session 순서다. 표준 운동 잠금이 필요한 ACTIVE/루틴 경로의 UUID순 규칙은 유지하며 세션을 잠근 뒤 루틴을 잠그지 않는다. JPA/JDBC workoutTransactionManager 하나에서 수행·이력·승인·version을 원자 처리한다. DB 실패는 전체 롤백하며 PENDING으로 위장하지 않는다.
-추가 오류는409 SESSION_NOT_CLOSED/SESSION_DELETED/SESSION_VERSION_CONFLICT/RECORD_SLOT_CONFLICT와422 RECOVERY_CONTEXT_UNAVAILABLE/INVALID_RECOVERY_ORIGIN이다. 기존404 RECORD_NOT_FOUND·409 SOURCE_NOT_APPROVABLE/RESOLUTION_CONFLICT·422 RECORD_DELETED/CLOCK_CONTEXT_INVALID 및 인증·CSRF·소유권·세대·503 경계를 유지한다.
+일반 정정/삭제는 users FOR SHARE→session FOR UPDATE, 재승인은 users→routine FOR UPDATE→session 순서다. 표준 운동 잠금이 필요한 ACTIVE/루틴 경로의 UUID순 규칙은 유지하며 세션을 잠근 뒤 루틴을 잠그지 않는다. JPA/JDBC workoutTransactionManager 하나에서 수행·이력·승인·version을 원자 처리한다. DB 실패는 전체 롤백하며 PENDING으로 위장하지 않는다.
+추가 오류는409 SESSION_NOT_CLOSED/SESSION_DELETED/SESSION_VERSION_CONFLICT/RECORD_SLOT_CONFLICT이다. 기존404 RECORD_NOT_FOUND·409 SOURCE_NOT_APPROVABLE/RESOLUTION_CONFLICT·422 RECORD_DELETED/CLOCK_CONTEXT_INVALID 및 인증·CSRF·소유권·세대·503 경계를 유지한다.
 
 V33 유산소 Plan은 기존 optional activityId와 새 optional standardExerciseId를 최초·적용 계획에 전달한다. 신규 세션 종목은 Plan과 registry의 표준 UUID가 같고 신규 선택 조건을 만족해야 한다. 기존 종목은 서버에 저장된 종목 UUID와 당시 기록 설정·종류·이름으로 확인한다. 이미 저장된 루틴에서 START하는 경우도 최신 카탈로그 이름이나 활성 여부를 다시 요구하지 않는다. 연결 없는 과거 계획은 원래 JSON을 보존한다. 기존 schemaVersion=2, 고정 요청 본문·hash·ACK·writerEpoch 및 완료 수행의 불변 계약을 유지한다.
 
@@ -653,7 +568,7 @@ V33 유산소 Plan은 기존 optional activityId와 새 optional standardExercis
 
 V24의 nullable schedule_version_at_start는 신규 START에서만 설정한다. 당시 시각의 구/신 버전 경계와 저장된 workoutDate의 요일로 예정 여부를 확인하며, 첫 예정 START의 세션 참조를 날짜별로 고정한다. 기존 null·InitialPlan/요청 JSON/날짜/시간대/hash는 backfill하지 않는다. 미수행이 먼저 확정된 날짜에 늦은 START가 와도 최초 미수행 근거를 교체하지 않는다.
 
-원본 세션 상태/삭제 및 실제 수행의 변경에 대한 전용 DB trigger가 동일 workoutTransactionManager 트랜잭션에서 날짜를 dirty로 만든다. 동일 FINISH/snapshot ACK·GET·단순 높은 revision no-op은 일별 재검사나 원본 시각을 늘리지 않는다. 기존 24시간 만료와 종료 후 정정·삭제도 같은 방식으로 재검사한다. 서버에 남아 있는 폐기 예정 복구 API로 이미 확정된 기록은 재검사 원본에 포함한다. 자동 검사는 [일정·일별 계약](weekly-schedule.md)을 따르며 디로딩 소속 사실과 보호 날짜는 일반 G3 판정에서 제외한다.
+원본 세션 상태/삭제 및 실제 수행의 변경에 대한 전용 DB trigger가 동일 workoutTransactionManager 트랜잭션에서 날짜를 dirty로 만든다. 동일 FINISH/snapshot ACK·GET·단순 높은 revision no-op은 일별 재검사나 원본 시각을 늘리지 않는다. 기존 24시간 만료와 종료 후 정정·삭제도 같은 방식으로 재검사한다. 과거 복구가 확정한 유효한 수행 기록도 재검사 원본에 포함한다. 자동 검사는 [일정·일별 계약](weekly-schedule.md)을 따르며 디로딩 소속 사실과 보호 날짜는 일반 G3 판정에서 제외한다.
 
 ### 현행 정책과 적용 범위
 
@@ -695,12 +610,8 @@ V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴
 
 클라이언트는 이 API 전 자신이 아는 미동기화 수행·고정 요청을 확인하고 정리 ACK가 오기 전 로컬 원본을 제거하지 않아야 한다. 서버는 아직 전송되지 않은 타 기기 사실을 추정하지 않는다. 동시 snapshot과 정리는 기존 owner 잠금/버전으로 직렬화한다. 24시간 AUTO_CLOSED는 공통 세션 정책이며 기간 종료는 별도 상태 전이다. 기간 자동 완료는 ACTIVE 세션이 있으면 기다린다. 기존 FINISH ACK의 서버 멱등 계약은 기간 종료 후에도 적용된다. 종료 확인 뒤 로컬 상태를 폐기한다.
 
-실제 수행 표식 `first_deload_activity_at`은 유효 웨이트 세트 또는 양의 COMPLETED 유산소와 같은 트랜잭션에서 한 번 저장한다. START·SKIPPED·무수행 종료만으로는 설정하지 않는다. 정정·논리삭제·복구·종료 이후에도 처음 저장한 표식을 바꾸지 않는다. 기록 저장이 롤백되면 표식도 롤백된다. 기간 `hasActivity`는 이 표식의 존재이며 현재 화면의 세트 개수와 별개다.
+실제 수행 표식 `first_deload_activity_at`은 유효 웨이트 세트 또는 양의 COMPLETED 유산소와 같은 트랜잭션에서 한 번 저장한다. START·SKIPPED·무수행 종료만으로는 설정하지 않는다. 정정·논리삭제·종료 이후에도 처음 저장한 표식을 바꾸지 않는다. 기록 저장이 롤백되면 표식도 롤백된다. 기간 `hasActivity`는 이 표식의 존재이며 현재 화면의 세트 개수와 별개다.
 
 ## 일반 운동 PWA 소비 확인 — 2026-11-13
 
-Backend a56103e / PWA15a0f6b에서 위 계약을 연결했다. assessment 응답의 전체 최상위 필드는 `{userId,dataGeneration,sessionId,status,version,completionAssessment,currentAssessment,weightReview}`다. completionAssessment와 weightReview는 **키가 필수이며 값은 nullable**이다. currentAssessment는 `{state,reasonCodes,advice,evaluation}`이며 evaluation도 nullable이다. 숫자 카운터/UUID/소수 문자열과 세션 소유권 검증은 기존 계약을 따른다. 구형 DTO의 weightReview 누락을 현재 계약으로 허용하지 않는다.
-
-정정·삭제·복구 후에는 서버 detail/assessment/record-change-events를 재조회한다. PWA는 version 및 실제 수행 UUID·ordinal·reps와 권고 증거를 연결하고 불일치 시 권고를 숨기며 재조회를 안내한다. 첫 N개 증량 기여와 하한 미달 감량 기여만 강조하고 유지 항목은 권고 목록에서 제외한다. 미완료 감량의 공식 평가 제외·최초 평가 불변·과거 benchmark 제외는 회귀에 포함됐다.
-
-기구 세팅 메모는 서버 필드/API가 없다. 루틴·진행 중 화면의 메모 입력은 PWA의 해당 기기·세션 사본만 사용하며 snapshot 요청의 추가 키로 보내지 않는다. weightReview/잠정 결과를 DB 컬럼이나 별도 승인 사건으로 저장하지 않는다. [Frontend 연결 기록](../../../overload-pwa/docs/tasks/ui-v09-workout-api-integration.md#최종-마감--2026-11-13)
+당시의 일반 운동 평가·정정과 화면 연결 근거를 보존한다. 현재는 detail과 봉인 weight-review·변경 이력을 사용한다. 조합별 메모는 [독립 메모 API](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)와 로컬 저장이 담당한다. [당시 FRONT 연결 기록](../../../overload-pwa/docs/tasks/ui-v09-workout-api-integration.md#최종-마감--2026-11-13)

@@ -2,7 +2,7 @@
 
 현재 단계는 Spring Security 7.1.2 / Spring Session JDBC 4.1.1 기반이다. Boot 4.1.2 BOM으로
 관리한다. 이메일 OTP는 [007-1C-2](email-otp.md), Google OIDC는 [007-1C-3A](google-oidc.md)로 추가했다.
-[007-1C-3B-1](email-reauthentication.md)에 인증 수단 조회와 이메일 재인증을 추가했다. 실제 민감 업무 쓰기 API는 아직 없다. `VerifiedIdentity` 생성은
+[007-1C-3B-1](email-reauthentication.md)에 인증 수단 조회와 이메일 재인증을 추가했다. `VerifiedIdentity` 생성은
 인증 성공이 아니다. 후속 검증 코드가 계정 프로비저닝을 완료한 뒤 검증된 계정 UUID만
 `AuthenticationSessionService.establishAfterVerification`에 전달해야 한다.
 Google/이메일 자동 병합 금지와 기존 seed 정책은 [계정 계약](account-provisioning.md)을 유지한다.
@@ -26,7 +26,7 @@ Google 신원 확인 OIDC만으로 최근 시각을 갱신하지 않으며, 최�
 | GET /api/v1/auth/csrf | 익명/인증 사용자 모두 200, no-store JSON `{headerName, token}` |
 | GET /api/v1/auth/session | 인증 사용자만 200, no-store JSON `{userId}`; 익명 401 |
 | POST /api/v1/auth/logout | 유효한 CSRF 필요, 세션 무효화 후 204 |
-| POST /api/v1/auth/email-otp/request, /verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |
+| POST /api/v1/auth/email-otp/request, /api/v1/auth/email-otp/verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |
 | GET /oauth2/authorization/google, /login/oauth2/code/google | 명시적 활성화 시 OIDC 시작/콜백, 비활성 503; 기존 인증 세션은 409 |
 | GET /auth/google/failure | 고정 실패 리디렉션 도착점, 401 GOOGLE_LOGIN_FAILED |
 | 그 밖의 익명 API | 401 JSON `{"code":"AUTHENTICATION_REQUIRED"}`, HTML 로그인/리다이렉트 없음 |
@@ -38,6 +38,18 @@ Google 신원 확인 OIDC만으로 최근 시각을 갱신하지 않으며, 최�
 일반 `/error` 요청이나 다른 업무 경로를 익명 공개하지 않는다. CORS 전체 origin 허용 설정은 없다.
 인증되지 않은 unsafe 요청이 CSRF에서 거부되면 401로 반환한다. CSRF가 짧은 익명 세션을 만들 수 있으나
 이를 인증된 장기 세션으로 취급하지 않는다.
+
+## 로그인 기기와 원격 종료
+
+V51 `auth_device_sessions`는 로그인 성공 시 계정·기기 UUID와 Spring Session 기본 키를 연결한다. 유효한 세션만 조회하고 기기별로 묶으며, 현재 기기를 먼저 반환하고 나머지는 최근 인증 요청 시각순이다. 세션 ID 회전은 기기 UUID를 유지하고 멤버십을 새 세션으로 이동한다. 인증된 API 요청은 유효한 멤버십을 검사한다. 세션 삭제는 멤버십에 연쇄된다. [DB 제약과 인덱스](../database/schema.md#auth_device_sessions)
+
+| 요청 | 200 응답과 조건 |
+| --- | --- |
+| GET `/api/v1/auth/devices` | `{userId,currentDeviceId,devices}`. 항목은 `deviceId,current,status,os,browser,deviceType,loginStartedAt,lastAuthenticatedAt`다. `status`는 `SIGNED_IN`이고 분류 불가 OS·브라우저·기기 유형은 null일 수 있다. 로그인 세션의 최근 인증 요청 시각이며 실시간 연결 상태를 수집하지 않는다. |
+| POST `/api/v1/auth/devices/logout` | CSRF와 JSON `{scope,deviceId?}`. `DEVICE`에는 대상 UUID 필수, `OTHERS`는 같은 계정의 현재 기기 제외, `ALL`은 현재 기기 포함. `{userId,revokedDeviceCount,revokedSessionCount,currentSessionRevoked}`를 반환한다. |
+| POST `/api/v1/auth/logout` | 현재 요청의 로그인 세션 종료. 기존 로그아웃 계약에 따라 204를 반환한다. |
+
+로그인 계정 안에서만 삭제하며 계정 잠금과 트랜잭션에서 대상 Spring Session 행을 정리한다. 대상이 없으면 0건 성공을 반환한다. 현재 세션을 포함하면 요청의 인증 상태도 무효화한다. 잘못된 종료 범위나 필수 값 누락은 400, 유효한 현재 세션 확인 실패는 401, CSRF 거부는 403이다. 인증·목록·종료 응답은 no-store다. 로그인 기기 레코드와 운동의 `editorDeviceId`·`writerEpoch`는 각 계약을 따른다. [FRONT의 미전송 보호](../../../overload-pwa/docs/engineering/authentication.md#로그인-기기와-미전송-보호) · [구현](../../src/main/java/com/overload/overload_server/security/AuthSessionController.java)
 
 ## 세션 상태와 시간 경계
 
@@ -79,7 +91,9 @@ iPhone LAN HTTP 개발에 사용할 수 있다. local이 아닌 프로필에서�
 ID 회전/재인증 시 쿠키를 다시 발급해도 남은 기간으로 제한한다. 로그아웃은 Max-Age=0으로 제거한다.
 Vite host/3000/strictPort/API proxy는 변경하지 않았다. 실제 배포·신뢰할 프록시 설정은 이번 범위 밖이다.
 
-## 프론트가 향후 지킬 CSRF 계약
+<a id="프론트가-향후-지킬-csrf-계약"></a>
+
+## 프론트 CSRF 계약
 
 HttpSessionCsrfTokenRepository와 기본 XOR/BREACH 보호를 유지한다. 읽기 가능한 XSRF 쿠키를 도입하지 않았다.
 인증 쿠키는 JavaScript가 읽지 않는다. 토큰은 다음 순서로 다룬다:
@@ -93,7 +107,9 @@ HttpSessionCsrfTokenRepository와 기본 XOR/BREACH 보호를 유지한다. 읽�
 CSRF 필터를 `/api/**` 전체에서 제외하거나 프론트에서 세션 쿠키를 인증 증명으로 재구성하지 않는다.
 후속 실제 로그인 endpoint도 로그인 CSRF 방어와 신원 검증을 모두 유지해야 한다.
 
-## V3와 검증
+<a id="v3와-검증"></a>
+
+## V3 도입 이력과 검증
 
 V1/V2는 그대로 두고 V3에 채택 버전 JAR의 공식 PostgreSQL DDL을 반영했다:
 

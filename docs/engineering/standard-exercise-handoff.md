@@ -1,6 +1,6 @@
 # Overload 표준 운동 카탈로그 인수인계
 
-2026-11-11의 1~4-C 통합 검증과 2026-11-12의 실제 계정 UI 마감을 기록한다. 현재 목표 스키마는 **Flyway V35**다. 격리 검증과 실제 DB 적용 이력은 별도로 관리한다.
+2026-11-11의 V35 통합 검증과 2026-11-12의 실제 계정 UI 마감을 보존한다. 현행 V55에서는 [카탈로그와 ExerciseDB V2 MP4 PoC](../api/standard-exercise-catalog.md)를 사용한다. 아래 단계별 검수는 당시 적용 기록이다.
 
 **2026-11-13 근육 집계 후속 정책:** [ST-24~31·선택 프리셋 계획 분석](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#4-근육별-세트-집계)이 현행 기준이다. 아래 3단계는 실제 참여 정수·실제 기여(1.0/0.5)·근육 그룹별 실제 중복 제거의 구현 기록이다. 계획 기여, 운동의 검수된 분류를 직접 사용하는 전면/후면·PPL·부위 독립 집계와 선택 프리셋 현재 계획 분석까지 완료한 기록은 아니다. [카탈로그 데이터 경계](../api/standard-exercise-catalog.md#세트-분석용-분류와-근육-매핑--2026-11-13)와 [통계 후속 계약](../api/statistics.md#분류별-독립-집계와-선택-프리셋-계획--2026-11-13)을 구현 단계에서 확인한다. 기존 디로딩 편성·실제 기록·공식 승인 정책은 유지하며 이번 갱신은 문서만 반영했다.
 
@@ -27,23 +27,20 @@
 - 원본 1,500건은 ExerciseDB V1 검수 대기 자료다. 가져오기 미리보기와 일회용 DB 저장 검증은 `exerciseDbIntake`를 사용한다. 원본과 가공 초안을 분리하고, 같은 원본의 재실행은 기존 초안과 연결을 보존한다. 개발자가 검수한 연결만 기존 표준 UUID에 추가하거나 새 표준 운동을 만든다. 새 운동은 두 검수가 미완료다. [원본 가져오기와 내부 검수](../api/standard-exercise-catalog.md#데이터-등록-경계)
 - 내부 서비스로 검수할 때는 현재 판본으로 저장하고, 근력 운동을 근육 검수 완료로 바꾸기 전에 활성 PRIMARY와 순서를 확인한다. 승인된 직접 SQL을 사용할 때도 같은 공개·검수·참조 규칙을 적용한다.
 - 일반 공개 목록과 상세는 활성 상태 및 두 검수 완료를 요구한다. `SETS_REPS`는 웨이트 선택, `CARDIO`는 활성 기록 설정과 선택 조건을 만족할 때 유산소 선택에 들어간다. `HOLD_DURATION`과 `UNSPECIFIED`는 공개 상태이면 정보 조회가 가능하다. 검수 취소는 신규 선택을 막으며, 저장된 루틴·세션의 참조는 보존한다. 유산소의 표준 운동 UUID와 기존 `activityId`는 역할이 서로 다르므로 모두 유지한다. [공개·선택 계약](../api/standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)
-- GIF 권한은 운동 정보 조회 및 계정 역할과 별개인 회원 UUID 허용 목록이다. 제공 기능은 기본 비활성이다. 정식 서비스의 실제 파일 사용·제공 범위는 별도로 확정한다.
+- 영상 권한은 운동 정보 조회와 독립적인 회원 UUID 허용 목록이다. 시연은 기본 비활성이며 정식 배포 범위는 별도 확정 대상이다.
 
 ## 실제 DB 적용 상태
 
-V32~V35와 ExerciseDB 원본 가져오기는 일회용 PostgreSQL에서 검증했다. 개인 개발 DB의 마지막 승인 적용 기록은 2026-11-02의 V17이다. 보존 검토 DB의 마지막 직접 확인은 V24다. 이 작업에서는 개인 개발·보존·운영 DB에 접속하거나 적용하지 않았다. 실제 적용 전 대상 DB·현재 Flyway 이력·백업과 복원 가능성·승인 범위를 확인한다. 앱 시작 시 대기 migration이 자동 실행될 수 있으며, 기존 표준 운동은 V32 검수 상태를 확인하기 전까지 신규 선택에서 제외될 수 있다. [테스트 환경과 보존 경계](test-environment.md)
+공통 4175는 2026-12-02에 V55를 적용했다. V32~V35와 ExerciseDB 원본 가져오기는 당시 일회용 PostgreSQL에서 검증했다. 개인 개발 DB의 마지막 승인 적용 기록은 2026-11-02의 V17이다. 보존 검토 DB의 마지막 직접 확인은 V24다. 개인 개발·보존·운영 DB의 현재 적용 여부는 별도로 확인한다. 실제 적용 전 대상 DB·현재 Flyway 이력·백업과 복원 가능성·승인 범위를 확인한다. 앱 시작 시 대기 migration이 자동 실행될 수 있으며, 기존 표준 운동은 V32 검수 상태를 확인하기 전까지 신규 선택에서 제외될 수 있다. [테스트 환경과 보존 경계](test-environment.md)
 
-## 로컬 GIF 제공
+<a id="로컬-gif-제공"></a>
+<a id="후속-순서와-배포-경계"></a>
 
-1. 기존 로컬 DB 설정과 분리된 일회용 PostgreSQL에 V35까지 적용한다. Spring Boot는 그 격리 DB를 사용하고 Docker에서 도달 가능한 호스트의 로컬 포트로 실행한다.
-2. [예시 환경 설정](../../deploy/local/.env.example)을 Git에서 제외되는 `deploy/local/.env`로 복사해 Git 밖의 **합성 GIF** 폴더 절대 경로를 `OVERLOAD_GIF_DIR`로 지정한다. 개인 미디어 경로·토큰·GIF 파일은 저장소에 넣지 않는다. 호스트 포트와 Backend 주소는 필요시 `OVERLOAD_GIF_NGINX_PORT`, `OVERLOAD_GIF_BACKEND_UPSTREAM`으로 설정한다. 로컬 Docker Desktop의 기본 Backend 주소는 `host.docker.internal:8080`이다. Linux의 경우 호스트 도달 방식을 별도로 맞춘다.
-3. 32바이트 난수의 64자리 소문자 hex 토큰을 `OVERLOAD_GIF_PROXY_TOKEN`에 넣고 Spring Boot 프로세스에도 같은 값을 전달한다. Compose의 env 파일은 이미 실행 중인 호스트 JVM에 자동 적용되지 않는다. `OVERLOAD_GIF_SERVING_ENABLED`는 Spring Boot 시작 시 적용하는 독립 플래그다. 기본값은 false다. 합성 파일 테스트와 권리가 확인된 내부 시연은 각각 전용 격리 환경에서 활성화한다.
-4. 저장소 루트에서 `docker compose --env-file deploy/local/.env -f deploy/local/compose.yml up -d`를 실행한다. Nginx는 loopback 포트만 공개하고 GIF 폴더를 읽기 전용으로 연결한다. 이 Compose는 PostgreSQL을 시작하지 않는다. 확인 후 같은 인자의 `down`으로 이 Compose만 종료한다. 처음 검증하는 환경에서는 Compose가 고정한 Nginx 이미지가 Docker에 준비되어 있어야 한다.
-5. 허용하거나 회수할 회원 UUID와 접속 대상 DB를 확인한 후 `psql -X -d <확인한-격리-DB> -v user_id=<회원-UUID> -v grant_access=true -f deploy/local/gif-access.sql`을 실행한다. `grant_access=false`는 그 회원 권한만 회수한다. 기존 회원과 신규 회원의 기본값은 허용 행이 없는 상태다. [Compose](../../deploy/local/compose.yml) · [권한 관리 SQL](../../deploy/local/gif-access.sql)
+## 시연 영상 운영 범위
 
-`/media/exercises/v1/{sourceExerciseId}.gif`는 대소문자를 구분하는 정규 형식만 받는다. Nginx의 내부 `auth_request`가 기존 세션 쿠키, 서버에서 구성한 원본 ID, 프록시 토큰으로 Spring Boot에 확인한다. Spring은 회원 허용 행과 활성·검수 완료 운동의 현재 대표 출처를 확인한다. 동일 참조를 여러 출처가 공유해 대표 ID가 모호하면 차단한다. 이 경로는 회원 권한과 해당 원본의 대표 상태를 검증하며 화면에 표시 중인 운동을 전달받지 않는다. Spring은 파일 바이트를 읽거나 전송하지 않는다. Nginx는 Spring의 명시적 204 승인에만 보호 파일 경로를 열고 `Cache-Control: no-store`를 붙인다. 내부 경로, 경로 조작과 디렉터리 목록은 차단한다. PWA Service Worker의 설치·조회 캐시에 보호 경로를 넣지 않는다. [Nginx 구성](../../deploy/local/nginx/default.conf.template) · [Nginx 인증 모듈 동작](https://nginx.org/en/docs/http/ngx_http_auth_request_module.html)
+서버 기본값은 비활성이다. 공통 검수에서 승인된 영상 PoC는 초기화된 기존 데이터의 `start --port 4175 --exercise-demo`로 연다. 실행기는 Backend의 Git 제외 파일 `.env.exercise-demo.local`에서 `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY`를 읽고 테스트 Spring에 활성화와 무료 플랜 확인을 설정한다. 일반 실행에서는 외부 영상 API가 비활성이다. 활성화에는 `ENABLED`, `CONFIRMED_FREE_PLAN`, 서버 전용 `RAPIDAPI_KEY`와 허용 행이 필요하다. `EXERCISE_ID`, `DAILY_LIMIT`(기본 20), `MONTHLY_LIMIT`(기본 200)는 서버 설정이다. 키와 시연 설정 파일은 로컬 비밀 파일에 두고 Git·클라이언트 번들·로그에 포함하지 않는다. 관리 SQL은 승인된 DB와 회원 UUID에만 적용하며 권한 테이블은 V54 이름을 사용한다. [공통 실행기](../../../overload-pwa/scripts/review/COMMON-REVIEW.md) · [권한 부여·회수 SQL](../../deploy/local/exercise-video-access.sql) · [서버 설정](../../src/main/resources/application.yaml)
 
-`gradlew.bat integrationTest --tests "*ExerciseGifIntegrationTests"`는 합성 GIF, 별도 Docker Compose 프로젝트, 일회용 DB로 전송과 차단을 검증한다. Node와 Chrome이 있는 경우 `OVERLOAD_GIF_TEST_CHROME`에 Chrome 실행 파일의 절대 경로를 전달하면 같은 격리 환경의 브라우저 검증도 실행한다.
+공개 운동 상세의 사용 방법과 근육 정보는 영상 사용량에 영향을 받지 않는다. 재생 주소를 제공하는 V2 PoC와 V1 원본 검수는 독립적이다. V35의 로컬 GIF/Nginx 설정, 내부 권한 HTTP와 브라우저 전송 테스트는 삭제됐다. 실제 운영의 동영상 권리·요금제·공급자 사용 범위와 HTTPS·캐시 정책은 배포 전에 별도로 확정한다.
 
 ## 최종 검증 결과
 
@@ -54,23 +51,19 @@ V32~V35와 ExerciseDB 원본 가져오기는 일회용 PostgreSQL에서 검증�
 - 실제 Nginx에서 합성 GIF의 응답 바이트와 no-store, 권한 부여·회수, 로그아웃·만료, 비공개·비대표 출처, Backend 장애와 비활성화를 재검증했다. 실제 Chrome은 격리 계정의 SESSION 쿠키로 200을 받았고 쿠키가 없을 때는 401을 받았다.
 - 실제 Chrome의 별도 `sync`와 `boundaries` 실행에서 오프라인 재시작, 동일 Snapshot·FINISH 재전송, 무중복 저장, 계정·세션 경계와 이전 편집 기기 차단을 재검증했다. PWA의 근육 기여 1.5세트와 실제 3세트 분리 표시도 실제 응답으로 확인했다.
 
-## 후속 순서와 배포 경계
-
-- 실제 ExerciseDB 파일의 이용·재배포 권리, 실제 제공 대상, 운영 파일 배치와 접근 범위를 먼저 확정한다. 개인 서버의 기존 Nginx·Docker Compose·Cloudflare 구성은 이 로컬 구성과 분리한다. 별도 배포 검토에서 Backend 내부 검사 경로의 외부 접근, 비밀 토큰 관리와 검증된 업스트림 제한을 확인한다.
-- 실제 서버의 HTTPS·동일 출처 세션 쿠키 동작을 검증한다. Cloudflare가 `/media/exercises/` 요청을 캐시하지 않도록 명시적인 캐시 우회 규칙을 적용하고 회원 권한 회수 직후 새 요청이 차단되는지 확인한다.
-- 실제 DB 마이그레이션과 데이터 공개, 실제 GIF 배포는 별도 승인 범위다. 관리자 기능은 현행 후속 작업에 포함하지 않는다.
+위 V35 결과와 당시 하이 로우 검토 기록은 이전 전송 구조의 이력이다. 현행 제공의 운영 기준은 [시연 영상 운영 범위](#시연-영상-운영-범위)에 있다.
 
 ## 실제 운동 데이터 검토
 
-더미 데이터 대신 실제 운동 데이터로 화면을 확인할 때는 원본31개 기구 참조를 현재 표준30종으로 정규화한 검토 자료를 사용한다(아래 현행 표준화 절). 전용 V35 검토 DB에 계정, 월~토 루틴·활성 일정과 회원별 GIF 권한을 복원할 수 있다. 개인 개발·보존·운영 DB에는 적용하지 않는다. 원본 운동 정보와 요일별 적용값은 DB 밖의 JSON에 보관한다. [검토 시작·종료 및 초기화 후 복원](../dev-data/overload-31-catalog/README.md#실제-운동-데이터로-검토)
+더미 데이터 대신 실제 운동 데이터로 화면을 확인할 때는 원본31개 기구 참조를 현재 표준30종으로 정규화한 검토 자료를 사용한다(아래 현행 표준화 절). 당시 전용 V35 검토 DB에 계정과 월~토 루틴·활성 일정, 회원별 GIF 권한을 복원했다. 현행 데이터 검수는 공통 4175를 사용한다. 개인 개발·보존·운영 DB에는 적용하지 않는다. 원본 운동 정보와 요일별 적용값은 DB 밖의 JSON에 보관한다. [검토 시작·종료 및 초기화 후 복원](../dev-data/overload-31-catalog/README.md#실제-운동-데이터로-검토)
 
 <a id="다음-작업인-사용자-ui-연결"></a>
 
 ## 사용자 UI 연결과 후속 범위
 
 1. 실제 계정의 CATALOG-01·02는 공개 목록과 표준 UUID 상세를 조회하고 SETTING-01에서 진입한다. 상세 화면은 `instructionSteps`, 순서 있는 PRIMARY, SECONDARY와 분할을 표시한다. 조회 가능 여부와 `selectableForRoutine`은 독립적이다. 제조사·부하 방식 선택은 루틴 배치와 세션에 속한다. 사용자는 2026-11-12 이 범위를 직접 확인하고 승인했다. [운동 상세 API](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesexerciseid)
-2. V35 전용 검토 DB에서 머신 하이 로우 한 종목에 원본 `nZZZy9m.gif`를 대표로 지정했다. 4180 프런트엔드의 검토 전용 매핑이 동일 출처의 정규 보호 요청을 4181 루프백 Nginx로 전달했다. Nginx는 같은 격리 DB에 연결된 3840 루프백 Spring 권한 검사기를 사용했고, 원본 파일 한 개를 읽기 전용으로 마운트했다. 기존 3838 Backend는 일반 계정 API를 제공했다. 파일의 비상업적 프로토타입 이용 조건을 확인하고 AscendAPI 출처를 표시했다. [ExerciseDB V1 이용 조건](https://oss.exercisedb.dev/docs) · [종료 기록](test-environment.md#catalog-검토-종료-기록)
-3. 로컬 내부 검토 전용 계정은 구현된 앱 기능과 시연 대상 미디어의 열람을 허용하는 것을 기본으로 한다. 기존 인증·사용자 소유권·V35 회원 허용·대표 출처 검사를 거쳐 기능을 검증한다. 정식 제공용 UUID→대표 미디어 경로 전달, 배포 권리, HTTPS와 캐시 정책은 후속 범위다. 상세 응답의 공개 계약에는 원본 ID와 GIF URL이 없다.
+2. 당시 V35 전용 검토 DB에서 머신 하이 로우 한 종목에 원본 `nZZZy9m.gif`를 대표로 지정했다. 4180 프런트엔드의 검토 전용 매핑이 동일 출처의 정규 보호 요청을 4181 루프백 Nginx로 전달했다. Nginx는 같은 격리 DB에 연결된 3840 루프백 Spring 권한 검사기를 사용했고, 원본 파일 한 개를 읽기 전용으로 마운트했다. 기존 3838 Backend는 일반 계정 API를 제공했다. 파일의 비상업적 프로토타입 이용 조건을 확인하고 AscendAPI 출처를 표시했다. [ExerciseDB V1 이용 조건](https://oss.exercisedb.dev/docs) · [종료 기록](test-environment.md#catalog-검토-종료-기록)
+3. 현재 시연의 계정 권한·MP4 제공과 제한은 [영상 API](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesdemo-video)를 따른다.
 4. Overview의 `cardioByCategory`는 Backend 응답에 있고 현행 PWA 통계 화면은 `cardioByKind`를 사용한다. 이 통계 연결은 카탈로그 마감과 별도다. [프런트엔드 개발 절차](../../../overload-pwa/docs/engineering/frontend.md#181-기본-ui-개발-절차)
 
 ## 일반 운동 검수 후 표준화 — 2026-11-13

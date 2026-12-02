@@ -2,19 +2,16 @@
 
 ## 기준과 범위
 
-현행 Backend의 목표 스키마는 [Flyway V1~V37](../../src/main/resources/db/migration/)의 누적 결과다. 2026-11-09에 빈 일회용 PostgreSQL 18.6에서 V30의 `public` 카탈로그를 확인했다. V31 차이는 추가 DDL과 새 DB 적용·V30→V31 격리 전환 테스트를 대조했다. 반복 실행 migration은 없다. 실제 개발·개인·운영 DB의 적용 버전은 이번 조사에서 확인하지 않았다. [격리 검증 기록](../engineering/backend.md#125-다중-주간-일정-프리셋)
+현행 스키마는 [Flyway V1~V55](../../src/main/resources/db/migration/)의 누적 결과다. 2026-12-02에 공통 검수 4175의 기존 PostgreSQL 18.6에서 읽기 전용으로 적용 이력과 public 카탈로그를 대조했다. V1~V55가 각각 한 번 성공했으며 반복 실행 migration은 없다. 개인 개발·보존·운영 DB의 현재 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
-[ERD](erd.md)는 관계를, 이 문서는 컬럼과 제약조건 및 보존 규칙을 설명한다. 스키마 변경의 실행 기준은 Flyway migration이며 클라이언트 요청·응답은 [API 계약](../api/)을 따른다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
+[ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
-| 항목 | V31 검증 기준 |
+| 항목 | 4175 V55 카탈로그 |
 | --- | ---: |
-| 기본 테이블 | 40 (Overload 37, Spring Session 2, Flyway 1) |
-| 컬럼 / NOT NULL | 379 / 281 |
-| PK / FK / UNIQUE / CHECK | 40 / 55 / 23 / 177 |
-| 인덱스 | 90 (제약조건 지원 63, 기타 27) |
-| 사용자 트리거 / 뷰 | 22 / 1 |
-
-V32는 표준 운동 상세·두 검수 상태·근육과 원본 연결을 추가한다. V33은 표준 운동과 유산소 기록 설정을 연결한다. V34는 ExerciseDB 원본 검수 대기, V35는 회원별 GIF 허용 행을 각각 분리한다. [표준 운동 인수인계](../engineering/standard-exercise-handoff.md)
+| 기본 테이블 / 컬럼 | 47 / 469 |
+| PK / FK / UNIQUE / CHECK / NOT NULL | 47 / 70 / 27 / 232 / 331 |
+| 인덱스 / 시퀀스 | 111 / 1 |
+| 사용자 정의 함수 / 비내부 트리거 / 뷰 | 28 / 28 / 1 |
 
 컬럼의 `YES`/`NO`는 NULL 허용 여부다. `—`는 해당 표에서 별도 기본값, 키 또는 지원 제약조건이 없음을 뜻한다. 생성식은 기본값과 구분했다. 복합 키의 컬럼 조합과 순서는 제약조건 표를 따른다. FK는 PostgreSQL 기본 `MATCH SIMPLE`을 사용한다. `ON UPDATE`는 모두 `NO ACTION`이고, 삭제 동작은 각 FK에 표시했다. 인덱스 정의의 `public.`은 카탈로그에 출력된 스키마 한정 이름이다.
 
@@ -181,30 +178,44 @@ Google 식별자 연결 변경 버전을 사용자별로 관리한다.
 
 ### `user_workout_settings`
 
-운동 휴식 프리셋과 버전. 사용자 및 데이터 세대 범위에서 참조된다.
+V50의 계정별 네 휴식 구간·알림 및 version. 소유권은 사용자와 데이터 세대 복합 FK로 보호한다. [통합 설정 API](../api/workout-online-write.md#patch-apiv1workout-settings)
 
-근거 [V2](../../src/main/resources/db/migration/V2__create_account_provisioning.sql) · [V9](../../src/main/resources/db/migration/V9__add_workout_write_foundation.sql) · [V10](../../src/main/resources/db/migration/V10__remove_obsolete_workout_command_storage.sql)
+근거 [V2](../../src/main/resources/db/migration/V2__create_account_provisioning.sql) · [V9](../../src/main/resources/db/migration/V9__add_workout_write_foundation.sql) · [V10](../../src/main/resources/db/migration/V10__remove_obsolete_workout_command_storage.sql) · [V50](../../src/main/resources/db/migration/V50__unify_account_workout_settings.sql)
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
 | `user_id` | `uuid` | NO | — | PK, FK | 소유 계정 ID. |
 | `data_generation` | `bigint` | NO | — | FK | 소유 계정의 운동 데이터 세대. |
-| `rest_low_seconds` | `integer` | NO | — | — | 낮은 강도 휴식 프리셋(초). |
-| `rest_medium_seconds` | `integer` | NO | — | — | 중간 강도 휴식 프리셋(초). |
-| `rest_high_seconds` | `integer` | NO | — | — | 높은 강도 휴식 프리셋(초). |
 | `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
 | `updated_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 마지막 갱신 시각. |
 | `version` | `bigint` | NO | `0` | — | 행 또는 이력의 버전. |
+| `reps1_to5_seconds` | `integer` | NO | `180` | — | 목표 반복 상한 1~5회의 휴식 초. |
+| `reps6_to10_seconds` | `integer` | NO | `150` | — | 목표 반복 상한 6~10회의 휴식 초. |
+| `reps11_to12_seconds` | `integer` | NO | `120` | — | 목표 반복 상한 11~12회의 휴식 초. |
+| `reps13_plus_seconds` | `integer` | NO | `90` | — | 목표 반복 상한 13회 이상의 휴식 초. |
+| `visual` | `text` | NO | `'FLASH'::text` | — | 시각 모드. |
+| `top` | `boolean` | NO | `true` | — | 타이머 상단 시각 표시. |
+| `bottom` | `boolean` | NO | `true` | — | 타이머 하단 시각 표시. |
+| `threshold_seconds` | `integer` | NO | `5` | — | 종료 직전 표시 기준 초. |
+| `end_sound` | `boolean` | NO | `true` | — | 종료음 사용. |
+| `middle_sound` | `boolean` | NO | `false` | — | 중간음 사용. |
+| `middle_at_seconds` | `integer` | NO | `30` | — | 중간음 기준 남은 초. |
+| `volume` | `integer` | NO | `70` | — | 0~100 음량. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
 | PK | `user_workout_settings_pkey` | `PRIMARY KEY (user_id)` |
 | FK | `user_workout_settings_owner_generation_fk` | `FOREIGN KEY (user_id, data_generation) REFERENCES users(id, data_generation)` · 삭제 `NO ACTION` |
 | CHECK | `user_workout_settings_data_generation_check` | `CHECK ((data_generation >= 0))` |
-| CHECK | `user_workout_settings_rest_high_seconds_check` | `CHECK ((rest_high_seconds > 0))` |
-| CHECK | `user_workout_settings_rest_low_seconds_check` | `CHECK ((rest_low_seconds > 0))` |
-| CHECK | `user_workout_settings_rest_medium_seconds_check` | `CHECK ((rest_medium_seconds > 0))` |
+| CHECK | `user_workout_settings_middle_at_seconds_check` | `CHECK ((middle_at_seconds = ANY (ARRAY[20, 30, 60])))` |
+| CHECK | `user_workout_settings_reps11_to12_seconds_check` | `CHECK (((reps11_to12_seconds >= 0) AND (reps11_to12_seconds <= 3600)))` |
+| CHECK | `user_workout_settings_reps13_plus_seconds_check` | `CHECK (((reps13_plus_seconds >= 0) AND (reps13_plus_seconds <= 3600)))` |
+| CHECK | `user_workout_settings_reps1_to5_seconds_check` | `CHECK (((reps1_to5_seconds >= 0) AND (reps1_to5_seconds <= 3600)))` |
+| CHECK | `user_workout_settings_reps6_to10_seconds_check` | `CHECK (((reps6_to10_seconds >= 0) AND (reps6_to10_seconds <= 3600)))` |
+| CHECK | `user_workout_settings_threshold_seconds_check` | `CHECK ((threshold_seconds = ANY (ARRAY[3, 5, 10])))` |
 | CHECK | `user_workout_settings_version_check` | `CHECK ((version >= 0))` |
+| CHECK | `user_workout_settings_visual_check` | `CHECK ((visual = ANY (ARRAY['OFF'::text, 'DIM'::text, 'FLASH'::text])))` |
+| CHECK | `user_workout_settings_volume_check` | `CHECK (((volume >= 0) AND (volume <= 100)))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -212,9 +223,9 @@ Google 식별자 연결 변경 버전을 사용자별로 관리한다.
 
 ## 2. OTP·로그인 세션
 
-OTP 발급·검증·한도와 Spring Session의 로그인 세션을 저장한다.
+OTP 발급·검증·한도, Spring Session과 로그인 기기 멤버십을 저장한다.
 
-[`email_otp_limits`](#email_otp_limits) · [`email_otp_challenges`](#email_otp_challenges) · [`email_otp_login_claims`](#email_otp_login_claims) · [`email_otp_rate_limits`](#email_otp_rate_limits) · [`spring_session`](#spring_session) · [`spring_session_attributes`](#spring_session_attributes)
+[`email_otp_limits`](#email_otp_limits) · [`email_otp_challenges`](#email_otp_challenges) · [`email_otp_login_claims`](#email_otp_login_claims) · [`email_otp_rate_limits`](#email_otp_rate_limits) · [`spring_session`](#spring_session) · [`spring_session_attributes`](#spring_session_attributes) · [`auth_device_sessions`](#auth_device_sessions)
 
 ### `email_otp_limits`
 
@@ -385,17 +396,82 @@ Spring Session이 직렬화한 세션 속성. 부모 세션 삭제 시 연쇄 �
 | --- | --- | --- |
 | `spring_session_attributes_pk` | `CREATE UNIQUE INDEX spring_session_attributes_pk ON public.spring_session_attributes USING btree (session_primary_id, attribute_name)` | `spring_session_attributes_pk` |
 
+### `auth_device_sessions`
+
+Spring Session과 계정·브라우저 기기 간 멤버십이다. 세션당 멤버십은 한 행이고 기기에는 여러 세션이 있을 수 있다. 로그인 기기와 운동 편집 기기는 독립적이다. [세션 보안](../engineering/security-session.md#로그인-기기와-원격-종료)
+
+근거 [V51](../../src/main/resources/db/migration/V51__add_auth_device_sessions.sql)
+
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | NO | — | PK | — |
+| `user_id` | `uuid` | NO | — | FK | — |
+| `device_id` | `uuid` | NO | — | — | — |
+| `spring_session_primary_id` | `character(36)` | NO | — | FK, UNIQUE | — |
+| `login_started_at` | `timestamp with time zone` | NO | — | — | — |
+| `last_authenticated_at` | `timestamp with time zone` | NO | — | — | — |
+| `os` | `text` | YES | — | — | — |
+| `browser` | `text` | YES | — | — | — |
+| `device_type` | `text` | YES | — | — | — |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `auth_device_sessions_pkey` | `PRIMARY KEY (id)` |
+| FK | `auth_device_sessions_spring_session_primary_id_fkey` | `FOREIGN KEY (spring_session_primary_id) REFERENCES spring_session(primary_id) ON DELETE CASCADE` |
+| FK | `auth_device_sessions_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
+| UNIQUE | `auth_device_sessions_spring_session_primary_id_key` | `UNIQUE (spring_session_primary_id)` |
+| CHECK | `auth_device_sessions_device_type_check` | `CHECK ((device_type = ANY (ARRAY['DESKTOP'::text, 'MOBILE'::text, 'TABLET'::text])))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `auth_device_sessions_pkey` | `CREATE UNIQUE INDEX auth_device_sessions_pkey ON public.auth_device_sessions USING btree (id)` | `auth_device_sessions_pkey` |
+| `auth_device_sessions_spring_session_primary_id_key` | `CREATE UNIQUE INDEX auth_device_sessions_spring_session_primary_id_key ON public.auth_device_sessions USING btree (spring_session_primary_id)` | `auth_device_sessions_spring_session_primary_id_key` |
+| `auth_device_sessions_user_device_activity_idx` | `CREATE INDEX auth_device_sessions_user_device_activity_idx ON public.auth_device_sessions USING btree (user_id, device_id, last_authenticated_at DESC)` | — |
+
 ## 3. 운동 카탈로그·루틴
 
 현행 근력 선택은 표준 운동과 선택 제조사를 사용한다. 유산소 배치는 선택한 카탈로그 항목 또는 기존 이름·종류를 보존한다.
 
-[`standard_exercise`](#standard_exercise) · [`exercise_alias`](#exercise_alias) · [`muscle`](#muscle) · [`exercise_muscle`](#exercise_muscle) · [`exercise_source`](#exercise_source) · [`manufacturer`](#manufacturer) · [`cardio_activity_catalog`](#cardio_activity_catalog) · [`exercise_definitions`](#exercise_definitions) · [`routines`](#routines) · [`routine_weight_placements`](#routine_weight_placements) · [`routine_cardio_placements`](#routine_cardio_placements) · [`routine_plan_history`](#routine_plan_history)
+[`standard_exercise`](#standard_exercise) · [`exercise_alias`](#exercise_alias) · [`muscle`](#muscle) · [`exercise_muscle`](#exercise_muscle) · [`exercise_source`](#exercise_source) · [`exercise_db_v1_candidate`](#exercise_db_v1_candidate) · [`exercise_video_access`](#exercise_video_access) · [`exercise_video_usage`](#exercise_video_usage) · [`manufacturer`](#manufacturer) · [`cardio_activity_catalog`](#cardio_activity_catalog) · [`routines`](#routines) · [`routine_weight_placements`](#routine_weight_placements) · [`routine_cardio_placements`](#routine_cardio_placements) · [`routine_plan_history`](#routine_plan_history) · [`exercise_combination_memos`](#exercise_combination_memos) · [`exercise_combination_memo_writers`](#exercise_combination_memo_writers)
 
 V33의 표준 유산소 연결은 `standard_exercise.cardio_activity_id` → `cardio_activity_catalog.id`를 사용한다. 한 설정을 여러 운동이 공유한다. `routine_cardio_placements.standard_exercise_id`와 CARDIO의 `session_exercises.standard_exercise_id`는 과거 데이터에서 NULL이다. 신규 연결 세션은 당시 설정 ID·측정 종류·이름을 함께 저장한다. `cardio_results`는 계속 기존 세션 활동 ID를 참조한다. 기존 JSON·해시·기록 행을 변환하는 SQL은 없다. [V33 SQL](../../src/main/resources/db/migration/V33__link_standard_cardio_exercises.sql)
 
 #### ExerciseDB V1 검수 대기
 
 `exercise_db_v1_candidate`는 대소문자를 구분하는 원본 ID를 PK로 사용한다. `source_file_sha256`과 1부터 시작하는 `source_position` 조합은 고유하다. `original`에는 원본 JSON 객체와 순서 있는 배열을, `findings`에는 규칙으로 분석한 후보 근거를 저장한다. `review_draft`는 별도의 내부 초안이며 `draft_version`으로 동시 편집을 검증한다. 표준 운동 연결은 명시적 결정 후 V32의 `exercise_source`에서 관리한다. V34는 빈 테이블만 생성한다. [V34 SQL](../../src/main/resources/db/migration/V34__stage_exercisedb_v1_candidates.sql)
+
+### `exercise_db_v1_candidate`
+
+ExerciseDB V1의 비공개 원본, 검수 근거와 편집 초안이다. 원본과 실제 운동 연결은 `exercise_source`에서 관리한다.
+
+근거 [V34](../../src/main/resources/db/migration/V34__stage_exercisedb_v1_candidates.sql)
+
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `source_exercise_id` | `text` | NO | — | PK | — |
+| `source_file_sha256` | `text` | NO | — | UNIQUE | — |
+| `source_position` | `integer` | NO | — | UNIQUE | — |
+| `original` | `jsonb` | NO | — | — | — |
+| `findings` | `jsonb` | NO | — | — | — |
+| `review_draft` | `jsonb` | YES | — | — | — |
+| `draft_version` | `bigint` | NO | `0` | — | — |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `exercise_db_v1_candidate_pkey` | `PRIMARY KEY (source_exercise_id)` |
+| UNIQUE | `exercise_db_v1_candidate_source_file_sha256_source_position_key` | `UNIQUE (source_file_sha256, source_position)` |
+| CHECK | `exercise_db_v1_candidate_check` | `CHECK (((jsonb_typeof(original) = 'object'::text) AND (original ? 'exerciseId'::text) AND ((original ->> 'exerciseId'::text) IS NOT NULL) AND ((original ->> 'exerciseId'::text) = source_exercise_id)))` |
+| CHECK | `exercise_db_v1_candidate_draft_version_check` | `CHECK ((draft_version >= 0))` |
+| CHECK | `exercise_db_v1_candidate_findings_check` | `CHECK ((jsonb_typeof(findings) = 'object'::text))` |
+| CHECK | `exercise_db_v1_candidate_review_draft_check` | `CHECK ((jsonb_typeof(review_draft) = 'object'::text))` |
+| CHECK | `exercise_db_v1_candidate_source_exercise_id_check` | `CHECK ((source_exercise_id ~ '^[A-Za-z0-9]{7}$'::text))` |
+| CHECK | `exercise_db_v1_candidate_source_file_sha256_check` | `CHECK ((source_file_sha256 ~ '^[0-9a-f]{64}$'::text))` |
+| CHECK | `exercise_db_v1_candidate_source_position_check` | `CHECK ((source_position > 0))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `exercise_db_v1_candidate_pkey` | `CREATE UNIQUE INDEX exercise_db_v1_candidate_pkey ON public.exercise_db_v1_candidate USING btree (source_exercise_id)` | `exercise_db_v1_candidate_pkey` |
+| `exercise_db_v1_candidate_source_file_sha256_source_position_key` | `CREATE UNIQUE INDEX exercise_db_v1_candidate_source_file_sha256_source_position_key ON public.exercise_db_v1_candidate USING btree (source_file_sha256, source_position)` | `exercise_db_v1_candidate_source_file_sha256_source_position_key` |
 
 ### `standard_exercise`
 
@@ -411,18 +487,33 @@ V33의 표준 유산소 연결은 `standard_exercise.cardio_activity_id` → `ca
 | `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
 | `updated_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 마지막 갱신 시각. |
 | `joint_type` | `text` | YES | — | — | 표준 운동의 관절 분류. |
-| `exercise_type` | `text` | NO | `WEIGHT` | — | WEIGHT, CARDIO, STATIC_HOLD, STRETCH, OTHER. |
-| `record_method` | `text` | NO | `SETS_REPS` | — | SETS_REPS, CARDIO, HOLD_DURATION, UNSPECIFIED. |
-| `ppl_split` / `front_back_split` | `text` | YES | — | — | 운동별 PPL(PUSH/PULL/LEGS) 및 전면·후면(FRONT/BACK). |
-| `instructions_ko` / `equipment_description` | `text` | YES | — | — | 한국어 운동 방법 및 선택적 기구 설명. |
+| `exercise_type` | `text` | NO | `'WEIGHT'::text` | — | WEIGHT, CARDIO, STATIC_HOLD, STRETCH, OTHER. |
+| `record_method` | `text` | NO | `'SETS_REPS'::text` | — | SETS_REPS, CARDIO, HOLD_DURATION, UNSPECIFIED. |
+| `ppl_split` | `text` | YES | — | — | 검수된 PPL 분류. |
+| `front_back_split` | `text` | YES | — | — | 검수된 전면·후면 분류. |
+| `instructions_ko` | `text` | YES | — | — | 한국어 운동 방법. |
+| `equipment_description` | `text` | YES | — | — | 기구 설명. |
 | `representative_gif_key` | `text` | YES | — | — | 운동당 하나의 비공개 대표 GIF 참조 키. |
-| `muscle_targets_reviewed` / `splits_reviewed` | `boolean` | NO | `false` | — | 서로 독립적인 근육 타겟·분할 검수 상태. |
+| `muscle_targets_reviewed` | `boolean` | NO | `false` | — | 근육 타겟 검수 완료. |
+| `splits_reviewed` | `boolean` | NO | `false` | — | 분할 검수 완료. |
+| `cardio_activity_id` | `uuid` | YES | — | FK | 유산소 기록 설정 참조. |
+| `reviewed_region_code` | `text` | YES | — | — | 검수된 신체 부위 분류. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
 | PK | `standard_exercise_pkey` | `PRIMARY KEY (id)` |
+| FK | `standard_exercise_cardio_activity_id_fkey` | `FOREIGN KEY (cardio_activity_id) REFERENCES cardio_activity_catalog(id)` · 삭제 `NO ACTION` |
+| CHECK | `standard_exercise_check` | `CHECK (((cardio_activity_id IS NULL) OR (record_method = 'CARDIO'::text)))` |
+| CHECK | `standard_exercise_equipment_description_check` | `CHECK ((equipment_description !~ '^[[:space:]]*$'::text))` |
+| CHECK | `standard_exercise_exercise_type_check` | `CHECK ((exercise_type = ANY (ARRAY['WEIGHT'::text, 'CARDIO'::text, 'STATIC_HOLD'::text, 'STRETCH'::text, 'OTHER'::text])))` |
+| CHECK | `standard_exercise_front_back_split_check` | `CHECK ((front_back_split = ANY (ARRAY['FRONT'::text, 'BACK'::text])))` |
+| CHECK | `standard_exercise_instructions_ko_check` | `CHECK ((instructions_ko !~ '^[[:space:]]*$'::text))` |
 | CHECK | `standard_exercise_joint_type_check` | `CHECK (((joint_type IS NULL) OR (joint_type = ANY (ARRAY['COMPOUND'::text, 'ISOLATION'::text, 'OTHER'::text]))))` |
 | CHECK | `standard_exercise_name_check` | `CHECK ((name !~ '^[[:space:]]*$'::text))` |
+| CHECK | `standard_exercise_ppl_split_check` | `CHECK ((ppl_split = ANY (ARRAY['PUSH'::text, 'PULL'::text, 'LEGS'::text])))` |
+| CHECK | `standard_exercise_record_method_check` | `CHECK ((record_method = ANY (ARRAY['SETS_REPS'::text, 'CARDIO'::text, 'HOLD_DURATION'::text, 'UNSPECIFIED'::text])))` |
+| CHECK | `standard_exercise_representative_gif_key_check` | `CHECK ((representative_gif_key !~ '^[[:space:]]*$'::text))` |
+| CHECK | `standard_exercise_reviewed_region_check` | `CHECK (((reviewed_region_code IS NULL) OR (splits_reviewed AND (reviewed_region_code = ANY (ARRAY['CHEST'::text, 'BACK'::text, 'SHOULDERS'::text, 'ARMS'::text, 'LEGS'::text, 'CORE'::text])))))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -461,18 +552,33 @@ V33의 표준 유산소 연결은 `standard_exercise.cardio_activity_id` → `ca
 | --- | --- | --- | --- | --- | --- |
 | `id` | `uuid` | NO | — | PK | 행 식별자. |
 | `group_code` | `text` | NO | — | — | 근육 그룹 코드. |
-| `default_ppl_split` / `default_front_back_split` | `text` | YES | — | — | 근육 기본 분할. 운동별 컬럼과 같은 허용값을 사용한다. |
 | `name` | `text` | NO | — | — | 표시 이름. |
 | `is_active` | `boolean` | NO | `true` | — | 카탈로그 활성 여부. |
+| `default_ppl_split` | `text` | YES | — | — | 근육의 기본 PPL 분류. |
+| `default_front_back_split` | `text` | YES | — | — | 근육의 기본 전면·후면 분류. |
+| `baseline_min` | `smallint` | YES | — | — | 기본 권장 범위 하한. |
+| `baseline_max` | `smallint` | YES | — | — | 기본 권장 범위 상한. |
+| `focus_min` | `smallint` | YES | — | — | 집중 권장 범위 하한. |
+| `focus_max` | `smallint` | YES | — | — | 집중 권장 범위 상한. |
+| `guide_grade` | `text` | YES | — | — | 권장 근거 등급. |
+| `guide_source` | `text` | YES | — | — | 권장 근거 출처. |
+| `display_order` | `smallint` | YES | — | UNIQUE | 표시 순서. |
+| `recommendation_basis` | `text` | NO | `'MISSING'::text` | — | 운동 계획 권장 범위 근거. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
 | PK | `muscle_pkey` | `PRIMARY KEY (id)` |
+| UNIQUE | `muscle_display_order_key` | `UNIQUE (display_order)` |
+| CHECK | `muscle_default_front_back_split_check` | `CHECK ((default_front_back_split = ANY (ARRAY['FRONT'::text, 'BACK'::text])))` |
+| CHECK | `muscle_default_ppl_split_check` | `CHECK ((default_ppl_split = ANY (ARRAY['PUSH'::text, 'PULL'::text, 'LEGS'::text])))` |
+| CHECK | `muscle_display_order_check` | `CHECK ((display_order > 0))` |
 | CHECK | `muscle_group_code_check` | `CHECK ((group_code = ANY (ARRAY['CHEST'::text, 'BACK'::text, 'SHOULDERS'::text, 'ARMS'::text, 'LEGS'::text, 'CORE'::text])))` |
 | CHECK | `muscle_name_check` | `CHECK ((name !~ '^[[:space:]]*$'::text))` |
+| CHECK | `muscle_recommendation_check` | `CHECK (( CASE recommendation_basis WHEN 'SOURCE'::text THEN COALESCE((guide_grade = ANY (ARRAY['A'::text, 'B'::text, 'C'::text])), false) WHEN 'PRODUCT'::text THEN (guide_grade IS NULL) WHEN 'EXCLUDED'::text THEN (guide_grade IS NULL) WHEN 'MISSING'::text THEN (guide_grade IS NULL) ELSE false END AND (((recommendation_basis <> 'MISSING'::text) AND (guide_source IS NOT NULL) AND (length(btrim(guide_source)) > 0)) OR ((recommendation_basis = 'MISSING'::text) AND (guide_source IS NULL))) AND (((recommendation_basis = ANY (ARRAY['SOURCE'::text, 'PRODUCT'::text])) AND (baseline_min IS NOT NULL) AND (baseline_max IS NOT NULL) AND (focus_min IS NOT NULL) AND (focus_max IS NOT NULL) AND (baseline_min > 0) AND (baseline_max >= baseline_min) AND (focus_min >= baseline_min) AND (focus_max >= baseline_max) AND (focus_max >= focus_min)) OR ((recommendation_basis = ANY (ARRAY['EXCLUDED'::text, 'MISSING'::text])) AND (baseline_min IS NULL) AND (baseline_max IS NULL) AND (focus_min IS NULL) AND (focus_max IS NULL)))))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
+| `muscle_display_order_key` | `CREATE UNIQUE INDEX muscle_display_order_key ON public.muscle USING btree (display_order)` | `muscle_display_order_key` |
 | `muscle_pkey` | `CREATE UNIQUE INDEX muscle_pkey ON public.muscle USING btree (id)` | `muscle_pkey` |
 
 ### `exercise_muscle`
@@ -483,10 +589,24 @@ V33의 표준 유산소 연결은 `standard_exercise.cardio_activity_id` → `ca
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
-| `standard_exercise_id` | `uuid` | NO | — | PK, FK | 표준 근력 운동 ID. |
+| `standard_exercise_id` | `uuid` | NO | — | PK, FK, UNIQUE | 표준 근력 운동 ID. |
 | `muscle_id` | `uuid` | NO | — | PK, FK | 근육 ID. |
 | `role` | `text` | NO | — | — | 해당 표준 운동에서 근육이 맡는 역할. |
-| `primary_order` | `integer` | YES | — | UNIQUE (운동, 순서) | PRIMARY의 양의 정수 순서. SECONDARY는 NULL. |
+| `primary_order` | `integer` | YES | — | UNIQUE | PRIMARY의 양의 정수 순서. SECONDARY는 NULL. |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `exercise_muscle_pkey` | `PRIMARY KEY (standard_exercise_id, muscle_id)` |
+| FK | `exercise_muscle_muscle_id_fkey` | `FOREIGN KEY (muscle_id) REFERENCES muscle(id)` · 삭제 `NO ACTION` |
+| FK | `exercise_muscle_standard_exercise_id_fkey` | `FOREIGN KEY (standard_exercise_id) REFERENCES standard_exercise(id)` · 삭제 `NO ACTION` |
+| UNIQUE | `exercise_muscle_primary_order_unique` | `UNIQUE (standard_exercise_id, primary_order)` |
+| CHECK | `exercise_muscle_role_check` | `CHECK ((role = ANY (ARRAY['PRIMARY'::text, 'SECONDARY'::text])))` |
+| CHECK | `exercise_muscle_role_order_check` | `CHECK ((((role = 'PRIMARY'::text) AND (primary_order IS NOT NULL) AND (primary_order > 0)) OR ((role = 'SECONDARY'::text) AND (primary_order IS NULL))))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `exercise_muscle_pkey` | `CREATE UNIQUE INDEX exercise_muscle_pkey ON public.exercise_muscle USING btree (standard_exercise_id, muscle_id)` | `exercise_muscle_pkey` |
+| `exercise_muscle_primary_order_unique` | `CREATE UNIQUE INDEX exercise_muscle_primary_order_unique ON public.exercise_muscle USING btree (standard_exercise_id, primary_order)` | `exercise_muscle_primary_order_unique` |
 
 V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관리용 백엔드 서비스는 연결 전체를 트랜잭션에서 교체하며 PRIMARY 순서를 1부터 연속으로 부여한다.
 
@@ -507,19 +627,75 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 
 근거 [V32](../../src/main/resources/db/migration/V32__expand_standard_exercise_catalog.sql)
 
-| 컬럼 | PostgreSQL 자료형 | NULL | 키 | 역할 |
-| --- | --- | --- | --- | --- |
-| `source_system` | `text` | NO | PK | EXERCISEDB_V1. |
-| `source_exercise_id` | `text` | NO | PK | 원본 운동 식별자. |
-| `standard_exercise_id` | `uuid` | NO | FK | `standard_exercise(id)` 참조. 한 표준 운동에 여러 원본을 연결할 수 있다. |
-| `original_name` | `text` | NO | — | 원본 영어 운동명. |
-| `original_gif_reference` | `text` | YES | — | 원본 GIF 주소 또는 참조 키. |
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `source_system` | `text` | NO | — | PK | EXERCISEDB_V1. |
+| `source_exercise_id` | `text` | NO | — | PK | 원본 운동 식별자. |
+| `standard_exercise_id` | `uuid` | NO | — | FK | `standard_exercise(id)` 참조. 한 표준 운동에 여러 원본을 연결할 수 있다. |
+| `original_name` | `text` | NO | — | — | 원본 영어 운동명. |
+| `original_gif_reference` | `text` | YES | — | — | 원본 GIF 주소 또는 참조 키. |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `exercise_source_pkey` | `PRIMARY KEY (source_system, source_exercise_id)` |
+| FK | `exercise_source_standard_exercise_id_fkey` | `FOREIGN KEY (standard_exercise_id) REFERENCES standard_exercise(id)` · 삭제 `NO ACTION` |
+| CHECK | `exercise_source_original_gif_reference_check` | `CHECK ((original_gif_reference !~ '^[[:space:]]*$'::text))` |
+| CHECK | `exercise_source_original_name_check` | `CHECK ((original_name !~ '^[[:space:]]*$'::text))` |
+| CHECK | `exercise_source_source_exercise_id_check` | `CHECK ((source_exercise_id !~ '^[[:space:]]*$'::text))` |
+| CHECK | `exercise_source_source_system_check` | `CHECK ((source_system = 'EXERCISEDB_V1'::text))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `exercise_source_pkey` | `CREATE UNIQUE INDEX exercise_source_pkey ON public.exercise_source USING btree (source_system, source_exercise_id)` | `exercise_source_pkey` |
+| `exercise_source_standard_exercise_idx` | `CREATE INDEX exercise_source_standard_exercise_idx ON public.exercise_source USING btree (standard_exercise_id)` | — |
 
 원본 ID와 표준 운동 UUID는 독립적이다. `standard_exercise_id`의 조회 인덱스가 있으며, 참조된 표준 운동을 자동 삭제하지 않는다.
 
-### `exercise_gif_access`
+<a id="exercise_gif_access"></a>
 
-회원별 GIF 열람을 허용하는 행이다. `user_id`는 UUID PK이며 `users(id)`를 참조한다. 계정 삭제는 해당 허용 행도 삭제한다. `granted_at`은 `timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP`다. V35는 빈 테이블을 만들며 기존·신규 회원의 기본 상태는 허용 행 없음이다. [V35 SQL](../../src/main/resources/db/migration/V35__add_exercise_gif_access.sql) · [부여·회수 SQL](../../deploy/local/gif-access.sql)
+### `exercise_video_access`
+
+회원별 시연 영상 허용 행이다. 계정 삭제에 연쇄되며 허용 행이 없는 회원에게 시연을 제공하지 않는다. V54는 V35의 허용 행을 보존하면서 테이블과 제약 이름을 바꿨다. [영상 API](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesdemo-video) · [권한 관리 SQL](../../deploy/local/exercise-video-access.sql)
+
+근거 [V54](../../src/main/resources/db/migration/V54__rename_exercise_video_access.sql)
+
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `user_id` | `uuid` | NO | — | PK, FK | — |
+| `granted_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | — |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `exercise_video_access_pkey` | `PRIMARY KEY (user_id)` |
+| FK | `exercise_video_access_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `exercise_video_access_pkey` | `CREATE UNIQUE INDEX exercise_video_access_pkey ON public.exercise_video_access USING btree (user_id)` | `exercise_video_access_pkey` |
+
+### `exercise_video_usage`
+
+회원별 영상 API 호출 시도 집계다. 서비스가 서울 날짜 및 월 경계에서 카운터를 갱신한다. 일·월 한도는 서버 설정이며 DB는 카운터의 음수 및 역전을 방지한다.
+
+근거 [V53](../../src/main/resources/db/migration/V53__create_exercise_video_usage.sql)
+
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `user_id` | `uuid` | NO | — | PK, FK | — |
+| `usage_date` | `date` | NO | `'0001-01-01'::date` | — | — |
+| `daily_attempts` | `integer` | NO | `0` | — | — |
+| `monthly_attempts` | `integer` | NO | `0` | — | — |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `exercise_video_usage_pkey` | `PRIMARY KEY (user_id)` |
+| FK | `exercise_video_usage_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
+| CHECK | `exercise_video_usage_check` | `CHECK ((monthly_attempts >= daily_attempts))` |
+| CHECK | `exercise_video_usage_daily_attempts_check` | `CHECK ((daily_attempts >= 0))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `exercise_video_usage_pkey` | `CREATE UNIQUE INDEX exercise_video_usage_pkey ON public.exercise_video_usage USING btree (user_id)` | `exercise_video_usage_pkey` |
 
 ### `manufacturer`
 
@@ -568,36 +744,9 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 | --- | --- | --- |
 | `cardio_activity_catalog_pkey` | `CREATE UNIQUE INDEX cardio_activity_catalog_pkey ON public.cardio_activity_catalog USING btree (id)` | `cardio_activity_catalog_pkey` |
 
-### `exercise_definitions`
+<a id="exercise_definitions"></a>
 
-과거 개인 운동 정의가 남아 있는 테이블. V17에서 현행 배치·세션의 참조를 표준 운동으로 교체했다. 이 테이블을 사용하는 현행 제품 경로는 소스에서 확인되지 않았다.
-
-근거 [V2](../../src/main/resources/db/migration/V2__create_account_provisioning.sql) · [V9](../../src/main/resources/db/migration/V9__add_workout_write_foundation.sql) · [V10](../../src/main/resources/db/migration/V10__remove_obsolete_workout_command_storage.sql) · [V17](../../src/main/resources/db/migration/V17__connect_standard_exercises_to_workouts.sql)
-
-| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
-| --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | NO | — | PK | 행 식별자. |
-| `user_id` | `uuid` | NO | — | FK | 소유 계정 ID. |
-| `data_generation` | `bigint` | NO | — | FK | 소유 계정의 운동 데이터 세대. |
-| `name` | `text` | NO | — | — | 표시 이름. |
-| `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
-| `updated_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 마지막 갱신 시각. |
-| `version` | `bigint` | NO | `0` | — | 행 또는 이력의 버전. |
-| `deleted_at` | `timestamp with time zone` | YES | — | — | 논리 삭제 시각. |
-
-| 종류 | 제약조건 | 정의 |
-| --- | --- | --- |
-| PK | `exercise_definitions_pkey` | `PRIMARY KEY (id)` |
-| FK | `exercise_definitions_owner_generation_fk` | `FOREIGN KEY (user_id, data_generation) REFERENCES users(id, data_generation)` · 삭제 `NO ACTION` |
-| UNIQUE | `exercise_definitions_owner_generation_id_unique` | `UNIQUE (user_id, data_generation, id)` |
-| CHECK | `exercise_definitions_data_generation_check` | `CHECK ((data_generation >= 0))` |
-| CHECK | `exercise_definitions_name_check` | `CHECK ((name !~ '^[[:space:]]*$'::text))` |
-| CHECK | `exercise_definitions_version_check` | `CHECK ((version >= 0))` |
-
-| 인덱스 | 정의 | 지원 제약조건 |
-| --- | --- | --- |
-| `exercise_definitions_owner_generation_id_unique` | `CREATE UNIQUE INDEX exercise_definitions_owner_generation_id_unique ON public.exercise_definitions USING btree (user_id, data_generation, id)` | `exercise_definitions_owner_generation_id_unique` |
-| `exercise_definitions_pkey` | `CREATE UNIQUE INDEX exercise_definitions_pkey ON public.exercise_definitions USING btree (id)` | `exercise_definitions_pkey` |
+V52에서 비어 있음을 확인한 뒤 사용하지 않는 `exercise_definitions`을 제거했다. 표준 운동의 물리 참조는 `standard_exercise`를 사용한다.
 
 ### `routines`
 
@@ -640,10 +789,10 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | NO | — | PK | 행 식별자. |
-| `user_id` | `uuid` | NO | — | FK | 소유 계정 ID. |
-| `data_generation` | `bigint` | NO | — | FK | 소유 계정의 운동 데이터 세대. |
-| `routine_id` | `uuid` | NO | — | FK | 소속 또는 연결 루틴 ID. |
+| `id` | `uuid` | NO | — | PK, UNIQUE | 행 식별자. |
+| `user_id` | `uuid` | NO | — | FK, UNIQUE | 소유 계정 ID. |
+| `data_generation` | `bigint` | NO | — | FK, UNIQUE | 소유 계정의 운동 데이터 세대. |
+| `routine_id` | `uuid` | NO | — | FK, UNIQUE | 소속 또는 연결 루틴 ID. |
 | `standard_exercise_id` | `uuid` | NO | — | FK | 표준 근력 운동 ID. |
 | `position` | `integer` | NO | — | — | 계획 내 배치 순서. |
 | `set_count` | `integer` | NO | — | — | 계획 세트 수. |
@@ -664,6 +813,7 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 | FK | `routine_weight_placements_user_id_data_generation_routine__fkey` | `FOREIGN KEY (user_id, data_generation, routine_id) REFERENCES routines(user_id, data_generation, id)` · 삭제 `NO ACTION` |
 | FK | `routine_weight_standard_exercise_fk` | `FOREIGN KEY (standard_exercise_id) REFERENCES standard_exercise(id)` · 삭제 `NO ACTION` |
 | UNIQUE | `routine_weight_placements_user_id_data_generation_routine_i_key` | `UNIQUE (user_id, data_generation, routine_id, id)` |
+| CHECK | `routine_weight_input_limits_check` | `CHECK (((initial_weight <= (1000)::numeric) AND (approved_weight <= (1000)::numeric) AND (set_count <= 100) AND (min_reps <= 999) AND (max_reps <= 999)))` |
 | CHECK | `routine_weight_placements_approved_weight_check` | `CHECK (((approved_weight >= (0)::numeric) AND (approved_weight < ('100000000000000'::bigint)::numeric)))` |
 | CHECK | `routine_weight_placements_check` | `CHECK ((max_reps >= min_reps))` |
 | CHECK | `routine_weight_placements_initial_weight_check` | `CHECK (((initial_weight >= (0)::numeric) AND (initial_weight < ('100000000000000'::bigint)::numeric)))` |
@@ -703,16 +853,25 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 | `updated_at` | `timestamp with time zone` | NO | — | — | 마지막 갱신 시각. |
 | `deleted_at` | `timestamp with time zone` | YES | — | — | 논리 삭제 시각. |
 | `activity_id` | `uuid` | YES | — | FK | 선택한 유산소 카탈로그 항목 ID. |
+| `standard_exercise_id` | `uuid` | YES | — | FK | 표준 운동 참조. |
+| `heart_rate_min_bpm` | `integer` | YES | — | — | 목표 심박 하한. |
+| `heart_rate_max_bpm` | `integer` | YES | — | — | 목표 심박 상한. |
+| `cadence_min` | `integer` | YES | — | — | 목표 케이던스 하한. |
+| `cadence_max` | `integer` | YES | — | — | 목표 케이던스 상한. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
 | PK | `routine_cardio_placements_pkey` | `PRIMARY KEY (id)` |
 | FK | `routine_cardio_placements_activity_id_fkey` | `FOREIGN KEY (activity_id) REFERENCES cardio_activity_catalog(id)` · 삭제 `NO ACTION` |
+| FK | `routine_cardio_placements_standard_exercise_id_fkey` | `FOREIGN KEY (standard_exercise_id) REFERENCES standard_exercise(id)` · 삭제 `NO ACTION` |
 | FK | `routine_cardio_placements_user_id_data_generation_routine__fkey` | `FOREIGN KEY (user_id, data_generation, routine_id) REFERENCES routines(user_id, data_generation, id)` · 삭제 `NO ACTION` |
+| CHECK | `routine_cardio_cadence_range` | `CHECK ((((kind = ANY (ARRAY['TREADMILL'::text, 'OUTDOOR'::text, 'BIKE'::text])) OR ((cadence_min IS NULL) AND (cadence_max IS NULL))) AND ((cadence_min IS NULL) OR ((cadence_min >= 1) AND (cadence_min <= 300))) AND ((cadence_max IS NULL) OR ((cadence_max >= 1) AND (cadence_max <= 300))) AND ((cadence_min IS NULL) OR (cadence_max IS NULL) OR (cadence_min <= cadence_max))))` |
+| CHECK | `routine_cardio_heart_rate_range` | `CHECK ((((heart_rate_min_bpm IS NULL) OR ((heart_rate_min_bpm >= 1) AND (heart_rate_min_bpm <= 250))) AND ((heart_rate_max_bpm IS NULL) OR ((heart_rate_max_bpm >= 1) AND (heart_rate_max_bpm <= 250))) AND ((heart_rate_min_bpm IS NULL) OR (heart_rate_max_bpm IS NULL) OR (heart_rate_min_bpm <= heart_rate_max_bpm))))` |
 | CHECK | `routine_cardio_placements_check` | `CHECK ((((intensity_mode IS NULL) AND (intensity_value IS NULL)) OR ((intensity_mode IS NOT NULL) AND (intensity_value IS NOT NULL) AND (((intensity_mode = 'SPEED'::text) AND ((intensity_value >= 0.1) AND (intensity_value <= (100)::numeric))) OR ((intensity_mode = 'PACE'::text) AND ((intensity_value >= 0.1) AND (intensity_value <= (120)::numeric)))))))` |
 | CHECK | `routine_cardio_placements_check1` | `CHECK (((kind = ANY (ARRAY['TREADMILL'::text, 'BIKE'::text, 'OUTDOOR'::text])) OR ((target_distance IS NULL) AND (intensity_mode IS NULL))))` |
 | CHECK | `routine_cardio_placements_check2` | `CHECK (((kind = 'TREADMILL'::text) OR (incline IS NULL)))` |
 | CHECK | `routine_cardio_placements_check3` | `CHECK (((kind = 'BIKE'::text) OR (resistance IS NULL)))` |
+| CHECK | `routine_cardio_placements_check4` | `CHECK (((standard_exercise_id IS NULL) OR (activity_id IS NOT NULL)))` |
 | CHECK | `routine_cardio_placements_incline_check` | `CHECK (((incline >= (0)::numeric) AND (incline <= (50)::numeric)))` |
 | CHECK | `routine_cardio_placements_kind_check` | `CHECK ((kind = ANY (ARRAY['TREADMILL'::text, 'BIKE'::text, 'OUTDOOR'::text, 'STAIRS'::text, 'OTHER'::text])))` |
 | CHECK | `routine_cardio_placements_name_check` | `CHECK (((name !~ '^[[:space:]]*$'::text) AND (char_length(name) <= 100)))` |
@@ -720,6 +879,7 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 | CHECK | `routine_cardio_placements_resistance_check` | `CHECK (((resistance >= (1)::numeric) AND (resistance <= (100)::numeric)))` |
 | CHECK | `routine_cardio_placements_target_distance_check` | `CHECK (((target_distance >= 0.001) AND (target_distance <= (1000)::numeric)))` |
 | CHECK | `routine_cardio_placements_target_seconds_check` | `CHECK (((target_seconds >= 1) AND (target_seconds <= 86400)))` |
+| CHECK | `routine_cardio_target_limits` | `CHECK ((((target_distance IS NULL) OR (target_distance <= (500)::numeric)) AND ((intensity_mode IS DISTINCT FROM 'PACE'::text) OR (intensity_value <= (60)::numeric)) AND ((resistance IS NULL) OR (activity_id IS DISTINCT FROM 'ca000000-0000-4000-8000-000000000008'::uuid))))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -759,6 +919,65 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 | --- | --- |
 | `routine_plan_history_immutable` | `CREATE TRIGGER routine_plan_history_immutable BEFORE UPDATE ON public.routine_plan_history FOR EACH ROW EXECUTE FUNCTION preserve_weekly_planning_history()` |
 
+### `exercise_combination_memos`
+
+계정·데이터 세대와 표준 운동·선택 제조사·선택 부하 방식 조합의 최신 기구 세팅 메모다. 제조사와 부하 방식이 NULL인 조합도 유일하다. [HTTP 계약](../api/workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)
+
+근거 [V49](../../src/main/resources/db/migration/V49__create_exercise_combination_memos.sql)
+
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | NO | `gen_random_uuid()` | PK | — |
+| `user_id` | `uuid` | NO | — | FK, UNIQUE | — |
+| `data_generation` | `bigint` | NO | — | FK, UNIQUE | — |
+| `exercise_id` | `uuid` | NO | — | FK, UNIQUE | — |
+| `manufacturer_id` | `uuid` | YES | — | FK, UNIQUE | — |
+| `load_type` | `text` | YES | — | UNIQUE | — |
+| `text` | `text` | YES | — | — | — |
+| `version` | `bigint` | NO | `0` | — | — |
+| `updated_at` | `timestamp with time zone` | YES | — | — | — |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `exercise_combination_memos_pkey` | `PRIMARY KEY (id)` |
+| FK | `exercise_combination_memos_exercise_id_fkey` | `FOREIGN KEY (exercise_id) REFERENCES standard_exercise(id)` · 삭제 `NO ACTION` |
+| FK | `exercise_combination_memos_manufacturer_id_fkey` | `FOREIGN KEY (manufacturer_id) REFERENCES manufacturer(id)` · 삭제 `NO ACTION` |
+| FK | `exercise_combination_memos_user_id_data_generation_fkey` | `FOREIGN KEY (user_id, data_generation) REFERENCES users(id, data_generation)` · 삭제 `NO ACTION` |
+| UNIQUE | `exercise_combination_memos_user_id_data_generation_exercise_key` | `UNIQUE NULLS NOT DISTINCT (user_id, data_generation, exercise_id, manufacturer_id, load_type)` |
+| CHECK | `exercise_combination_memos_check` | `CHECK ((((version = 0) AND (text IS NULL) AND (updated_at IS NULL)) OR ((version > 0) AND (updated_at IS NOT NULL))))` |
+| CHECK | `exercise_combination_memos_load_type_check` | `CHECK ((load_type = ANY (ARRAY['PLATE'::text, 'STACK'::text, 'DUMBBELL'::text, 'BODYWEIGHT'::text])))` |
+| CHECK | `exercise_combination_memos_text_check` | `CHECK (((char_length(text) >= 1) AND (char_length(text) <= 500)))` |
+| CHECK | `exercise_combination_memos_version_check` | `CHECK ((version >= 0))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `exercise_combination_memos_pkey` | `CREATE UNIQUE INDEX exercise_combination_memos_pkey ON public.exercise_combination_memos USING btree (id)` | `exercise_combination_memos_pkey` |
+| `exercise_combination_memos_user_id_data_generation_exercise_key` | `CREATE UNIQUE INDEX exercise_combination_memos_user_id_data_generation_exercise_key ON public.exercise_combination_memos USING btree (user_id, data_generation, exercise_id, manufacturer_id, load_type) NULLS NOT DISTINCT` | `exercise_combination_memos_user_id_data_generation_exercise_key` |
+
+### `exercise_combination_memo_writers`
+
+메모별 writer의 마지막 revision과 본문 해시를 기록한다. 같은 writer 요청의 재전송과 revision 충돌을 판정한다.
+
+근거 [V49](../../src/main/resources/db/migration/V49__create_exercise_combination_memos.sql)
+
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `memo_id` | `uuid` | NO | — | PK, FK | — |
+| `writer_id` | `uuid` | NO | — | PK | — |
+| `last_revision` | `bigint` | NO | — | — | — |
+| `body_hash` | `bytea` | NO | — | — | — |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `exercise_combination_memo_writers_pkey` | `PRIMARY KEY (memo_id, writer_id)` |
+| FK | `exercise_combination_memo_writers_memo_id_fkey` | `FOREIGN KEY (memo_id) REFERENCES exercise_combination_memos(id) ON DELETE CASCADE` |
+| CHECK | `exercise_combination_memo_writers_body_hash_check` | `CHECK ((octet_length(body_hash) = 32))` |
+| CHECK | `exercise_combination_memo_writers_last_revision_check` | `CHECK ((last_revision > 0))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `exercise_combination_memo_writers_pkey` | `CREATE UNIQUE INDEX exercise_combination_memo_writers_pkey ON public.exercise_combination_memo_writers USING btree (memo_id, writer_id)` | `exercise_combination_memo_writers_pkey` |
+
 ## 4. 주간 프리셋·일정·일별 판단
 
 V30에서 편집 가능한 프리셋과 현재 설정을 분리했다. 실제 적용 이력 및 일별 최초 근거는 기존 저장소에 남는다.
@@ -773,10 +992,10 @@ V30에서 편집 가능한 프리셋과 현재 설정을 분리했다. 실제 �
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
-| `user_id` | `uuid` | NO | — | PK, FK | 소유 계정 ID. |
-| `data_generation` | `bigint` | NO | — | PK, FK | 소유 계정의 운동 데이터 세대. |
+| `user_id` | `uuid` | NO | — | PK, FK, UNIQUE | 소유 계정 ID. |
+| `data_generation` | `bigint` | NO | — | PK, FK, UNIQUE | 소유 계정의 운동 데이터 세대. |
 | `id` | `uuid` | NO | — | PK | 행 식별자. |
-| `display_order` | `smallint` | NO | — | — | 계정 안에서의 프리셋 표시 순서. |
+| `display_order` | `smallint` | NO | — | UNIQUE | 계정 안에서의 프리셋 표시 순서. |
 | `rotation_included` | `boolean` | NO | `false` | — | 자동 순환 후보 포함 여부. |
 | `preset_version` | `bigint` | NO | `0` | — | 프리셋 편집 버전. |
 | `assignments` | `jsonb` | NO | `'[]'::jsonb` | — | 요일과 루틴 ID 배정 배열(JSON). |
@@ -789,8 +1008,13 @@ V30에서 편집 가능한 프리셋과 현재 설정을 분리했다. 실제 �
 | UNIQUE | `weekly_schedule_presets_user_id_data_generation_display_ord_key` | `UNIQUE (user_id, data_generation, display_order) DEFERRABLE` |
 | CHECK | `weekly_schedule_presets_assignments_check` | `CHECK ( CASE WHEN (jsonb_typeof(assignments) = 'array'::text) THEN (jsonb_array_length(assignments) <= 7) ELSE false END)` |
 | CHECK | `weekly_schedule_presets_display_order_check` | `CHECK (((display_order >= 1) AND (display_order <= 4)))` |
+| CHECK | `weekly_schedule_presets_name_check` | `CHECK (((name)::text !~ '^[[:space:]]*$'::text))` |
 | CHECK | `weekly_schedule_presets_preset_version_check` | `CHECK ((preset_version >= 0))` |
-| CHECK | `weekly_schedule_presets_name_check` | `CHECK (name !~ '^[[:space:]]*$')` · NULL 허용 |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `weekly_schedule_presets_pkey` | `CREATE UNIQUE INDEX weekly_schedule_presets_pkey ON public.weekly_schedule_presets USING btree (user_id, data_generation, id)` | `weekly_schedule_presets_pkey` |
+| `weekly_schedule_presets_user_id_data_generation_display_ord_key` | `CREATE UNIQUE INDEX weekly_schedule_presets_user_id_data_generation_display_ord_key ON public.weekly_schedule_presets USING btree (user_id, data_generation, display_order)` | `weekly_schedule_presets_user_id_data_generation_display_ord_key` |
 
 V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을 저장하지 않은 행의 표시 이름은 서버 조회 시 표시 순번으로 생성한다. 이름이 바뀌면 해당 `preset_version`만 증가한다. 정규화와 버전 검증은 [이름 변경 API](../api/weekly-schedule.md#v31-프리셋-이름-변경)를 따른다.
 
@@ -943,9 +1167,9 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | NO | — | PK | 행 식별자. |
-| `user_id` | `uuid` | NO | — | FK | 소유 계정 ID. |
-| `data_generation` | `bigint` | NO | — | FK | 소유 계정의 운동 데이터 세대. |
+| `id` | `uuid` | NO | — | PK, UNIQUE | 행 식별자. |
+| `user_id` | `uuid` | NO | — | FK, UNIQUE | 소유 계정 ID. |
+| `data_generation` | `bigint` | NO | — | FK, UNIQUE | 소유 계정의 운동 데이터 세대. |
 | `source_routine_id` | `uuid` | YES | — | FK | 일반 세션의 원본 루틴 ID. |
 | `status` | `text` | NO | `'ACTIVE'::text` | — | 행의 수명주기 상태. |
 | `version` | `bigint` | NO | `0` | — | 행 또는 이력의 버전. |
@@ -966,14 +1190,18 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | `ended_at` | `timestamp with time zone` | YES | — | — | 운동을 종료했다고 제출한 시각. |
 | `closed_at` | `timestamp with time zone` | YES | — | — | 서버가 FINISH 또는 AUTO_CLOSED를 확정한 시각. |
 | `completion_assessment_snapshot` | `jsonb` | YES | — | — | 최초 FINISH의 평가 JSON. |
-| `completion_weight_review_snapshot` | `jsonb` | YES | — | — | V36. 최초 FINISH의 권고·추천값 봉인 JSON. |
-| `weight_timing_snapshot` | `jsonb` | YES | — | — | V37. 웨이트 측정 완전성·시간 구간 JSON. |
 | `deleted_at` | `timestamp with time zone` | YES | — | — | 논리 삭제 시각. |
 | `schedule_version_at_start` | `bigint` | YES | — | FK | START에 연결된 당시 일정 버전. |
 | `deload_period_id` | `uuid` | YES | — | FK | 디로딩 세션이 속한 기간 ID. |
 | `deload_plan_id` | `uuid` | YES | — | FK | 디로딩 세션이 참조한 임시 계획 ID. |
 | `first_deload_activity_at` | `timestamp with time zone` | YES | — | — | 디로딩 세션의 최초 실제 활동 시각. |
 | `abandoned_at` | `timestamp with time zone` | YES | — | — | 디로딩 세션을 포기 처리한 시각. |
+| `completion_weight_review_snapshot` | `jsonb` | YES | — | — | V36. 최초 FINISH의 권고·추천값 봉인 JSON. |
+| `weight_timing_snapshot` | `jsonb` | YES | — | — | V37. 웨이트 측정 완전성·시간 구간 JSON. |
+| `original_combination_changed` | `boolean` | NO | `false` | — | 원래 조합에서 벗어난 수행 근거. |
+| `workout_timeline` | `jsonb` | YES | — | — | 공식 시계의 활동 구간 스냅샷. |
+| `timing_editor_started_at` | `timestamp with time zone` | YES | — | — | 현 편집 구간의 시작 기준. |
+| `timing_completed_at_checkpoint` | `boolean` | NO | `false` | — | 기록한 완료 체크포인트. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
@@ -989,6 +1217,7 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | CHECK | `workout_sessions_applied_plan_snapshot_check` | `CHECK (((jsonb_typeof(applied_plan_snapshot) = 'object'::text) AND COALESCE(((applied_plan_snapshot -> 'schemaVersion'::text) = '2'::jsonb), false)))` |
 | CHECK | `workout_sessions_check` | `CHECK (((deleted_at IS NULL) OR (status = ANY (ARRAY['FINISHED'::text, 'AUTO_CLOSED'::text]))))` |
 | CHECK | `workout_sessions_check1` | `CHECK (((first_deload_activity_at IS NULL) OR (deload_period_id IS NOT NULL)))` |
+| CHECK | `workout_sessions_check2` | `CHECK (((completion_weight_review_snapshot IS NULL) OR ((status = 'FINISHED'::text) AND (jsonb_typeof(completion_weight_review_snapshot) = 'object'::text))))` |
 | CHECK | `workout_sessions_closure_check` | `CHECK ((((status = 'ACTIVE'::text) AND (ended_at IS NULL) AND (closed_at IS NULL) AND (completion_assessment_snapshot IS NULL)) OR ((status = 'FINISHED'::text) AND (ended_at IS NOT NULL) AND (ended_at >= started_at) AND (closed_at IS NOT NULL) AND (completion_assessment_snapshot IS NOT NULL) AND (jsonb_typeof(completion_assessment_snapshot) = 'object'::text) AND COALESCE(((completion_assessment_snapshot -> 'schemaVersion'::text) = '2'::jsonb), false)) OR ((status = 'AUTO_CLOSED'::text) AND (ended_at IS NULL) AND (closed_at IS NOT NULL) AND (completion_assessment_snapshot IS NULL))))` |
 | CHECK | `workout_sessions_data_generation_check` | `CHECK ((data_generation >= 0))` |
 | CHECK | `workout_sessions_first_deload_activity_at_check` | `CHECK (((first_deload_activity_at IS NULL) OR isfinite(first_deload_activity_at)))` |
@@ -999,24 +1228,20 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | CHECK | `workout_sessions_version_check` | `CHECK ((version >= 0))` |
 | CHECK | `workout_sessions_writer_epoch_check` | `CHECK ((writer_epoch >= 0))` |
 | CHECK | `workout_source_kind` | `CHECK ((((deload_period_id IS NULL) AND (source_routine_id IS NOT NULL)) OR ((deload_period_id IS NOT NULL) AND (source_routine_id IS NULL) AND (schedule_version_at_start IS NULL))))` |
+| CHECK | `workout_timeline_shape` | `CHECK (((workout_timeline IS NULL) OR ((jsonb_typeof(workout_timeline) = 'object'::text) AND (workout_timeline ?& ARRAY['schemaVersion'::text, 'throughAt'::text, 'complete'::text, 'phases'::text]) AND ((workout_timeline -> 'schemaVersion'::text) = '1'::jsonb) AND (jsonb_typeof((workout_timeline -> 'throughAt'::text)) = 'string'::text) AND (jsonb_typeof((workout_timeline -> 'complete'::text)) = 'boolean'::text) AND (jsonb_typeof((workout_timeline -> 'phases'::text)) = 'array'::text) AND (jsonb_array_length((workout_timeline -> 'phases'::text)) <= 10000))))` |
+| CHECK | `workout_weight_timing_shape` | `CHECK (((weight_timing_snapshot IS NULL) OR ((jsonb_typeof(weight_timing_snapshot) = 'object'::text) AND ((weight_timing_snapshot ->> 'schemaVersion'::text) = '1'::text) AND (jsonb_typeof((weight_timing_snapshot -> 'complete'::text)) = 'boolean'::text) AND (jsonb_typeof((weight_timing_snapshot -> 'intervals'::text)) = 'array'::text))))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
 | `workout_deload_activity` | `CREATE INDEX workout_deload_activity ON public.workout_sessions USING btree (user_id, data_generation, deload_period_id) WHERE (first_deload_activity_at IS NOT NULL)` | — |
 | `workout_one_live_deload_plan` | `CREATE UNIQUE INDEX workout_one_live_deload_plan ON public.workout_sessions USING btree (deload_plan_id) WHERE ((deload_plan_id IS NOT NULL) AND (abandoned_at IS NULL))` | — |
 | `workout_sessions_active_expiry` | `CREATE INDEX workout_sessions_active_expiry ON public.workout_sessions USING btree (last_workout_synced_at, id) WHERE (status = 'ACTIVE'::text)` | — |
+| `workout_sessions_closed_record_date` | `CREATE INDEX workout_sessions_closed_record_date ON public.workout_sessions USING btree (user_id, data_generation, workout_date, id) WHERE ((deleted_at IS NULL) AND (status = ANY (ARRAY['FINISHED'::text, 'AUTO_CLOSED'::text])))` | — |
+| `workout_sessions_closed_record_order` | `CREATE INDEX workout_sessions_closed_record_order ON public.workout_sessions USING btree (user_id, data_generation, COALESCE(ended_at, closed_at) DESC, id DESC) WHERE ((deleted_at IS NULL) AND (status = ANY (ARRAY['FINISHED'::text, 'AUTO_CLOSED'::text])))` | — |
 | `workout_sessions_one_active_user` | `CREATE UNIQUE INDEX workout_sessions_one_active_user ON public.workout_sessions USING btree (user_id) WHERE (status = 'ACTIVE'::text)` | — |
 | `workout_sessions_pkey` | `CREATE UNIQUE INDEX workout_sessions_pkey ON public.workout_sessions USING btree (id)` | `workout_sessions_pkey` |
+| `workout_sessions_recent_finished` | `CREATE INDEX workout_sessions_recent_finished ON public.workout_sessions USING btree (user_id, data_generation, ended_at DESC, id) WHERE ((status = 'FINISHED'::text) AND (deleted_at IS NULL) AND (ended_at IS NOT NULL))` | — |
 | `workout_sessions_user_id_data_generation_id_key` | `CREATE UNIQUE INDEX workout_sessions_user_id_data_generation_id_key ON public.workout_sessions USING btree (user_id, data_generation, id)` | `workout_sessions_user_id_data_generation_id_key` |
-
-| 트리거 | 정의 |
-| --- | --- |
-| `workout_deload_activity_immutable` | `CREATE TRIGGER workout_deload_activity_immutable BEFORE UPDATE ON public.workout_sessions FOR EACH ROW EXECUTE FUNCTION preserve_deload_activity()` |
-| `workout_deload_membership_immutable` | `CREATE TRIGGER workout_deload_membership_immutable BEFORE UPDATE ON public.workout_sessions FOR EACH ROW EXECUTE FUNCTION preserve_deload_session_membership()` |
-| `workout_schedule_origin_immutable` | `CREATE TRIGGER workout_schedule_origin_immutable BEFORE UPDATE ON public.workout_sessions FOR EACH ROW EXECUTE FUNCTION preserve_workout_schedule_origin()` |
-| `workout_sessions_immutable_closure` | `CREATE TRIGGER workout_sessions_immutable_closure BEFORE UPDATE ON public.workout_sessions FOR EACH ROW EXECUTE FUNCTION preserve_workout_session_closure()` |
-| `workout_sessions_immutable_start` | `CREATE TRIGGER workout_sessions_immutable_start BEFORE UPDATE ON public.workout_sessions FOR EACH ROW EXECUTE FUNCTION preserve_workout_session_initial_plan()` |
-| `workout_training_dirty` | `CREATE TRIGGER workout_training_dirty AFTER UPDATE ON public.workout_sessions FOR EACH ROW EXECUTE FUNCTION mark_training_date_dirty()` |
 
 ### `session_exercises`
 
@@ -1026,28 +1251,35 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | NO | — | PK | 행 식별자. |
-| `session_id` | `uuid` | NO | — | FK | 소속 세션 ID. |
+| `id` | `uuid` | NO | — | PK, UNIQUE | 행 식별자. |
+| `session_id` | `uuid` | NO | — | FK, UNIQUE | 소속 세션 ID. |
 | `user_id` | `uuid` | NO | — | FK | 소유 계정 ID. |
 | `data_generation` | `bigint` | NO | — | FK | 소유 계정의 운동 데이터 세대. |
-| `kind` | `text` | NO | — | — | 유형 구분자. |
+| `kind` | `text` | NO | — | FK, UNIQUE | 유형 구분자. |
 | `standard_exercise_id` | `uuid` | YES | — | FK | 웨이트 또는 유산소의 표준 운동 UUID. |
+| `name_at_addition` | `text` | YES | — | — | 세션에 추가할 때 보존한 이름. |
 | `cardio_activity_id` | `uuid` | YES | — | FK | 신규 연결 유산소의 기존 기록 설정 ID. |
 | `cardio_kind` | `text` | YES | — | — | 새 유산소 선택 당시의 측정 종류. |
-| `name_at_addition` | `text` | YES | — | — | 세션에 추가할 때 보존한 이름. |
+| `replaces_initial_exercise_id` | `uuid` | YES | — | FK | 대체하는 최초 운동 슬롯 참조. |
+| `replacement_classification` | `jsonb` | YES | — | — | 대체 인정의 당시 분류 근거. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
 | PK | `session_exercises_pkey` | `PRIMARY KEY (id)` |
 | FK | `session_exercise_standard_exercise_fk` | `FOREIGN KEY (standard_exercise_id) REFERENCES standard_exercise(id)` · 삭제 `NO ACTION` |
+| FK | `session_exercises_cardio_activity_id_fkey` | `FOREIGN KEY (cardio_activity_id) REFERENCES cardio_activity_catalog(id)` · 삭제 `NO ACTION` |
 | FK | `session_exercises_user_id_data_generation_session_id_fkey` | `FOREIGN KEY (user_id, data_generation, session_id) REFERENCES workout_sessions(user_id, data_generation, id)` · 삭제 `NO ACTION` |
+| FK | `session_replacement_same_session` | `FOREIGN KEY (session_id, replaces_initial_exercise_id, kind) REFERENCES session_exercises(session_id, id, kind)` · 삭제 `NO ACTION` |
 | UNIQUE | `session_exercises_session_id_id_kind_key` | `UNIQUE (session_id, id, kind)` |
-| CHECK | `session_exercises_check` | WEIGHT는 표준 ID 필수, 유산소 설정·종류는 NULL. CARDIO는 기존 미연결 형태이거나 표준 UUID·설정 ID·측정 종류·이름을 함께 보존한다. |
+| CHECK | `session_exercises_cardio_kind_check` | `CHECK ((cardio_kind = ANY (ARRAY['TREADMILL'::text, 'BIKE'::text, 'OUTDOOR'::text, 'STAIRS'::text, 'OTHER'::text])))` |
+| CHECK | `session_exercises_check` | `CHECK ((((kind = 'WEIGHT'::text) AND (standard_exercise_id IS NOT NULL) AND (cardio_activity_id IS NULL) AND (cardio_kind IS NULL)) OR ((kind = 'CARDIO'::text) AND (((standard_exercise_id IS NULL) AND (cardio_activity_id IS NULL) AND (cardio_kind IS NULL) AND (name_at_addition IS NULL)) OR ((standard_exercise_id IS NOT NULL) AND (cardio_activity_id IS NOT NULL) AND (cardio_kind IS NOT NULL) AND (name_at_addition IS NOT NULL))))))` |
 | CHECK | `session_exercises_kind_check` | `CHECK ((kind = ANY (ARRAY['WEIGHT'::text, 'CARDIO'::text])))` |
+| CHECK | `session_replacement_weight_evidence` | `CHECK ((((replaces_initial_exercise_id IS NULL) AND (replacement_classification IS NULL)) OR ((kind = 'WEIGHT'::text) AND (replaces_initial_exercise_id IS NOT NULL) AND (replaces_initial_exercise_id <> id) AND (replacement_classification IS NOT NULL) AND (jsonb_typeof(replacement_classification) = 'object'::text))))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
 | `session_exercises_pkey` | `CREATE UNIQUE INDEX session_exercises_pkey ON public.session_exercises USING btree (id)` | `session_exercises_pkey` |
+| `session_exercises_recent_weight` | `CREATE INDEX session_exercises_recent_weight ON public.session_exercises USING btree (user_id, data_generation, session_id, standard_exercise_id, id) WHERE (kind = 'WEIGHT'::text)` | — |
 | `session_exercises_session_id_id_kind_key` | `CREATE UNIQUE INDEX session_exercises_session_id_id_kind_key ON public.session_exercises USING btree (session_id, id, kind)` | `session_exercises_session_id_id_kind_key` |
 
 ### `performed_sets`
@@ -1081,9 +1313,10 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | FK | `performed_sets_manufacturer_id_fkey` | `FOREIGN KEY (manufacturer_id) REFERENCES manufacturer(id)` · 삭제 `NO ACTION` |
 | FK | `performed_sets_session_id_session_exercise_id_approval_req_fkey` | `FOREIGN KEY (session_id, session_exercise_id, approval_request_id) REFERENCES session_weight_approval_requests(session_id, session_exercise_id, id)` · 삭제 `NO ACTION` |
 | FK | `performed_sets_session_id_session_exercise_id_kind_fkey` | `FOREIGN KEY (session_id, session_exercise_id, kind) REFERENCES session_exercises(session_id, id, kind)` · 삭제 `NO ACTION` |
+| CHECK | `performed_set_input_limits_check` | `CHECK (((reps <= 999) AND (weight <= (1000)::numeric) AND ((approved_weight_at_recording IS NULL) OR (approved_weight_at_recording <= (1000)::numeric))))` |
 | CHECK | `performed_sets_approval_state_at_recording_check` | `CHECK ((approval_state_at_recording = ANY (ARRAY['INITIAL_APPROVED'::text, 'APPLIED'::text, 'PENDING'::text, 'NOT_APPLIED'::text, 'TODAY_ONLY'::text, 'UNVERIFIED'::text])))` |
 | CHECK | `performed_sets_approved_weight_at_recording_check` | `CHECK (((approved_weight_at_recording >= (0)::numeric) AND (approved_weight_at_recording < ('100000000000000'::bigint)::numeric)))` |
-| CHECK | `performed_sets_bodyweight_load_check` | `CHECK (((bodyweight_load IS NULL) OR (((load_type = 'BODYWEIGHT'::text) AND (jsonb_typeof(bodyweight_load) = 'object'::text) AND (bodyweight_load ? 'additionalWeightKg'::text) AND ((bodyweight_load - 'additionalWeightKg'::text) = '{}'::jsonb) AND (((bodyweight_load -> 'additionalWeightKg'::text) = 'null'::jsonb) OR ((jsonb_typeof((bodyweight_load -> 'additionalWeightKg'::text)) = 'string'::text) AND ((bodyweight_load ->> 'additionalWeightKg'::text) ~ '^(0\|[1-9][0-9]{0,13})(\.[0-9]{0,5}[1-9])?$'::text)))) IS TRUE)))` |
+| CHECK | `performed_sets_bodyweight_load_check` | `CHECK ( CASE WHEN (load_type IS DISTINCT FROM 'BODYWEIGHT'::text) THEN (bodyweight_load IS NULL) WHEN ((jsonb_typeof(bodyweight_load) = 'object'::text) AND ((bodyweight_load - 'additionalWeightKg'::text) = '{}'::jsonb) AND (jsonb_typeof((bodyweight_load -> 'additionalWeightKg'::text)) = 'string'::text) AND ((bodyweight_load ->> 'additionalWeightKg'::text) ~ '^(0\|[1-9][0-9]{0,3})(\.[0-9]{0,5}[1-9])?$'::text)) THEN (((bodyweight_load ->> 'additionalWeightKg'::text))::numeric <= (1000)::numeric) ELSE false END)` |
 | CHECK | `performed_sets_check` | `CHECK (((context_kind = 'APPROVAL_REQUEST'::text) = (approval_request_id IS NOT NULL)))` |
 | CHECK | `performed_sets_check1` | `CHECK ((((context_kind = 'INITIAL_APPROVED'::text) AND (approval_state_at_recording = 'INITIAL_APPROVED'::text) AND (approved_weight_at_recording IS NOT NULL)) OR ((context_kind = 'TODAY_ONLY'::text) AND (approval_state_at_recording = 'TODAY_ONLY'::text) AND (approved_weight_at_recording IS NULL)) OR ((context_kind = 'UNVERIFIED'::text) AND (approval_state_at_recording = 'UNVERIFIED'::text) AND (approved_weight_at_recording IS NULL)) OR ((context_kind = 'APPROVAL_REQUEST'::text) AND (approval_state_at_recording = ANY (ARRAY['APPLIED'::text, 'PENDING'::text, 'NOT_APPLIED'::text])) AND ((approval_state_at_recording = 'APPLIED'::text) = (approved_weight_at_recording IS NOT NULL)))))` |
 | CHECK | `performed_sets_context_kind_check` | `CHECK ((context_kind = ANY (ARRAY['INITIAL_APPROVED'::text, 'APPROVAL_REQUEST'::text, 'TODAY_ONLY'::text, 'UNVERIFIED'::text])))` |
@@ -1097,13 +1330,8 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | --- | --- | --- |
 | `performed_sets_active_ordinal` | `CREATE UNIQUE INDEX performed_sets_active_ordinal ON public.performed_sets USING btree (session_exercise_id, ordinal) WHERE (deleted_at IS NULL)` | — |
 | `performed_sets_pkey` | `CREATE UNIQUE INDEX performed_sets_pkey ON public.performed_sets USING btree (id)` | `performed_sets_pkey` |
+| `performed_sets_recent_weight` | `CREATE INDEX performed_sets_recent_weight ON public.performed_sets USING btree (session_id, manufacturer_id, load_type, completed_at DESC, ordinal DESC, id) WHERE ((kind = 'WEIGHT'::text) AND (deleted_at IS NULL))` | — |
 | `performed_sets_session` | `CREATE INDEX performed_sets_session ON public.performed_sets USING btree (session_id)` | — |
-
-| 트리거 | 정의 |
-| --- | --- |
-| `performed_deload_activity` | `CREATE TRIGGER performed_deload_activity AFTER INSERT OR UPDATE ON public.performed_sets FOR EACH ROW EXECUTE FUNCTION remember_deload_activity()` |
-| `performed_sets_immutable_equipment` | `CREATE TRIGGER performed_sets_immutable_equipment BEFORE UPDATE ON public.performed_sets FOR EACH ROW EXECUTE FUNCTION preserve_performed_set_equipment()` |
-| `sets_training_dirty` | `CREATE TRIGGER sets_training_dirty AFTER INSERT OR UPDATE ON public.performed_sets FOR EACH ROW EXECUTE FUNCTION mark_training_date_dirty()` |
 
 ### `cardio_results`
 
@@ -1132,12 +1360,13 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | --- | --- | --- |
 | PK | `cardio_results_pkey` | `PRIMARY KEY (id)` |
 | FK | `cardio_results_session_id_session_activity_id_kind_fkey` | `FOREIGN KEY (session_id, session_activity_id, kind) REFERENCES session_exercises(session_id, id, kind)` · 삭제 `NO ACTION` |
-| CHECK | `cardio_measurement_shape` | `CHECK (((measurement IS NULL) OR ((status = 'COMPLETED'::text) AND (jsonb_typeof(measurement) = 'object'::text) AND (measurement ?& ARRAY['actualSpeedKmh'::text, 'distanceSource'::text]) AND ((measurement - ARRAY['actualSpeedKmh'::text, 'distanceSource'::text]) = '{}'::jsonb) AND (((measurement -> 'actualSpeedKmh'::text) = 'null'::jsonb) OR ((jsonb_typeof((measurement -> 'actualSpeedKmh'::text)) = 'string'::text) AND ((measurement ->> 'actualSpeedKmh'::text) ~ '^(0\|[1-9][0-9]{0,13})(\.[0-9]{0,5}[1-9])?$'::text))) AND (((measurement -> 'distanceSource'::text) = 'null'::jsonb) OR ((measurement ->> 'distanceSource'::text) = ANY (ARRAY['MANUAL'::text, 'CALCULATED'::text]))) AND (((measurement ->> 'distanceSource'::text) IS NULL) OR (distance IS NOT NULL)))))` |
+| CHECK | `cardio_measurement_shape` | `CHECK (((measurement IS NULL) OR ((status = 'COMPLETED'::text) AND (jsonb_typeof(measurement) = 'object'::text) AND (measurement ?& ARRAY['actualSpeedKmh'::text, 'distanceSource'::text]) AND ((measurement - ARRAY['actualSpeedKmh'::text, 'distanceSource'::text, 'actualInclinePercent'::text]) = '{}'::jsonb) AND CASE WHEN ((measurement -> 'actualSpeedKmh'::text) = 'null'::jsonb) THEN true WHEN ((jsonb_typeof((measurement -> 'actualSpeedKmh'::text)) = 'string'::text) AND ((measurement ->> 'actualSpeedKmh'::text) ~ '^(0\|[1-9][0-9]{0,2})([.][0-9]{0,5}[1-9])?$'::text)) THEN (((measurement ->> 'actualSpeedKmh'::text))::numeric <= (100)::numeric) ELSE false END AND CASE WHEN ((measurement ->> 'actualInclinePercent'::text) IS NULL) THEN true WHEN ((jsonb_typeof((measurement -> 'actualInclinePercent'::text)) = 'string'::text) AND ((measurement ->> 'actualInclinePercent'::text) ~ '^(0\|[1-9][0-9]?)([.][0-9]{0,5}[1-9])?$'::text)) THEN (((measurement ->> 'actualInclinePercent'::text))::numeric <= (50)::numeric) ELSE false END AND (((measurement ->> 'distanceSource'::text) IS NULL) OR (((measurement ->> 'distanceSource'::text) = ANY (ARRAY['MANUAL'::text, 'CALCULATED'::text])) AND (distance IS NOT NULL))))))` |
 | CHECK | `cardio_results_active_ms_check` | `CHECK (((active_ms >= 1) AND (active_ms <= 86400000)))` |
 | CHECK | `cardio_results_average_bpm_check` | `CHECK (((average_bpm >= 20) AND (average_bpm <= 300)))` |
+| CHECK | `cardio_results_bpm_limit` | `CHECK (((average_bpm >= 20) AND (average_bpm <= 250)))` |
 | CHECK | `cardio_results_check` | `CHECK (((started_at IS NULL) OR (occurred_at >= started_at)))` |
 | CHECK | `cardio_results_check1` | `CHECK ((((status = 'COMPLETED'::text) AND (started_at IS NOT NULL) AND (timer_ms IS NOT NULL) AND (active_ms IS NOT NULL) AND (corrected IS NOT NULL) AND (corrected OR (active_ms = timer_ms))) OR ((status = 'SKIPPED'::text) AND (timer_ms IS NULL) AND (active_ms IS NULL) AND (corrected IS NULL) AND (distance IS NULL) AND (average_bpm IS NULL))))` |
-| CHECK | `cardio_results_distance_check` | `CHECK ( CASE WHEN ((measurement ->> 'distanceSource'::text) = 'CALCULATED'::text) THEN (((measurement ->> 'actualSpeedKmh'::text) IS NOT NULL) AND (distance IS NOT NULL) AND (distance >= (0)::numeric) AND (distance < ('100000000000000'::bigint)::numeric) AND (distance = round(((((measurement ->> 'actualSpeedKmh'::text))::numeric * (active_ms)::numeric) / (3600000)::numeric), 6))) ELSE ((distance >= 0.001) AND (distance <= (1000)::numeric)) END)` |
+| CHECK | `cardio_results_distance_check` | `CHECK ( CASE WHEN ((measurement ->> 'distanceSource'::text) = 'CALCULATED'::text) THEN (((measurement ->> 'actualSpeedKmh'::text) IS NOT NULL) AND (distance IS NOT NULL) AND ((distance >= (0)::numeric) AND (distance <= (500)::numeric)) AND (distance = round(((((measurement ->> 'actualSpeedKmh'::text))::numeric * (active_ms)::numeric) / (3600000)::numeric), 6))) ELSE ((distance IS NULL) OR ((distance >= 0.001) AND (distance <= (500)::numeric))) END)` |
 | CHECK | `cardio_results_kind_check` | `CHECK ((kind = 'CARDIO'::text))` |
 | CHECK | `cardio_results_status_check` | `CHECK ((status = ANY (ARRAY['COMPLETED'::text, 'SKIPPED'::text])))` |
 | CHECK | `cardio_results_timer_ms_check` | `CHECK (((timer_ms >= 0) AND (timer_ms <= '9007199254740991'::bigint)))` |
@@ -1148,11 +1377,6 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | `cardio_results_pkey` | `CREATE UNIQUE INDEX cardio_results_pkey ON public.cardio_results USING btree (id)` | `cardio_results_pkey` |
 | `cardio_results_session` | `CREATE INDEX cardio_results_session ON public.cardio_results USING btree (session_id)` | — |
 
-| 트리거 | 정의 |
-| --- | --- |
-| `cardio_deload_activity` | `CREATE TRIGGER cardio_deload_activity AFTER INSERT OR UPDATE ON public.cardio_results FOR EACH ROW EXECUTE FUNCTION remember_deload_activity()` |
-| `cardio_training_dirty` | `CREATE TRIGGER cardio_training_dirty AFTER INSERT OR UPDATE ON public.cardio_results FOR EACH ROW EXECUTE FUNCTION mark_training_date_dirty()` |
-
 ### `session_weight_approval_requests`
 
 세션 항목별 명시 중량 승인 요청과 처리 결과. 이전 요청과 해결 요청은 같은 세션·항목 안에서 참조한다.
@@ -1161,11 +1385,11 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | NO | — | PK | 행 식별자. |
-| `session_id` | `uuid` | NO | — | FK | 소속 세션 ID. |
-| `session_exercise_id` | `uuid` | NO | — | FK | 소속 세션의 근력 항목 ID. |
+| `id` | `uuid` | NO | — | PK, UNIQUE | 행 식별자. |
+| `session_id` | `uuid` | NO | — | FK, UNIQUE | 소속 세션 ID. |
+| `session_exercise_id` | `uuid` | NO | — | FK, UNIQUE | 소속 세션의 근력 항목 ID. |
 | `kind` | `text` | NO | `'WEIGHT'::text` | FK | 유형 구분자. |
-| `sequence` | `bigint` | NO | — | — | 세션 운동 안의 요청 순번. |
+| `sequence` | `bigint` | NO | — | UNIQUE | 세션 운동 안의 요청 순번. |
 | `previous_request_id` | `uuid` | YES | — | FK | 선행 승인 요청 ID. |
 | `expected_routine_version` | `bigint` | NO | — | — | 제출이 기대한 루틴 버전. |
 | `previous_weight` | `numeric(20,6)` | NO | — | — | 변경 전 중량(kg). |
@@ -1179,6 +1403,7 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | `resolved_by_request_id` | `uuid` | YES | — | FK | 요청을 해결한 후속 요청 ID. |
 | `created_after_closure` | `boolean` | NO | `false` | — | 세션 종료 후에 만들어진 요청인지 나타내는 값. |
 | `final_review` | `boolean` | NO | `false` | — | V36. 종료 검토의 명시 승인 여부. true면 종료 후 APPLIED이며 같은 세션 종목당 1건. |
+| `expected_approval_event_id` | `uuid` | YES | — | FK | 정정 및 승인 경쟁을 확인하는 예상 승인 사건. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
@@ -1186,25 +1411,25 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | FK | `session_weight_approval_requ_session_id_session_exercise__fkey1` | `FOREIGN KEY (session_id, session_exercise_id, previous_request_id) REFERENCES session_weight_approval_requests(session_id, session_exercise_id, id)` · 삭제 `NO ACTION` |
 | FK | `session_weight_approval_requ_session_id_session_exercise__fkey2` | `FOREIGN KEY (session_id, session_exercise_id, resolved_by_request_id) REFERENCES session_weight_approval_requests(session_id, session_exercise_id, id)` · 삭제 `NO ACTION` |
 | FK | `session_weight_approval_reque_session_id_session_exercise__fkey` | `FOREIGN KEY (session_id, session_exercise_id, kind) REFERENCES session_exercises(session_id, id, kind)` · 삭제 `NO ACTION` |
+| FK | `session_weight_approval_request_expected_approval_event_id_fkey` | `FOREIGN KEY (expected_approval_event_id) REFERENCES progress_change_events(id)` · 삭제 `NO ACTION` |
 | UNIQUE | `session_weight_approval_reque_session_id_session_exercise__key1` | `UNIQUE (session_id, session_exercise_id, sequence)` |
 | UNIQUE | `session_weight_approval_reque_session_id_session_exercise_i_key` | `UNIQUE (session_id, session_exercise_id, id)` |
 | CHECK | `session_weight_approval_requests_check` | `CHECK ((((status = 'APPLIED'::text) AND (reason IS NULL) AND (routine_version_before IS NOT NULL) AND (routine_version_after IS NOT NULL) AND (routine_version_before >= 0) AND (routine_version_after >= routine_version_before) AND (resolved_at IS NULL) AND (resolved_by_request_id IS NULL)) OR ((status = 'PENDING'::text) AND (reason IS NOT NULL) AND (routine_version_before IS NULL) AND (routine_version_after IS NULL) AND (resolved_at IS NULL) AND (resolved_by_request_id IS NULL)) OR ((status = 'NOT_APPLIED'::text) AND (reason IS NOT NULL) AND (reason = ANY (ARRAY['KEPT_CURRENT'::text, 'REAPPROVED'::text])) AND (routine_version_before IS NULL) AND (routine_version_after IS NULL) AND (resolved_at IS NOT NULL) AND ((reason = 'REAPPROVED'::text) = (resolved_by_request_id IS NOT NULL)))))` |
+| CHECK | `session_weight_approval_requests_check1` | `CHECK (((NOT final_review) OR (created_after_closure AND (status = 'APPLIED'::text))))` |
 | CHECK | `session_weight_approval_requests_expected_routine_version_check` | `CHECK ((expected_routine_version >= 0))` |
 | CHECK | `session_weight_approval_requests_kind_check` | `CHECK ((kind = 'WEIGHT'::text))` |
 | CHECK | `session_weight_approval_requests_next_weight_check` | `CHECK (((next_weight >= (0)::numeric) AND (next_weight < ('100000000000000'::bigint)::numeric)))` |
 | CHECK | `session_weight_approval_requests_previous_weight_check` | `CHECK (((previous_weight >= (0)::numeric) AND (previous_weight < ('100000000000000'::bigint)::numeric)))` |
 | CHECK | `session_weight_approval_requests_sequence_check` | `CHECK ((sequence > 0))` |
 | CHECK | `session_weight_approval_requests_status_check` | `CHECK ((status = ANY (ARRAY['APPLIED'::text, 'PENDING'::text, 'NOT_APPLIED'::text])))` |
+| CHECK | `workout_approval_input_limits_check` | `CHECK (((previous_weight <= (1000)::numeric) AND (next_weight <= (1000)::numeric)))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
+| `session_one_final_review_approval` | `CREATE UNIQUE INDEX session_one_final_review_approval ON public.session_weight_approval_requests USING btree (session_id, session_exercise_id) WHERE final_review` | — |
 | `session_weight_approval_reque_session_id_session_exercise__key1` | `CREATE UNIQUE INDEX session_weight_approval_reque_session_id_session_exercise__key1 ON public.session_weight_approval_requests USING btree (session_id, session_exercise_id, sequence)` | `session_weight_approval_reque_session_id_session_exercise__key1` |
 | `session_weight_approval_reque_session_id_session_exercise_i_key` | `CREATE UNIQUE INDEX session_weight_approval_reque_session_id_session_exercise_i_key ON public.session_weight_approval_requests USING btree (session_id, session_exercise_id, id)` | `session_weight_approval_reque_session_id_session_exercise_i_key` |
 | `session_weight_approval_requests_pkey` | `CREATE UNIQUE INDEX session_weight_approval_requests_pkey ON public.session_weight_approval_requests USING btree (id)` | `session_weight_approval_requests_pkey` |
-
-| 트리거 | 정의 |
-| --- | --- |
-| `deload_approval_guard` | `CREATE TRIGGER deload_approval_guard BEFORE INSERT OR UPDATE ON public.session_weight_approval_requests FOR EACH ROW EXECUTE FUNCTION reject_deload_approval()` |
 
 ### `progress_change_events`
 
@@ -1228,7 +1453,8 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | `source` | `text` | NO | — | — | 중량 변경 사건의 출처. |
 | `session_id` | `uuid` | YES | — | FK | 소속 세션 ID. |
 | `session_exercise_id` | `uuid` | YES | — | FK | 소속 세션의 근력 항목 ID. |
-| `approval_request_id` | `uuid` | YES | — | FK, UK | 연결된 중량 승인 요청 ID. |
+| `approval_request_id` | `uuid` | YES | — | FK, UNIQUE | 연결된 중량 승인 요청 ID. |
+| `approval_order` | `bigint` | YES | `nextval('progress_change_approval_order'::regclass)` | — | 동일 문맥 승인 사건 순서. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
@@ -1240,16 +1466,14 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | CHECK | `progress_change_events_check1` | `CHECK ((((source = 'ROUTINE_EDITOR'::text) AND (session_id IS NULL) AND (session_exercise_id IS NULL) AND (approval_request_id IS NULL)) OR ((source = 'WORKOUT'::text) AND (session_id IS NOT NULL) AND (session_exercise_id IS NOT NULL) AND (approval_request_id IS NOT NULL))))` |
 | CHECK | `progress_change_events_next_weight_check` | `CHECK (((next_weight >= (0)::numeric) AND (next_weight < ('100000000000000'::bigint)::numeric)))` |
 | CHECK | `progress_change_events_previous_weight_check` | `CHECK (((previous_weight >= (0)::numeric) AND (previous_weight < ('100000000000000'::bigint)::numeric)))` |
+| CHECK | `progress_change_input_limits_check` | `CHECK (((previous_weight <= (1000)::numeric) AND (next_weight <= (1000)::numeric)))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
 | `progress_change_events_approval_request_id_key` | `CREATE UNIQUE INDEX progress_change_events_approval_request_id_key ON public.progress_change_events USING btree (approval_request_id)` | `progress_change_events_approval_request_id_key` |
 | `progress_change_events_pkey` | `CREATE UNIQUE INDEX progress_change_events_pkey ON public.progress_change_events USING btree (id)` | `progress_change_events_pkey` |
 | `progress_change_events_session` | `CREATE INDEX progress_change_events_session ON public.progress_change_events USING btree (session_id) WHERE (session_id IS NOT NULL)` | — |
-
-| 트리거 | 정의 |
-| --- | --- |
-| `deload_growth_guard` | `CREATE TRIGGER deload_growth_guard BEFORE INSERT OR UPDATE ON public.progress_change_events FOR EACH ROW EXECUTE FUNCTION reject_deload_approval()` |
+| `progress_change_latest_approval` | `CREATE INDEX progress_change_latest_approval ON public.progress_change_events USING btree (user_id, data_generation, routine_id, placement_id, approval_order DESC NULLS LAST, recorded_at DESC, id DESC)` | — |
 
 ### `record_change_events`
 
@@ -1282,6 +1506,39 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 | --- | --- | --- |
 | `record_change_events_pkey` | `CREATE UNIQUE INDEX record_change_events_pkey ON public.record_change_events USING btree (id)` | `record_change_events_pkey` |
 | `record_change_events_session_time` | `CREATE INDEX record_change_events_session_time ON public.record_change_events USING btree (session_id, recorded_at, id)` | — |
+
+### `workout_assessment_benchmarks`
+
+종료 당시 비교 문맥, 규칙과 반복 합계의 공식 Benchmark 근거다. 행 단위 불변성 트리거로 이후 기록 정정과 분리한다.
+
+근거 [V39](../../src/main/resources/db/migration/V39__seal_official_workout_benchmarks.sql)
+
+| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `user_id` | `uuid` | NO | — | FK | — |
+| `data_generation` | `bigint` | NO | — | FK | — |
+| `session_id` | `uuid` | NO | — | PK, FK | — |
+| `session_exercise_id` | `uuid` | NO | — | PK, FK | — |
+| `kind` | `text` | NO | — | FK | — |
+| `context_key` | `text` | NO | — | — | — |
+| `rule_version` | `text` | NO | — | — | — |
+| `reps_sum` | `bigint` | NO | — | — | — |
+| `ended_at` | `timestamp with time zone` | NO | — | — | — |
+
+| 종류 | 제약조건 | 정의 |
+| --- | --- | --- |
+| PK | `workout_assessment_benchmarks_pkey` | `PRIMARY KEY (session_id, session_exercise_id)` |
+| FK | `workout_assessment_benchmarks_session_id_session_exercise__fkey` | `FOREIGN KEY (session_id, session_exercise_id, kind) REFERENCES session_exercises(session_id, id, kind)` · 삭제 `NO ACTION` |
+| FK | `workout_assessment_benchmarks_user_id_data_generation_sess_fkey` | `FOREIGN KEY (user_id, data_generation, session_id) REFERENCES workout_sessions(user_id, data_generation, id)` · 삭제 `NO ACTION` |
+| CHECK | `workout_assessment_benchmarks_ended_at_check` | `CHECK (isfinite(ended_at))` |
+| CHECK | `workout_assessment_benchmarks_kind_check` | `CHECK ((kind = 'WEIGHT'::text))` |
+| CHECK | `workout_assessment_benchmarks_reps_sum_check` | `CHECK ((reps_sum > 0))` |
+| CHECK | `workout_assessment_benchmarks_rule_version_check` | `CHECK ((rule_version = 'task009-completion-v2'::text))` |
+
+| 인덱스 | 정의 | 지원 제약조건 |
+| --- | --- | --- |
+| `workout_assessment_benchmark_rank` | `CREATE INDEX workout_assessment_benchmark_rank ON public.workout_assessment_benchmarks USING btree (user_id, data_generation, context_key, rule_version, reps_sum DESC, ended_at DESC, session_id)` | — |
+| `workout_assessment_benchmarks_pkey` | `CREATE UNIQUE INDEX workout_assessment_benchmarks_pkey ON public.workout_assessment_benchmarks USING btree (session_id, session_exercise_id)` | `workout_assessment_benchmarks_pkey` |
 
 ## 6. 디로딩 분석·기간·임시 계획
 
@@ -1541,7 +1798,7 @@ Flyway가 실행 이력을 관리한다.
 
 ### 계정 생성과 기존 계정 경계
 
-`AccountProvisioningService`와 `AccountRepository`는 새 계정을 검증된 신원에 연결하고 같은 트랜잭션에서 휴식 설정, G4 분석 초기 버전(ON, version 0/epoch 0), 비어 있는 활성 프리셋과 자동 순환 OFF 상태를 저장한다. V25와 V30의 DDL은 기존 계정을 일괄 채우지 않는다. 기존 분석 미설정 계정은 명시적 내부 `T_adopt`부터 이행할 수 있다. 기존 프리셋 상태가 비어 있으면 주간 설정 조회·수정 경로에서 `PRESET_STATE_MISSING`을 반환한다. [계정 프로비저닝](../../src/main/java/com/overload/overload_server/account/AccountRepository.java) · [G4 기존 계정 이행](../api/deload-analysis.md) · [주간 일정 API](../api/weekly-schedule.md)
+`AccountProvisioningService`와 `AccountRepository`는 새 계정을 검증된 신원에 연결하고 같은 트랜잭션에서 계정별 휴식·알림 설정, G4 분석 초기 버전(ON, version 0/epoch 0), 비어 있는 활성 프리셋과 자동 순환 OFF 상태를 저장한다. V25와 V30의 DDL은 기존 계정을 일괄 채우지 않는다. 기존 분석 미설정 계정은 명시적 내부 `T_adopt`부터 이행할 수 있다. 기존 프리셋 상태가 비어 있으면 주간 설정 조회·수정 경로에서 `PRESET_STATE_MISSING`을 반환한다. [계정 프로비저닝](../../src/main/java/com/overload/overload_server/account/AccountRepository.java) · [G4 기존 계정 이행](../api/deload-analysis.md) · [주간 일정 API](../api/weekly-schedule.md)
 
 ### 프리셋, 적용 이력과 자동 순환
 
@@ -1556,7 +1813,7 @@ Flyway가 실행 이력을 관리한다.
 - START는 계정·세대와 원본 루틴 또는 디로딩 임시 계획을 확인해 클라이언트가 보낸 세션 ID, 최초 계획, 시작 기기·날짜·시간대, 일정 출처를 저장한다. 같은 ID로 같은 START를 재시도하면 기존 세션을 확인한다. 부분 고유 인덱스는 계정당 ACTIVE 하나와 포기 처리 전 임시 계획당 세션 하나를 강제한다. START 근거와 계획은 이후 편집·정정과 분리한다.
 - snapshot은 편집 기기, `writer_epoch`, `local_revision`과 정규화한 `last_snapshot_hash`를 사용해 재시도와 충돌을 구별한다. FINISH는 최종 스냅샷·종료 시각·최초 평가를 보존해 동일 요청을 확인할 수 있다. 기간이 끝나거나 기록이 논리 삭제된 뒤에도 이미 확정된 FINISH 확인 경로를 유지한다. 마지막 실제 운동 동기화 이후 24시간이 지난 ACTIVE는 AUTO_CLOSED 대상이다. 현행 멱등성의 근거는 세션과 수행·승인·변경 이력에 있다.
 - 완료 세트는 당시 장비·승인 문맥을 보존한다. V22의 선택 `bodyweight_load`는 명시한 추가 중량이며 기존 BODYWEIGHT 중량을 재해석하지 않는다. V21의 선택 `measurement`는 실제 속도와 거리 출처를 저장한다. 기존 기록의 알 수 없는 거리 출처는 비워 둔다. 두 선택 필드는 기존 확정 JSON 및 해시의 의미를 바꾸지 않는다.
-- 종료 후 정정·삭제는 현재 행과 `record_change_events`의 전후 값을 남긴다. [폐기 예정인 기존 복구 API](../api/workout-sessions.md#누락-완료-수행-복구)는 최초 평가·종료 확인 정보를 보존하며, 기존 복구 수행과 변경 이력은 데이터 보존 대상이다. 공식 승인 사건은 `progress_change_events`에 저장되며 일반 배치의 승인 중량을 나타낸다. 디로딩 세션의 일반 승인과 승인 사건은 서버 및 V28 제약 트리거에서 차단한다.
+- 종료 후 정정·삭제는 현재 행과 `record_change_events`의 전후 값을 남긴다. 폐기된 누락 수행 복구의 기존 감사 데이터는 보존한다. 현행 종료 확인은 고정 FINISH와 서버 확정 사실을 사용한다. 공식 승인 사건은 `progress_change_events`에 저장되며 일반 배치의 승인 중량을 나타낸다. 디로딩 세션의 일반 승인과 승인 사건은 서버 및 V28 제약 트리거에서 차단한다.
 
 [WorkoutSessionService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionService.java) · [WorkoutSnapshotService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSnapshotService.java) · [WorkoutRecordService](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutRecordService.java) · [세션 API](../api/workout-sessions.md) · [유산소 실제 측정](../api/cardio-actual-measurements.md) · [맨몸 추가 부하](../api/bodyweight-additional-load.md)
 
@@ -1591,6 +1848,24 @@ Flyway가 실행 이력을 관리한다.
 JPA는 카탈로그, 설정, 루틴과 주요 세션·수행의 17개 테이블을 매핑한다. 다섯 세션 하위 엔티티의 일부 필드는 `nullable=false` 표기 없이 DB의 `NOT NULL` 제약을 따른다. 계정·OTP, 주간 일정, 통계 조회와 디로딩 분석·기간 저장소는 JDBC를 사용한다. 복합 FK, 부분 인덱스와 트리거는 Flyway 정의에서 관리한다. Hibernate는 `ddl-auto=validate`이며 Spring Session의 자체 초기화는 비활성화되어 있다. [세션 하위 엔티티](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSnapshotEntities.java) · [런타임 설정](../../src/main/resources/application.yaml) · [마이그레이션 통합 테스트](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java) · [Flyway SQL 전체](../../src/main/resources/db/migration/)
 
 이전 논리 모델과 카탈로그 도입안은 작성 시점의 설계 근거다. 최종 물리 구조는 위 테이블별 근거 migration을 따른다. [Task 006-A 논리 모델](../tasks/task-006-model-mapping-report.md) · [표준 운동 카탈로그 도입안](../tasks/standard-exercise-catalog-design-analysis.md)
+
+
+
+### V38~V55 적용 이력
+
+| 버전 | 변경 |
+| --- | --- |
+| `V38~V42` | 운동 입력 범위, 공식 Benchmark, 실제 유산소와 목표, 운동 시간·완료 체크포인트. |
+| `V43~V46` | 검수 부위·카탈로그 분류·근육 가이드 및 대체 슬롯 근거. |
+| `V47~V49` | 최근 수행·종료 기록의 조회 인덱스 및 조합별 메모와 writer. |
+| `V50` | 세 휴식 컬럼을 네 반복 구간·계정 알림으로 교체. |
+| `V51` | 세션의 로그인 기기 멤버십. |
+| `V52` | 빈 exercise_definitions 제거. |
+| `V53` | 계정별 영상 사용량. |
+| `V54` | exercise_gif_access를 exercise_video_access로 이름 변경. |
+| `V55` | initialize_workout_calendar(uuid,bigint) 제거. V24가 설치한 기존 데이터의 초기화는 당시 이력이다. 신규 계정은 현재 계정 프로비저닝 경로를 사용한다. |
+
+현행 함수에는 봉인된 계획·평가·기록의 불변성 트리거와 `normalize_workout_record_name(text)`, 카탈로그 PRIMARY 검증, 디로딩 시간대·종료 계산이 포함된다. 함수의 본문과 연동 트리거는 [Flyway SQL](../../src/main/resources/db/migration/)에 정의한다.
 
 ## 일반 운동 UI/API 연결에 따른 스키마 확인 — 2026-11-13
 

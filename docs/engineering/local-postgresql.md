@@ -102,25 +102,11 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-Backend의 현행 목표 스키마는 [DB 설계서](../database/schema.md)와 [ERD](../database/erd.md)에 있습니다. 아래 V1~V4 및 Task 008의 내용은 초기 도입 기록입니다. 이 문서 상단에는 개인 DB를 마지막으로 확인했을 당시의 적용 버전을 기록합니다.
+일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V55](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
-- Spring Boot 시작 시 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다.
-- V1 users → V2 계정 기반 → V3 Spring Session → V4 이메일 OTP 순서로 적용한다.
-  `users.id`는 서버가 공급할 UUID PK이며 DB 자동 UUID 기본값은 없다.
-- `data_generation BIGINT NOT NULL DEFAULT 0`, `CHECK (data_generation >= 0)`다.
-  후속 초기화 트랜잭션에서 서버가 관리하며 클라이언트 쓰기 권한/API는 아직 없다.
-- `nickname TEXT NULL`이며 닉네임 길이·고유성 등 미확정 제품 제약을 추가하지 않았다.
-- `created_at`, `updated_at`은 `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP`다.
-  삽입 시 기본값만 제공하며, 후속 서버 갱신 로직이 `updated_at`을 명시적으로 유지해야 한다.
-- V2는 신원·개인 웨이트 종목·휴식 설정 기반을 추가한다. 마이그레이션/앱 시작은 계정 seed를 생성하지 않는다.
-  검증된 신원에 대한 내부 프로비저닝에서만 개인 seed를 생성한다.
-  V3는 공식 Spring Session JDBC 테이블·인덱스를 생성하며 Session 자체 DDL 실행은 비활성화한다.
-  V4는 OTP 발급·제한·로그인 claim을 추가했다. 루틴과 세션·운동 기록은 이후 V11~V15에서 추가됐다.
-- 스키마 변경 경로는 Flyway 하나다. 기본 SQL 초기화는 비활성화하고,
-  Flyway clean은 차단하며 자동 baseline은 사용하지 않는다. 008-0C의 JPA/Hibernate는 기존 V2 종목·설정만 매핑하고
-  `ddl-auto=validate`, `generate-ddl=false`, `open-in-view=false`를 사용한다. 인증·계정·세션은 JDBC를 유지한다.
-- 적용한 버전 SQL을 수정하지 않는다. 이후 변경은 다음 버전의 새 migration으로 추가한다.
-  비어 있지 않은 미관리 스키마에서 시작이 거부되면 자동 baseline/초기화로 우회하지 않는다.
+- Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
+- 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.
+- 스키마의 제약, 함수, 제거된 구조는 [DB 설계서](../database/schema.md)와 [ERD](../database/erd.md), 계정·운동 연결은 [Backend 현황](backend.md#11-현재-개발-현황)을 따른다.
 
 ## 테스트와 빌드
 
@@ -150,7 +136,7 @@ git diff --check
 [보안·세션 문서](security-session.md)를 따른다.
 이메일 OTP의 Resend 실발송은 기본 비활성이다. [키 설정·실발송 승인 조건](email-otp.md)을 따른다.
 JDBC 세션은 immediate flush로 저장하며 OTP 성공 응답 전 저장소 확인을 수행한다.
-Google OIDC는 별도 [활성화·클라이언트 설정](google-oidc.md)이 필요하며 기존 V1~V4만 사용한다.
+Google OIDC는 별도 [활성화·클라이언트 설정](google-oidc.md)을 사용한다.
 
 Health 계약은 `GET /api/v1/health` → 200 / `{"status":"UP"}`, POST → 405이며
 응답은 DB/외부 서비스 상태를 의미하지 않는다.

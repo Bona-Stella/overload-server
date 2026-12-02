@@ -29,19 +29,19 @@
 | P04 | [Task 006 설계 인계](../../../overload-pwa/docs/handoff/Overload-Task006-Design-Handoff.md) | 최신 정책/미구현 경계, 12개 설계 대상, 수용 시나리오 |
 | P05 | [Task 001–005 인계](../../../overload-pwa/docs/handoff/Overload-Project-Handoff-Task001-005.md) | 5–7절 운동/유산소/저장 이력. 최신 정책에 우선하지 않는 역사 자료 |
 | P06 | [Task 005.5 보고서](../../../overload-pwa/docs/tasks/task-0055-auth-preview-report.md) | 목업 격리·당시 검증 범위. 운영 동기화 구현 증거로 사용하지 않음 |
-| F01 | [workout/types.ts](../../../overload-pwa/src/features/workout/types.ts) | 모든 운동 타입과 실제 필드 |
-| F02 | [workout/model.ts](../../../overload-pwa/src/features/workout/model.ts) | 초기화, 루틴 CRUD, 세션, 세트, 승인 사건, 기준/권고/요약 |
-| F03 | [workout/storage.ts](../../../overload-pwa/src/features/workout/storage.ts) | `overload.core.v1`, 검증·로드·단일 저장·승인 실패 처리 |
-| F04 | [workout/useWorkout.ts](../../../overload-pwa/src/features/workout/useWorkout.ts) | 메모리/저장 오류, 다중 탭 차단, 재시도 |
-| F05 | [workout/cardio.ts](../../../overload-pwa/src/features/workout/cardio.ts) | 계획 범위·기구별 입력, 상태 전이·타이머·결과 |
+| F01 | [workout/types.ts](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/types.ts) | 모든 운동 타입과 실제 필드 |
+| F02 | [workout/model.ts](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/model.ts) | 초기화, 루틴 CRUD, 세션, 세트, 승인 사건, 기준/권고/요약 |
+| F03 | [workout/storage.ts](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/storage.ts) | `overload.core.v1`, 검증·로드·단일 저장·승인 실패 처리 |
+| F04 | [workout/useWorkout.ts](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/useWorkout.ts) | 메모리/저장 오류, 다중 탭 차단, 재시도 |
+| F05 | [workout/cardio.ts](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/cardio.ts) | 계획 범위·기구별 입력, 상태 전이·타이머·결과 |
 | F06 | workout/id.ts (당시 PWA `src/features/workout/id.ts`, `60a6dce^`의 Git 트리), [reps.ts](../../../overload-pwa/src/features/workout/reps.ts), [weight.ts](../../../overload-pwa/src/features/workout/weight.ts) | UUID, 반복 횟수, 중량 초안과 소수 증감 |
-| F07 | [App.tsx](../../../overload-pwa/src/App.tsx), [RoutineEditor.tsx](../../../overload-pwa/src/features/routine/RoutineEditor.tsx), [CardioPlanEditor.tsx](../../../overload-pwa/src/features/routine/CardioPlanEditor.tsx) | 종목 정의 추가, 요일/선택 상태, 편집 초안·명시 승인, 분→초 변환 |
-| F08 | [WorkoutScreen.tsx](../../../overload-pwa/src/features/workout/WorkoutScreen.tsx), [CardioScreen.tsx](../../../overload-pwa/src/features/workout/CardioScreen.tsx), [ResumeWorkoutCard.tsx](../../../overload-pwa/src/features/workout/ResumeWorkoutCard.tsx) | 모달 중량 초안, 종목 전환·복원 상태 표시 |
-| F09 | [SessionDetail.tsx](../../../overload-pwa/src/features/history/SessionDetail.tsx), [ProgressionHistory.tsx](../../../overload-pwa/src/features/history/ProgressionHistory.tsx) | 당시 판단 재계산/현재 판단/승인 사건 표시. 완료 이력 편집·삭제 UI 없음 |
-| F10 | [auth-preview/model.ts](../../../overload-pwa/src/features/auth-preview/model.ts), [main.tsx](../../../overload-pwa/src/main.tsx) | `PreviewState`/`Account` 등 메모리 목업, DEV 분기 격리 |
+| F07 | [App.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/App.tsx), [RoutineEditor.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/routine/RoutineEditor.tsx), [CardioPlanEditor.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/routine/CardioPlanEditor.tsx) | 종목 정의 추가, 요일/선택 상태, 편집 초안·명시 승인, 분→초 변환 |
+| F08 | [WorkoutScreen.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/WorkoutScreen.tsx), [CardioScreen.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/CardioScreen.tsx), [ResumeWorkoutCard.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/workout/ResumeWorkoutCard.tsx) | 모달 중량 초안, 종목 전환·복원 상태 표시 |
+| F09 | [SessionDetail.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/history/SessionDetail.tsx), [ProgressionHistory.tsx](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/history/ProgressionHistory.tsx) | 당시 판단 재계산/현재 판단/승인 사건 표시. 완료 이력 편집·삭제 UI 없음 |
+| F10 | [auth-preview/model.ts](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/src/features/auth-preview/model.ts), [main.tsx](../../../overload-pwa/src/main.tsx) | `PreviewState`/`Account` 등 메모리 목업, DEV 분기 격리 |
 | F11 | [package.json](../../../overload-pwa/package.json), [package-lock.json](../../../overload-pwa/package-lock.json) | 실제 scripts/의존성. Node test 사용, 예정 도구를 도입됐다고 간주하지 않음 |
-| T01 | [workout.test.mjs](../../../overload-pwa/tests/workout.test.mjs) | 루틴/세션 격리, 단일 세션 기준, 승인 원자성, 계획 수, 이력 판단 |
-| T02 | [cardio.test.mjs](../../../overload-pwa/tests/cardio.test.mjs) | 유산소 상태·단위·정정·건너뛰기·구 v1/손상 저장 호환 |
+| T01 | [workout.test.mjs](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/tests/workout.test.mjs) | 루틴/세션 격리, 단일 세션 기준, 승인 원자성, 계획 수, 이력 판단 |
+| T02 | [cardio.test.mjs](https://github.com/Bona-Stella/overload-pwa/blob/88e0d02ba4544096bd95c8b70ec9257095f6a6aa/tests/cardio.test.mjs) | 유산소 상태·단위·정정·건너뛰기·구 v1/손상 저장 호환 |
 | T03 | [reps.test.mjs](../../../overload-pwa/tests/reps.test.mjs), [weight.test.mjs](../../../overload-pwa/tests/weight.test.mjs) | 새 완료 1회 이상, 구 0회 읽기, 정확한 초안 증감 |
 | T04 | [components.test.mjs](../../../overload-pwa/tests/components.test.mjs), [auth-preview.test.mjs](../../../overload-pwa/tests/auth-preview.test.mjs) | 계획/완료/초안 표시 및 목업의 계정 격리 시나리오. 서버 보안 테스트 아님 |
 | B01 | [build.gradle](../../build.gradle), [Gradle Wrapper](../../gradle/wrapper/gradle-wrapper.properties) | Java 25, Boot 4.1.2, Gradle 9.8.2. JPA/PostgreSQL 주석 처리 |

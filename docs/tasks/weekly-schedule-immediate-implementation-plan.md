@@ -41,7 +41,7 @@ Backend 기본 경로는 `src/main/java/com/overload/overload_server/`다.
 - PWA [routine-schedule.ts](../../../overload-pwa/src/features/workout-online/routine-schedule.ts), RoutineForm/Workspace, weekly-schedule.ts, WeeklySchedulePanel, HomePanel: 기존 교체 확인·부분 저장·고정 요청 재확인·계정 경계를 보존하고 예약 소비만 제거한다.
 - PWA [sync.ts](../../../overload-pwa/src/features/workout-local/sync.ts)와 로컬 저장·명시 복구: 새 동기화 시스템으로 대체하지 않는다. IndexedDB3/schema2·요청 원문·ACK·writerEpoch·입력·타이머는 유지한다.
 
-현재 서버에는 **일별 미수행 저장, 디로딩 분석 설정/epoch, 주별 누적, 실제 디로딩 기간·임시 루틴·자격 API가 없다.** PWA의 [sample.ts](../../../overload-pwa/src/review/sample.ts)의5.2/8주는 개발 표시값이다. 없는 디로딩 서비스가 이미 있다고 전제해 ‘호출 연결만’ 하는 계획으로 잡지 않는다.
+현재 서버에는 **일별 미수행 저장, 디로딩 분석 설정/epoch, 주별 누적, 실제 디로딩 기간·임시 루틴·자격 API가 없다.** PWA의 [sample.ts](https://github.com/Bona-Stella/overload-pwa/blob/c68266ac3f39f537845b73dbcf51028286d64216/src/review/sample.ts)의5.2/8주는 개발 표시값이다. 없는 디로딩 서비스가 이미 있다고 전제해 ‘호출 연결만’ 하는 계획으로 잡지 않는다.
 
 ## 2. 이전 분석 및 기존 명세와 달라진 사항
 

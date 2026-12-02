@@ -7,7 +7,7 @@
 - 기준: server `a8eccf9`, pwa `1c84d23`. JPA 설계만 `a8eccf9` (`docs: design JPA persistence for workout domain`)으로 보존했다.
 - 우선순위: 현재 사용자 결정 → [Task 006 최종 설계 v0.3.1](task-006-integrated-design-v0.3.1.md) → 이 문서의 제안. 확정 제품 정책을 기술 제안으로 변경하지 않는다.
 - 영속성·트랜잭션·연관관계·검증 게이트는 승인된 [JPA 설계](task-008-0-jpa-persistence-design.md)를 참조한다. JPA/JDBC 런타임 호환성은 아직 미검증이다.
-- 사전 분석 근거: 같은 채팅의 Task 008 인수인계 분석, [Task 006 모델 대응 분석](task-006-model-mapping-report.md), 현재 [React 타입](../../../overload-pwa/src/features/workout/types.ts)·[모델](../../../overload-pwa/src/features/workout/model.ts)·[유산소](../../../overload-pwa/src/features/workout/cardio.ts). 과거 분석의 구현 상태보다 현재 소스와 V1~V8을 우선한다.
+- 사전 분석 근거: 같은 채팅의 Task 008 인수인계 분석, [Task 006 모델 대응 분석](task-006-model-mapping-report.md), 현재 [React 타입](https://github.com/Bona-Stella/overload-pwa/blob/e932c5f14361c9c2b75192ed06a2125d6bbc50b2/src/features/workout/types.ts)·[모델](https://github.com/Bona-Stella/overload-pwa/blob/e932c5f14361c9c2b75192ed06a2125d6bbc50b2/src/features/workout/model.ts)·[유산소](https://github.com/Bona-Stella/overload-pwa/blob/e932c5f14361c9c2b75192ed06a2125d6bbc50b2/src/features/workout/cardio.ts). 과거 분석의 구현 상태보다 현재 소스와 V1~V8을 우선한다.
 - 이번 실행 범위: 문서 검토·기존 JPA 문서 로컬 커밋·이 문서 작성만 수행. 제품 코드·의존성·SQL migration·DB·인증·이메일·OAuth 변경/호출 없음.
 
 ## 0. 계약 상태와 구현 게이트

@@ -23,9 +23,9 @@ EMAIL_LOGIN_ENABLED는 기본 true다. 명시적으로 false이면 LOGIN request
 | 경로 | 요청 JSON | 성공 |
 |---|---|---|
 | POST /api/v1/auth/email-otp/request | `{email}` | 202 `{status:"ACCEPTED", challengeId}` |
-| POST /api/v1/auth/email-otp/verify | `{email, challengeId, code}` | 204, 새 인증 세션 쿠키 |
+| POST /api/v1/auth/email-otp/verify | `{email, challengeId, code, deviceId}` | 204, 새 인증 세션 쿠키 |
 
-challengeId는 발급 UUID이며 userId가 아니다. code는 선행 0을 유지하는 **6자리 문자열**이다.
+challengeId는 발급 UUID다. code는 선행 0을 유지하는 **6자리 문자열**이다. deviceId는 필수 브라우저 기기 UUID이며 V51 로그인 멤버십에 사용한다. 계정은 OTP 검증 결과에서 정한다. [기기 세션](security-session.md#로그인-기기와-원격-종료)
 응답에는 OTP/이메일/계정 존재 여부를 넣지 않는다. 이메일은 도메인만 소문자화하고 로컬 부분의
 대소문자·점·플러스 태그를 보존한다. 공백 제거·Gmail 별칭 정리·Google 자동 병합은 하지 않는다.
 

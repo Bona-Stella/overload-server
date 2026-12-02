@@ -43,7 +43,7 @@ $env:JAVA_HOME = "$env:USERPROFILE/.jdks/temurin-25.0.4.1"
 .\gradlew.bat --no-daemon bootRun --args="--spring.profiles.active=local --server.address=127.0.0.1 --server.port=8080 --GOOGLE_OIDC_ENABLED=true"
 ```
 
-사용자가 승인한 PC 브라우저에서 **최상위 탐색**으로 `http://localhost:8080/oauth2/authorization/google`을 연다.
+사용자가 승인한 PC 브라우저에서 **최상위 탐색**으로 PWA Google 로그인 버튼을 사용한다. 시작 요청 `/oauth2/authorization/google?deviceId=<UUID>`의 기기 UUID는 로그인 요청의 상태에 바인딩되고 콜백에서 로그인 멤버십에 사용된다.
 fetch·Vite /api 프록시를 로그인 진입으로 사용하지 않는다. 프론트 코드는 이번에 변경하지 않았다.
 Google 계정 선택·비밀번호·2FA·동의는 사용자가 직접 수행하며 에이전트에게 제공하지 않는다.
 테스트 종료 시 자신의 서버 프로세스를 종료하고 일시 활성화한 Google 설정을 되돌린다. DB·볼륨은 보존한다.
@@ -52,7 +52,7 @@ Google 계정 선택·비밀번호·2FA·동의는 사용자가 직접 수행하
 
 | 요청 | 동작 |
 |---|---|
-| GET /oauth2/authorization/google | 활성 상태: Google authorization 302; 비활성: 503 GOOGLE_LOGIN_UNAVAILABLE |
+| GET /oauth2/authorization/google?deviceId=UUID | 활성 상태: Google authorization 302; 비활성: 503 GOOGLE_LOGIN_UNAVAILABLE |
 | GET /login/oauth2/code/google | 활성 상태: 표준 code/state 검증; 비활성: 같은 503 |
 | 검증·가입·실제 세션 저장 성공 | 고정 `/api/v1/auth/session`으로 302 |
 | 프로토콜 취소·오류·저장 실패 | 고정 `/auth/google/failure`로 302 |

@@ -1,11 +1,11 @@
 # Overload ERD
 
-이 관계도는 V31의 프리셋 이름, V32 표준 운동 카탈로그, V33 표준 유산소 연결과 [V34 ExerciseDB 검수 대기](../../src/main/resources/db/migration/V34__stage_exercisedb_v1_candidates.sql)와 V35 회원 GIF 허용, V36 종료 권고 봉인/명시 승인, V37 웨이트 시간 구간을 반영한 목표 스키마다. 실제 개발 DB의 적용 버전은 별도 확인이 필요하다. 컬럼 전체, 제약조건 이름, 인덱스와 보존 규칙은 [DB 설계서](schema.md)를 참고한다.
+현행 관계도는 4175 공통 검수의 PostgreSQL 18.6 및 Flyway V55와 대조했다. 컬럼·제약 이름·인덱스와 최신 변경 이력은 [DB 설계서](schema.md)를 사용한다. 과거 적용·복원 기록은 해당 시점을 기준으로 읽는다.
 
 - 상세 관계도의 선은 PostgreSQL FK이며, 관계 이름은 자식의 FK 컬럼 순서다. 상위 개요는 이 중 대표 관계를 표시한다.
 - 부모 쪽 `||`는 자식 행의 참조가 필수이고 `|o`는 일부 FK 컬럼이 NULL일 수 있음을 뜻한다. 자식 쪽 `o|`는 FK가 자식의 PK 또는 UNIQUE 조합을 포함해 부모당 최대 한 행이라는 뜻이며, `o{`는 최대 여러 행을 뜻한다. 부분 인덱스나 특정 상태로 제한된 유일성은 [설계서](schema.md)에서 확인한다.
 - 실선은 자식 PK에 FK 전체가 포함된 식별 관계다. 점선은 그 외의 물리 FK다. `PK`/`FK`/`UK`는 키 구성 컬럼 표시이며 단일 컬럼의 `UK`만 별도 표기했다.
-- FK의 삭제 기본 동작은 `NO ACTION`이다. 계정·인증, 로그인 세션 및 GIF 열람 허용 행의 `CASCADE`는 해당 관계에 표시했다.
+- FK의 삭제 기본 동작은 `NO ACTION`이다. 계정·인증, 로그인 세션 및 시연 영상 허용 행의 `CASCADE`는 해당 관계에 표시했다.
 
 ## 전체 관계 개요
 
@@ -14,11 +14,16 @@ erDiagram
     direction LR
     users ||..o{ auth_identities : "인증 식별자"
     users ||..o| user_workout_settings : "휴식 설정"
-    users ||--o| exercise_gif_access : "GIF 열람 허용 (CASCADE)"
+    users ||--o| exercise_video_access : "시연 영상 허용 (CASCADE)"
+    users ||--o| exercise_video_usage : "일·월 호출 시도 (CASCADE)"
+    users ||..o{ auth_device_sessions : "로그인 기기 (CASCADE)"
+    spring_session ||..o| auth_device_sessions : "세션 멤버십 (CASCADE)"
+    users ||..o{ exercise_combination_memos : "조합별 메모"
+    exercise_combination_memos ||--o{ exercise_combination_memo_writers : "writer revision (CASCADE)"
     spring_session ||--o{ spring_session_attributes : "세션 속성 (CASCADE)"
     standard_exercise ||--o{ exercise_muscle : "운동별 근육"
-    standard_exercise ||--o{ exercise_source : "ExerciseDB 원본"
-    cardio_activity_catalog |o--o{ standard_exercise : "유산소 기록 설정"
+    standard_exercise ||..o{ exercise_source : "ExerciseDB 원본"
+    cardio_activity_catalog |o..o{ standard_exercise : "유산소 기록 설정"
     muscle ||--o{ exercise_muscle : "근육별 운동"
     users ||..o{ routines : "계정의 루틴"
     standard_exercise ||..o{ routine_weight_placements : "표준 운동"
@@ -35,6 +40,7 @@ erDiagram
     session_exercises ||..o{ performed_sets : "근력 세트"
     session_exercises ||..o{ cardio_results : "유산소 수행"
     workout_sessions ||..o{ record_change_events : "정정 감사"
+    workout_sessions ||..o{ workout_assessment_benchmarks : "종료 공식 근거"
     routine_weight_placements ||..o{ progress_change_events : "공식 승인 성장"
     users ||..o{ deload_periods : "디로딩 기간"
     deload_periods ||..o{ deload_temporary_plans : "임시 계획"
@@ -130,13 +136,14 @@ erDiagram
 
 ### 3. 운동 카탈로그·루틴
 
-`exercise_muscle`은 표준 운동과 근육의 N:M 연결이며 역할과 PRIMARY 순서를 저장한다. `exercise_source`는 하나의 표준 운동에 여러 ExerciseDB 원본을 연결한다. V34의 `exercise_db_v1_candidate`는 연결 전부터 원본 ID로 독립 보관하는 내부 대기 테이블이다. 연결 이후에는 `EXERCISEDB_V1`과 원본 ID로 기존 출처와 조회 시 결합한다. `exercise_definitions`는 V30에도 존재하지만 루틴·세션의 선택 경로는 `standard_exercise`다.
+`exercise_muscle`은 표준 운동과 근육의 N:M 연결이며 역할과 PRIMARY 순서를 저장한다. `exercise_source`는 하나의 표준 운동에 여러 ExerciseDB 원본을 연결한다. V34의 `exercise_db_v1_candidate`는 연결 전부터 원본 ID로 독립 보관하는 내부 대기 테이블이다. 연결 이후에는 `EXERCISEDB_V1`과 원본 ID로 기존 출처와 조회 시 결합한다. V52는 비어 있던 `exercise_definitions`를 제거했다. 루틴·세션의 표준 운동 참조는 `standard_exercise`를 사용한다.
 
 ```mermaid
 erDiagram
     direction TB
     standard_exercise {
         uuid id PK
+        uuid cardio_activity_id FK
     }
     exercise_alias {
         uuid standard_exercise_id PK, FK
@@ -160,21 +167,11 @@ erDiagram
         jsonb review_draft
         bigint draft_version
     }
-    exercise_source {
-        text source_system PK
-        text source_exercise_id PK
-        uuid standard_exercise_id FK
-    }
     manufacturer {
         uuid id PK
     }
     cardio_activity_catalog {
         uuid id PK
-    }
-    exercise_definitions {
-        uuid id PK
-        uuid user_id FK
-        bigint data_generation FK
     }
     routines {
         uuid id PK
@@ -195,6 +192,7 @@ erDiagram
         bigint data_generation FK
         uuid routine_id FK
         uuid activity_id FK
+        uuid standard_exercise_id FK
     }
     routine_plan_history {
         uuid user_id FK
@@ -207,12 +205,13 @@ erDiagram
         text source_exercise_id PK
         uuid standard_exercise_id FK
     }
-    standard_exercise ||--o{ exercise_source : "standard_exercise_id"
+    standard_exercise ||..o{ exercise_source : "standard_exercise_id"
     standard_exercise ||--o{ exercise_alias : "standard_exercise_id"
-    users ||..o{ exercise_definitions : "user_id, data_generation"
     muscle ||--o{ exercise_muscle : "muscle_id"
     standard_exercise ||--o{ exercise_muscle : "standard_exercise_id"
+    cardio_activity_catalog |o..o{ standard_exercise : "cardio_activity_id"
     cardio_activity_catalog |o..o{ routine_cardio_placements : "activity_id"
+    standard_exercise |o..o{ routine_cardio_placements : "standard_exercise_id"
     routines ||..o{ routine_cardio_placements : "user_id, data_generation, routine_id"
     routines ||..o{ routine_plan_history : "user_id, data_generation, routine_id"
     manufacturer |o..o{ routine_weight_placements : "manufacturer_id"
@@ -292,6 +291,7 @@ erDiagram
         uuid user_id FK
         bigint data_generation FK
         uuid standard_exercise_id FK
+        uuid replaces_initial_exercise_id FK
     }
     performed_sets {
         uuid id PK
@@ -314,6 +314,7 @@ erDiagram
         text kind FK
         uuid previous_request_id FK
         uuid resolved_by_request_id FK
+        uuid expected_approval_event_id FK
         boolean final_review
     }
     progress_change_events {
@@ -343,6 +344,8 @@ erDiagram
     session_weight_approval_requests |o..o{ session_weight_approval_requests : "session_id, session_exercise_id, previous_request_id"
     session_weight_approval_requests |o..o{ session_weight_approval_requests : "session_id, session_exercise_id, resolved_by_request_id"
     session_exercises ||..o{ session_weight_approval_requests : "session_id, session_exercise_id, kind"
+    session_exercises |o..o{ session_exercises : "session_id, replaces_initial_exercise_id, kind"
+    progress_change_events |o..o{ session_weight_approval_requests : "expected_approval_event_id"
     deload_temporary_plans |o..o{ workout_sessions : "user_id, data_generation, deload_period_id, deload_plan_id"
     users ||..o{ workout_sessions : "user_id, data_generation"
     routines |o..o{ workout_sessions : "user_id, data_generation, source_routine_id"
@@ -400,6 +403,24 @@ erDiagram
     }
 ```
 
+### 8. V39·V49·V51·V53/V54 추가 관계
+
+```mermaid
+erDiagram
+    users ||..o{ auth_device_sessions : "user_id (CASCADE)"
+    spring_session ||..o| auth_device_sessions : "spring_session_primary_id (UNIQUE, CASCADE)"
+    users ||--o| exercise_video_access : "user_id (CASCADE)"
+    users ||--o| exercise_video_usage : "user_id (CASCADE)"
+    users ||..o{ exercise_combination_memos : "user_id, data_generation"
+    standard_exercise ||..o{ exercise_combination_memos : "exercise_id"
+    manufacturer |o..o{ exercise_combination_memos : "manufacturer_id"
+    exercise_combination_memos ||--o{ exercise_combination_memo_writers : "memo_id (CASCADE)"
+    workout_sessions ||..o{ workout_assessment_benchmarks : "user_id, data_generation, session_id"
+    session_exercises ||..o| workout_assessment_benchmarks : "session_id, session_exercise_id, kind"
+```
+
+네 휴식 구간과 알림은 기존 `user_workout_settings` 행의 V50 컬럼에 저장한다. V55는 V24 초기화 함수를 제거하며 일정·일별 판단의 저장 관계는 유지한다. [V38~V55 이력](schema.md#v38v55-적용-이력)
+
 ## 논리 관계와 뷰
 
 | 저장 위치 | 연결 대상 | 연결 근거 |
@@ -417,4 +438,4 @@ erDiagram
 
 ## 일반 운동 연결 후 관계 확인 — 2026-11-13
 
-당시 V35 ERD는 일반 운동 코드 a56103e와 일치했다. 현행 `732e0c3`의 V36·V37은 위 기존 엔티티에 JSON 2개·boolean 1개를 추가하며 새 FK/테이블은 없다. [저장 모델·불변 제약](schema.md#1차-개발의-저장-모델--v36v37)을 따른다. 표준 운동과 독립 manufacturer를 루틴 배치/수행 장비가 참조하며 제조사별 표준 운동 복제를 요구하지 않는다. assessment의 weightReview와 ACTIVE progress-assessment는 읽기 계산 결과라 관계/테이블을 추가하지 않는다. 메모 서버 저장·장비 모델 테이블도 구현하지 않았다. [스키마 확인](schema.md#일반-운동-uiapi-연결에-따른-스키마-확인--2026-11-13) · [API](../api/workout-sessions.md)
+당시 V35 ERD는 일반 운동 코드 a56103e와 일치했다. 이후 `732e0c3` 당시의 V36·V37은 위 기존 엔티티에 JSON 2개·boolean 1개를 추가하며 새 FK/테이블은 없다. [저장 모델·불변 제약](schema.md#1차-개발의-저장-모델--v36v37)을 따른다. 표준 운동과 독립 manufacturer를 루틴 배치/수행 장비가 참조하며 제조사별 표준 운동 복제를 요구하지 않는다. assessment의 weightReview와 ACTIVE progress-assessment는 읽기 계산 결과라 관계/테이블을 추가하지 않는다. 메모 서버 저장·장비 모델 테이블도 구현하지 않았다. [스키마 확인](schema.md#일반-운동-uiapi-연결에-따른-스키마-확인--2026-11-13) · [API](../api/workout-sessions.md)

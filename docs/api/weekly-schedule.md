@@ -164,7 +164,7 @@ V24의 initialize_workout_calendar는 해당 owner를 잠그고 가장 최근 �
 
 인증된 신규 계정의 가입 트랜잭션에서 빈 1번 프리셋 하나(순환 제외, 버전 0)와 이를 활성으로 참조하는 상태(순환 OFF, 버전 0, 다음 시각 없음)를 삽입한다. 기존 G4 분석 기본 ON은 별개다. 가입 실패는 두 행을 포함한 계정 생성 전체를 롤백한다. 로그인 재진입과 가입 경쟁의 패자는 프리셋을 추가하지 않는다.
 
-V30은 기존 계정을 채우지 않는다. 신규 가입도 `weekly_schedule_versions`, `workout_calendar_control`, `daily_training_assessments`에 행을 만들지 않는다. 빈 프리셋은 최초 실제 적용이나 과거 휴식·미수행 근거를 의미하지 않는다.
+V30은 기존 계정을 채우지 않았다. V55에서는 V24의 초기화 함수가 제거됐으며 신규 계정은 현재 가입 트랜잭션에서 필요한 설정·프리셋을 저장한다. [V55 DB 이력](../database/schema.md#v38v55-적용-이력) 신규 가입도 `weekly_schedule_versions`, `workout_calendar_control`, `daily_training_assessments`에 행을 만들지 않는다. 빈 프리셋은 최초 실제 적용이나 과거 휴식·미수행 근거를 의미하지 않는다.
 
 <a id="다중-주간-일정-프리셋-확장-검토--미구현"></a>
 

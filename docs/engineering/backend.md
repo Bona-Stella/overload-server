@@ -56,13 +56,24 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
-**마지막 코드 확인** 2026-11-16 (KST). Backend `732e0c3`, PWA `56993a0`의 기능·호출·저장 경로와 테스트 소스를 조사했다. 이번 문서 작업에서는 테스트·빌드·실제 DB 적용을 실행하지 않았다. V36 종료 검토 봉인·명시 전체/선택 승인과 V37 웨이트 구간 보존이 구현돼 목표 스키마는 V37이다. [세션 계약](../api/workout-sessions.md#종료-후-중량-검토와-명시-승인--v36) · [DB 구조](../database/schema.md#1차-개발의-저장-모델--v36v37)
+**CD 통합 안정화 3D · 2026-12-02.** BACKEND `81e3237`과 공통 PostgreSQL 18.6의 Flyway V55를 확인했다. 아래 최신 표 다음의 초기 구현·단계별 수치는 당시 기록이다.
+
+| 영역 | 기준 계약 |
+| --- | --- |
+| 인증·계정 | Google OAuth와 이메일 OTP, 프로비저닝, 재인증과 신원 연결·해제, JDBC 세션과 CSRF, V51 기기 목록·원격 종료. [세션 보안](security-session.md) |
+| 루틴·일정·운동 세션 | 표준 운동, 계정의 주간 프리셋, START·스냅샷·FINISH·인계, 종료 검색·배치 정정·감사·승인. [루틴](../api/routine-management.md) · [주간 일정](../api/weekly-schedule.md) · [세션](../api/workout-sessions.md) |
+| 평가·통계 | 최초 계획 대조와 봉인 Benchmark, 종료 기록의 Overview·기간별 운동 추이·성장, 선택 프리셋 근육 계획. [통계](../api/statistics.md) · [성장](../api/approved-weight-growth.md) |
+| 계정 운동 설정 | V49 기구 조합 메모, V50 네 반복 구간 휴식과 알림의 버전 관리. [설정과 메모 API](../api/workout-online-write.md) |
+| 카탈로그·시연 | 표준 정보와 신규 선택 경로, ExerciseDB V2 MP4 PoC, V54 계정 허용과 일 20회·월 200회 기본 한도. [카탈로그 API](../api/standard-exercise-catalog.md) |
+| DB·검증 | V55에서 폐기 함수 제거. 공통 4175는 Node·Java 호스트, PostgreSQL은 기존 Docker 볼륨. 별도 격리 단위 426건·통합 915건과 V55 집중 32건의 이전 통과 기록이 있다. [스키마](../database/schema.md) · [검수·검증](test-environment.md) |
+
+**이전 코드 조사** 2026-11-16 (KST). Backend `732e0c3`, PWA `56993a0`의 기능·호출·저장 경로와 테스트 소스를 조사했다. 이번 문서 작업에서는 테스트·빌드·실제 DB 적용을 실행하지 않았다. V36 종료 검토 봉인·명시 전체/선택 승인과 V37 웨이트 구간 보존이 구현된 당시 스키마는 V37이었다. [세션 계약](../api/workout-sessions.md#종료-후-중량-검토와-명시-승인--v36) · [DB 구조](../database/schema.md#1차-개발의-저장-모델--v36v37)
 
 **2026-11-16 정책 점검:** 사용자 정책 3-1~3-8은 [Decision Log 10.25절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계)에 기록했다. Benchmark 최신 종료 동점 처리와 웨이트 시간 A안은 현행 유지다. InitialPlanCompletion의 거리null unknown, 종료 요약의 다른 판정, 서버 NEW 강제·공식 전체 제외/원슬롯, FINISHED 최근 실제/blur LWW 메모·전체 과거 서버 검색·독립 분류/선택 일별 조회는 미완성이다. [양쪽 구현 상태·우선순위](../../../overload-pwa/docs/engineering/frontend.md#2026-11-16-확정-정책별-구현-점검)를 따르며 기존 단계의 ‘완료’는 당시 범위다. 이번 작업은 Markdown만 수정하며 테스트·서버·DB 실행을 하지 않았다.
 
-**이전 검증 기록(2026-11-13):** 일반 운동 코드 `a56103e39e9821657da3ef98b047f3ce136116c8`, PWA `15a0f6bee4421f799cd691fa435bc8103c1e28e2`. 표준 운동 DB 확장 1~4-C의 2026-11-11 통합 검증 이후 V35 격리 DB에서 실제 계정의 카탈로그·설정 UI와 하이 로우 보호 GIF 검토를 완료했다. 목표 스키마는 V35다. [표준 운동 인수인계](standard-exercise-handoff.md)
+**이전 검증 기록(2026-11-13):** 일반 운동 코드 `a56103e39e9821657da3ef98b047f3ce136116c8`, PWA `15a0f6bee4421f799cd691fa435bc8103c1e28e2`. 표준 운동 DB 확장 1~4-C의 2026-11-11 통합 검증 이후 V35 격리 DB에서 실제 계정의 카탈로그·설정 UI와 하이 로우 보호 GIF 검토를 완료했다. 당시 스키마는 V35다. [표준 운동 인수인계](standard-exercise-handoff.md)
 
-| 범위 | 상태와 근거 |
+| 이전 단계 | 당시 상태와 근거 |
 | --- | --- |
 | 1차 기능 개발 코드 확인 (2026-11-16) | 실제 종료 승인 API는 최신 세션/루틴 version·현재값·출처를 검증하고 수행 정정과 분리한다. 성장 후보 groupCode 필터와 시간 구간·정정 후 현재 평가를 확인했다. 공식 평가 전체 조합 제외·대체 슬롯·독립 분류 집계·메모 API 등은 미완성이다. 상세 범위는 [세션](../api/workout-sessions.md)·[통계](../api/statistics.md)·[성장](../api/approved-weight-growth.md) 계약으로 구분한다. |
 | 일반 운동 UI 검수 지원 (2026-11-13 당시) | **구현·피드백·로컬 코드 커밋·문서 동기화 완료.** ACTIVE 잠정 평가와 종료 weightReview를 읽기 전용으로 제공한다. 공식 자격·최초 평가·기록 보호는 유지하며 스키마는 V35다. 검토 전용 서비스는 정지했고 보존 데이터는 유지한다. 메모 서버 저장·G6·HTTPS 운영 및 API 연동 후 실제 iPhone 검증은 별도다. [계약](../api/workout-sessions.md) · [마감 기록](../../../overload-pwa/docs/tasks/ui-v09-workout-api-integration.md#최종-마감--2026-11-13) |
@@ -127,7 +138,7 @@ Backend HEAD `061ede4`의 V32·V33 작업 트리에서 구현했다. 기존 Flyw
 
 #### 표준 운동 DB 확장 4-C
 
-V35는 기존 회원 UUID별 GIF 허용 목록을 추가한다. 제공 기능은 기본 비활성이며, 활성화된 경우 기존 로그인 세션과 회원 권한, 현재 공개 운동의 대표 출처를 모두 검사한다. 로컬 Docker Compose의 Nginx는 정적 합성 GIF 전송에 기존 Backend를 사용한다. 개인 개발·보존·운영 DB 적용과 실제 미디어 제공은 별도 범위다. [구성과 후속 경계](standard-exercise-handoff.md)
+당시 V35는 회원 UUID별 GIF 허용 목록을 추가했다. 지금은 [V2 시연](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesdemo-video)으로 대체됐다. 아래는 당시 경로다. 제공 기능은 기본 비활성이며, 활성화된 경우 기존 로그인 세션과 회원 권한, 현재 공개 운동의 대표 출처를 모두 검사한다. 로컬 Docker Compose의 Nginx는 정적 합성 GIF 전송에 기존 Backend를 사용한다. 개인 개발·보존·운영 DB 적용과 실제 미디어 제공은 별도 범위다. [구성과 후속 경계](standard-exercise-handoff.md)
 
 최종 단위 446건, 전체 격리 통합 871건, 패키징을 실패·건너뜀 없이 통과했다. 4-B에서 별도로 재검증했던 가입 사례도 이번 전체 실행에서 통과했다. 실제 Chrome과 Nginx에서 합성 GIF 전송과 쿠키 인가를 확인했으며 PWA 자동 테스트 549건을 통과했다.
 
@@ -148,13 +159,13 @@ V35는 기존 회원 UUID별 GIF 허용 목록을 추가한다. 제공 기능은
 | Category | Technology |
 |:---|:---|
 | Language | Java 25 LTS |
-| Framework | Spring Boot 4.1.x |
+| Framework | Spring Boot 4.1.2 |
 | Framework Core | Spring Framework 7.x |
-| Build Tool | Gradle 9.x |
-| Database | PostgreSQL 18.x |
+| Build Tool | Gradle Wrapper 9.8.2 |
+| Database | PostgreSQL 18.6 |
 | Persistence | 운동 도메인: Spring Data JPA / Hibernate (008-0C V2 매핑), 인증·계정: JDBC 유지 |
-| Validation | Jakarta Validation |
-| Security | Spring Security (007-1C-1 기반 도입, 실제 로그인 미구현) |
+| Validation | 도메인 입력 파서·검증 규칙과 DB 제약 |
+| Security | Spring Security, OAuth2, JDBC Spring Session, CSRF |
 | DB Migration | Flyway (007-1A 도입, Boot BOM 관리) |
 | Testing | JUnit / Spring Boot Test |
 | Integration Testing | Testcontainers PostgreSQL (007-1A 도입, Boot BOM 관리) |
@@ -228,38 +239,11 @@ Database
 | Entity | 영속성 모델 및 도메인 상태 |
 | DTO | 계층 외부와의 데이터 전달 |
 
-### 3.2 권장 디렉터리 구조
+### 3.2 현행 패키지 구조
 
-```text
-src/main/java/com/overload/server/
-|
-├── OverloadServerApplication.java
-|
-├── global/
-│   ├── config/
-│   ├── exception/
-│   └── response/
-|
-├── auth/
-├── user/
-├── exercise/
-├── workout/
-│   ├── controller/
-│   ├── service/
-│   ├── repository/
-│   ├── entity/
-│   └── dto/
-├── routine/
-└── statistics/
-```
+`src/main/java/com/overload/overload_server`의 기능 패키지에 Controller·Service·DTO와 데이터 접근 코드를 둔다. `account`·`auth`·`security`는 계정·인증·세션, `catalog`는 표준 운동·시연, `routine`은 루틴·주간 일정, `workout`과 `workoutsettings`는 계정 설정·기구 메모, `workoutsession`은 진행·정정·승인, `completion`·`statistics`·`deload`는 완료 판정·조회·디로딩을 담당한다. `http`·`persistence`는 HTTP 오류와 DB 공통 배선을 제공한다. 작은 기능에 하위 패키지를 일률적으로 만들지 않는다. [패키지](../../src/main/java/com/overload/overload_server/) · [Spring HTTP 계약](../api/)
 
-`com.overload.server`는 권장 패키지 예시입니다.
-
-실제 프로젝트의 패키지명이 다를 경우
-기존 패키지 구조를 우선합니다.
-
-작은 도메인에서는 불필요한 하위 패키지를
-미리 생성하지 않아도 됩니다.
+소유자는 Security principal에서 확인하고, 운동 데이터에는 현재 데이터 세대를 함께 검증한다. 저장의 트랜잭션 경계는 Service가 소유한다. 엔티티 저장과 잠금에는 Spring Data JPA, 인증·장치·집계 및 구체적인 SQL이 필요한 쓰기·읽기에는 JDBC를 사용한다. 조회 결과는 명시적 DTO로 반환하고 계정 데이터가 섞이지 않게 조회 조건에 소유 범위를 사용한다.
 
 ### 3.3 의존성 방향
 
@@ -965,16 +949,13 @@ Authorized Data Access
 
 ### 12.3 데이터 무결성과 구현 경계
 
-[종료 후 누락 수행 복구 API](../api/workout-sessions.md#누락-완료-수행-복구)와 전용 서비스는 폐기 예정입니다. 최종 승인된 FRONT에서 복구 요청 경로를 제거했습니다. BACKEND 후속은 해당 HTTP 경로와 복구 전용 검증·서비스를 정리하고 기록 조회·정정·삭제, 소유권 및 저장·종료·인계 경합 보호의 회귀를 확인합니다. 기존 서버 동작과 보존 이력은 세션 계약에 기록합니다. 제품 정책은 기존 운동 기록·평가·정정 및 과거 복구 이력을 보존합니다. DB의 물리적 정리는 참조 관계와 데이터 보존 필요를 확인한 뒤 별도 승인을 받습니다.
+[종료 후 누락 수행 복구 경로](../api/workout-sessions.md#누락-완료-수행-복구)는 CD-02에서 제거했다. 종료 확인은 고정 FINISH 및 상세를 사용하며 과거 복구가 확정한 수행·감사 이력은 보존한다.
 
 <a id="workout-record-server-follow-up"></a>
 
 ### 운동 기록 정정 최종 승인 이후 서버 후속 범위 — 2026-11-29
 
-- **현행 지원.** [세션 정정 계약](../api/workout-sessions.md#선택-수행-정정삭제)은 웨이트·유산소 복수 정정과 수행 삭제를 한 PATCH 및 단일 트랜잭션으로 처리한다. 한 요청의 실제 변경 행은 동일한 새 세션 버전을 사용한다. 이 두 기능은 별도 신규 작업 대상에서 제외한다.
-- **중량 평가 전환.** [최종 제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-record-detail-final)에 따라 종료 당시 평가·봉인된 권고·공식 승인 중량 및 승인 사건을 보존한다. 현재 `WorkoutRecordService.assessment`는 조회 때 유효 수행의 현재 평가를 계산한다. 후속에서는 조회 계약과 `WorkoutAssessment`의 Benchmark 후보 및 진행 운동의 공식 기준 조회 의존성을 조사해 사후 재평가를 제거한다. 과거 저장 근거가 없는 세션에 평가를 합성하지 않는다. 기존 PENDING 명시 해결·승인 조건에 미치는 영향과 이전 권고 승인 가능 범위는 별도로 검토한다.
-- **실제 경사도.** 유산소 실제 측정에 허용 장비·범위·정밀도 검증과 저장·정정·감사를 추가할 범위를 확정한다. 계획 경사도와 원본 타이머는 유지한다.
-- **누락 수행 복구.** 폐기된 POST recoveries와 전용 서비스·검증·계약·테스트를 정리한다. 확정 수행과 RECOVERED 감사 이력, 최초 평가, 승인 기록은 보존한다. 정상 오프라인 진행·동기화·기기 인계, 정정 응답 유실 확인, 논리 삭제 및 실제 수행 기반 운동량·달성률·통계 갱신은 유지한다. DB의 물리적 변경은 별도 승인 범위다.
+CD 후 현재 정정은 웨이트·유산소 복수 수정과 삭제를 단일 PATCH·단일 트랜잭션에서 처리한다. 실제 경사도는 허용되는 유산소 유형에서 수행 실측 및 정정에 반영한다. 종료 당시 평가 및 권고와 승인 사건은 보존하며, 수행·달성·통계를 갱신한다. 기존 GET assessment는 폐기했다. [종료 기록 계약](../api/workout-sessions.md#선택-수행-정정삭제) · [유산소 실측](../api/cardio-actual-measurements.md)
 
 - PostgreSQL을 단일 서버 원본으로 사용하고 불변 계획·승인 사건·최초 종료 평가는 보존합니다.
 - IndexedDB는 이미 시작한 운동의 로컬 복원용입니다. 새 운동의 오프라인 시작·자동 병합·Redis·주기적 heartbeat는 도입하지 않습니다.
@@ -988,9 +969,9 @@ Authorized Data Access
 - [G5 기간과 임시 계획](../api/deload-periods.md) 및 [디로딩 세션](../api/workout-sessions.md#g5-2-디로딩-세션)은 시작·기간 내 실행·완료·취소·자동 완료와 일반 쓰기 보호를 구현했습니다. 원본 프리셋·순환과 복귀는 12.5절을 확인합니다. [일반 통계](../api/statistics.md)는 전체 실제 수행량과 일반 예정 루틴 달성을 구분합니다.
 - [1차 격리 검증 기록](../../../overload-pwa/docs/tasks/deload-v17-backend-readiness-analysis.md#0-2026-11-08-1차-개발-최종-현황)은 V24→V29 전환에서 계획·수행·평가·고정 요청·승인 사건·정정·검사 근거의 보존을 확인했습니다. 프리셋까지 포함한 후속 회귀 검증은 12.5절에 있습니다.
 
-**기존 DB 적용 경계.** 실제 개발·검토 DB 전환과 G6는 후속입니다. V25는 기존 계정을 자동 등록하지 않으며, 미설정 계정의 신규 일반 START와 일정 저장에는 설정 부재 오류를 적용합니다. 기존 검토·개인 DB에 V25나 `T_adopt` 이행을 실행하지 않았습니다. 적용 전 대상과 비소급 경계, 승인된 실행 방법, 쓰기 중단과 영구 백업의 격리 복원, 재개 전 검증을 확인합니다. V30의 [기존 계정 전환](../api/weekly-schedule.md#v1-출시-전-전환)도 별도입니다. G6 이전 PWA는 디로딩 세션의 null `InitialPlan.routineId`를 받아들이지 않으므로 혼재 기록을 노출하는 배포는 별도로 검증합니다. [분석 설정 이행 계약](../api/deload-analysis.md#v25v26와-명시적-기존-계정-이행)
+**기존 DB 적용 경계.** 공통 검수 DB는 V55입니다. 개인 개발·보존·운영 DB 적용과 G6 통합은 별도입니다. V25는 기존 계정을 자동 등록하지 않으며, 미설정 계정의 신규 일반 START와 일정 저장에는 설정 부재 오류를 적용합니다. 기존 검토·개인 DB에 V25나 `T_adopt` 이행을 실행하지 않았습니다. 적용 전 대상과 비소급 경계, 승인된 실행 방법, 쓰기 중단과 영구 백업의 격리 복원, 재개 전 검증을 확인합니다. V30의 [기존 계정 전환](../api/weekly-schedule.md#v1-출시-전-전환)도 별도입니다. G6 이전 PWA는 디로딩 세션의 null `InitialPlan.routineId`를 받아들이지 않으므로 혼재 기록을 노출하는 배포는 별도로 검증합니다. [분석 설정 이행 계약](../api/deload-analysis.md#v25v26와-명시적-기존-계정-이행)
 
-**남은 제품·연동 검토.** 운영 카탈로그 분류 검증, 날짜별 종목·근육 시계열과 제조사 집계, 성장 검색의 카탈로그 별칭 및 디로딩 전용 종목 노출, 0회 초안과 양의 정수 완료 검증의 경계를 구분합니다. G6는 계정·세션 시간대 차이, 타 기기 미전송, 10일차 활성 세션 경합, 8일차 안내 범위와 혼재 세션의 동기화 보호를 검증합니다.
+**남은 제품·연동 검토.** 운영 카탈로그 분류 검증, 제조사별 추가 시계열 및 디로딩 전용 종목 노출, 0회 초안과 양의 정수 완료 검증의 경계를 구분합니다. G6는 계정·세션 시간대 차이, 타 기기 미전송, 10일차 활성 세션 경합, 8일차 안내 범위와 혼재 세션의 동기화 보호를 검증합니다.
 
 ---
 
@@ -1136,21 +1117,25 @@ MVP에서는 다음 순서로 검증을 강화합니다.
 Gradle 명령은 프로젝트에 포함된
 Gradle Wrapper를 우선 사용합니다.
 
-macOS / Linux:
+macOS / Linux에서는 저장소의 실행 비트 없는 Wrapper를 셸로 실행합니다.
 
 ```bash
-./gradlew test
-./gradlew build
+sh gradlew test
+sh gradlew integrationTest
+sh gradlew build
 ```
 
 Windows:
 
 ```powershell
 .\gradlew.bat test
+.\gradlew.bat integrationTest
 .\gradlew.bat build
 ```
 
 ### 14.2 검증 규칙
+
+현행 개발용 Spring 기본 포트는 8080이고 Vite 개발 프록시는 loopback의 해당 포트를 사용한다. 공통 검수는 4175 게이트웨이와 별도 Spring loopback을 사용한다. 실제 기동·종료와 Gradle 및 V55 브라우저 검증은 [테스트 환경](test-environment.md)을 따른다.
 
 코드 변경 후 다음 항목을 확인합니다.
 

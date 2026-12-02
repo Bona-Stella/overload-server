@@ -34,7 +34,7 @@ IDN·국제화 주소 등 미구현 전달/검증 규칙을 이 단계에서 지
 2. 신원이 없으면 서버 UUID로 users와 auth_identity를 삽입한다.
 3. `auth_identities_credential_unique`를 지정한 `ON CONFLICT DO NOTHING`으로 동일 신원의
    동시 생성 경쟁을 처리한다. 다른 PK/FK/CHECK 오류를 성공으로 바꾸지 않는다.
-4. 신원 삽입 성공 시 휴식 설정, G4 분석 초기값, [V30 빈 활성 프리셋과 순환 OFF 상태](../api/weekly-schedule.md#v30-프리셋-저장-기반과-신규-계정-초기화)를 같은 트랜잭션에서 삽입하고 커밋한다. V17 이후 개인 운동 seed는 생성하지 않는다. 빈 프리셋은 적용 일정이나 G3 근거를 만들지 않는다.
+4. 신원 삽입 성공 시 휴식·알림 기본 설정, G4 분석 초기값, [V30 빈 활성 프리셋과 순환 OFF 상태](../api/weekly-schedule.md#v30-프리셋-저장-기반과-신규-계정-초기화)를 같은 트랜잭션에서 삽입하고 커밋한다. V17 이후 개인 운동 seed는 생성하지 않는다. 빈 프리셋은 적용 일정이나 G3 근거를 만들지 않는다.
    어느 단계에서든 SQL 오류가 나면 전체를 롤백한다.
 5. 경쟁에서 신원 삽입이 0행이면 그 요청의 users도 롤백한 후, 새 트랜잭션에서 승자의 계정을 읽는다.
    승자 계정이 그 사이 제거됐다면 오류를 전달하며 무한 재시도/자동 계정 복구는 하지 않는다.
@@ -49,7 +49,7 @@ IDN·국제화 주소 등 미구현 전달/검증 규칙을 이 단계에서 지
 
 ## V2 스키마 이력과 현재 소유권·세대
 
-다음은 V2가 추가한 구조의 기록이다. 이후 루틴·세션 등 스키마는 후속 migration으로 확장됐다. 개인 운동의 Java Entity·Repository·DTO·GET·쓰기 구현은 제거됐지만 `exercise_definitions` 테이블·기존 데이터·Flyway 이력은 남아 있다. 이 문서 정리는 테이블 삭제나 개인 DB 적용 승인이 아니다.
+다음은 V2가 추가한 구조의 기록이다. 이후 루틴·세션 등 스키마는 후속 migration으로 확장됐다. 개인 운동의 Java 및 HTTP 구현은 제거됐고 V52에서 비어 있는 `exercise_definitions`를 제거했다. 아래 컬럼은 V2 이력이다. [현행 V55](../database/schema.md)
 
 V1은 수정하지 않는다. `V2__create_account_provisioning.sql`은 다음만 추가한다:
 
@@ -78,18 +78,7 @@ FK는 잘못된 소유자·세대의 **관계 연결**을 거부한다. SQL에 �
 
 ## 승인된 운영 초기값
 
-`AccountSeed.WORKOUT_SETTINGS`는 휴식 기본값180/120/90초만 정의한다. 사용자·신원·설정을 생성하며 개인 운동20개를 복사하던 seed는 제거됐다. 운동 선택은 [표준 카탈로그](../api/standard-exercise-catalog.md)를 사용한다.
-
-`WorkoutSettings`의 목표 반복 **상한** 구간은 다음과 같다:
-
-| 상한 | 필드 | 초기 초 |
-|---|---|---|
-| 1~10 | rest_low_seconds | 180 |
-| 11~12 | rest_medium_seconds | 120 |
-| 13 이상 | rest_high_seconds | 90 |
-
-사용자가 편집할 앱 초기값이며 운동 처방이 아니다. 가입 시 루틴·요일 일정·세션·실제 수행·승인 사건을 자동 생성하지 않는다. 해당 테이블과 API의 현재 구현은 각 [루틴](../api/routine-management.md)·[세션](../api/workout-sessions.md)·[일정](../api/weekly-schedule.md) 계약을 따른다.
-기존 localStorage·`createInitialState()`·개발 목업은 읽거나 이관하지 않는다.
+신규 계정은 `UserWorkoutSettings`의 네 휴식 구간과 알림의 초기값을 사용한다. 구간은 목표 반복 상한 1~5, 6~10, 11~12, 13+이며 기본 휴식은 각각 180, 150, 120, 90초다. 계정별 알림 기본값·응답·변경 계약은 [통합 운동 설정](../api/workout-online-write.md#patch-apiv1workout-settings)에 있다. 개인 운동 seed, 적용 일정 및 수행 기록은 신규 가입에서 만들지 않는다. [주간 프리셋](../api/weekly-schedule.md#v30-프리셋-저장-기반과-신규-계정-초기화) · [V55 컬럼](../database/schema.md#user_workout_settings)
 
 ## 검증과 후속 연동
 

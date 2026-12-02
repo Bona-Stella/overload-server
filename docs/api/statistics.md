@@ -1,10 +1,22 @@
 # Statistics API — Overview
 
-> **2026-11-13 후속 정책 확정 / 대체 슬롯 연결 미구현:** [통계·추적 v1.4의 ST-17~23](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md)은 정확한 네 분류와 원계획 세트 수를 충족한 대체 수행도 원계획 슬롯 완료로 인정한다. 이 인정은 공식 증감 평가 전체 제외와 독립이며 실제 운동량을 중복 생성하지 않는다. 아래 응답은 현재 HTTP 구현이다. 공통 완료 판정의 대체 연결·분류 근거·정정 후 재계산 연결은 후속 구현이며 새 응답 필드를 확정한 것이 아니다.
+현행 V55는 Overview, 실제 수행 운동 검색, 선택 대상 일별 추이, 선택 프리셋 근육 계획과 [승인 성장](approved-weight-growth.md)을 제공한다. 현행 완료 판정은 최초 계획과 인정된 대체 슬롯을 적용한다. 거리 미입력은 시간 근거를 사용하며 거리 0은 명시 측정값이다. 디로딩 E/N과 과거 일정 이력은 각각의 계약을 따른다. [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준) · [주간 일정](weekly-schedule.md) · [종료 검색](workout-sessions.md#종료-운동-목록)
 
-현재 일반 통계 조회는 Overview를 사용한다. 제품 정책은 [통계·추적 v1.4](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md), 적용 이력과 날짜 판정은 [주간 일정](weekly-schedule.md), 관련 집계 계약은 [승인 성장](approved-weight-growth.md)·[유산소 실제 측정](cardio-actual-measurements.md)·[맨몸 추가 부하](bodyweight-additional-load.md)에 있다. 제거된 루트 GET과 당시 제약은 문서 마지막의 역사 기록에 보존한다.
+## 수행 후보·일별 추이·선택 프리셋 계획
+
+모두 인증된 GET, 현재 계정·세대, 본문 없음, no-store다. query는 경로별 허용 필드만 각 1개를 받는다. 잘못된 범위·UUID·필터·커서는 400 `INVALID_REQUEST`다.
+
+| 경로 | query | 200 응답 |
+| --- | --- | --- |
+| `/api/v1/statistics/performed-exercises` | 선택 날짜 쌍 `fromDate,toDateExclusive`, `kind`(ALL/WEIGHT/CARDIO), `groupBy`(EXERCISE/COMBINATION), `q`, `regionCode`, `limit`(1~50, 기본 20), `cursor` | `{userId,dataGeneration,range,items,nextCursor}`. 항목은 `key,kind,standardExerciseId,name,aliases,manufacturerId,loadType,cardioActivityId,regionCode,hasMuscleInfo,lastPerformedAt`. |
+| `/api/v1/statistics/trend` | 필수 날짜 쌍과 `dimension`. ALL에는 target 없음, EXERCISE/MUSCLE은 UUID, FRONT_BACK/PPL/REGION은 해당 코드 `target` 필요. | `{userId,dataGeneration,range,dimension,target,days,totals}`. 일별 `date,completedSets,volumeKg`와 기간 합계. |
+| `/api/v1/statistics/weekly-muscle-plan` | `presetId` UUID 필수. | `{userId,dataGeneration,presetId,presetVersion,scheduleVersion,routineVersions,plannedSets,plannedWorkoutDays,byDimension,muscleGroupSubtotals}`. 선택 당시 현재 배정과 루틴 계획. |
+
+수행 후보의 기본값은 날짜 제한 없음, ALL 및 EXERCISE다. 기간 쌍은 지정 시 1~366일이다. 후보와 추이는 실제 유효 수행을 사용하며 최근 검색의 북마크는 계정·세대·조건에 묶인다. 전면/후면·PPL·부위·근육은 독립 기준이고, 근육별 참여·기여와 공식 총중량은 분리한다. 선택 프리셋 계획은 적용 이력이나 실제 수행량을 바꾸지 않는다. [query와 응답](../../src/main/java/com/overload/overload_server/statistics/ActivityQuery.java) · [근육 계획 DTO](../../src/main/java/com/overload/overload_server/statistics/ClassifiedSets.java)
 
 ## 2026-11-16 정책 확정과 남은 연결
+
+**당시 조사 기록.** 현행 판정과 검색·일별 추이는 위의 V55 계약을 적용한다.
 
 [정책 3-1·3-5·3-7·3-8](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계)을 적용한다. 달성의 공통 InitialPlan·거리 미입력 시간 비교는 [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준)가 기준이다. 전체/부분의 기존 임계값은 유지하되 실제 거리가 없으면 시간만, 있으면 존재하는 시간/거리 목표를 함께 비교한다. 미입력만으로 UNVERIFIABLE로 만들지 않는다. 다른 측정 보호는 유지한다.
 
@@ -50,7 +62,7 @@ Backend `732e0c3`·Frontend `56993a0` 코드 기준이다. 아래 2026-11-13~14 
 
 ## 기록 탭 최종 UI의 지원 범위 — 2026-11-14
 
-**2026-11-14 당시 조사. 현행 연결은 위 2026-11-16 절을 적용한다.** [10.24절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1024--기록-탭-최종-개편--2026-11-14)을 적용한다. 주간 근육 계획은 선택 프리셋 현재 반복 계획, 주간 근육 통계는 이번 주 월~일 실제/당시 계획 고정이다. 전자는 기간 UI가 없고 후자에서 주간/월간·기간 이동·달력을 제거한다. 운동 현황은 하나의 주간/월간·이전/다음·달력을 요약·추이·달성·하단 유산소에 공유한다.
+**2026-11-14 당시 조사. 현행 연결은 상단의 V55 계약을 적용한다.** [10.24절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1024--기록-탭-최종-개편--2026-11-14)을 적용한다. 주간 근육 계획은 선택 프리셋 현재 반복 계획, 주간 근육 통계는 이번 주 월~일 실제/당시 계획 고정이다. 전자는 기간 UI가 없고 후자에서 주간/월간·기간 이동·달력을 제거한다. 운동 현황은 하나의 주간/월간·이전/다음·달력을 요약·추이·달성·하단 유산소에 공유한다.
 
 | 기능 | 확인한 현재 구현 | 재사용·후속 요구 |
 |---|---|---|
@@ -81,75 +93,52 @@ Backend `732e0c3`·Frontend `56993a0` 코드 기준이다. 아래 2026-11-13~14 
   effectiveWorkoutDays: Decimal|null,
   unknownPlanDays: integer, unverifiableDays: integer,
   plannedDays: [{ date, status, scheduleVersion, plan: RoutineDetail|null,
-                  plannedExercises, completedExercises, effectiveDay, selectedSessionId,
-                  reviewStatus, reviewRevision }],
+                  reviewStatus, reviewRevision,
+                  achievement: { plannedExercises, completedExercises, selectedSessionId,
+                                 officialFraction: {numerator,denominator}|null, displayStatus } }],
   cardioByKind: [{ kind, activeMs, distanceKm, manualDistanceKm, calculatedDistanceKm,
                   unknownSourceDistanceKm, manualRecords, calculatedRecords,
                   unknownSourceRecords, recordsWithoutDistance }],
-  cardioByCategory: [{ category, activeMs, distanceKm, recordsWithoutDistance }] }
+  cardioByCategory: [{ category, activeMs, distanceKm, recordsWithoutDistance }],
+  plannedCardioMs, plannedGroups, actualGroups }
 ```
 
 ### statistics 응답과 실제 집계
 
-Counter와 총중량·거리는 정확한 JSON 문자열이다. `weight × reps` 합계는 개별 중량의 허용 자릿수를 초과할 수 있으므로 프론트에서는 합계를 Number로 변환하지 않는다. 날짜는 ISO date, 시각은 UTC Instant다.
-
 ```text
 userId, dataGeneration, fromDate, toDateExclusive
-planCoverage, plannedWorkoutDays: integer|null, routineAchievementPercent: Decimal|null
+planCoverage, plannedWorkoutDays, routineAchievementPercent
 summary: Weight
-cardioActiveMs, unmappedCompletedSets: Counter
+cardioActiveMs, cardioWorkoutDays
 days: [{ date, weights: Weight, cardioActiveMs }]
 exercises: [{ standardExerciseId, name, weights: Weight }]
-muscles: [{ id, name, groupCode, role, weights: Weight, contributionSets: "1.5" }]
-groups: [{ groupCode, role, weights: Weight }]
-groupActuals: [{ groupCode, completedSets: "3" }]
 cardio: [{ kind, name, activeMs, distanceKm, recordsWithoutDistance }]
-recentSessions: [{ id, routineName, workoutDate, startedAt, status }]
+officialWorkoutMs, sessionsWithoutCompleteTiming
 
 Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 ```
 
-Decimal은 정확한 JSON 문자열이다. 유효 실제 수행의 중량은 실제 중량 × 실제 반복으로 합산하며, BODYWEIGHT는 [명시적 추가 부하](bodyweight-additional-load.md) 계약을 사용한다. 집계 가능한 값이 없으면 volumeLoadKg는 null이다. 실제 유산소 거리·출처의 구분은 [실제 측정 계약](cardio-actual-measurements.md)을 적용한다.
-
-- `workout_sessions.workout_date`는 시작 시각+당시 IANA 시간대에 대응하는 불변 날짜다. 완료 시각·업로드 날짜로 분할/재귀속하지 않는다.
-- 본인·현재 세대·FINISHED/AUTO_CLOSED·미삭제 세션의 현재 미삭제 performed_sets, COMPLETED cardio_results만 조회한다. ACTIVE·SKIPPED·삭제 사실은 집계하지 않는다.
-- 승인 상태·TODAY_ONLY·UNVERIFIED·장비·표준 운동 활성 여부로 실제 기록을 제외하지 않는다. 현재 활성 muscle 연결을 참고 분류로 사용한다.
-- 정정·삭제·명시 누락 복구 이후 매 조회에서 관계형 수행을 읽는다. record_change_events를 수행으로 더하지 않고 삭제 UUID를 복구하지 않는다. InitialPlan과 봉인 AppliedPlan·평가·승인 사건은 변경하지 않는다.
-- `completedSets`, `reps`는 실제 유효 완료 세트·실제 반복 합계다. 추가 종목·추가 세트를 포함하며 계획을 초과해도 잘라내지 않는다. 계획0/실제양수는 계획 없음으로 표시한다.
-- `muscles[].weights.completedSets`는 역할별 실제 참여 세트를 정수 문자열로 유지한다. 현재 `contributionSets`는 완료 세트당 PRIMARY 1.0, SECONDARY 0.5를 적용한 한 자리 십진 문자열이며 실제 기여만 제공한다. `weights.plannedSets`는 현재 가중하지 않은 계획 참여 값이다. 후속 정책의 계획 기여도 별도로 지원해야 하며 반복·총중량에는 기여율을 적용하지 않는다.
-- 현재 `groupActuals`는 PRIMARY·SECONDARY를 가로질러 같은 실제 세트를 근육 매핑의 부위마다 한 번 센다. 해당 기간에 실제 참여가 있는 그룹만 반환한다. 기존 `groups`는 역할별 계획·참여·총중량을 유지하며 전체 `summary`는 수행 세트당 한 번 집계한다. 이 구현 설명을 위 후속 정책의 네 수준 직접 집계 완료로 해석하지 않는다.
-- 예를 들어 한 세트에 같은 대분류의 PRIMARY 하나와 SECONDARY 하나가 연결되면 각 근육 기여는 `"1.0"`과 `"0.5"`이며 해당 `groupActuals`와 전체 `summary.completedSets`에는 각각 한 세트가 반영된다. 다른 대분류에도 참여한 세트는 해당 그룹에 한 번씩 포함되므로 그룹을 더해 전체를 계산하지 않는다.
-- 과거 수행의 근육 통계에도 조회 시점의 활성 근육 연결을 사용한다. 기존 세트·계획·승인 이력을 바꾸지 않고, 정정·논리 삭제·복구의 기존 유효성 규칙을 적용한다.
-- `unmappedCompletedSets`는 활성 PRIMARY 연결이 없는 실제 세트 수이며 전체 실제 세트에는 남긴다. 카탈로그 검토 완료 수치가 아니다.
-- days는 조회 범위의 모든 날짜를 오름차순으로 포함한다. 운동이 없는 날의 실제 세트/시간은0이며 근거 없는 계획은 만들지 않는다.
-- 유산소는 kind+당시 계획의 name별로 분리한다. AppliedPlan을 우선하고 보존 InitialPlan을 대안으로 삼는다. 확인 불가 메타는 UNCLASSIFIED로 분리한다. 웨이트 세트와 합치지 않는다. 시간은 전체 actual active_ms이며 거리 미입력은 recordsWithoutDistance로 표시하고 거리 합계에서 제외한다. 모든 거리가 미입력이면 distanceKm=null이다. 서로 다른 종목 거리를 하나로 합산하지 않는다.
-- recentSessions는 기간과 별도로 본인·현재 세대의 미삭제 종료 기록 중 시작 시각 DESC/UUID ASC 최신3건이다. 상세는 기존 workout-sessions API를 사용한다.
+- 중량·거리·합계 Counter는 정확한 십진 문자열이다. 의도적으로 알려지지 않은 값은 null로 구분한다. `plannedWorkoutDays`는 정수 또는 null이다. 날짜는 ISO date, 시각은 UTC Instant다. `officialWorkoutMs`는 공식 시간 근거가 있는 세션의 합계이며 누락 세션 수를 함께 제공한다. 범위 내 세션이 있으나 모든 시간이 미확인이면 합계는 null이다.
+- 운동 귀속은 시작 시각의 계정 운동일 `workout_date`다. 본인·현재 세대의 삭제되지 않은 종료 세션과 유효 완료 수행을 집계한다. 정정과 논리 삭제는 다음 조회에 반영하며 불변 계획·종료 평가·승인 사건은 보존한다. 실제 볼륨은 중량×반복과 [맨몸 추가 부하](bodyweight-additional-load.md), 유산소 값은 [실제 측정·거리 출처](cardio-actual-measurements.md)를 따른다.
+- `plannedGroups`와 `actualGroups`는 `byDimension` 및 `unknownByDimension`을 담는다. `byDimension`의 전면/후면·PPL·부위는 검수된 운동 분류로 독립 집계한다. 근육의 참여 세트와 PRIMARY 1.0·SECONDARY 0.5 기여는 분리하며 총중량에 기여율을 곱하지 않는다. 정책과 검수의 미분류 근거는 `unknownByDimension`에서 읽는다. [응답 DTO](../../src/main/java/com/overload/overload_server/statistics/StatisticsResponse.java) · [분류 모델](../../src/main/java/com/overload/overload_server/statistics/ClassifiedSets.java)
 
 ### 날짜별 계획과 달성률
 
-- 날짜별로 해당 날짜에 유효한 최신 일정 version을 찾는다. 최초 등록은 당일 즉시 적용하며 첫 주 등록 전 날짜만 BEFORE_REGISTRATION으로 제외한다. 그 날짜의 plan, plannedExercises, completedExercises, effectiveDay는 null이고 unknownPlanDays를 증가시키지 않는다. 휴식 또는 소급 계획을 만들지 않는다. 최초 등록 주보다 앞선 주는 UNKNOWN이며 과거 분모를 추정하지 않는다. 명시적 휴식 일정은 REST다.
+- 날짜별로 해당 날짜에 유효한 최신 일정 version을 찾는다. 최초 등록은 당일 즉시 적용하며 첫 주 등록 전 날짜만 BEFORE_REGISTRATION으로 제외한다. 그 날짜에는 적용 계획·완료 근거가 없고 unknownPlanDays를 증가시키지 않는다. 휴식 또는 소급 계획을 만들지 않는다. 최초 등록 주보다 앞선 주는 UNKNOWN이며 과거 분모를 추정하지 않는다. 명시적 휴식 일정은 REST다.
 - 예정일에 해당 루틴을 시작한 증거가 있으면 가장 이른 시작의 불변 InitialPlan을 그날 계획 표시/계획 세트 원본으로 사용한다. 삭제/ACTIVE 세션도 시작 계획의 증거는 유지하며 실제 수행 분자에는 기존처럼 미삭제 종료 세션만 사용한다. 시작한 세션이 없으면 당시 계획 이력의 현지 날짜 종료 이전 최신값을 사용한다. 미래/오늘 계획에는 현재 확인된 최신 자료만 반영하며 지난 날짜를 이후 편집으로 바꾸지 않는다.
 - routine_plan_history는 조회 구간의 날짜별 마지막 계획과 구간 직전 기준만, 일정은 적용일별 마지막 version·구간 직전 기준·최초version1을 읽는다. 최초 이력은 같은 SQL의 UNION으로 확보하여 최근20개 편집에 의존하지 않는다. 세션/근육별 N+1 없이 추가 최대3개 고정 query를 사용한다. 적용 계획의 세트에는 **운동하지 않은 예정일**도 포함한다. 근육별 분류·중복 제거는 위의 실제 집계와 같은 기준이다.
-- 완료 후보는 예정일 날짜·예정 루틴이 모두 일치하는 미삭제 FINISHED/AUTO_CLOSED 세션이다. 각 후보의 **자기 InitialPlan**과 현재 유효 수행을 비교한다. 현재 WEIGHT 구현은 원래 sessionExerciseId의 실제 완료 세트 수가 최초 setCount 이상일 때 완료 종목1개로 센다. 후속 확정 정책에서는 ST-18의 인정된 대체 수행도 해당 원계획 슬롯 완료에 기여해야 한다. AppliedPlan 축소나 순수 추가 종목은 분자/분모를 바꾸지 않는다. 반복·승인 중량 성과 평가를 이 달성률 산식에 섞지 않는다.
+- 완료 후보는 예정일 날짜·예정 루틴이 모두 일치하는 미삭제 FINISHED/AUTO_CLOSED 세션이다. 각 후보의 **자기 InitialPlan**과 현재 유효 수행을 비교한다. 웨이트는 원래 슬롯 또는 ST-18이 인정하는 대체 슬롯의 유효 완료 세트 수와 최초 setCount를 비교한다. AppliedPlan 축소나 순수 추가 종목은 분자/분모를 바꾸지 않는다. 반복·승인 중량 성과 평가를 이 달성률 산식에 섞지 않는다.
 - 후보별 완료 계획 종목/최초 계획 종목의 정확한 유리수를 비교하여 **단일 최고값**만 사용한다. 서로 다른 세션의 부분 세트/종목을 합치지 않는다. 예정일에 수행이 없으면 유효 운동일0, 휴식일/다른 루틴/순수 추가 운동은 계획 분자를 채우지 않으며 실제 운동량에는 남는다. 인정된 대체는 원계획 슬롯을 채우며 분모를 늘리지 않는다. 일일 최대1과 부분 완료율(3/3=1, 4/5=0.8)을 유지한다. 유리수 합계는 BigInteger로 유지하고 표시할 때만 반올림한다.
-- **현행 코드(정책 3-1 전환 필요):** CARDIO는 최초 시간·거리 목표와 실제 activeMs/distance를 비교한다. 이미 확인된 목표 미달은 미완료다. 실제 속도/경사/저항이나 필요한 거리 값이 없어서 판정할 수 없으면 UNVERIFIABLE로 남긴다. 계획 속도를 실제로 대체하지 않는다. 불확실한 후보의 가능한 최고값이 확실한 최상 후보를 넘지 못하면 그날은 확실한 결과를 사용할 수 있다.
-- plannedDays.status는 UNKNOWN/BEFORE_REGISTRATION/REST/PLANNED/UNVERIFIABLE/PENDING이다. PENDING은 해당 날짜 ACTIVE의 판정 대기이며 unverifiableDays에 포함한다. PENDING과 UNVERIFIABLE에서 plannedExercises는 계획 종목 수를 유지하며, 완료 후보가 있으면 선택 후보의 InitialPlan 종목 수를 사용한다. 판정 대기 또는 확인 불가를 나타내는 completedExercises와 effectiveDay는 null이다. 표시 계획과 최고 후보의 InitialPlan 버전이 다른 같은 날짜의 경우, plan은 최초 시작 계획, plannedExercises/completedExercises/selectedSessionId는 최고 후보의 최초 계획 기준임을 구분한다.
+- CARDIO는 최초 시간·거리 목표와 실제 activeMs/distance를 비교한다. 거리 미입력 시 확인 가능한 시간 기준을 적용한다. 명시한 0은 거리 비교에 사용한다. 확인된 목표 미달은 미완료이며 필요한 다른 근거가 불명확하면 UNVERIFIABLE로 남긴다. 불확실한 후보의 가능한 최고값이 확실한 최상 후보를 넘지 못하면 그날은 확실한 결과를 사용할 수 있다.
+- plannedDays.status는 UNKNOWN/BEFORE_REGISTRATION/REST/PLANNED/UNVERIFIABLE/PENDING이다. PENDING은 해당 날짜 ACTIVE의 판정 대기이며 unverifiableDays에 포함한다. PENDING과 UNVERIFIABLE에서 plannedExercises는 계획 종목 수를 유지하며, 완료 후보가 있으면 선택 후보의 InitialPlan 종목 수를 사용한다. 판정 대기 또는 확인 불가를 나타낼 때 `achievement`의 완료 수치나 공식 분수가 null일 수 있다. 표시 계획과 최고 후보의 InitialPlan 버전이 다른 같은 날짜의 경우, plan은 최초 시작 계획, plannedExercises/completedExercises/selectedSessionId는 최고 후보의 최초 계획 기준임을 구분한다.
 - statistics.planCoverage는 FULL_SCHEDULE_HISTORY 또는 PARTIAL_SCHEDULE_HISTORY다. UNKNOWN 날짜가 있으면 plannedWorkoutDays·routineAchievementPercent·effectiveWorkoutDays는 null이다. 최초 등록 주는 등록 전 날짜의 제외 근거가 있으므로 FULL_SCHEDULE_HISTORY이며 등록일~일요일 예정일만 분모에 포함한다. 목요일 월·목·금·토 등록/목·금 완료의 경우 계획일3·유효일2·달성률66.666667%다. 다음 주는 전체4일이다. 모든 날짜의 근거가 있고 계획일이0이면 계획일0/달성률null이다. 숫자가 없는 과거 분모를0이나 현재 루틴으로 채우지 않는다.
-- 모든 날짜의 계획이 알려져도 UNVERIFIABLE 날짜가 있으면 전체 유효일/달성률은 null이다. 확인 가능한 날짜의 상세는 유지한다. 실제 속도·거리 출처 저장은2D에서 구현했으며 경사·저항 등 여전히 없는 실제 증거는 추정하지 않는다.
+- 모든 날짜의 계획이 알려져도 UNVERIFIABLE 날짜가 있으면 전체 유효일/달성률은 null이다. 확인 가능한 날짜의 상세는 유지한다. 현재 유산소 실제값과 계획값은 독립적으로 저장하며 없는 증거를 채우지 않는다.
 - 월요일부터 정확히7일인 조회만 주간 루틴 달성률 `min(100, 유효일 합계 / 계획일 ×100)`를 반환한다. 다른 날짜 범위는 계획일/일별 상태만 제공하고 새로운 월간 달성률 정책을 만들지 않는다. 주간 달성률은 소수6자리, 유효일은 소수12자리까지 표시한다.
-- actual 세트·볼륨·유산소·날짜는 위의 실제 집계 원본을 사용한다. recentSessions의 현재 최근3건은 사용자/세대의 별도 시작순 목록이며 조회 기간 필터와 독립이다. 최신 UI의 오늘 포함 최근7일 전체 조회는 미구현이다. 정정/삭제/명시 누락 복구 이후 매 조회에서 재계산하며 최초 평가·승인 중량·운동 동기화 시각은 변경하지 않는다. 통계는 오프라인 미반영 사실을 추정하지 않는다.
+- actual 세트·볼륨·유산소·날짜는 위의 실제 집계 원본을 사용한다. 홈 최근 3건과 오늘 포함 최근 7일, 전체 과거 검색은 [종료 세션 조회](workout-sessions.md#종료-운동-목록)를 사용한다. 정정·삭제 이후 다음 조회에서 재계산하며 최초 평가·승인 중량·운동 동기화 시각은 변경하지 않는다. 통계는 오프라인 미반영 사실을 추정하지 않는다.
 
 ## 현재 Frontend 연결과 기간·시간 표시
 
-실제 계정 UI는 overview와 [성장 조회](approved-weight-growth.md)를 사용한다. 통계 GET 4종은 기능 API → AuthController → AuthApi.workoutRequest로 전달된다. Transport는 정확한 경로·메서드·UUID, 필수/허용 query와 중복 여부를 검사하고 GET 본문·미허용 경로를 거절한다. 날짜·기간·시간대·cursor는 API 계약을 따른다. 이전 일정 GET/PUT 경로는 T02-B의 기존 PWA 소비 기록이며, 새 일정 소비는 [다중 프리셋 계약](weekly-schedule.md)을 사용한다.
-
-**현재 React 구현 기록:** 활동·근육 상세는 각각 `week/0`에서 시작해 독립적인 mode/offset을 갖는다. 주간·월간 선택은 해당 상세의 offset만0으로 바꾸며 요약을 거쳐 돌아와도 선택을 유지한다. 요약은 이번 주로 고정하고 성장의1/3/6개월·전체 정책은 별도로 유지한다. 상태는 기존 StatisticsPanel 수명 안에만 있으며 사용자·세대 key 변경으로 다시 마운트되면 초기화한다. 기간을 영구 저장하지 않는다. 이 종전 동작은 최신 화면 요구가 아니다. 후속 UI에서 근육 통계의 기간 UI를 제거하고 이번 주로 고정하며 운동 현황에만 공통 기간/달력을 둔다.
-
-V33 Overview는 기존 유산소 기록 설정 `activityId`를 바탕으로 완료 기록을 RUNNING·WALKING·CYCLING별로 `cardioByCategory`에 합산한다. 여러 표준 운동 UUID가 같은 기록 설정을 공유할 수 있다. 분류 근거가 없는 과거 기록은 기존 전체·측정 종류 집계에 계속 포함한다. 현행 PWA 화면은 `cardioByKind`를 소비하고 거리 출처별 집계를 표시한다.
-
-ST-48 시간 비교와 `cardioByKind`/`statistics.cardio`의 역할은 [유산소 계약](cardio-actual-measurements.md#실제-통계와-계획-비교)을 따른다. `planning`은 StatisticsView에 전체 Overview 응답을 전달하는 Frontend prop 이름이며 Backend JSON 필드가 아니다. 실제·계획 시간은 활동 상세가 선택한 동일 기간의 검증된 응답을 사용하고 이전 기간의 늦은 응답은 표시하지 않는다.
-
-성장선·실제 속도/계산 거리 출처·맨몸 추가 부하는 2C~2E에서 구현됐다. 아래 일반 계획·디로딩 집계 경계를 적용한다. G6와 프리셋 PWA 연동, 운영 분류와 실기기 검증은 별도다. IndexedDB3/schema2·타이머·고정 요청·PWA permit은 유지한다.
+홈·기록 탭은 같은 계정·세대·기간의 진행 중 Overview 요청을 공유할 수 있다. 운동 현황은 공통 기간·달력과 선택 대상의 실제 추이를 사용하고, 주간 근육 통계는 이번 주, 근육 계획은 선택 프리셋을 사용한다. 성장의 1/3/6개월·전체 조회는 [승인 성장 계약](approved-weight-growth.md)을 따른다. 유산소 표시는 `cardioByKind`를 사용하고 출처와 기간을 보존한다. [FRONT 통계 전송](../../../overload-pwa/src/features/statistics/api.ts)
 
 ## G2~G3 현재 계획·검사 근거
 
@@ -157,7 +146,7 @@ ST-48 시간 비교와 `cardioByKind`/`statistics.cardio`의 역할은 [유산�
 
 plannedDays에 nullable reviewStatus/reviewRevision을 추가한다. reviewStatus는 PERFORMED/MISSED/PENDING_ACTIVE/UNKNOWN/EMPTY 또는 재검사 중 PENDING이며, 해당 일별 행이 없으면 null이다. 최초 MISS는 늦은 실제 기록에 의해 삭제되지 않는다. 일반 계획 이행률 후보는 여전히 예정 루틴이며, 다른 루틴/휴식일의 실제 세트·유산소는 실제 운동량으로 남긴다. PERFORMED는 종목 전체 완료를 뜻하지 않는다. PWA는 검사 전 또는 재검사 중인0을 자동 미수행으로 확정 표시하지 않는다.
 
-읽기 전용 REPEATABLE_READ를 유지하며 SQL 수는 미등록11개/계획 루틴 있음12개로 범위의 날짜 수와 무관하게 고정된다. 일별 검사는 별도 job가31일 창으로 같은 조회를 재사용한다. 디로딩 E/N·누적/설정/기간 계산을 이 API에 추가하지 않았다.
+읽기 전용 REPEATABLE_READ를 유지한다. 일별 검사는 별도의 자동 작업으로 처리한다. 디로딩 E/N·누적/설정/기간 계산을 이 API에 추가하지 않았다.
 
 ### 2026-11-07 현행 정책과 적용 범위
 

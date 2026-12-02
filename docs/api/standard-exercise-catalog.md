@@ -1,8 +1,6 @@
 # 표준 운동 카탈로그 API
 
-2026-11-02 통계·디로딩 착수 보완: V18은 `standard_exercise.joint_type`만 추가한다. Java `jointType`은 COMPOUND/ISOLATION/OTHER이며 null은 검토 전 미분류다. OTHER로 자동 보완하지 않는다. search-data schemaVersion=1 및 id/name/aliases 응답은 그대로다. 기존 writer의 컬럼 생략 INSERT도 허용한다. V18 격리 검증과 개인 DB 적용은 별개이며 개인 DB는 이번 작업에서 V17을 유지한다. [0·1단계 보고서](../tasks/statistics-deload-phase-0-1-report.md)를 따른다.
-
-상태: V16 카탈로그5표·조회와 V17 루틴/세션 단일 표준 UUID 연결을 구현했다. 가입 개인20개 seed는 중단하고 개인 POST/PATCH는403으로 차단한다. 루틴/세션은 [루틴 계약](routine-management.md)·[세션 계약](workout-sessions.md)을 따른다. 검색 DTO schemaVersion=1은 계획/평가 schemaVersion=2와 별개다. 2026-11-02 개인 개발 DB V17 적용과 Frontend/IndexedDB3 실제 연동을 확인했다. [4단계 보고서](../tasks/standard-exercise-catalog-dev-phase-4-report.md)와 [개발용 등록 SQL](../dev-data/standard-exercise-catalog.sql)을 따른다. 개발 예시는 운영 카탈로그 확정 데이터가 아니다.
+카탈로그는 표준 운동 UUID, 독립 제조사, 유산소 기록 설정을 사용한다. 검색 데이터의 `schemaVersion: 1`은 운동 계획·평가의 스키마와 독립적이다. V16~V18 도입과 2026-11-02 개인 개발 DB V17 적용은 [당시 검증](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 기록했다. 현행 스키마와 계정별 영상 제공은 V55를 기준으로 한다. [루틴](routine-management.md) · [세션](workout-sessions.md) · [카탈로그 인수인계](../engineering/standard-exercise-handoff.md)
 
 ## 인증·HTTP
 
@@ -20,7 +18,11 @@
       "id": "11111111-1111-4111-8111-111111111111",
       "name": "불가리안 스플릿 스쿼트",
       "aliases": ["bulgarian split squat", "불스스"],
-      "muscles": []
+      "muscles": [],
+      "pplSplit": null,
+      "frontBackSplit": null,
+      "reviewedRegionCode": null,
+      "firstPrimaryMuscleId": null
     }
   ]
 }
@@ -28,14 +30,14 @@
 
 - 활성 상태이고 근육 타겟과 분할 검수를 모두 마친 `SETS_REPS` 운동을 UUID 오름차순으로 반환한다. 이름이 같은 서로 다른 UUID는 별도 운동이다.
 - 신규 운동은 근육 타겟·분할 검수가 모두 미완료다. 두 검수 상태는 독립적이며 분할값이 `null`이어도 분할 검수를 완료할 수 있다. 내부 검수 서비스에서 `SETS_REPS`의 근육 검수를 완료하려면 활성 PRIMARY가 하나 이상 필요하다. 다른 기록 방식은 근육 연결 없이도 근육 검수를 완료할 수 있다. 읽기 API는 활성 상태, 저장된 검수 상태와 각 경로의 기록 방식·선택 조건을 기준으로 판정한다.
-- 각 항목은 id/name/aliases/muscles로 구성한다. 제조사, ExerciseDB 원본 ID, GIF 주소·참조 키, 개인 운동은 포함하지 않는다.
+- 각 항목은 id/name/aliases/muscles와 선택적인 분류값 pplSplit/frontBackSplit/reviewedRegionCode/firstPrimaryMuscleId를 반환한다. 제조사, ExerciseDB 원본 ID, GIF 주소·참조 키, 개인 운동은 포함하지 않는다.
 - 별칭은 해당 운동의 normalized_alias 오름차순이며 표시는 원래 alias 문자열이다. 서로 다른 운동의 같은 별칭은 허용한다.
 - 별칭이 없는 운동의 aliases는 빈 배열이다. 카탈로그가 비면 `{"schemaVersion":1,"exercises":[]}`다.
 - 운동·별칭·근육 관계를 같은 read-only REPEATABLE_READ 트랜잭션에서 조회한다. 운동당 별도 조회나 서버 캐시는 없다.
 
 ## 일반 카탈로그와 유산소 선택
 
-- `GET /api/v1/standard-exercises/catalog`는 활성 상태와 두 검수를 충족한 운동을 기록 방식과 관계없이 `{exercises:[...]}`로 반환한다. 각 항목은 기존 이름·별칭·근육과 함께 `exerciseType`, `recordMethod`, nullable `instructionsKo`, `equipmentDescription`을 제공한다. 미연결 유산소와 조회 전용 운동도 공개 조건을 충족하면 포함한다.
+- `GET /api/v1/standard-exercises/catalog`는 활성 상태와 두 검수를 충족한 운동을 기록 방식과 관계없이 `{exercises:[...]}`로 반환한다. 각 항목은 기존 이름·별칭·근육과 함께 `exerciseType`, `recordMethod`, nullable `instructionsKo`, `equipmentDescription`과 검색 데이터와 동일한 분류 필드를 제공한다. 미연결 유산소와 조회 전용 운동도 공개 조건을 충족하면 포함한다.
 - `GET /api/v1/standard-exercises/cardio-choices`는 공개된 `CARDIO` 표준 운동 중 활성 유산소 기록 설정에 연결되고 표준명이 100자 이하인 항목을 `{activities:[{id,activityId,category,name,kind,aliases}]}`로 반환한다. `id`는 표준 운동 UUID이고 `activityId`는 기존 기록 설정 UUID다. 여러 운동이 한 기록 설정을 공유할 수 있다. 신규 배치 저장 시 서버는 이 두 ID 및 선택 당시의 이름·`kind` 일치를 검증한다.
 - `search-data`는 기존 세트·반복 선택 전용 계약이다. 설정의 일반 검색과 루틴·세션의 유산소 선택에는 서로 다른 응답을 사용한다. 검색은 한국어명과 별칭을 기존 NFKC·공백·대소문자 규칙으로 정규화하며 UUID별로 결과를 유지한다.
 - 세 경로 모두 인증 세션과 `no-store` 응답을 사용한다. 일반 카탈로그에는 원본 ID와 GIF 참조를 포함하지 않는다.
@@ -61,12 +63,14 @@
   ],
   "pplSplit": "PUSH",
   "frontBackSplit": null,
+  "reviewedRegionCode": "CHEST",
+  "firstPrimaryMuscleId": "d3200000-0000-4000-8000-000000000002",
   "instructionSteps": ["바를 잡는다.", "바를 민다."],
   "selectableForRoutine": true
 }
 ```
 
-- `equipmentDescription`, `jointType`, `pplSplit`, `frontBackSplit`은 nullable이다. 별칭·근육·운동 방법이 없으면 해당 배열은 비어 있다. PRIMARY는 저장 순서로 반환하며 SECONDARY에는 순서 필드가 없다.
+- `equipmentDescription`, `jointType`, `pplSplit`, `frontBackSplit`, `reviewedRegionCode`, `firstPrimaryMuscleId`는 nullable이다. 별칭·근육·운동 방법이 없으면 해당 배열은 비어 있다. PRIMARY는 저장 순서로 반환하며 SECONDARY에는 순서 필드가 없다.
 - 운동 방법은 기존 `instructions_ko`의 비어 있지 않은 줄을 원래 순서대로 반환한다. 줄의 앞뒤 공백을 제거하고, 번호·문장부호로 내용을 분할하지 않는다.
 - `selectableForRoutine`은 공개된 `SETS_REPS` 또는 위 유산소 선택 조건을 만족한 `CARDIO`에서 true다. `HOLD_DURATION`, `UNSPECIFIED` 및 선택 조건을 충족하지 않는 유산소는 공개 상태에서 상세 조회가 가능하며 선택 값은 false다.
 
@@ -118,7 +122,7 @@ SQL·예외 원문을 응답에 포함하지 않는다. Security 예외와 MVC�
 
 정확한 이름, 정규화 이름, 동일 단계, 제한된 변형명, 근육 태그 불일치와 동작·기록 단서 충돌은 검수 근거다. 40개 기준에 대한 직접 후보·세부 판정 필요·미대응은 원본 역할과 별도로 확인한다. 이름, 안내, 자동 후보에 의해 연결·병합·공개 상태가 바뀌지 않는다.
 
-내부 연결은 기존 표준 UUID를 선택하거나 저장한 초안을 명시적으로 새 UUID로 생성한다. 기존 UUID 연결은 해당 표준 운동의 이름·별칭·매핑·기록 설정을 유지하며, 이미 다른 운동에 연결된 원본 ID는 거절한다. 새 표준 운동은 두 검수가 미완료다. 출처의 GIF URL은 내부 대표 참조 선택과 보호 미디어 권한 검증에 사용하며 사용자 응답에 포함되지 않는다.
+내부 연결은 기존 표준 UUID를 선택하거나 저장한 초안을 명시적으로 새 UUID로 생성한다. 기존 UUID 연결은 해당 표준 운동의 이름·별칭·매핑·기록 설정을 유지하며, 이미 다른 운동에 연결된 원본 ID는 거절한다. 새 표준 운동은 두 검수가 미완료다. 출처의 GIF URL은 내부 대표 참조 메타데이터로 보존하며 사용자 응답에 포함되지 않는다.
 
 V16 migration 자체는 데이터를 INSERT하지 않는다. [개발용 등록 SQL](../dev-data/standard-exercise-catalog.sql)은 승인된 V17 개발 환경에서 사용한 역사적 자료다. 실제 DB의 적용·등록에는 대상, 이력, 백업, 승인 범위를 별도로 확인한다. [운영 정책과 적용 상태](../engineering/standard-exercise-handoff.md#실제-db-적용-상태)
 
@@ -132,9 +136,9 @@ muscle.group_code는 CHEST/BACK/SHOULDERS/ARMS/LEGS/CORE, exercise_muscle.role�
 
 `GET /api/v1/standard-exercises/search-data`의 schemaVersion=1과 id/name/aliases는 유지하며 각 운동에 `muscles:[{id,groupCode,name,role}]`를 추가한다. 실제 exercise_muscle와 muscle 관계를 조회하며 PRIMARY/SECONDARY를 구분한다. PRIMARY는 관리자가 저장한 순서대로 먼저 반환한다. SECONDARY는 순서를 저장하지 않는다. 매핑이 없는 항목은 빈 배열이다. 프론트는 PRIMARY만 주된 설명으로 쓰며 별칭이나 이름으로 분류하지 않는다.
 
-V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장할 수 있다. 이 세 방식은 현행 세트·반복 선택 API에서 제외한다. [기존 루틴 계약](routine-management.md)과 [세션 계약](workout-sessions.md)은 저장된 참조를 계속 사용할 수 있게 한다. V32는 기존 표준 운동을 일괄 검수하지 않으므로 적용 직후에는 기존 운동도 두 검수를 마칠 때까지 신규 선택 목록에서 제외된다. V35의 보호 GIF 열람 권한은 운동 상세 조회와 독립적이다. [로컬 GIF 제공](../engineering/standard-exercise-handoff.md#로컬-gif-제공)
+V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장할 수 있다. 이 세 방식은 현행 세트·반복 선택 API에서 제외한다. [기존 루틴 계약](routine-management.md)과 [세션 계약](workout-sessions.md)은 저장된 참조를 계속 사용할 수 있게 한다. V32는 기존 표준 운동을 일괄 검수하지 않으므로 적용 직후에는 기존 운동도 두 검수를 마칠 때까지 신규 선택 목록에서 제외된다. 현행 MP4 열람 권한은 운동 상세 조회와 독립적이다. [시연 영상 운영 범위](../engineering/standard-exercise-handoff.md#시연-영상-운영-범위)
 
-`GET /api/v1/cardio-activities`는 인증된 카탈로그 조회(no-store)이며 `{activities:[{id,category,name,kind}]}`를 응답한다. 상위 분류는 RUNNING/WALKING/CYCLING이다. 신규 카탈로그ID 연결은 routine-management.md의 V23 계약을 따른다. 과거 유산소는 재분류하지 않는다.
+유산소 신규 선택은 [cardio-choices](#일반-카탈로그와-유산소-선택)를 사용한다. 구형 독립 유산소 목록은 폐기됐다.
 
 ### 세트 분석용 분류와 근육 매핑 — 2026-11-13
 
@@ -142,27 +146,28 @@ V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장
 
 상위 세 수준은 검수된 운동 분류를 원본 세트에 직접 적용하며 근육 기여 합·근육 기본 분할·이름으로 역산하지 않는다. 현재 `StandardExercise`에는 nullable `front_back_split`·`ppl_split`과 독립 검수 상태가 있으나, `muscle.group_code`는 근육의 소속 부위다. 현재 근육 매핑 그룹 집계만으로 운동의 직접 부위 분류가 검수됐다고 간주하지 않는다. 운동별 부위 분류의 데이터/조회 근거와 네 수준 집계 입력 연결은 **구현 확인·구현 필요**다. 첫 PRIMARY를 자동 부위 분류로 채택하거나 새 스키마·API를 여기서 확정하지 않는다. NULL인 채 검수가 끝날 수도 있으므로 누락/미확정은 임의로 채우지 않는다. 이는 이전 대체 슬롯의 네 분류·첫 PRIMARY 일치 조건을 변경하는 결정이 아니다.
 
-## 보호 GIF 전송과 UI 계약
+<a id="보호-gif-전송과-ui-계약"></a>
 
-회원별 V35 열람 권한은 일반 운동 정보 조회와 독립적이다. 로컬 Nginx는 `/media/exercises/v1/{sourceExerciseId}.gif`의 정규 경로를 받아 기존 세션으로 내부 확인을 요청한다. Spring은 활성화 상태·회원 허용 행·현재 대표 출처를 검사하고, Nginx가 승인된 로컬 파일을 `no-store`로 전송한다. 공개 카탈로그·UUID 상세는 원본 ID와 GIF 주소를 제공하지 않으며, 현재 표준 UUID에서 보호 경로를 찾는 공개 계약은 없다.
+## GET /api/v1/standard-exercises/demo-video
 
-V35 내부 검토에서는 하이 로우 한 종목에 검토 전용 UUID 매핑을 사용했다. 같은 출처의 Vite 프록시가 정규 GIF 요청과 기존 세션을 루프백 Nginx에 전달한다. 이 설정은 검토 전용이며, 회원 권한·대표 출처 확인은 기존 Spring과 Nginx가 수행한다. 정식 서비스의 대표 주소 전달과 파일 제공은 별도다. [내부 검토와 사용자 UI 연결](../engineering/standard-exercise-handoff.md#사용자-ui-연결과-후속-범위)
+ExerciseDB V2의 머신 하이 로우 시연 PoC다. 쿼리와 본문을 받지 않으며, 표준 운동 UUID별 영상 조회나 공개 상세 응답의 영상 필드는 제공하지 않는다. 로그인 계정의 `exercise_video_access` 허용 행, 활성화·무료 플랜 확인 플래그와 유효한 서버 자격 증명을 확인한다. 권한과 일·월 사용량은 로그인 계정 UUID 단위다. 시간대는 Asia/Seoul이며 기본값은 하루 20회·월 200회다. 허용된 외부 호출 시도를 먼저 별도 트랜잭션으로 확정하므로 이후 공급자 오류도 사용량에 포함된다. 공급자 호출 후 URL을 반환하기 전에 허용 행을 다시 확인한다.
 
-아래는 **로컬 Nginx 외부 응답** 기준이다. 실제 파일 권리와 운영 제공은 [배포 경계](../engineering/standard-exercise-handoff.md#후속-순서와-배포-경계)를 확인한다.
-
-| HTTP | 로컬 보호 경로 응답 조건 |
+| HTTP | 응답 |
 | --- | --- |
-| 200 | 정규 경로의 `GET` 또는 `HEAD`에서 내부 승인과 로컬 파일 확인이 모두 성공 |
-| 401 | 로그인 세션 없음 또는 만료 |
-| 403 | 회원 미허용 등 접근 거부. 내부 요청 검증과 회원 허용 확인을 통과한 원본 ID가 현재 대표 출처가 아니면 Spring은 404를 반환하고 Nginx는 외부 403으로 변환 |
-| 404 | 내부 승인 후 파일 부재 또는 비정규 보호 경로 |
-| 405 | 정규 보호 경로에 `GET`·`HEAD` 이외 메서드 사용 |
-| 500 | 인증 상류에 연결할 수 없는 상황에서 격리 통합 테스트로 확인한 응답 |
+| 200 | `{userId,videoUrl}`. 서버가 승인한 HTTPS CDN 호스트·MP4 경로에 한해 반환한다. |
+| 204 | 본문 없음. 비활성·미허용·잘못된 환경 설정 등으로 영상 미제공. |
+| 400 | `INVALID_REQUEST`. query·GET body. |
+| 401 | `AUTHENTICATION_REQUIRED`. 로그인 없음·만료. |
+| 405 | `METHOD_NOT_ALLOWED`. GET 이외 요청. |
+| 429 | `EXERCISE_VIDEO_LIMIT`과 `Retry-After`(초). 계정 제한으로 외부 호출하지 않음. |
+| 429 | `EXERCISE_VIDEO_PROVIDER_LIMIT`. 공급자 429. |
+| 502 | `EXERCISE_VIDEO_UNAVAILABLE`. 공급자·연결·응답 검증 오류. |
+| 503 | `EXERCISE_VIDEO_UNAVAILABLE`. DB·트랜잭션 장애. |
 
-Spring의 내부 204와 명시적 승인 헤더가 모두 일치해야 Nginx가 보호 파일 경로를 연다. 내부 판정과 외부 파일 전송의 상태 코드는 별개다. 외부 보호 응답에는 `Cache-Control: no-store`가 적용되며, PWA Service Worker는 `/media/exercises/`를 사전 캐시와 캐시 조회에서 제외한다. [Spring Security 세션](../engineering/security-session.md#http-보안-계약) · [Nginx 구성](../../deploy/local/nginx/default.conf.template) · [격리 GIF 테스트](../../src/test/java/com/overload/overload_server/catalog/ExerciseGifIntegrationTests.java)
+응답은 `no-store`다. 브라우저는 승인된 CDN에서 MP4를 재생하고 공급자 키는 서버에만 둔다. Service Worker는 영상 요청을 캐시하지 않는다. 이전 V35 보호 GIF/Nginx HTTP 계약은 폐기됐다. ExerciseDB V1 원본의 GIF 메타데이터는 내부 검수용으로 보존한다. [운영 범위](../engineering/standard-exercise-handoff.md#시연-영상-운영-범위) · [DB 권한과 사용량](../database/schema.md#exercise_video_access) · [구현](../../src/main/java/com/overload/overload_server/catalog/ExerciseDemoVideoService.java)
 
 ## 일반 운동 UI의 표준 운동·장비 분리 — 2026-11-13
 
 공개 catalog와 UUID 상세는 조회용, search-data와 cardio-choices는 신규 선택용이다. 일반 운동은 기존 메서드/DTO를 그대로 소비하며 새 검색·제조사 엔드포인트를 추가하지 않았다. 공통 ExerciseSearch는 설정 공개 목록과 루틴·세션 선택의 외형만 공유하고 조회/선택 자격을 혼합하지 않는다.
 
-제조사는 독립 manufacturer이며 운동 UUID를 제조사나 장비 모델에 따라 중복 생성하지 않는다. 장비는 배치·AppliedPlan·완료 세트의 manufacturerId/loadType으로 기록한다. 머신 숄더 프레스 검토 시드 표준화와30종 수량은 [인수인계 현행 절](../engineering/standard-exercise-handoff.md#일반-운동-검수-후-표준화--2026-11-13)의 개발 자료 범위다. 별도 모델 선택 계약·메모 서버 필드는 없으며 이번 문서 작업에서 DB를 변경하지 않았다.
+제조사는 독립 manufacturer이며 운동 UUID를 제조사나 장비 모델에 따라 중복 생성하지 않는다. 장비는 배치·AppliedPlan·완료 세트의 manufacturerId/loadType으로 기록한다. 머신 숄더 프레스 검토 시드 표준화와30종 수량은 [인수인계 현행 절](../engineering/standard-exercise-handoff.md#일반-운동-검수-후-표준화--2026-11-13)의 개발 자료 범위다. 장비 모델을 별도 식별자로 도입하지 않았다. 조합별 메모는 [운동 설정·메모 API](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)를 사용한다.
