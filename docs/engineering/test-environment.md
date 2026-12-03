@@ -78,6 +78,8 @@ node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
 
 C-02 성장 추적은 같은 일회용 실행에서 `node tests/fixtures/verify-c02-growth.mjs <run-id> 3000`으로 검증한다. 실제 OTP, 루틴 편집 승인과 논리 삭제를 거쳐 종목 이력·모바일 그래프·같은 위치의 사건 선택을 확인한다. 캡처는 PWA의 `logs/verification-v22/<run-id>/c02-mobile-growth.png`에 남긴다.
 
+C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/verify-c03-record-search.mjs <run-id> 3000`으로 검증한다. 실제 OTP와 종료 세션을 사용하며 캡처는 PWA의 `logs/verification-v22/<run-id>/c03-mobile-*.png`에 남긴다.
+
 | 모드 | 검증 범위 |
 | --- | --- |
 | `cardio` | 트레드밀 정수 초 완료·계산 거리·정정·자동 원복, 개별 완료·종료 요약·기록 상세의 실제값과 2열 배치, 고정 요청 재전송 |

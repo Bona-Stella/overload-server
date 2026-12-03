@@ -163,7 +163,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(result.at("/items/0/latestWeight").isNull()).isTrue();
     }
 
-    @Test void closedSearchUsesHistoricalNamesAndActualFactsBeforePagination() throws Exception {
+    @Test void closedSearchUsesHistoricalIdentifiersAndActualFactsBeforePagination() throws Exception {
         String root = BASE + "/closed?view=";
         var base = initialState();
         var performed = session.toString();
@@ -198,46 +198,138 @@ class WorkoutSessionIntegrationTests {
         assertThat(recent.at("/sessions/0/timing")).isEqualTo(detail.get("timing"));
         assertThat(recent.at("/sessions/0/achievement")).isEqualTo(detail.get("achievement"));
 
-        String routineSearch = root + "SEARCH&searchBy=ROUTINE";
-        String exerciseSearch = root + "SEARCH&searchBy=EXERCISE";
-        var names = node(browser.get(routineSearch + "&q=SOURCE&limit=1"));
-        assertThat(names.get("sessions").size()).isOne();
-        assertThat(names.get("suggestions").size()).isEqualTo(2);
-        String cursor = "&cursor=" + names.get("nextCursor").asString();
-        assertThat(node(browser.get(routineSearch + "&q=source&limit=1" + cursor)).get("suggestions")).isEqualTo(names.get("suggestions"));
-        error(browser.get(routineSearch + "&q=source&match=EXACT" + cursor), 400, "INVALID_REQUEST");
-        var historical = node(browser.get(routineSearch + "&q=" + URLEncoder.encode("  ＳＥＳＳＩＯＮ　 Source ", java.nio.charset.StandardCharsets.UTF_8) + "&match=EXACT"));
-        assertThat(historical.get("sessions").size()).isOne();
-        assertThat(historical.at("/sessions/0/id").asString()).isEqualTo(performed);
-        assertThat(node(browser.get(routineSearch + "&q=source&match=EXACT")).get("sessions").size()).isZero();
-        String weight = detail.at("/initialPlan/weightExercises/0/exerciseName").asString();
-        for (String label : List.of(weight, "run")) {
-            var result = node(browser.get(exerciseSearch + "&match=EXACT&q=" + URLEncoder.encode(label, java.nio.charset.StandardCharsets.UTF_8)));
+        String routineSearch = root + "SEARCH&searchBy=ROUTINE&target=" + routine;
+        String routineCandidates = BASE + "/closed/routine-candidates";
+        String allExercises = "/api/v1/statistics/performed-exercises?kind=ALL&groupBy=EXERCISE";
+        UUID sourceRoutine = routine;
+        var historical = node(browser.get(routineCandidates + "?q=" + URLEncoder.encode("  ＳＥＳＳＩＯＮ　 Source ", java.nio.charset.StandardCharsets.UTF_8)));
+        assertThat(historical.get("items").size()).isOne();
+        assertThat(historical.at("/items/0/key").asString()).isEqualTo(routine.toString());
+        assertThat(historical.at("/items/0/name").asString()).isEqualTo("updated source");
+        assertThat(node(browser.get(routineCandidates + "?q=updated")).get("items")).isEqualTo(historical.get("items"));
+        assertThat(node(browser.get(routineCandidates)).get("items")).isEqualTo(historical.get("items"));
+
+        var latest = node(browser.get(routineSearch + "&limit=1"));
+        assertThat(latest.at("/sessions/0/id").asString()).isEqualTo(plannedOnly);
+        String cursor = "&cursor=" + latest.get("nextCursor").asString();
+        assertThat(node(browser.get(routineSearch + "&limit=1" + cursor)).at("/sessions/0/id").asString()).isEqualTo(performed);
+        error(browser.get(root + "SEARCH&searchBy=ROUTINE&target=" + UUID.randomUUID() + cursor), 400, "INVALID_REQUEST");
+        assertThat(latest.has("suggestions")).isFalse();
+
+        routine = UUID.randomUUID(); placement = UUID.randomUUID(); cardio = UUID.randomUUID(); session = UUID.randomUUID();
+        var duplicate = routineBody();
+        duplicate.put("name", "updated source");
+        node(browser.send("POST", "/api/v1/routines", json(duplicate), csrf));
+        node(finish(1, initialState()));
+        var sameName = node(browser.get(routineCandidates + "?q=updated"));
+        assertThat(sameName.get("items").valueStream().map(item -> item.get("key").asString()))
+                .containsExactlyInAnyOrder(sourceRoutine.toString(), routine.toString());
+        assertThat(node(browser.get(root + "SEARCH&searchBy=ROUTINE&target=" + routine)).at("/sessions/0/id").asString()).isEqualTo(session.toString());
+        routine = sourceRoutine;
+        assertThat(browser.send("DELETE", routinePath(), json(Map.of("dataGeneration", "0", "expectedVersion", "1")), csrf).statusCode()).isEqualTo(204);
+        assertThat(node(browser.get(routineCandidates + "?q=session")).at("/items/0/key").asString()).isEqualTo(routine.toString());
+        assertThat(node(browser.get(routineSearch)).get("sessions").size()).isEqualTo(2);
+
+        var exerciseOptions = node(browser.get(allExercises)).get("items");
+        assertThat(exerciseOptions.size()).isEqualTo(2);
+        String searchPrefix = root + "SEARCH&searchBy=EXERCISE&target=";
+        var weightSearch = searchPrefix + exerciseOptions.valueStream().filter(item -> item.get("kind").asString().equals("WEIGHT"))
+                .findFirst().orElseThrow().get("key").asString();
+        var cardioSearch = searchPrefix + exerciseOptions.valueStream().filter(item -> item.get("kind").asString().equals("CARDIO"))
+                .findFirst().orElseThrow().get("key").asString();
+        for (String path : List.of(weightSearch, cardioSearch)) {
+            var result = node(browser.get(path));
             assertThat(result.get("sessions").size()).isOne();
             assertThat(result.at("/sessions/0/id").asString()).isEqualTo(performed);
-            assertThat(result.at("/suggestions/0/name").asString()).isEqualTo(label);
         }
-        assertThat(node(browser.get(exerciseSearch + "&q=%25")).get("sessions").size()).isZero();
-        error(browser.get(exerciseSearch + "&q=run&month=2026-11"), 400, "INVALID_REQUEST");
-        error(browser.get(exerciseSearch + "&q=%20"), 400, "INVALID_REQUEST");
-        error(browser.get(exerciseSearch + "&q=" + "a".repeat(101)), 400, "INVALID_REQUEST");
+        error(browser.get(cardioSearch + "&month=2026-11"), 400, "INVALID_REQUEST");
+        error(browser.get(root + "SEARCH&searchBy=EXERCISE&q=run&match=EXACT"), 400, "INVALID_REQUEST");
+        error(browser.get(routineCandidates + "?q=" + "a".repeat(101)), 400, "INVALID_REQUEST");
 
         session = UUID.fromString(performed);
         node(browser.send("PATCH", path() + "/records", json(Map.of("dataGeneration", "0",
                 "expectedVersion", row().get("version").toString(), "setCorrections", List.of(),
                 "cardioCorrections", List.of(), "deletedPerformedSetIds", List.of(one.id(), two.id()),
                 "deletedCardioResultIds", List.of())), csrf));
-        assertThat(node(browser.get(exerciseSearch + "&q=" + URLEncoder.encode(weight, java.nio.charset.StandardCharsets.UTF_8))).get("sessions").size()).isZero();
+        assertThat(node(browser.get(weightSearch)).get("sessions").size()).isZero();
         assertThat(node(browser.get(trend)).at("/totals/completedSets").asString()).isEqualTo("0");
         assertThat(node(browser.get(path())).get("completionAssessment")).isEqualTo(detail.get("completionAssessment"));
-        var corrected = node(browser.get(exerciseSearch + "&q=run"));
+        // Recreate the nullable identity of a pre-catalog cardio row in this disposable database.
+        assertThat(jdbc.update("""
+                UPDATE session_exercises SET standard_exercise_id=NULL, cardio_activity_id=NULL,
+                    cardio_kind=NULL, name_at_addition=NULL WHERE session_id=? AND kind='CARDIO'
+                """, session)).isEqualTo(1);
+        var oldCardio = node(browser.get(allExercises + "&q=run"));
+        assertThat(oldCardio.at("/items/0/standardExerciseId").isNull()).isTrue();
+        assertThat(oldCardio.at("/items/0/cardioActivityId").asString()).isEqualTo(CatalogFixtures.TREADMILL.toString());
+        assertThat(node(browser.get(cardioSearch)).get("sessions").size()).isZero();
+        String oldCardioSearch = searchPrefix + oldCardio.at("/items/0/key").asString();
+        var corrected = node(browser.get(oldCardioSearch));
         assertThat(corrected.get("sessions").size()).isOne();
         assertThat(corrected.at("/sessions/0/recordCorrected").asBoolean()).isTrue();
         assertThat(corrected.at("/sessions/0/achievement")).isEqualTo(node(browser.get(path())).get("achievement"));
         node(browser.send("DELETE", path(), json(Map.of("dataGeneration", "0", "expectedVersion", row().get("version").toString())), csrf));
-        var after = node(browser.get(exerciseSearch + "&q=run"));
+        var after = node(browser.get(oldCardioSearch));
         assertThat(after.get("sessions").size()).isZero();
-        assertThat(after.get("suggestions").size()).isZero();
+        assertThat(node(browser.get(allExercises)).get("items").size()).isZero();
+    }
+
+    @Test void closedCandidatesPageAcrossTwentyAndFenceCursorScope() throws Exception {
+        String candidates = BASE + "/closed/routine-candidates";
+        String exercises = "/api/v1/statistics/performed-exercises?kind=ALL&groupBy=EXERCISE";
+        for (int index = 0; index < 22; index++) {
+            if (index > 0) {
+                routine = UUID.randomUUID(); placement = UUID.randomUUID(); cardio = UUID.randomUUID(); session = UUID.randomUUID();
+                exercise = CatalogFixtures.reviewedExercise(jdbc);
+                var body = routineBody();
+                body.put("name", "history " + index);
+                node(browser.send("POST", "/api/v1/routines", json(body), csrf));
+            }
+            var state = initialState();
+            node(finish(1, confirmed(state, new int[]{8}, new Context("INITIAL_APPROVED", null))));
+        }
+        var first = node(browser.get(candidates));
+        assertThat(first.get("items").size()).isEqualTo(20);
+        var bookmark = first.get("nextCursor").asString();
+        var last = node(browser.get(candidates + "?cursor=" + bookmark));
+        assertThat(last.get("items").size()).isEqualTo(2);
+        assertThat(last.get("nextCursor").isNull()).isTrue();
+        assertThat(java.util.stream.Stream.concat(first.get("items").valueStream(), last.get("items").valueStream())
+                .map(item -> item.get("key").asString())).doesNotHaveDuplicates();
+        var exerciseFirst = node(browser.get(exercises));
+        assertThat(exerciseFirst.get("items").size()).isEqualTo(20);
+        var exerciseLast = node(browser.get(exercises + "&cursor=" + exerciseFirst.get("nextCursor").asString()));
+        assertThat(exerciseLast.get("items").size()).isEqualTo(2);
+        assertThat(java.util.stream.Stream.concat(exerciseFirst.get("items").valueStream(), exerciseLast.get("items").valueStream())
+                .map(item -> item.get("key").asString())).doesNotHaveDuplicates();
+        assertThat(node(browser.get(exercises + "&regionCode=CHEST")).get("items").size()).isEqualTo(20);
+        assertThat(node(browser.get(exercises + "&regionCode=BACK")).get("items").size()).isZero();
+        error(browser.get(candidates + "?q=history&cursor=" + bookmark), 400, "INVALID_REQUEST");
+        try (var other = new Browser()) {
+            other.login(UUID.randomUUID() + "@example.test");
+            assertThat(node(other.get(candidates)).get("items").size()).isZero();
+            error(other.get(candidates + "?cursor=" + bookmark), 400, "INVALID_REQUEST");
+        }
+    }
+
+    @Test void closedSearchIncludesPerformedAdditionsAndExcludesUnperformedOriginals() throws Exception {
+        var base = initialState();
+        var added = UUID.randomUUID();
+        var addedStandard = CatalogFixtures.reviewedExercise(jdbc);
+        var registry = new ArrayList<>(base.sessionExercises());
+        registry.add(new Exercise(added, "WEIGHT", addedStandard, null));
+        var plans = new ArrayList<>(base.appliedPlan().weightExercises());
+        plans.add(new WeightPlan(added, 3, 6, 10, null, null));
+        var fact = new SetValue(UUID.randomUUID(), added, 1, "30", 8, Instant.parse("2026-10-31T16:02:00Z"),
+                new Context("TODAY_ONLY", null), null, null);
+        var plan = new Plan(2, plans, base.appliedPlan().cardioActivities());
+        node(finish(1, new State(registry, plan, List.of(fact), List.of(), List.of(), List.of(), List.of())));
+        var candidates = node(browser.get("/api/v1/statistics/performed-exercises?kind=ALL&groupBy=EXERCISE"));
+        assertThat(candidates.get("items").size()).isOne();
+        assertThat(candidates.at("/items/0/standardExerciseId").asString()).isEqualTo(addedStandard.toString());
+        var key = candidates.at("/items/0/key").asString();
+        assertThat(node(browser.get(BASE + "/closed?view=SEARCH&searchBy=EXERCISE&target=" + key))
+                .at("/sessions/0/id").asString()).isEqualTo(session.toString());
     }
 
     @Test void closedRecentUsesHalfOpenLocalEndDatesAndAutoClosureOnlyForOrdering() throws Exception {
@@ -2033,7 +2125,13 @@ class WorkoutSessionIntegrationTests {
         assertThat(revised.get("completionAssessment")).isEqualTo(finish.get("completionAssessment"));
         assertThat(node(browser.get(BASE + "/closed?view=ALL")).at("/sessions/0/achievement")).isEqualTo(revised.get("achievement"));
         assertThat(jdbc.queryForObject("SELECT replacement_classification::text FROM session_exercises WHERE id=?", String.class, first)).isEqualTo(frozen);
-        assertThat(routineVersion()).isZero();
+        var candidates = node(browser.get("/api/v1/statistics/performed-exercises?kind=ALL&groupBy=EXERCISE")).get("items");
+        assertThat(candidates.valueStream().map(item -> item.get("standardExerciseId").asString()))
+                .contains(standard.toString()).doesNotContain(exercise.toString());
+        var key = candidates.valueStream().filter(item -> standard.toString().equals(item.get("standardExerciseId").asString()))
+                .findFirst().orElseThrow().get("key").asString();
+        assertThat(node(browser.get(BASE + "/closed?view=SEARCH&searchBy=EXERCISE&target=" + key))
+                .at("/sessions/0/id").asString()).isEqualTo(session.toString());
     }
 
     @ParameterizedTest

@@ -26,4 +26,15 @@ public final class PerformedFacts {
                  WHERE item->>'sessionActivityId'=se.id::text)
             )
             """;
+
+    public static final String CARDIO_LABEL = "coalesce(se.name_at_addition, plan.value->>'name')";
+    public static final String CARDIO_ACTIVITY = "coalesce(se.cardio_activity_id, (plan.value->>'activityId')::uuid)";
+    public static final String CARDIO_KIND = "coalesce(se.cardio_kind, plan.value->>'kind')";
+    public static final String HISTORICAL_CARDIO = """
+            CROSS JOIN LATERAL (SELECT CASE WHEN se.standard_exercise_id IS NULL THEN (%s) END AS value) plan
+            """.formatted(CARDIO_PLAN);
+
+    public static String candidateKey(String fields) {
+        return "encode(sha256(convert_to(jsonb_build_array(" + fields + ")::text,'UTF8')),'hex') COLLATE \"C\"";
+    }
 }

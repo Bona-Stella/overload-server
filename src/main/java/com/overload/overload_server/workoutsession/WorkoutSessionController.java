@@ -117,6 +117,12 @@ public class WorkoutSessionController {
         if(request.getContentLengthLong()>0||request.getHeader("Transfer-Encoding")!=null)throw WorkoutSessionRequests.invalid();
         return ok(service.closed(principal.userId(),ClosedRecordQuery.parse(query)));
     }
+    @GetMapping("/closed/routine-candidates")
+    ResponseEntity<WorkoutSessionResponses.RoutineCandidates> routineCandidates(@AuthenticationPrincipal SessionPrincipal principal,
+            @RequestParam org.springframework.util.MultiValueMap<String,String> query, HttpServletRequest request) {
+        if (request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null) throw WorkoutSessionRequests.invalid();
+        return ok(service.routineCandidates(principal.userId(), ClosedRecordQuery.Routines.parse(query)));
+    }
     @GetMapping("/{id}")
     ResponseEntity<WorkoutSessionResponses.Detail> detail(@AuthenticationPrincipal SessionPrincipal principal,
             @PathVariable String id, HttpServletRequest request) {

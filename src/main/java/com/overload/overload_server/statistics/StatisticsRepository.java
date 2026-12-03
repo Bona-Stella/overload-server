@@ -50,14 +50,16 @@ public class StatisticsRepository {
             CROSS JOIN bounds b
             """.formatted(PerformedFacts.WEIGHT_LABEL, PerformedFacts.EXERCISE_SESSION, PerformedFacts.WEIGHT_EXERCISE, PerformedFacts.WEIGHT);
     private static final String CARDIO_CANDIDATES = """
-            SELECT 'CARDIO' kind, se.standard_exercise_id, coalesce(se.name_at_addition, plan.value->>'name') AS name,
+            SELECT 'CARDIO' kind, se.standard_exercise_id, %s AS name,
                 NULL::uuid AS manufacturer_id, NULL::text AS load_type,
-                coalesce(se.cardio_activity_id, (plan.value->>'activityId')::uuid) AS activity_id,
-                coalesce(se.cardio_kind, plan.value->>'kind') AS cardio_kind, c.occurred_at AS performed_at
+                %s AS activity_id,
+                %s AS cardio_kind, c.occurred_at AS performed_at
             FROM scoped ws JOIN session_exercises se ON %s
             JOIN cardio_results c ON %s AND %s
-            CROSS JOIN LATERAL (SELECT CASE WHEN se.standard_exercise_id IS NULL THEN (%s) END AS value) plan
-            """.formatted(PerformedFacts.EXERCISE_SESSION, PerformedFacts.CARDIO_EXERCISE, PerformedFacts.CARDIO, PerformedFacts.CARDIO_PLAN);
+            %s
+            """.formatted(PerformedFacts.CARDIO_LABEL, PerformedFacts.CARDIO_ACTIVITY, PerformedFacts.CARDIO_KIND,
+                PerformedFacts.EXERCISE_SESSION, PerformedFacts.CARDIO_EXERCISE, PerformedFacts.CARDIO,
+                PerformedFacts.HISTORICAL_CARDIO);
     private final JdbcTemplate jdbc;
     StatisticsRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     long generation(UUID owner) {
@@ -107,8 +109,9 @@ public class StatisticsRepository {
                 WHERE standard_exercise_id IS NOT NULL OR name IS NOT NULL
                 GROUP BY kind, standard_exercise_id, manufacturer_id, load_type, activity_id, historical_name, historical_kind
             ), candidates AS (
-                SELECT encode(sha256(convert_to(jsonb_build_array(g.kind,g.standard_exercise_id,g.manufacturer_id,
-                    g.load_type,g.activity_id,g.historical_name,g.historical_kind)::text,'UTF8')),'hex') COLLATE "C" AS key,
+                SELECT
+            """ + PerformedFacts.candidateKey("g.kind,g.standard_exercise_id,g.manufacturer_id,g.load_type,g.activity_id,g.historical_name,g.historical_kind") + """
+                    AS key,
                     g.kind,g.standard_exercise_id,coalesce(e.name,g.historical_name) AS name,
                     coalesce(aliases.names, ARRAY[]::text[]) AS aliases,
                     g.manufacturer_id,g.load_type,g.activity_id,e.reviewed_region_code,

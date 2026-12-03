@@ -24,10 +24,9 @@ public final class WorkoutSessionResponses {
                                 LocalDate recordDate, String displayTimeZone, InitialPlanCompletion.Achievement achievement,
                                 WorkoutTiming.Summary timing, boolean recordCorrected) { }
     public record ClosedPage(UUID userId, String dataGeneration, ClosedRecordQuery.Range range,
-                             List<ClosedSummary> sessions, String nextCursor,
-                             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                             List<SearchSuggestion> suggestions) { }
-    public record SearchSuggestion(String name) { }
+                             List<ClosedSummary> sessions, String nextCursor) { }
+    public record RoutineCandidate(String key, String name, Instant lastClosedAt) { }
+    public record RoutineCandidates(UUID userId, String dataGeneration, List<RoutineCandidate> items, String nextCursor) { }
     record Started(boolean created, Detail session) { }
     static Detail detail(WorkoutSession value,WorkoutSnapshotData.View snapshot, boolean recordCorrected, InitialPlanCompletion.Result achievement) {
         long cardioMs = snapshot.state().cardioResults().stream().filter(c -> c.status().equals("COMPLETED"))

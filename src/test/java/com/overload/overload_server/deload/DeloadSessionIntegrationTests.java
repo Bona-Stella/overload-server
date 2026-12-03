@@ -162,6 +162,13 @@ class DeloadSessionIntegrationTests {
         var assessment=detail(s).get("completionAssessment");assertThat(assessment.get("ruleVersion").asString()).isEqualTo("deload-record-only-v1");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM progress_change_events WHERE session_id=?",Integer.class,UUID.fromString(s.get("id").asString()))).isZero();assertThat(current().hasActivity()).isTrue();assertThat(original).isNotEmpty();
         assertThat(ok(browser.get("/api/v1/workout-sessions/deload/"+current().id())).get("sessions").size()).isEqualTo(1);
+        String closed = "/api/v1/workout-sessions/closed";
+        String target = "deload:" + s.get("deloadPlanId").asString();
+        assertThat(ok(browser.get(closed + "/routine-candidates")).get("items").valueStream()
+                .map(item -> item.get("key").asString())).contains(target);
+        var history = ok(browser.get(closed + "?view=SEARCH&searchBy=ROUTINE&target=" + target));
+        assertThat(history.at("/sessions/0/id").asString()).isEqualTo(s.get("id").asString());
+        assertThat(history.at("/sessions/0/routineId").isNull()).isTrue();
         var overview = ok(browser.get("/api/v1/statistics/overview?fromDate=2026-11-08&toDateExclusive=2026-11-09"));
         assertThat(overview.at("/actualGroups/byDimension/region").valueStream()
                 .filter(row -> row.get("code").asString().equals("CHEST")).findFirst().orElseThrow()

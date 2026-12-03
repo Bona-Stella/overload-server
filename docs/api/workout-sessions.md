@@ -375,11 +375,19 @@ CSRF·소유권·세대·편집 기기·epoch 검증은 중복 ACK와 해결 재
 | --- | --- |
 | `MONTH` | `month=YYYY-MM` 필수. 운동 시작일인 `workoutDate`로 월 범위를 계산. |
 | `RECENT_7_DAYS` | 스케줄 시간대 우선, 없으면 유효한 IANA `timeZone` 필수. 오늘 포함 7일을 실제 종료일(미확정 종료 시 `closedAt`)로 조회. |
-| `ALL` | 전체 기간. |
-| `SEARCH` | `searchBy=ROUTINE\|EXERCISE`와 `q` 필수. `match=CONTAINS\|EXACT`, 기본 CONTAINS. 루틴 이름 또는 수행 운동 이름으로 검색. |
+| `ALL` | 전용 검수 스크립트의 전체 세션 순회 및 보존 비교. |
+| `SEARCH` | `searchBy=ROUTINE\|EXERCISE`와 `target` 필수. 날짜 범위 없이 선택한 후보의 식별자로 조회. |
 | `RECENT_PERFORMED` | 홈 최근 카드용 유효 수행 목록. |
 
-200 응답은 `{userId,dataGeneration,range,sessions,nextCursor,suggestions?}`다. 각 `sessions`는 `id,version,routineId,routineName,status,startedAt,endedAt,closedAt,workoutDate,recordDate,displayTimeZone,achievement,timing,recordCorrected`다. `range`는 `fromDate,toDateExclusive,dateBasis,timeZone`를 전달한다. 목록과 후보는 계정·세대별이고, 보존된 START 이름과 종료·활동 근거를 사용한다. 단건 상세는 별도 GET을 사용한다. [query 파서](../../src/main/java/com/overload/overload_server/workoutsession/ClosedRecordQuery.java) · [응답 DTO](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionResponses.java)
+200 응답은 `{userId,dataGeneration,range,sessions,nextCursor}`다. 각 `sessions`는 `id,version,routineId,routineName,status,startedAt,endedAt,closedAt,workoutDate,recordDate,displayTimeZone,achievement,timing,recordCorrected`다. `range`는 `fromDate,toDateExclusive,dateBasis,timeZone`를 전달한다. 목록은 `coalesce(ended_at, closed_at) DESC, id DESC`로 정렬한다. 단건 상세는 별도 GET을 사용한다. [query 파서](../../src/main/java/com/overload/overload_server/workoutsession/ClosedRecordQuery.java) · [응답 DTO](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutSessionResponses.java)
+
+### 전체 이력 검색 후보
+
+`GET /api/v1/workout-sessions/closed/routine-candidates`는 `q`(선택, 빈 값 허용, 최대 100 코드 포인트), `limit`(1~50, 기본 20), `cursor`를 받는다. 인증 계정의 현재 세대에서 삭제되지 않은 FINISHED/AUTO_CLOSED를 사용하며 미수행 세션을 포함한다. 과거 START 이름을 정규화해 부분 검색하고, 같은 루틴 ID는 최신 종료 기록의 이름으로 한 번 표시한다. 논리 삭제된 루틴도 포함한다. 디로딩 후보는 일반 루틴 ID가 없는 세션의 저장된 임시 계획 ID를 사용한다.
+
+응답은 `{userId,dataGeneration,items,nextCursor}`이고 항목은 `{key,name,lastClosedAt}`다. `lastClosedAt`은 종료 시각이며 AUTO_CLOSED에서는 실제 닫힌 시각이다. 루틴 후보 `key`는 루틴 UUID 또는 `deload:<임시 계획 UUID>`다. 그대로 `searchBy=ROUTINE&target=<key>`에 사용한다. 후보 정렬은 대표 세션의 종료 시각·세션 ID 내림차순이다.
+
+운동 후보는 날짜 조건을 생략한 [수행 운동 API](statistics.md#수행-후보일별-추이선택-프리셋-계획)의 `kind=ALL&groupBy=EXERCISE`를 사용한다. `searchBy=EXERCISE&target=<key>`는 반환된 64자리 후보 키를 받으며, 표준 운동 ID가 없는 과거 유산소에도 같은 키 계산과 완료 근거를 적용한다. 두 후보 커서와 세션 커서는 각각 해당 조회와 계정·데이터 세대에 묶인다.
 
 ## 조합별 최근 수행 조회
 

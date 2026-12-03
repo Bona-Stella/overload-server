@@ -120,9 +120,8 @@ public class WorkoutSessionService {
             ZoneId scheduleZone = query.view() == ClosedRecordQuery.View.RECENT_7_DAYS
                     ? calendars.control(owner, generation).map(c -> ZoneId.of(c.timeZone())).orElse(null) : null;
             var range = query.range(clock, scheduleZone);
-            String term = closedRecords.normalize(query.term());
-            var cursor = query.position(owner, generation, range, term);
-            var rows = closedRecords.page(owner, generation, query, range, term, cursor);
+            var cursor = query.position(owner, generation, range);
+            var rows = closedRecords.page(owner, generation, query, range, cursor);
             var pageRows = rows.stream().limit(query.limit()).toList();
             var ids = pageRows.stream().map(s -> s.id).toList();
             var cardio = sessions.cardioActiveBySession(owner, generation, ids);
@@ -138,10 +137,20 @@ public class WorkoutSessionService {
                         corrected.contains(s.id));
             }).toList();
             String next = rows.size() > query.limit()
-                    ? query.encode(owner, generation, range, term, position(pageRows.getLast())) : null;
-            var suggestions = query.view() == ClosedRecordQuery.View.SEARCH
-                    ? closedRecords.suggestions(owner, generation, query, term) : null;
-            return new WorkoutSessionResponses.ClosedPage(owner, Long.toString(generation), range, values, next, suggestions);
+                    ? query.encode(owner, generation, range, position(pageRows.getLast())) : null;
+            return new WorkoutSessionResponses.ClosedPage(owner, Long.toString(generation), range, values, next);
+        });
+    }
+
+    WorkoutSessionResponses.RoutineCandidates routineCandidates(UUID owner, ClosedRecordQuery.Routines query) {
+        return TransactionExecution.execute(reads, () -> {
+            long generation = sessions.generation(owner, false);
+            var term = closedRecords.normalize(query.term());
+            var rows = closedRecords.routineCandidates(owner, generation, query, term, query.position(owner, generation, term));
+            var page = rows.stream().limit(query.limit()).map(ClosedRecordRepository.RoutineCandidate::item).toList();
+            var next = rows.size() > query.limit()
+                    ? query.encode(owner, generation, term, rows.get(query.limit() - 1).position()) : null;
+            return new WorkoutSessionResponses.RoutineCandidates(owner, Long.toString(generation), page, next);
         });
     }
 

@@ -30,15 +30,25 @@ class ClosedRecordQueryTests {
         var position = new ClosedRecordQuery.Position(CLOCK.instant(), UUID.randomUUID());
         var range = first.range(CLOCK, null);
         var withCursor = new java.util.HashMap<>(params);
-        withCursor.put("cursor", first.encode(owner, 0, range, "", position));
+        withCursor.put("cursor", first.encode(owner, 0, range, position));
         var next = query(withCursor);
-        assertThat(next.position(owner, 0, range, "")).isEqualTo(position);
-        assertThatThrownBy(() -> next.position(owner, 0, next.range(Clock.offset(CLOCK, Duration.ofDays(1)), null), ""))
+        assertThat(next.position(owner, 0, range)).isEqualTo(position);
+        assertThatThrownBy(() -> next.position(owner, 0, next.range(Clock.offset(CLOCK, Duration.ofDays(1)), null)))
                 .isInstanceOf(WorkoutSessionFailure.class);
         withCursor.put("timeZone", "Asia/Tokyo");
         var changed = query(withCursor);
-        assertThatThrownBy(() -> changed.position(owner, 0, changed.range(CLOCK, null), ""))
+        assertThatThrownBy(() -> changed.position(owner, 0, changed.range(CLOCK, null)))
                 .isInstanceOf(WorkoutSessionFailure.class);
+    }
+
+    @Test void routineBookmarksCannotCrossTheQueryOrDataGeneration() {
+        var owner = UUID.randomUUID();
+        var position = new ClosedRecordQuery.Position(CLOCK.instant(), UUID.randomUUID());
+        var first = new ClosedRecordQuery.Routines("", 20, null);
+        var next = new ClosedRecordQuery.Routines("", 20, first.encode(owner, 0, "", position));
+        assertThat(next.position(owner, 0, "")).isEqualTo(position);
+        assertThatThrownBy(() -> next.position(owner, 1, "")).isInstanceOf(WorkoutSessionFailure.class);
+        assertThatThrownBy(() -> next.position(owner, 0, "changed")).isInstanceOf(WorkoutSessionFailure.class);
     }
 
     private static ClosedRecordQuery query(Map<String, String> values) {

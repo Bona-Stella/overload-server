@@ -10,40 +10,66 @@ import java.util.*;
 
 import static com.overload.overload_server.workoutsession.WorkoutSessionRequests.invalid;
 
-record ClosedRecordQuery(View view, YearMonth month, ZoneId browserZone, SearchBy searchBy, String term,
-                         Match match, int limit, String cursor) {
+record ClosedRecordQuery(View view, YearMonth month, ZoneId browserZone, SearchBy searchBy, String target, int limit, String cursor) {
     enum View { MONTH, RECENT_7_DAYS, ALL, SEARCH, RECENT_PERFORMED }
     enum SearchBy { ROUTINE, EXERCISE }
-    enum Match { EXACT, CONTAINS }
     enum DateBasis { WORKOUT_DATE, RECORD_END_DATE }
     record Range(LocalDate fromDate, LocalDate toDateExclusive, DateBasis dateBasis, ZoneId timeZone) { }
     record Position(Instant orderAt, UUID id) { }
 
-    private static final Set<String> PARAMETERS = Set.of("view", "month", "timeZone", "searchBy", "q", "match", "limit", "cursor");
+    record Routines(String term, int limit, String cursor) {
+        static Routines parse(MultiValueMap<String, String> params) {
+            check(params, Set.of("q", "limit", "cursor"));
+            var term = params.getFirst("q");
+            if (term != null && (term.indexOf(0) >= 0 || term.codePointCount(0, term.length()) > 100)) throw invalid();
+            return new Routines(term == null ? "" : term.strip(), ClosedRecordQuery.limit(params), params.getFirst("cursor"));
+        }
+        Position position(UUID owner, long generation, String normalizedTerm) {
+            return decode(cursor, List.of("routine-candidates", owner, generation, normalizedTerm));
+        }
+        String encode(UUID owner, long generation, String normalizedTerm, Position position) {
+            return bookmark(List.of("routine-candidates", owner, generation, normalizedTerm), position);
+        }
+    }
+
+    private static final Set<String> PARAMETERS = Set.of("view", "month", "timeZone", "searchBy", "target", "limit", "cursor");
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     static ClosedRecordQuery parse(MultiValueMap<String, String> params) {
-        if (params.entrySet().stream().anyMatch(e -> !PARAMETERS.contains(e.getKey()) || e.getValue().size() != 1))
-            throw invalid();
+        check(params, PARAMETERS);
         String view = params.getFirst("view"), month = params.getFirst("month"), zone = params.getFirst("timeZone");
-        String by = params.getFirst("searchBy"), term = params.getFirst("q"), match = params.getFirst("match");
-        String limit = params.getFirst("limit"), cursor = params.getFirst("cursor");
-        if (view == null || limit != null && !limit.matches("[1-9]|[1-4][0-9]|50")
-                || cursor != null && !cursor.matches("[A-Za-z0-9_-]{1,240}")) throw invalid();
+        String by = params.getFirst("searchBy"), target = params.getFirst("target");
+        if (view == null) throw invalid();
         try {
             var selected = View.valueOf(view);
             if ((selected == View.MONTH) != (month != null)
                     || month != null && !month.matches("(?!0000)[0-9]{4}-(0[1-9]|1[0-2])")
                     || zone != null && (selected != View.RECENT_7_DAYS || !ZoneId.getAvailableZoneIds().contains(zone))
-                    || selected == View.SEARCH && (by == null || term == null || term.indexOf(0) >= 0)
-                    || selected != View.SEARCH && (by != null || term != null || match != null)) throw invalid();
+                    || selected == View.SEARCH && (by == null || target == null)
+                    || selected != View.SEARCH && (by != null || target != null)) throw invalid();
+            var searchBy = by == null ? null : SearchBy.valueOf(by);
+            if (searchBy == SearchBy.ROUTINE) {
+                boolean deload = target.startsWith("deload:");
+                target = (deload ? "deload:" : "") + WorkoutSessionRequests.uuid(deload ? target.substring(7) : target);
+            }
+            if (searchBy == SearchBy.EXERCISE && !target.matches("[a-f0-9]{64}")) throw invalid();
             return new ClosedRecordQuery(selected, month == null ? null : YearMonth.parse(month),
-                    zone == null ? null : ZoneId.of(zone), by == null ? null : SearchBy.valueOf(by), term,
-                    selected == View.SEARCH ? match == null ? Match.CONTAINS : Match.valueOf(match) : null,
-                    limit == null ? 20 : Integer.parseInt(limit), cursor);
+                    zone == null ? null : ZoneId.of(zone), searchBy, target, limit(params), params.getFirst("cursor"));
         } catch (IllegalArgumentException | DateTimeException e) {
             throw invalid();
         }
+    }
+
+    private static void check(MultiValueMap<String, String> params, Set<String> keys) {
+        if (params.entrySet().stream().anyMatch(e -> !keys.contains(e.getKey()) || e.getValue().size() != 1)) throw invalid();
+        String limit = params.getFirst("limit"), cursor = params.getFirst("cursor");
+        if (limit != null && !limit.matches("[1-9]|[1-4][0-9]|50")
+                || cursor != null && !cursor.matches("[A-Za-z0-9_-]{1,240}")) throw invalid();
+    }
+
+    private static int limit(MultiValueMap<String, String> params) {
+        String limit = params.getFirst("limit");
+        return limit == null ? 20 : Integer.parseInt(limit);
     }
 
     Range range(Clock clock, ZoneId scheduleZone) {
@@ -59,28 +85,39 @@ record ClosedRecordQuery(View view, YearMonth month, ZoneId browserZone, SearchB
         };
     }
 
-    Position position(UUID owner, long generation, Range range, String normalizedTerm) {
+    Position position(UUID owner, long generation, Range range) {
+        return decode(cursor, context(owner, generation, range));
+    }
+
+    String encode(UUID owner, long generation, Range range, Position position) {
+        return bookmark(context(owner, generation, range), position);
+    }
+
+    private List<?> context(UUID owner, long generation, Range range) {
+        return List.of("closed-records-v2", owner, generation, view, range, String.valueOf(browserZone),
+                String.valueOf(searchBy), String.valueOf(target));
+    }
+
+    private static Position decode(String cursor, List<?> context) {
         if (cursor == null) return null;
         try {
             var pieces = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.US_ASCII).split(" ", -1);
             if (pieces.length != 3) throw invalid();
             var position = new Position(Instant.parse(pieces[0]), UUID.fromString(pieces[1]));
-            if (!cursor.equals(encode(owner, generation, range, normalizedTerm, position))) throw invalid();
+            if (!cursor.equals(bookmark(context, position))) throw invalid();
             return position;
         } catch (IllegalArgumentException | DateTimeException e) {
             throw invalid();
         }
     }
 
-    String encode(UUID owner, long generation, Range range, String normalizedTerm, Position position) {
+    private static String bookmark(List<?> context, Position position) {
+        // The bookmark is tied to the effective query; SQL still enforces authorization.
         var pair = position.orderAt() + " " + position.id();
-        // Bind the bookmark to the effective query; authorization is always enforced by the SQL scope.
-        var context = List.of("1", owner, generation, view, range, String.valueOf(browserZone),
-                String.valueOf(searchBy), String.valueOf(match), pair);
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             digest.update(context.toString().getBytes(StandardCharsets.UTF_8));
-            var fingerprint = ENCODER.encodeToString(digest.digest(normalizedTerm.getBytes(StandardCharsets.UTF_8)));
+            var fingerprint = ENCODER.encodeToString(digest.digest(pair.getBytes(StandardCharsets.US_ASCII)));
             return ENCODER.encodeToString((pair + " " + fingerprint).getBytes(StandardCharsets.US_ASCII));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
