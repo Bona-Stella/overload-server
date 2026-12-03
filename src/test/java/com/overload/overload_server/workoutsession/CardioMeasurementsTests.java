@@ -9,6 +9,24 @@ class CardioMeasurementsTests {
         return new CardioValue(1800000L, 1800000L, false, distance, null, new CardioMeasurement(speed, source, incline));
     }
 
+    @Test void automaticRecordsAcceptLegacyMillisecondsOrTheirValidNearestSecond() {
+        for (long[] example : new long[][] {{0,0}, {1,0}, {499,0}, {500,1000}, {999,1000}, {1000,1000},
+                {1124,1000}, {1499,1000}, {1500,2000}, {2124,2000}, {29600,30000}, {59600,60000},
+                {3599500,3600000}, {86399999,86400000}, {86400000,86400000}, {86400001,86400000}}) {
+            long timer = example[0], rounded = example[1];
+            var input = JSON.createObjectNode().put("activeMs", rounded).put("corrected", false);
+            if (rounded == 0 || timer > 86400000) {
+                assertThatThrownBy(() -> WorkoutSnapshotRequests.cardioNumbers(input, timer)).isInstanceOf(WorkoutSessionFailure.class);
+            } else {
+                assertThat(WorkoutSnapshotRequests.cardioNumbers(input, timer).activeMs()).isEqualTo(rounded);
+            }
+            if (timer > 0 && timer <= 86400000) {
+                input.put("activeMs", timer);
+                assertThat(WorkoutSnapshotRequests.cardioNumbers(input, timer).activeMs()).isEqualTo(timer);
+            }
+        }
+    }
+
     @Test void speedAndActivityProduceExactDistanceAndDistinguishZeroFromMissing() {
         assertThat(CardioMeasurements.normalize(value(null, "8", null, null)).distanceKm()).isNull();
         var actual = CardioMeasurements.normalize(value(null, "8", "CALCULATED", null));

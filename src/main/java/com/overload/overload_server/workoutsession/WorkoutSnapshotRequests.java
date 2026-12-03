@@ -130,7 +130,7 @@ final class WorkoutSnapshotRequests {
         long active = duration(r, "activeMs", 1, 86400000);
         if (!r.get("corrected").isBoolean()) throw invalid();
         boolean corrected = r.get("corrected").asBoolean();
-        if (timer!=null&&!corrected&&timer!=active) throw invalid();
+        if (!corrected && !CardioMeasurements.matchesAutomaticTime(timer, active)) throw invalid();
         String distance = nullableCardioDecimal(r, "distanceKm");
         Integer bpm = nullableCardioBpm(r);
         CardioMeasurement measurement=null;

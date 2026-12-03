@@ -281,7 +281,7 @@ CardioResult = {timerMs:Integer,activeMs:Integer,corrected:Boolean,distanceKm:De
 ```
 
 COMPLETED는 startedAt/result 필수, SKIPPED는 result=null이며 미완료 값을 생성하지 않는다.
-timerMs는 0..9007199254740991, activeMs는 1..86400000이다. corrected=false이면 둘이 같아야 한다.
+timerMs는 0..9007199254740991, activeMs는 1..86400000이다. corrected=false이면 activeMs는 원본 또는 24시간 이내 원본의 유효한 정수 초 반올림값이다. [B-02 시간 계약](cardio-actual-measurements.md#b-02-시간-정밀도와-이행)
 직접 거리 0.001~500 km, 계산 거리 0~500 km를 TREADMILL/BIKE/OUTDOOR에서 받는다. 평균 심박은 20~250이다. 속도·경사·거리 출처는 [실제 측정](cardio-actual-measurements.md)을 따른다.
 초안·현재 running/paused 상태·타이머 앵커는 이 API에 저장하지 않는다.
 모든 수행/승인 시각은 시작 이후, 유산소 종료는 시작 이후, timerMs는 해당 경과시간 이하여야 한다. 승인 문맥을 참조한 세트는 승인 요청 시각 이후여야 한다.
@@ -522,7 +522,7 @@ PATCH records의 정확한 필드:
 }
 ```
 
-`cardioCorrections`는 `id`와 함께 `activeMs,corrected,distanceKm,averageBpm,measurement` 중 하나 이상을 명시한다. 생략과 명시적 null은 [유산소 실측 정정](cardio-actual-measurements.md#사후-정정생략-필드의-보호)을 적용한다. 타이머 원본은 입력받지 않는다. COMPLETED 수치만 정정하며 corrected=false이면 저장된 timerMs와 activeMs가 같아야 한다. 유산소 kind에 따른 거리 허용과 기존 범위도 검사한다.
+`cardioCorrections`는 `id`와 함께 `activeMs,corrected,distanceKm,averageBpm,measurement` 중 하나 이상을 명시한다. 생략과 명시적 null은 [유산소 실측 정정](cardio-actual-measurements.md#사후-정정생략-필드의-보호)을 적용한다. 타이머 원본은 입력받지 않는다. COMPLETED 수치만 정정하며 corrected=false이면 Snapshot과 같은 원본 동일값 또는 유효한 반올림값을 허용한다. 유산소 kind에 따른 거리 허용과 기존 범위도 검사한다.
 배열 네 개는 필수이며 적어도 한 대상을 지정한다. 같은 종류의 UUID를 정정/삭제 양쪽에 넣지 않는다. 누락된 수행은 변경하지 않는다. UUID·종목·ordinal·실제 완료 시각·원래 weightContext·최초 승인 상태/중량과 유산소 status/시작·완료 시각/timerMs는 변경하지 않는다.
 각 변경은 before/after 이력을 저장하고 논리 삭제는 deleted_at을 기록한다. 같은 값 정정이나 이미 삭제된 ID의 삭제 확인은 expectedVersion이 현재일 때 changed=false이며 이력·version을 추가하지 않는다. tombstone의 값 정정은422 RECORD_DELETED다.
 

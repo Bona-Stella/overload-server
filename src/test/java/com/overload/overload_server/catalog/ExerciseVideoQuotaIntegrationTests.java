@@ -59,9 +59,9 @@ class ExerciseVideoQuotaIntegrationTests {
         var history = jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
 
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("55");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("56");
         assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id = ?", String.class, EXISTING)).isEqualTo("existing");
         assertThat(jdbc.queryForObject("SELECT name FROM routines WHERE user_id = ?", String.class, EXISTING)).isEqualTo("existing plan");
         assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_access WHERE user_id = ?", EXISTING)).isEqualTo(grant);

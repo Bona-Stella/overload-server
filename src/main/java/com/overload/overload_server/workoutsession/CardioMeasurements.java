@@ -12,6 +12,10 @@ import static com.overload.overload_server.workoutsession.WorkoutSnapshotRequest
 final class CardioMeasurements {
     private static final BigDecimal MAX_DISTANCE = BigDecimal.valueOf(500);
 
+    static boolean matchesAutomaticTime(long timer, long active) {
+        return active == timer || (timer <= 86_400_000L && active == (timer + 500L) / 1000L * 1000L);
+    }
+
     static CardioValue normalize(CardioValue value) {
         var measurement = value.measurement();
         String speed = measurement == null ? null : measurement.actualSpeedKmh();

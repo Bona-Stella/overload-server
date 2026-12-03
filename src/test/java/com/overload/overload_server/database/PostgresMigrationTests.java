@@ -39,6 +39,53 @@ class PostgresMigrationTests {
 			.withPassword(UUID.randomUUID().toString());
 
     @Test
+    void v56PreservesV55CardioRowsHistoryAndAssessments() {
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        Flyway.configure().dataSource(source).target("55").load().migrate();
+        var jdbc = new JdbcTemplate(source);
+        UUID owner = UUID.randomUUID(), routine = UUID.randomUUID(), session = UUID.randomUUID(), device = UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id) VALUES (?)", owner);
+        jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'cardio',now(),now())", routine, owner);
+        jdbc.update("""
+                INSERT INTO workout_sessions(id,user_id,data_generation,source_routine_id,started_at,workout_date,started_time_zone,
+                started_device_id,editor_device_id,initial_plan_snapshot,applied_plan_snapshot,last_workout_synced_at,created_at,updated_at)
+                VALUES (?,?,0,?,now()-interval '1 hour',current_date,'UTC',?,?,
+                '{"schemaVersion":2,"weightExercises":[],"cardioActivities":[]}','{"schemaVersion":2,"weightExercises":[],"cardioActivities":[]}',now(),now(),now())
+                """, session, owner, routine, device, device);
+        for (long[] pair : new long[][] {{1124,1124}, {1000,1000}, {1124,2124}, {1000,2000}}) {
+            UUID activity = UUID.randomUUID(), id = UUID.randomUUID();
+            jdbc.update("INSERT INTO session_exercises(id,session_id,user_id,data_generation,kind) VALUES (?,?,?,0,'CARDIO')", activity, session, owner);
+            jdbc.update("""
+                    INSERT INTO cardio_results(id,session_id,session_activity_id,status,started_at,occurred_at,timer_ms,active_ms,corrected)
+                    VALUES (?,?,?,'COMPLETED',now()-interval '1 hour',now(),?,?,?)
+                    """, id, session, activity, pair[0], pair[1], pair[0] != pair[1]);
+            if (pair[0] != pair[1]) {
+                jdbc.update("""
+                        INSERT INTO record_change_events(id,session_id,record_kind,record_id,change_kind,before_value,after_value,recorded_at)
+                        VALUES (?,?,'CARDIO',?,'CORRECTED',jsonb_build_object('activeMs',?::bigint),jsonb_build_object('activeMs',?::bigint),now())
+                        """, UUID.randomUUID(), session, id, pair[0], pair[1]);
+            }
+        }
+        jdbc.update("UPDATE workout_sessions SET status='FINISHED', ended_at=now(),closed_at=now(),completion_assessment_snapshot='{\"schemaVersion\":2}' WHERE id=?", session);
+        var tables = List.of("cardio_results", "record_change_events", "workout_sessions", "session_exercises", "daily_training_assessments");
+        var before = tables.stream().map(table -> jdbc.queryForList("SELECT to_jsonb(t)::text FROM " + table + " t ORDER BY 1", String.class)).toList();
+        var v56 = Flyway.configure().dataSource(source).target("56").load();
+        assertThat(v56.migrate().migrationsExecuted).isOne();
+        v56.validate();
+        for (int i = 0; i < tables.size(); i++) {
+            assertThat(jdbc.queryForList("SELECT to_jsonb(t)::text FROM " + tables.get(i) + " t ORDER BY 1", String.class))
+                    .as(tables.get(i)).isEqualTo(before.get(i));
+        }
+        String automatic = "UPDATE cardio_results SET active_ms=? WHERE timer_ms=1124 AND NOT corrected";
+        assertThat(jdbc.update(automatic, 1000)).isOne();
+        for (int invalid : new int[]{0, 1001, 2000, 86400001}) {
+            assertThatThrownBy(() -> jdbc.update(automatic, invalid)).isInstanceOf(DataIntegrityViolationException.class);
+        }
+        assertThat(jdbc.update(automatic, 1124)).isOne();
+    }
+
+    @Test
     void v52GuardsLegacyRowsAndV53PreservesExistingDataAndAddsVideoUsage() {
         var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -170,15 +217,15 @@ class PostgresMigrationTests {
 					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("55");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("56");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(55);
-			assertThat(history.getLast()).containsEntry("version", "55")
-					.containsEntry("script", "V55__drop_workout_calendar_initializer.sql").containsEntry("success", true);
+			assertThat(history).hasSize(56);
+			assertThat(history.getLast()).containsEntry("version", "56")
+					.containsEntry("script", "V56__allow_rounded_cardio_activity_time.sql").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -507,7 +554,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("55");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("56");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();

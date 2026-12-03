@@ -1335,6 +1335,8 @@ V31은 기존 행을 재작성하거나 이름을 채우지 않는다. 이름을
 
 ### `cardio_results`
 
+아래 V55 카탈로그의 `cardio_results_check1`은 V56에서 `cardio_results_completion_check`로 교체한다. 자동 기록은 원본 동일값 또는 24시간 이내 원본의 정수 초 반올림값을 저장한다. [V56 SQL](../../src/main/resources/db/migration/V56__allow_rounded_cardio_activity_time.sql)
+
 유산소 실제 수행, 시간 및 선택 측정값. 기존 기록은 측정 출처를 추정해서 채우지 않는다.
 
 근거 [V13](../../src/main/resources/db/migration/V13__add_workout_snapshots.sql) · [V21](../../src/main/resources/db/migration/V21__add_actual_cardio_measurements.sql) · [V24](../../src/main/resources/db/migration/V24__immediate_weekly_schedule_and_daily_review.sql) · [V28](../../src/main/resources/db/migration/V28__enable_deload_sessions_and_plan_management.sql)
