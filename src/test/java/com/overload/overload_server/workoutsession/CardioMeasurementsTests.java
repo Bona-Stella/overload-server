@@ -9,7 +9,7 @@ class CardioMeasurementsTests {
         return new CardioValue(1800000L, 1800000L, false, distance, null, new CardioMeasurement(speed, source, incline));
     }
 
-    @Test void automaticRecordsAcceptLegacyMillisecondsOrTheirValidNearestSecond() {
+    @Test void automaticRecordsRequireTheirValidNearestSecond() {
         for (long[] example : new long[][] {{0,0}, {1,0}, {499,0}, {500,1000}, {999,1000}, {1000,1000},
                 {1124,1000}, {1499,1000}, {1500,2000}, {2124,2000}, {29600,30000}, {59600,60000},
                 {3599500,3600000}, {86399999,86400000}, {86400000,86400000}, {86400001,86400000}}) {
@@ -20,11 +20,25 @@ class CardioMeasurementsTests {
             } else {
                 assertThat(WorkoutSnapshotRequests.cardioNumbers(input, timer).activeMs()).isEqualTo(rounded);
             }
-            if (timer > 0 && timer <= 86400000) {
+            if (timer % 1000 != 0) {
                 input.put("activeMs", timer);
-                assertThat(WorkoutSnapshotRequests.cardioNumbers(input, timer).activeMs()).isEqualTo(timer);
+                assertThatThrownBy(() -> WorkoutSnapshotRequests.cardioNumbers(input, timer)).isInstanceOf(WorkoutSessionFailure.class);
             }
         }
+    }
+
+    @Test void directTimeAndAutomaticRestoreValidateTheMergedPatch() {
+        var original = new CardioValue(499L, 1000L, true, null, null);
+        var input = JSON.createObjectNode().put("activeMs", 3000).put("corrected", true);
+        assertThat(WorkoutSnapshotRequests.cardioNumbers(input, 1500L).activeMs()).isEqualTo(3000L);
+        assertThat(CardioMeasurements.correct(original, input).timerMs()).isEqualTo(499L);
+        input.put("activeMs", 3124);
+        assertThatThrownBy(() -> WorkoutSnapshotRequests.cardioNumbers(input, 1500L)).isInstanceOf(WorkoutSessionFailure.class);
+        assertThatThrownBy(() -> CardioMeasurements.correct(original, input)).isInstanceOf(WorkoutSessionFailure.class);
+        assertThatThrownBy(() -> CardioMeasurements.correct(original, JSON.createObjectNode().put("corrected", false)))
+                .isInstanceOf(WorkoutSessionFailure.class);
+        assertThatThrownBy(() -> WorkoutSnapshotRequests.cardioNumbers(JSON.createObjectNode().put("activeMs", 3000).put("corrected", false), 1500L))
+                .isInstanceOf(WorkoutSessionFailure.class);
     }
 
     @Test void speedAndActivityProduceExactDistanceAndDistinguishZeroFromMissing() {
@@ -34,10 +48,10 @@ class CardioMeasurementsTests {
         assertThat(actual.measurement().distanceSource()).isEqualTo("CALCULATED");
         assertThat(CardioMeasurements.calculated("0", 1800000L)).isEqualTo("0");
         assertThat(CardioMeasurements.calculated("1", 1200000L)).isEqualTo("0.333333");
-        assertThat(CardioMeasurements.calculated("1.8", 1L)).isEqualTo("0.000001");
+        assertThat(CardioMeasurements.calculated("0.0018", 1000L)).isEqualTo("0.000001");
         assertThat(CardioMeasurements.normalize(value(null, null, null, "0")).distanceKm()).isNull();
         assertThat(CardioMeasurements.calculated("100", 18000000L)).isEqualTo("500");
-        assertThatThrownBy(() -> CardioMeasurements.calculated("100", 18000001L)).isInstanceOf(WorkoutSessionFailure.class);
+        assertThatThrownBy(() -> CardioMeasurements.calculated("100", 18001000L)).isInstanceOf(WorkoutSessionFailure.class);
     }
 
     @Test void rejectsInvalidSourcesAndLimitsWithoutRoundingInputs() {

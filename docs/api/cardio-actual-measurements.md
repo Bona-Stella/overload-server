@@ -26,7 +26,7 @@ Snapshot/FINISH의 COMPLETED 유산소 `result`, PATCH records의 유산소 corr
 - 직접 입력 거리 우선이다. MANUAL은 0.001~500km를 허용한다. 실제 속도가 있어도 직접 입력/정정한 비어 있지 않은 거리를 계산값으로 덮지 않는다.
 - 거리 없이 CALCULATED를 지정하고 실제 속도와 유효 activeMs가 있으면 `speed × activeMs / 3,600,000`으로 계산한다. 분/시간 전환과 같은 공식이다. DB numeric20,6에 맞춰 소수6자리 HALF_UP, 서버 BigDecimal/클라이언트 BigInt를 사용한다. CALCULATED가 이미 전송된 경우 동일 공식과 일치해야 한다. 미입력 상태로 전송하면 서버가 정규화한 뒤 원래의 동일 요청을 반복 수용한다.
 - 계산 거리0은 알려진 계산 결과이며 미입력null과 다르다. 계산 결과는 0~500 km이며 초과는 입력 오류다. 실제 속도도 기존 decimal 문자열 정밀도/저장 범위를 따른다. 생리적 추정 속도·실제 속도 기본값은 추가하지 않는다.
-- COMPLETED의 실제 시간은 기존1ms~24시간이다. 부족한 속도/시간으로 거리를 만들지 않는다. 타이머 일시정지는 제외하고 직접 정정한 activeMs를 사용한다. 원본 timerMs·startedAt·occurredAt은 불변이다.
+- COMPLETED의 실제 시간은 1초~24시간의 정수 초이다. 부족한 속도/시간으로 거리를 만들지 않는다. 타이머 일시정지는 제외하고 직접 정정한 activeMs를 사용한다. 원본 timerMs·startedAt·occurredAt은 불변이다.
 - 거리/속도를 받는 종목은 기존 거리·SPEED/PACE 계약의 TREADMILL/BIKE/OUTDOOR다. STAIRS/OTHER의 시간 기록은 계속 지원하며 거리·속도 입력 범위를 임의 확장하지 않는다.
 
 기존 JSON의 measurement 생략/null은 계속 수용한다. CardioValue의 null measurement는 JSON에서 **필드 자체를 생략**하여 과거5필드 직렬화/lastSnapshotHash를 유지한다. 기존 고정 snapshot/finish 바이트·schemaVersion2·최초/봉인 계획을 재작성하지 않는다. 동일 요청 재전송/낮은 revision/충돌 계약은 그대로다.
@@ -49,7 +49,7 @@ PATCH에서 생략한 필드는 저장값을 유지한다. 명시한 null은 해
 
 ## 오프라인 계약
 
-Frontend CardioResult/RecordEdit에 optional measurement, CardioTimer에 optional speed 초안만 추가한다. IndexedDB3/local schema2를 유지하며 upgrade/rewrite/자동 기본값 채우기를 하지 않는다. 구버전 타이머·취소 기록·고정 pendingSnapshot/finish·사후 쓰기 원문을 그대로 읽는다. 읽기 validator는 데이터를 정규화하지 않는다.
+Frontend CardioResult/RecordEdit에 optional measurement, CardioTimer에 optional speed 초안만 추가한다. IndexedDB3/local schema2를 유지하며 upgrade/rewrite/자동 기본값 채우기를 하지 않는다. 현재 계약의 타이머·취소 기록·고정 pendingSnapshot/finish·사후 쓰기 원문을 그대로 읽는다. 읽기 validator는 데이터를 정규화하지 않는다.
 
 새 완료 기록은 실제 속도·활동 시간으로 계산한 값과 출처를 고정 snapshot에 함께 담는다. 이후 초안 입력이 바뀌어도 pending 원문은 바뀌지 않는다. ACK 유실은 기존 detail 확인/동일 바이트 재전송으로 처리한다. 취소·정정 비교에는 실제 속도와 출처를 포함한다. 확정된 기존 수행의 감사 근거는 보존한다.
 
@@ -73,12 +73,15 @@ ST-48의 활동 상세 시간 비교는 같은 조회 기간의 `statistics.card
 
 오류/권한은 기존 세션 API 그대로다. 잘못된 source/계산 주장/범위는400 INVALID_REQUEST, 시각·종목 모순은 기존422이며 DB 오류 원문은 노출하지 않는다.
 
-## B-02 시간 정밀도와 이행
+## B-02-R 유산소 시간 계약
 
-Snapshot·FINISH는 원시 타이머 `timerMs`를 밀리초로 보존한다. 신규 PWA는 완료 확정 시 `activeMs = floor((timerMs + 500) / 1000) × 1000`으로 저장한다. 자동 반올림은 `corrected=false`다. 원본 1124ms는 1000ms, 1500ms는 2000ms, 59600ms는 60000ms가 된다. 반올림 전에 자동 원본의 24시간 상한을 검사한다. 자동값이 0초인 경우 재측정 또는 유효한 직접 입력이 필요하다. 직접 입력은 기존 정정 규칙을 적용한다.
+| 필드 | 허용값 |
+|---|---|
+| `timerMs` | 불변 자동 측정 원본. 0~9007199254740991 범위의 정수 밀리초이며 측정 경과시간 이하여야 한다. |
+| `activeMs` | 1000~86400000 범위의 1000의 배수. 계산 거리·달성·통계에 사용하는 확정 활동 시간이다. |
+| `corrected=false` | 원본이 24시간 이내이고 `activeMs = floor((timerMs + 500) / 1000) × 1000`이어야 한다. 반올림 결과가 0이면 자동 완료와 원복을 제한한다. |
+| `corrected=true` | 사용자가 직접 확정한 정수 초를 밀리초로 저장한다. 원본이 0이거나 24시간을 초과해도 원본 유효 범위 안에서 직접 입력할 수 있다. |
 
-서버와 V56의 `cardio_results_completion_check`는 자동값으로 원본 동일값과 유효한 반올림값을 수용한다. 실제 시간은 항상 1..86400000ms다. 기존 정정 기록은 원시 타이머 범위와 양의 실제 시간 범위를 각각 따른다. 데이터 행, 기존 고정 요청의 바이트와 식별자를 변환하지 않는다.
+Snapshot·FINISH·기록 정정 PATCH는 같은 계약을 검사한다. 유효하지 않은 시간은 HTTP 400 `INVALID_REQUEST`로 거부한다. PATCH는 생략한 필드를 현재 기록에서 가져온 뒤 검사한다. 명시적 원복은 원본을 반올림하고 `corrected=false`를 적용한다. 계산 거리는 확정된 `activeMs`를 사용한다.
 
-기존 기록은 표시·휠에서만 반올림한다. 같은 초 확인과 다른 필드 편집은 시간 PATCH를 생략한다. 명시적 원복에서 신규 PWA는 반올림한 원본을 사용하고 이전 버전의 원본 동일값도 수용한다. 원복값이 양의 유효 시간이어야 한다. 시간 정정 여부만 바뀌는 PATCH도 유효하다. 자동 계산 거리는 기존 6자리 HALF_UP 식에 최종 `activeMs`를 사용한다. 달성과 통계는 저장된 실제값을 읽는다.
-
-**배포 순서.** V56와 새 BACKEND를 적용한 뒤 이전 버전의 고정 Snapshot·FINISH 재전송을 확인하고 PWA를 배포한다. 신규 기록이 생성된 이후 V55 제약이나 이전 BACKEND로 되돌리면 유효한 반올림 자동값을 거부한다. 구 PWA는 새 자동값을 읽을 수 있지만 정정 패널에서는 원본을 기준으로 시간을 만들어 다른 필드 수정에도 원본 시간을 PATCH할 수 있다. 새 기록의 정정은 업데이트된 PWA에서 수행한다. [PWA 시간 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#b02-cardio-time)
+V57은 기존 행까지 검사한다. 위반 행이 있으면 마이그레이션 트랜잭션이 실패한다. 실제 데이터 변경은 대상과 영향을 확인하고 별도 승인받는다. [V57 제약](../../src/main/resources/db/migration/V57__enforce_whole_second_cardio_time.sql) · [PWA 시간 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#b02-cardio-time)

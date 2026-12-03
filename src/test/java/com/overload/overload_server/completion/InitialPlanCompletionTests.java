@@ -55,12 +55,12 @@ class InitialPlanCompletionTests {
         assertThat(cardio(goal, 1800000L, "4", "1").displayStatus()).isEqualTo(PARTIAL);
         assertThat(cardio(goal, 900000L, "2.5", null).displayStatus()).isEqualTo(PARTIAL);
         assertThat(cardio(goal, 900000L, "2.499999", null).displayStatus()).isEqualTo(BELOW);
-        assertThat(cardio(goal, 899999L, "5", null).displayStatus()).isEqualTo(BELOW);
+        assertThat(cardio(goal, 899000L, "5", null).displayStatus()).isEqualTo(BELOW);
         var missing = cardio(goal, 1800000L, null, "10");
         assertThat(missing.displayStatus()).isEqualTo(FULL);
         assertThat(missing.details().getFirst().reasonCodes()).isEmpty();
         assertThat(cardio(goal, 900000L, null, null).displayStatus()).isEqualTo(PARTIAL);
-        assertThat(cardio(goal, 899999L, null, null).displayStatus()).isEqualTo(BELOW);
+        assertThat(cardio(goal, 899000L, null, null).displayStatus()).isEqualTo(BELOW);
         assertThat(cardio(goal, 1800000L, "0", "0").displayStatus()).isEqualTo(BELOW);
     }
     @Test void timeOnlyIgnoresOptionalGoalsWhileCorruptRequiredFactsRemainUnverifiable() {
@@ -112,7 +112,7 @@ class InitialPlanCompletionTests {
         var p=plan(List.of(),goal(null,null,null,null,null));
         var r=InitialPlanCompletion.judge(session,p,Map.of(),Map.of());
         assertThat(r.completed()).isZero();assertThat(r.unknown()).isZero();assertThat(r.isExact()).isTrue();
-        assertThat(cardio(goal(null,null,null,null,null),1L,null,null).completed()).isZero();
+        assertThat(cardio(goal(null,null,null,null,null),1000L,null,null).completed()).isZero();
     }
     @Test void mixedSessionHasExactBoundsAndIgnoresAdditionalCardio() {
         var p=plan(List.of(weight(weight,4)),goal("1",null,null,null,null));

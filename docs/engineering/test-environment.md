@@ -9,7 +9,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 | 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V55**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
 | 합성 UI 미리보기 | `npm run review:lan`과 테스트 전용 fixture를 사용한다. 일반 Vite `ui-review`는 제품 루트를 위한 모드이며 `/routine-preview`, `/auth-preview`, `/ui-foundation`, `/demo` 등 직접 진입은 차단한다. [LAN 실행기](../../../overload-pwa/scripts/lan-review-server.mjs) · [Vite 설정](../../../overload-pwa/vite.config.ts) |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker 엔진으로 `integrationTest`를 실행한다. `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용하며 공통 DB와 분리한다. |
-| 일회용 브라우저 검증 | V1~V55를 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`를 사용한다. |
+| 일회용 브라우저 검증 | V1~V57을 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
 | 이전 검토·보존 환경 | 4173 V37 검수 이력, 4174 V37 복원 검수, V24 보존 홈 환경 및 과거 승인 카탈로그는 별도다. [과거 4173 기록](#review-4173-backend) · [4174 복원 검수](../../../overload-pwa/docs/engineering/frontend.md#review-4174-mac) |
 | 일반 개발·운영 | 개발용 Compose는 loopback 5433, 기본 Spring 8080, 일반 Vite 3000을 사용한다. 운영은 별도 HTTPS·계정·DB이며 실제 설치 환경과 버전은 배포 때 확인한다. [로컬 PostgreSQL](local-postgresql.md) |
 
@@ -40,9 +40,11 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 <a id="v35-자동-테스트와-일회용-브라우저-fixture"></a>
 
-## V55 자동 테스트와 일회용 브라우저 fixture
+<a id="v55-자동-테스트와-일회용-브라우저-fixture"></a>
 
-Backend 루트의 `sh gradlew test`는 비-`postgres` 테스트, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 회귀다. `sh gradlew build`에는 `check`를 거쳐 통합 테스트가 포함된다. Windows에서는 `.\gradlew.bat`를 사용한다. V55 관련 집중 테스트는 `sh gradlew integrationTest --tests '*PostgresMigrationTests' --tests '*ExerciseVideoQuotaIntegrationTests'` 등 변경 영역으로 좁힌다. [실제 Gradle 태스크](../../build.gradle)
+## V57 자동 테스트와 일회용 브라우저 fixture
+
+Backend 루트의 `sh gradlew test`는 비-`postgres` 테스트, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 회귀다. `sh gradlew build`에는 `check`를 거쳐 통합 테스트가 포함된다. Windows에서는 `.\gradlew.bat`를 사용한다. Flyway 집중 테스트는 `sh gradlew integrationTest --tests '*PostgresMigrationTests' --tests '*ExerciseVideoQuotaIntegrationTests'` 등 변경 영역으로 좁힌다. [실제 Gradle 태스크](../../build.gradle)
 
 Chrome 브라우저 검증은 공통 4175와 다른 전용 실행이다. 아래는 macOS/Linux의 예시이며 Backend·PWA 작업 디렉터리를 구분한다. Windows의 `.\gradlew.bat`, PowerShell의 `[guid]::NewGuid()` 및 설치 JDK의 `bin/java.exe`도 같은 인자를 사용한다.
 
@@ -62,16 +64,17 @@ printf 'Review UUID: %s
 read -r review_run
 npm run build
 node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
-# 같은 형식으로 다른 전용 실행에서 boundaries 또는 finish를 선택한다.
+# 같은 형식으로 다른 전용 실행에서 boundaries, finish 또는 cardio를 선택한다.
 ```
 
 | 모드 | 검증 범위 |
 | --- | --- |
+| `cardio` | 정수 초 완료·계산 거리·정정·자동 원복과 고정 요청 재전송 |
 | `sync` | 오프라인 자동 복원, 동일 snapshot 바이트·중복 ACK, 재연결·유산소 저장·통계·기록 정정 |
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
 
-실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V55, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
+실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V57, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
 ## 확인한 이전 실행 결과
 
@@ -90,7 +93,7 @@ node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
 공통 환경과 일회용 검증은 서로 다른 데이터와 실행 ID를 사용한다.
 
 1. 환경·컨테이너 라벨·마운트·loopback 포트·DB명·테스트 계정·데이터 세대를 먼저 확인한다. 이미 실행 중인 승인된 DB의 버전이 필요하면 확인된 대상에 **읽기 전용**으로 접속해 `flyway_schema_history`를 설치 순서대로 조회한다. 중지된 보존 DB의 버전 확인만을 위해 시작하지 않는다. 목표 스키마와 실제 적용 이력은 별개로 기록한다. [목표 스키마](../database/schema.md) · [ERD](../database/erd.md)
-2. 현행 격리 환경은 성공 이력 V1~V55와 실패 유무를 확인한다. 보존·개발 DB의 변경은 대상·백업·복원 가능성·영향을 확인하고 별도로 승인받는다. V30 적용이나 기존 계정 로그인만으로 프리셋 상태가 생기지 않으며, 기존 미설정 계정의 G4 이행도 별도다. 새 테스트 계정을 정상 인증으로 생성하거나 사용 가능한 기존 전용 계정을 확인한다. [프리셋 전환](../api/weekly-schedule.md#v1-출시-전-전환) · [디로딩 분석 API](../api/deload-analysis.md)
+2. 일회용 검증 환경은 성공 이력 V1~V57와 실패 유무를 확인한다. 보존·개발 DB의 변경은 대상·백업·복원 가능성·영향을 확인하고 별도로 승인받는다. V30 적용이나 기존 계정 로그인만으로 프리셋 상태가 생기지 않으며, 기존 미설정 계정의 G4 이행도 별도다. 새 테스트 계정을 정상 인증으로 생성하거나 사용 가능한 기존 전용 계정을 확인한다. [프리셋 전환](../api/weekly-schedule.md#v1-출시-전-전환) · [디로딩 분석 API](../api/deload-analysis.md)
 3. 화면별 표본은 테스트 전용 계정과 현재 세대에서 API로 준비한다. 기존 fixture가 있으면 필요한 시나리오에 재사용한다. 추가 표본은 실행 ID·고정 요청 식별자 등으로 구분하고 재실행 시 같은 준비가 중복 운동을 만들지 않도록 현재 상태·버전·멱등성 계약을 확인한다. 데이터 보존이 필요한 환경에서는 기존 기록·백업을 그대로 두고 다른 작업의 계정·자료를 삭제하거나 재시드하지 않는다. 개인 브라우저의 IndexedDB·고정 요청·세션도 보호한다. [루틴 API](../api/routine-management.md) · [세션 API](../api/workout-sessions.md)
 
 ```sql
@@ -102,7 +105,7 @@ COMMIT;
 
 ## 실제 브라우저 연동 검증
 
-공통 환경은 [4175](#공통-4175)와 전용 계정을 사용한다. 검증 대상이 별도 쓰기·연결 실패·ACK 유실·계정 경계이면 [V55 일회용 실행](#v55-자동-테스트와-일회용-브라우저-fixture)에서 수행한다. 일반 개발 프록시를 사용하는 경우에는 확인된 loopback Backend만 `OVERLOAD_DEV_API_TARGET`에 지정한다.
+공통 환경은 [4175](#공통-4175)와 전용 계정을 사용한다. 검증 대상이 별도 쓰기·연결 실패·ACK 유실·계정 경계이면 [일회용 실행](#v55-자동-테스트와-일회용-브라우저-fixture)에서 수행한다. 일반 개발 프록시를 사용하는 경우에는 확인된 loopback Backend만 `OVERLOAD_DEV_API_TARGET`에 지정한다.
 
 1. 앱 루트·Health, 승인된 컨테이너의 DB 이력과 계정 범위를 확인한다.
 2. 전용 합성 계정으로 OTP·쿠키·CSRF와 화면·쓰기·재조회·오류·소유권·세대 경계를 검증한다. 쿠키·OTP·키 원문을 실행 증빙에 저장하지 않는다.

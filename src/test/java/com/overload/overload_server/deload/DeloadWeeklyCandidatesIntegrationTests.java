@@ -95,7 +95,7 @@ class DeloadWeeklyCandidatesIntegrationTests {
     @Test void completedPositiveCardioUsesTimeWhenDistanceIsOmitted() {
         for(int day=0;day<5;day++) {
             var s=seed(owner,0,day,at(day),0,0,"AUTO_CLOSED",true,false);
-            cardio(s,day==3?"SKIPPED":"COMPLETED",day==1?1:100000,day==2||day==3?null:"1",day==4);
+            cardio(s,day==3?"SKIPPED":"COMPLETED",day==1?1000:100000,day==2||day==3?null:"1",day==4);
         }
         var result=read();assertThat(result.n()).isEqualTo(3);assertThat(result.e()).isEqualTo(ExactFraction.of(2,1));assertThat(result.pending()).doesNotContain(UNKNOWN_COMPLETION);
         assertThat(result.lowerE()).isEqualTo(ExactFraction.of(2,1));assertThat(result.upperE()).isEqualTo(ExactFraction.of(2,1));

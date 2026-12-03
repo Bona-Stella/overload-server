@@ -160,7 +160,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
     @Test void cardioCorrectionWithoutDistanceDeletionAndNewIdentityRecoveryPreserveOriginalPlan()throws Exception {
         weight(0,1,1);var s=seed(owner,0,1,at(1),0,0,"FINISHED",true,false);cardio(s,"COMPLETED",100000,"1",false);
         var id=jdbc.queryForObject("SELECT id FROM cardio_results WHERE session_id=?",UUID.class,s.id());var original=frozen(s);assertThat(finish().confirmed()).isEqualTo(1);
-        edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 1).put("corrected", true).put("distanceKm", "1")),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.ZERO);
+        edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 1000).put("corrected", true).put("distanceKm", "1")),List.of(),List.of());assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(total()).isEqualTo(ExactFraction.ZERO);
         edit(s,List.of(),List.of(JSON.createObjectNode().put("id", id.toString()).put("activeMs", 100000).put("corrected", true).putNull("distanceKm")),List.of(),List.of());
         assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(weeklyRows().getFirst().dirty()).isFalse();assertThat(weeklyRows().getFirst().operation()).isEqualTo("ADD");
         assertThat(total()).isEqualTo(ExactFraction.of(1,1));

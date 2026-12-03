@@ -12,11 +12,10 @@ import static com.overload.overload_server.workoutsession.WorkoutSnapshotRequest
 final class CardioMeasurements {
     private static final BigDecimal MAX_DISTANCE = BigDecimal.valueOf(500);
 
-    static boolean matchesAutomaticTime(long timer, long active) {
-        return active == timer || (timer <= 86_400_000L && active == (timer + 500L) / 1000L * 1000L);
-    }
-
     static CardioValue normalize(CardioValue value) {
+        long active = value.activeMs(), timer = value.timerMs();
+        if (active % 1000 != 0 || (!value.corrected()
+                && (timer > 86_400_000 || active != (timer + 500) / 1000 * 1000))) throw invalid();
         var measurement = value.measurement();
         String speed = measurement == null ? null : measurement.actualSpeedKmh();
         String incline = measurement == null ? null : measurement.actualInclinePercent();
@@ -48,7 +47,7 @@ final class CardioMeasurements {
     }
 
     static CardioValue correct(CardioValue old, JsonNode patch) {
-        long active = patch.has("activeMs") ? duration(patch, "activeMs", 1, 86400000) : old.activeMs();
+        long active = patch.has("activeMs") ? duration(patch, "activeMs", 1000, 86400000) : old.activeMs();
         var correction = patch.get("corrected");
         if (correction != null && !correction.isBoolean()) throw invalid();
         boolean corrected = correction == null ? old.corrected() : correction.asBoolean();

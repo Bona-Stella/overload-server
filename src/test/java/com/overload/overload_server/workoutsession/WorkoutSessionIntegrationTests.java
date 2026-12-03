@@ -2037,13 +2037,18 @@ class WorkoutSessionIntegrationTests {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"1124,1124,BELOW", "1124,1000,BELOW", "1500,2000,BELOW", "29600,30000,PARTIAL", "59600,60000,FULL"})
-    void cardioTimeSurvivesReplayCorrectionAndBothRestoreFormats(long timer, long active, String status) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"1124,1000,BELOW", "1500,2000,BELOW", "29600,30000,PARTIAL", "59600,60000,FULL"})
+    void cardioTimeSurvivesReplayCorrectionAndRestore(long timer, long active, String status) throws Exception {
         jdbc.update("UPDATE routine_cardio_placements SET target_seconds=60 WHERE id=?", cardio);
         var base = initialState();
         var activity = base.appliedPlan().cardioActivities().getFirst().sessionActivityId();
         var record = new Cardio(UUID.randomUUID(), activity, "COMPLETED", Instant.parse("2026-10-31T16:01:00Z"),
                 Instant.parse("2026-10-31T16:02:00Z"), new CardioValue(timer, active, false, null, null, new CardioMeasurement("8", "CALCULATED", null)));
+        var invalidRecord = new Cardio(record.id(), activity, record.status(), record.startedAt(), record.occurredAt(),
+                new CardioValue(timer, timer, false, null, null));
+        var invalidState = state(base, List.of(), List.of(invalidRecord), List.of(), List.of(), List.of());
+        error(save(1, invalidState), 400, "INVALID_REQUEST");
+        error(browser.send("POST", path() + "/finish", json(finishBody(1, invalidState)), csrf), 400, "INVALID_REQUEST");
         var snapshot = state(base, List.of(), List.of(record), List.of(), List.of(), List.of());
         String saved = json(saveBody(1, snapshot));
         node(browser.send("PUT", path() + "/snapshot", saved, csrf));
@@ -2065,19 +2070,19 @@ class WorkoutSessionIntegrationTests {
         var stored = jdbc.queryForMap("SELECT active_ms,timer_ms,corrected FROM cardio_results WHERE id=?", record.id());
         assertThat(stored).containsEntry("active_ms", active).containsEntry("timer_ms", timer).containsEntry("corrected", false);
         assertThat(count("record_change_events")).isZero();
-        error(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",17,"corrected",false)), List.of(), List.of()), 422, "INVALID_SNAPSHOT");
-        for (long restored : new long[]{(timer + 500) / 1000 * 1000, timer}) {
-            node(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",5000,"corrected",true)), List.of(), List.of()));
-            node(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",restored,"corrected",false)), List.of(), List.of()));
-            var after = node(browser.get(path()));
-            assertThat(after.at("/snapshot/state/cardioResults/0/result/activeMs").asLong()).isEqualTo(restored);
-            assertThat(after.at("/snapshot/state/cardioResults/0/result/timerMs").asLong()).isEqualTo(timer);
-            assertThat(after.get("completionAssessment")).isEqualTo(detail.get("completionAssessment"));
-            assertThat(after.at("/timing/officialWorkoutMs")).isEqualTo(detail.at("/timing/officialWorkoutMs"));
-            var stats = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
-            assertThat(stats.at("/cardioByKind/0/activeMs").asString()).isEqualTo(Long.toString(restored));
-        }
-        assertThat(count("record_change_events")).isEqualTo(4);
+        error(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",17,"corrected",false)), List.of(), List.of()), 400, "INVALID_REQUEST");
+        error(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",timer,"corrected",false)), List.of(), List.of()), 400, "INVALID_REQUEST");
+        error(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",3124,"corrected",true)), List.of(), List.of()), 400, "INVALID_REQUEST");
+        node(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",3000,"corrected",true)), List.of(), List.of()));
+        node(patchRecords(List.of(), List.of(Map.of("id",record.id(),"activeMs",active,"corrected",false)), List.of(), List.of()));
+        var after = node(browser.get(path()));
+        assertThat(after.at("/snapshot/state/cardioResults/0/result/activeMs").asLong()).isEqualTo(active);
+        assertThat(after.at("/snapshot/state/cardioResults/0/result/timerMs").asLong()).isEqualTo(timer);
+        assertThat(after.get("completionAssessment")).isEqualTo(detail.get("completionAssessment"));
+        assertThat(after.at("/timing/officialWorkoutMs")).isEqualTo(detail.at("/timing/officialWorkoutMs"));
+        var stats = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
+        assertThat(stats.at("/cardioByKind/0/activeMs").asString()).isEqualTo(Long.toString(active));
+        assertThat(count("record_change_events")).isEqualTo(2);
     }
 
     @Test void actualCardioCalculationUsesPausedActivityTimeAndStaysOnTheSessionStartDateAcrossMidnight() throws Exception {

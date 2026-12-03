@@ -51,7 +51,6 @@ public class WorkoutRecordService {
                 if(!row.status.equals("COMPLETED"))throw failure(INVALID_SNAPSHOT);
                 var before = row.value();
                 var result = CardioMeasurements.correct(before.result(), correction.values());
-                if (!result.corrected() && !CardioMeasurements.matchesAutomaticTime(row.timerMs, result.activeMs())) throw failure(INVALID_SNAPSHOT);
                 var after = new Cardio(row.id, row.activityId, row.status, row.startedAt, row.occurredAt, result);
                 WorkoutSnapshotService.validateCardio(session,after,cardioPlan(session,row.activityId));
                 if(!before.equals(after)) {

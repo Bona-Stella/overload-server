@@ -127,10 +127,9 @@ final class WorkoutSnapshotRequests {
         return new Cardio(uuid(p, "id"), uuid(p, "sessionActivityId"), status, started, time(p, "occurredAt"), result);
     }
     static CardioValue cardioNumbers(JsonNode r,Long timer) {
-        long active = duration(r, "activeMs", 1, 86400000);
+        long active = duration(r, "activeMs", 1000, 86400000);
         if (!r.get("corrected").isBoolean()) throw invalid();
         boolean corrected = r.get("corrected").asBoolean();
-        if (!corrected && !CardioMeasurements.matchesAutomaticTime(timer, active)) throw invalid();
         String distance = nullableCardioDecimal(r, "distanceKm");
         Integer bpm = nullableCardioBpm(r);
         CardioMeasurement measurement=null;
