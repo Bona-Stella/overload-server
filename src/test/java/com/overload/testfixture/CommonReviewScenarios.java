@@ -355,9 +355,9 @@ final class CommonReviewScenarios {
                 List.of(placement("achievement/run", runPlan)));
         LocalDate day = date.minusDays(1);
         achievementRecord("achievement/distance-off", run, day, 9, null, 0, 0,
-                new CardioValue(1800000L, 1800000L, false, null, null, new CardioMeasurement("10", null, null)), "BELOW");
+                new CardioValue(1800000L, 1800000L, false, null, null, new CardioMeasurement("9", null, null)), "FULL");
         achievementRecord("achievement/distance-on", run, day, 11, null, 0, 0,
-                new CardioValue(1800000L, 1800000L, false, null, 100, new CardioMeasurement("10", "CALCULATED", "0")), "FULL");
+                new CardioValue(1800000L, 1800000L, false, null, 100, new CardioMeasurement("9", "CALCULATED", "0")), "PARTIAL");
         achievementRecord("achievement/no-sum", lift, day, 13, press, 2, 2, null, "PARTIAL");
         achievementRecord("achievement/replacement-full", lift, day, 15, press, 0, 4, null, "FULL");
         var corrected = achievementRecord("achievement/corrected", lift, day, 17, null, 4, 0, null, "FULL");
