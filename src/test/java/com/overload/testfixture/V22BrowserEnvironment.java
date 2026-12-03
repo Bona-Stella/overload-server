@@ -198,7 +198,9 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
         jdbc.update("INSERT INTO manufacturer(id,name) VALUES (?,'V22 synthetic manufacturer')", manufacturer);
         var cardio = CatalogFixtures.reviewedCardio(jdbc, "V22 PWA cardio", CatalogFixtures.OUTDOOR);
+        var treadmill = CatalogFixtures.reviewedCardio(jdbc, "V22 PWA treadmill", CatalogFixtures.TREADMILL);
         evidence.put("catalog", Map.of("cardioExerciseId", cardio.toString(), "cardioActivityId", CatalogFixtures.OUTDOOR.toString(), "weightExerciseId", weight.toString(), "bodyweightExerciseId", body.toString(), "manufacturerId", manufacturer.toString(),
+                "treadmillExerciseId", treadmill.toString(), "treadmillActivityId", CatalogFixtures.TREADMILL.toString(),
                 "cardioKinds", List.of("TREADMILL", "BIKE", "OUTDOOR", "STAIRS", "OTHER")));
     }
 

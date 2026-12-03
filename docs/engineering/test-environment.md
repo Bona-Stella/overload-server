@@ -21,6 +21,15 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 - 2026-12-02 전환 작업은 V53 백업을 격리 DB에 복원 검증한 후 기존 컨테이너·볼륨에 V54·V55를 적용했다. 전환 기록상 기존 계정, 운동 기록 40건, 설정, 영상 허용 및 사용량을 보존했다. Chrome PC와 LAN 모바일 뷰포트에서 기존 계정 OTP, 홈·루틴·기록 상세·카탈로그·기기 관리·휴식과 알림을 확인했고, 해당 검수의 외부 영상 API 호출은 0건이다.
 - 3D에서는 Docker와 호스트 리스너를 확인하고 해당 DB의 읽기 전용 카탈로그에서 V1~V55 55건 성공을 재확인했다. 4175를 정상 사용하기 위해 계정·볼륨의 재시드나 초기화가 필요하지 않다. 실행에 관한 단일 절차는 [공통 검수 실행 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md)를 따른다. iPhone Safari와 설치형 PWA는 미검증이며 LAN HTTP와 신뢰된 HTTPS는 검증 조건이 다르다.
 
+<a id="b05-common-review"></a>
+
+### B-05 공통 4175 확인 · 2026-12-03
+
+- `npm run review:common -- status`는 중지 상태였다. 이 PC의 유선 LAN은 `192.168.0.3`이며 `npm run review:common -- check --port 4175 --lan 192.168.0.3`이 통과했다. 기동 후 확인할 주소는 PC `http://127.0.0.1:4175/`, 동일 Wi-Fi의 iPhone Safari `http://192.168.0.3:4175/`다. 현재 4175 Health와 검수용 신뢰된 HTTPS URL은 제공되지 않는다.
+- 로컬 `current`가 지정한 초기화된 공통 전용 컨테이너를 잠시 시작해 읽기 전용으로 조회했다. Flyway V40, 성공 40건·실패 0건, 종료 세션 9건, 유산소 완료 행 12건 중 V57 제약 위반 0건이었다. 컨테이너 라벨·named volume·loopback 바인딩과 클러스터 식별자가 로컬 실행 상태와 일치했다. Spring은 연결하지 않았으며 조회 후 컨테이너를 중지했다. 이 로컬 DB는 위 2026-12-02 V55 기록의 데이터와 다르다.
+- 문서에 기록된 V55 전용 DB와 백업을 먼저 확인한다. 이 PC의 V40 DB를 사용하려면 백업 및 격리 복원 검증으로 V41~V57의 영향을 확인하고 기존 데이터 변경 승인을 받는다. 중간 V50은 기존 휴식시간 컬럼을 제거하고 새 기본값을 적용하며, V52는 `exercise_definitions`가 비어 있어야 적용된다. 대상 확인과 승인이 끝난 뒤 기존 계정·표본으로 4175를 기동하고, 성공한 V1~V57 이력과 루트·`/api/v1/health`를 확인한다. [공통 실행 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md) · [V50](../../src/main/resources/db/migration/V50__unify_account_workout_settings.sql) · [V52](../../src/main/resources/db/migration/V52__drop_unused_exercise_definitions.sql)
+- 기동 확인 후 Safari에서 **검토 계정으로 로그인**하고 `유산소 · 러닝머신`으로 측정 → 완료 확인 → 기록 확정 → 종료 요약 → 기록 상세의 시간 정정·자동 원복을 확인한다. `유산소 · 직접 거리, 계산 거리, 미측정`과 `유산소 · 계단 및 기타 시간 기록` 표본에서 종목별 행 수도 확인한다. 설치형 PWA는 검수용으로 신뢰된 HTTPS 경로에서 Safari 공유 메뉴의 **홈 화면에 추가**로 설치한다. 홈 화면에서 실행해 필요하면 검수 계정으로 다시 로그인하고 같은 흐름을 확인한다. B-05에서는 두 실기기 검사를 실행하지 않았다. [B-05 격리 통합 결과](../../../overload-pwa/docs/engineering/frontend.md#b05-cardio-integration-status)
+
 <a id="review-4173-backend"></a>
 
 ## 과거 4173 V37 검수와 4174 복원
@@ -69,7 +78,7 @@ node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
 
 | 모드 | 검증 범위 |
 | --- | --- |
-| `cardio` | 정수 초 완료·계산 거리·정정·자동 원복과 고정 요청 재전송 |
+| `cardio` | 트레드밀 정수 초 완료·계산 거리·정정·자동 원복, 개별 완료·종료 요약·기록 상세의 실제값과 2열 배치, 고정 요청 재전송 |
 | `sync` | 오프라인 자동 복원, 동일 snapshot 바이트·중복 ACK, 재연결·유산소 저장·통계·기록 정정 |
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
