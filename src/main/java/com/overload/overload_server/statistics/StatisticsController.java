@@ -48,15 +48,11 @@ public class StatisticsController {
 
     @GetMapping("/api/v1/statistics/growth/exercises")
     ResponseEntity<GrowthResponse.Search> exercises(@AuthenticationPrincipal SessionPrincipal principal,@RequestParam MultiValueMap<String,String> query,HttpServletRequest request){
-        noBody(request);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(growth.search(principal.userId(),GrowthQuery.parse(query,true,true)));
+        noBody(request);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(growth.search(principal.userId(),GrowthQuery.parse(query,true)));
     }
     @GetMapping("/api/v1/statistics/growth/exercises/{standardId}")
-    ResponseEntity<GrowthResponse.Options> growthOptions(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String standardId,@RequestParam MultiValueMap<String,String> query,HttpServletRequest request){
-        noBody(request);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(growth.options(principal.userId(),GrowthQuery.id(standardId),GrowthQuery.parse(query,false,false)));
-    }
-    @GetMapping("/api/v1/statistics/growth/exercises/{standardId}/placements/{placementId}")
-    ResponseEntity<GrowthResponse.History> growthHistory(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String standardId,@PathVariable String placementId,@RequestParam MultiValueMap<String,String> query,HttpServletRequest request){
-        noBody(request);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(growth.history(principal.userId(),GrowthQuery.id(standardId),GrowthQuery.id(placementId),GrowthQuery.parse(query,false,true)));
+    ResponseEntity<GrowthResponse.History> growthHistory(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String standardId,@RequestParam MultiValueMap<String,String> query,HttpServletRequest request){
+        noBody(request);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(growth.history(principal.userId(),GrowthQuery.id(standardId),GrowthQuery.parse(query,false)));
     }
     private static void noBody(HttpServletRequest request){if(request.getContentLengthLong()>0||request.getHeader("Transfer-Encoding")!=null)throw StatisticsQuery.invalid();}
 }

@@ -1083,63 +1083,107 @@ class StatisticsIntegrationTests {
         return success(browser.send("PUT","/api/v1/routines/"+r.get("id").asString(),JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",r.get("version").asString(),"name",r.get("name").asString(),"weightPlacements",weights,"cardioPlacements",List.of(),"weightApprovals",List.of(change))),csrf()));
     }
     void growthClock(){EmailOtpFixtures.CLOCK.advance(Duration.between(EmailOtpFixtures.CLOCK.instant(),Instant.parse("2026-11-20T06:00:00Z")));}
-    @Test void growthReusesActualApprovalsSeparatesPlacementsAndPreservesDeletedRoutineHistory() throws Exception {
-        growthClock();var r=routine(1);String standard=r.get("weightPlacements").get(0).get("standardExerciseId").asString(),placement=r.get("weightPlacements").get(0).get("id").asString();
-        r=approve(r,0,"82.5","2026-09-01T06:00:00Z");EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(1));
-        r=approve(r,0,"85","2026-11-10T06:00:00Z");EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(1));r=approve(r,1,"100","2026-11-11T06:00:00Z");
-        var before=jdbc.queryForList("SELECT * FROM progress_change_events WHERE user_id=? ORDER BY id",owner);
-        String root=growth()+"/"+standard;var options=success(browser.get(root+"?period=all&timeZone=UTC"));assertThat(options.get("placements").size()).isEqualTo(2);
-        var all=success(browser.get(root+"/placements/"+placement+"?period=all&timeZone=UTC"));assertThat(all.get("points").size()).isEqualTo(2);
-        assertThat(all.get("points").get(0).get("approvedWeightKg").asString()).isEqualTo("85");assertThat(all.get("points").get(0).get("connectFromPrevious").asBoolean()).isTrue();
-        assertThat(all.get("points").get(1).get("approvedWeightKg").asString()).isEqualTo("82.5");assertThat(all.get("points").get(1).get("connectFromPrevious").asBoolean()).isFalse();
-        assertThat(success(browser.get(root+"/placements/"+placement+"?period=1&timeZone=UTC")).get("points").size()).isEqualTo(1);
-        assertThat(browser.send("DELETE","/api/v1/routines/"+r.get("id").asString(),JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",r.get("version").asString())),csrf()).statusCode()).isEqualTo(204);
-        assertThat(success(browser.get(root+"?period=all&timeZone=UTC")).get("placements").get(0).get("deleted").asBoolean()).isTrue();
-        assertThat(success(browser.get(growth()+"?period=all&timeZone=UTC")).get("exercises").size()).isEqualTo(1);
-        assertThat(jdbc.queryForList("SELECT * FROM progress_change_events WHERE user_id=? ORDER BY id",owner)).isEqualTo(before);
-        try(var other=new Browser()){other.login();assertThat(other.get(root+"?period=all&timeZone=UTC").statusCode()).isEqualTo(404);assertThat(success(other.get(growth()+"?period=all&timeZone=UTC")).get("exercises").isEmpty()).isTrue();}
+    @Test void growthReadsEveryPlacementAndPreservesExcludedBatchesAndDeletedRoutines() throws Exception {
+        growthClock();
+        UUID standard = CatalogFixtures.reviewedExercise(jdbc);
+        var a = routine(1, standard);
+        var b = routine(1, standard);
+        String oldPlacement = a.at("/weightPlacements/0/id").asString();
+        a = approve(a, 0, "82.5", "2026-09-01T06:00:00Z");
+        a = approve(a, 0, "85", "2026-11-10T06:00:00Z");
+        b = approve(b, 0, "100", "2026-11-11T06:00:00Z");
+        var replacement = new LinkedHashMap<String, Object>();
+        String replacementId = UUID.randomUUID().toString();
+        replacement.put("mode", "NEW"); replacement.put("id", replacementId);
+        replacement.put("standardExerciseId", standard); replacement.put("manufacturerId", null);
+        replacement.put("loadType", "DUMBBELL"); replacement.put("setCount", 3);
+        replacement.put("minReps", 6); replacement.put("maxReps", 10); replacement.put("initialWeightKg", "30");
+        String aPath = "/api/v1/routines/" + a.get("id").asString();
+        a = success(browser.send("PUT", aPath, JSON.writeValueAsString(Map.of("dataGeneration", "0",
+                "expectedVersion", a.get("version").asString(), "name", "Replacement routine",
+                "weightPlacements", List.of(replacement), "cardioPlacements", List.of(), "weightApprovals", List.of())), csrf()));
+        assertThat(a.at("/weightPlacements/0/id").asString()).isEqualTo(replacementId);
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM routine_weight_placements WHERE id=?",
+                Boolean.class, UUID.fromString(oldPlacement))).isTrue();
+        var before = jdbc.queryForList("SELECT * FROM progress_change_events WHERE user_id=? ORDER BY id", owner);
+        String bPath = "/api/v1/routines/" + b.get("id").asString();
+        assertThat(browser.send("DELETE", bPath, JSON.writeValueAsString(Map.of("dataGeneration", "0",
+                "expectedVersion", b.get("version").asString())), csrf()).statusCode()).isEqualTo(204);
+        String root = growth() + "/" + standard;
+        var all = success(browser.get(root + "?period=all&timeZone=UTC")).get("points");
+        assertThat(all).extracting(point -> point.get("approvedWeightKg").asString()).containsExactly("100", "85", "82.5");
+        assertThat(all.get(1).get("placementId").asString()).isEqualTo(oldPlacement);
+        assertThat(all.get(1).get("previousWeightKg").asString()).isEqualTo("82.5");
+        assertThat(all.get(1).get("routineName").asString()).isNotEqualTo("Replacement routine");
+        assertThat(success(browser.get(root + "?period=1&timeZone=UTC")).get("points").size()).isEqualTo(2);
+        assertThat(success(browser.get(growth() + "?period=all&timeZone=UTC")).get("exercises").size()).isOne();
+        assertThat(jdbc.queryForList("SELECT * FROM progress_change_events WHERE user_id=? ORDER BY id", owner)).isEqualTo(before);
+        try (var other = new Browser()) {
+            other.login();
+            assertThat(other.get(root + "?period=all&timeZone=UTC").statusCode()).isEqualTo(404);
+            assertThat(success(other.get(growth() + "?period=all&timeZone=UTC")).get("exercises")).isEmpty();
+        }
     }
-    @Test void growthSearchIncludesHistoricalExtraExercisesPrioritizesRecentPerformanceAndNeverInventsApproval() throws Exception {
-        growthClock();var source=seed(owner,"FINISHED",false,"2026-11-01T14:30:00Z","2026-11-01");
-        var r=routine(1);r=approve(r,0,"90","2026-11-19T06:00:00Z");
-        UUID approved = UUID.fromString(r.at("/weightPlacements/0/standardExerciseId").asString());
-        jdbc.update("INSERT INTO exercise_alias VALUES (?,'Approval alias','approval alias')", approved);
-        var approvalOnly = success(browser.get(growth()+"?period=1&timeZone=UTC&q=approval+alias&groupCode=CHEST"));
-        assertThat(approvalOnly.at("/exercises/0/standardExerciseId").asString()).isEqualTo(approved.toString());
-        assertThat(approvalOnly.at("/exercises/0/lastPerformedAt").isNull()).isTrue();
-        assertThat(approvalOnly.at("/exercises/0/aliases/0").asString()).isEqualTo("Approval alias");
-        assertThat(approvalOnly.at("/exercises/0/regionCode").asString()).isEqualTo("CHEST");
-        assertThat(approvalOnly.at("/exercises/0/hasMuscleInfo").asBoolean()).isTrue();
-        assertThat(success(browser.get(growth()+"?period=1&timeZone=UTC&q=approval+alias&groupCode=BACK")).get("exercises").isEmpty()).isTrue();
-        var result=success(browser.get(growth()+"?period=1&timeZone=Asia/Seoul"));assertThat(result.get("exercises").size()).isEqualTo(2);
-        assertThat(result.get("exercises").get(0).get("name").asString()).isEqualTo("historical standard");
-        var old=result.get("exercises").get(0).get("standardExerciseId").asString();assertThat(success(browser.get(growth()+"/"+old+"?period=all&timeZone=UTC")).get("placements").isEmpty()).isTrue();
-        jdbc.update("UPDATE standard_exercise SET name='renamed current standard' WHERE id=?",UUID.fromString(old));
-        assertThat(success(browser.get(growth()+"?period=all&timeZone=UTC&q=historical")).get("exercises").size()).isEqualTo(1);
-        assertThat(success(browser.get(growth()+"?period=all&timeZone=UTC&q=%25")).get("exercises").isEmpty()).isTrue();
-        jdbc.update("UPDATE workout_sessions SET deleted_at=now() WHERE id=?",source.session());
-        assertThat(success(browser.get(growth()+"?period=all&timeZone=UTC&q=historical")).get("exercises").isEmpty()).isTrue();
+
+    @Test void growthSearchUsesOnlyApprovalsAndHonorsAliasesRegionAndCalendarBoundaries() throws Exception {
+        growthClock();
+        seed(owner, "FINISHED", false, "2026-11-01T14:30:00Z", "2026-11-01");
+        var routine = routine(1);
+        UUID standard = UUID.fromString(routine.at("/weightPlacements/0/standardExerciseId").asString());
+        routine = approve(routine, 0, "85", "2026-10-19T14:59:59.999Z");
+        routine = approve(routine, 0, "90", "2026-10-19T15:00:00Z");
+        var old = approve(routine(1), 0, "85", "2026-09-01T06:00:00Z");
+        jdbc.update("INSERT INTO exercise_alias VALUES (?,'Approval alias','approval alias')", standard);
+        var result = success(browser.get(growth() + "?period=1&timeZone=Asia/Seoul&q=approval+alias&groupCode=CHEST")).get("exercises");
+        assertThat(result.size()).isOne();
+        assertThat(result.get(0).get("standardExerciseId").asString()).isEqualTo(standard.toString());
+        assertThat(result.get(0).get("lastApprovalAt").asString()).isEqualTo("2026-10-19T15:00:00Z");
+        assertThat(result.get(0).at("/aliases/0").asString()).isEqualTo("Approval alias");
+        assertThat(success(browser.get(growth() + "?period=1&timeZone=Asia/Seoul")).get("exercises").size()).isOne();
+        assertThat(success(browser.get(growth() + "?period=all&timeZone=UTC&q=historical")).get("exercises")).isEmpty();
+        assertThat(success(browser.get(growth() + "?period=all&timeZone=UTC&q=%25")).get("exercises")).isEmpty();
+        assertThat(success(browser.get(growth() + "?period=all&timeZone=UTC&groupCode=BACK")).get("exercises")).isEmpty();
+        String history = growth() + "/" + standard + "?period=1&timeZone=Asia/Seoul";
+        assertThat(success(browser.get(history)).get("points")).extracting(point -> point.get("approvedWeightKg").asString())
+                .containsExactly("90");
+        String oldStandard = old.at("/weightPlacements/0/standardExerciseId").asString();
+        assertThat(success(browser.get(growth() + "/" + oldStandard + "?period=1&timeZone=Asia/Seoul")).get("points")).isEmpty();
     }
-    @Test void growthNeverJoinsTwoRoutinesSharingOneStandardExercise() throws Exception {
-        growthClock();UUID standard=CatalogFixtures.reviewedExercise(jdbc);var a=routine(1,standard);var b=routine(1,standard);
-        a=approve(a,0,"85","2026-11-10T06:00:00Z");EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(1));b=approve(b,0,"100","2026-11-11T06:00:00Z");
-        var root=growth()+"/"+standard;assertThat(success(browser.get(root+"?period=all&timeZone=UTC")).get("placements").size()).isEqualTo(2);
-        for(var r:List.of(a,b)){var page=success(browser.get(root+"/placements/"+r.get("weightPlacements").get(0).get("id").asString()+"?period=all&timeZone=UTC"));
-            assertThat(page.get("points").size()).isEqualTo(1);assertThat(page.get("points").get(0).get("connectFromPrevious").asBoolean()).isFalse();assertThat(page.get("placement").get("routineId").asString()).isEqualTo(r.get("id").asString());}
-    }
-    @Test void growthPaginationAndAmbiguousApprovalTimesNeverCreateAnUnsupportedContinuousLine() throws Exception {
-        growthClock();var r=routine(1);UUID placement=UUID.fromString(r.get("weightPlacements").get(0).get("id").asString());String standard=r.get("weightPlacements").get(0).get("standardExerciseId").asString();
-        for(int n=0;n<105;n++)jdbc.update("INSERT INTO progress_change_events(id,user_id,data_generation,routine_id,placement_id,routine_name,exercise_name,previous_weight,next_weight,occurred_at,recorded_at,source) VALUES (?,?,0,?,?,'r','lift',?,?,?::timestamptz,?::timestamptz,'ROUTINE_EDITOR')",UUID.randomUUID(),owner,UUID.fromString(r.get("id").asString()),placement,80+n,81+n,Instant.parse("2026-11-01T00:00:00Z").plusSeconds(n).toString(),"2026-11-20T06:00:00Z");
-        String path=growth()+"/"+standard+"/placements/"+placement+"?period=all&timeZone=UTC";var page=success(browser.get(path));assertThat(page.get("points").size()).isEqualTo(100);assertThat(page.get("nextOffset").asInt()).isEqualTo(100);
-        for(var p:page.get("points"))assertThat(p.get("connectFromPrevious").asBoolean()).isFalse();
-        var last=success(browser.get(path+"&offset=100"));assertThat(last.get("points").size()).isEqualTo(5);assertThat(last.get("nextOffset").isNull()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT approved_weight FROM routine_weight_placements WHERE id=?",java.math.BigDecimal.class,placement)).isEqualByComparingTo("80");
+
+    @Test void growthCursorKeepsEqualEventsAndDoesNotShiftAfterANewerInsert() throws Exception {
+        growthClock();
+        var routine = routine(1);
+        UUID placement = UUID.fromString(routine.at("/weightPlacements/0/id").asString());
+        UUID routineId = UUID.fromString(routine.get("id").asString());
+        String standard = routine.at("/weightPlacements/0/standardExerciseId").asString();
+        jdbc.update("""
+            INSERT INTO progress_change_events(id,user_id,data_generation,routine_id,placement_id,routine_name,exercise_name,
+                previous_weight,next_weight,occurred_at,recorded_at,source)
+            SELECT ('00000000-0000-0000-0000-' || lpad(n::text,12,'0'))::uuid, ?, 0, ?, ?, 'r', 'lift',
+                80, 81, '2026-11-01T00:00:00Z', '2026-11-20T06:00:00Z', 'ROUTINE_EDITOR'
+            FROM generate_series(1, 105) n
+            """, owner, routineId, placement);
+        String path = growth() + "/" + standard + "?period=all&timeZone=UTC";
+        var first = success(browser.get(path));
+        assertThat(first.get("points").size()).isEqualTo(100);
+        assertThat(first.get("points").get(0).get("id").asString()).endsWith("105");
+        var cursor = first.get("nextCursor").asString();
+        approve(routine, 0, "81", "2026-11-02T00:00:00Z");
+        var last = success(browser.get(path + "&cursor=" + cursor));
+        assertThat(last.get("points").size()).isEqualTo(5);
+        assertThat(last.get("nextCursor").isNull()).isTrue();
+        assertThat(last.get("points").get(0).get("id").asString()).endsWith("005");
+        var ids = new HashSet<String>();
+        for (var page : List.of(first, last))
+            for (var point : page.get("points")) assertThat(ids.add(point.get("id").asString())).isTrue();
+        assertThat(ids).hasSize(105);
+        assertThat(browser.get(path.replace("period=all", "period=1") + "&cursor=" + cursor).statusCode()).isEqualTo(400);
     }
     @Test void growthContractIsAuthenticatedReadOnlyAndStrict() throws Exception {
         try(var anonymous=new Browser()){assertThat(anonymous.get(growth()+"?period=all&timeZone=UTC").statusCode()).isEqualTo(401);}
         for(String query:List.of("period=2&timeZone=UTC","period=all&timeZone=bogus","period=all&period=1&timeZone=UTC","period=all&timeZone=UTC&userId="+owner,"period=all&timeZone=UTC&offset=01"))assertThat(browser.get(growth()+"?"+query).statusCode()).isEqualTo(400);
         assertThat(browser.send("GET",growth()+"?period=all&timeZone=UTC","{}",null).statusCode()).isEqualTo(400);
-        var seen=new java.util.concurrent.atomic.AtomicInteger();WorkoutReadFixtures.observer=event->{String sql=event.sql().stripLeading().toLowerCase(Locale.ROOT);if(event.before()&&(sql.startsWith("with bounds as")||sql.startsWith("select data_generation from users where id=?"))){assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();seen.incrementAndGet();}};
+        var seen=new java.util.concurrent.atomic.AtomicInteger();WorkoutReadFixtures.observer=event->{String sql=event.sql().stripLeading().toLowerCase(Locale.ROOT);if(event.before()&&(sql.startsWith("with filter as")||sql.startsWith("select data_generation from users where id=?"))){assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();seen.incrementAndGet();}};
         try{success(browser.get(growth()+"?period=all&timeZone=UTC"));}finally{WorkoutReadFixtures.observer=null;}assertThat(seen.get()).isEqualTo(2);
     }
     static JsonNode success(HttpResponse<String> response) {

@@ -56,6 +56,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**C-02 · 2026-12-03.** 성장 후보는 선택 기간의 공식 승인 사건으로 한정한다. 종목 단위 조회는 현재 계정·세대의 모든 배치를 대상으로 하고, 발생 시각과 사건 ID 커서로 읽는다. 배치 선택 API를 제거했다. 일회용 V57에서 HTTP 통합 검증과 실행계획 확인 후 기존 인덱스를 사용했다. [공식 승인 성장 API](../api/approved-weight-growth.md)
+
 **B-02-R · 2026-12-03.** Snapshot·FINISH·기록 정정과 V57은 정수 초 유산소 시간 계약을 적용한다. V56의 적용 이력과 체크섬을 보존한다. 단위 428건과 일회용 Spring·PostgreSQL 통합 920건이 통과했다. V56의 위반 행은 V57 적용을 중단시키며, 유효한 데이터에서는 수행·감사 이력·종료 평가가 보존됨을 검증했다. 공통 4175의 기록된 버전은 V55다. [검증과 마이그레이션 조건](../api/cardio-actual-measurements.md#b-02-r-유산소-시간-계약)
 
 **B-05 · 2026-12-03.** 현행 코드의 일회용 V57에서 트레드밀 Snapshot·FINISH, 종료 기록 조회, 정정·원복과 화면·DB 값 일치를 확인했다. 이 PC의 공통 4175는 중지 상태이고 기존 포인터의 DB는 V40이다. 실제 공통 검수 기동과 iPhone 검수는 대기 중이다. [격리 검증 결과](../../../overload-pwa/docs/engineering/frontend.md#b05-cardio-integration-status) · [공통 환경과 전환 조건](test-environment.md#b05-common-review)
