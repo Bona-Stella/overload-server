@@ -21,7 +21,11 @@ Google 신원 확인 OIDC만으로 최근 시각을 갱신하지 않으며, 최�
 
 루틴 파일은 현재 쿠키 세션과 CSRF를 적용한다. 동일 계정 메모는 로그인 세션에 쓰는 비밀과 독립적인 `ROUTINE_SHARE_HMAC_KEY`와 고유 계정 UUID로 검증한다. 비밀은 서버 환경으로 공급하고 동일 환경 인스턴스가 같은 값을 사용한다. 루틴 파일 본문과 메모, 증명 및 비밀은 운영 로그에서 제외한다. [루틴 파일 API](../api/routine-management.md#n03a-routine-file)
 
-운동 데이터 전체 초기화와 회원 탈퇴는 구현 대기다. 초기화는 같은 계정을 유지한다. 탈퇴 이후 계정 보관, 유예 및 사용자 복구용 데이터는 제공하지 않는다. 운영 로그는 최소화하고 백업은 장애 복구에 제한한다. 복구 시 삭제된 계정·데이터가 재유입되지 않는 원칙을 적용한다. 백업 보존 기간, 운영 복원 절차, 법적 보존 범위는 배포 단계에서 결정한다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#n03a-routine-sharing)
+전체 초기화는 같은 계정과 모든 세션을 유지하고 운동 세대만 교체한다. 회원 탈퇴는 현재 JDBC 세션에서 실제 대표 이메일 증명을 확인하고 그 계정 및 모든 JDBC 세션을 한 트랜잭션에서 물리 삭제한다. 트랜잭션 확정 후 현재 세션 쿠키를 만료시킨다. 로그인 기기 원격 종료는 유효한 기기 세션을 대상으로 하며 탈퇴는 만료된 세션과 기기 행이 없는 principal 세션까지 포함한다. [전체 초기화](../api/workout-reset.md) · [회원 탈퇴](../api/account-withdrawal.md)
+
+계정 잠금은 운동 쓰기, 대표 이메일 인증, 신원 변경, 로그인 세션 생성과 회전을 직렬화한다. 계정에 연결된 OTP는 사용자·현재 세션을 확인한 뒤 OTP 제한 행을 잠근다. LOGIN OTP 발급과 Google 익명 시작에서 세대를 기록한다. 검증된 신원이 현재 존재하면 사용자와 신원 행을 잠근 뒤 신원의 연결 세대가 시도 세대 이하인지 확인하므로 다른 계정의 탈퇴 후에도 기존 로그인은 이어진다. 신원이 없을 때는 새 계정을 만들기 전에 공용 세대를 공유 잠금으로 읽고 현재 소유권을 재조회한다. 공용 세대가 달라졌으면 새 가입 인증을 요구한다. 신규 및 재연결 신원은 연결 당시의 세대를 저장하므로 이전 요청으로 재가입 계정에 접근할 수 없다. 기존 인증 세션의 유효성은 계정과 기기 멤버십으로 확인한다. [DB 계약](../database/schema.md#account-withdrawal-data)
+
+운영 로그는 최소화하고 백업은 장애 복구에 제한한다. 복구 시 삭제된 계정·데이터가 재유입되지 않는 원칙을 적용한다. 백업 보존 기간, 운영 복원 절차, 운영 지원 절차, 외부 서비스 처리와 법적 보존 범위는 배포 단계에서 결정한다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#n05a-account-withdrawal)
 
 ## HTTP 보안 계약
 
@@ -31,6 +35,7 @@ Google 신원 확인 OIDC만으로 최근 시각을 갱신하지 않으며, 최�
 | POST /api/v1/health | 기존 405; 이 정확한 경로·메서드만 CSRF 검사 제외, 상태 변경 없음 |
 | GET /api/v1/auth/csrf | 익명/인증 사용자 모두 200, no-store JSON `{headerName, token}` |
 | GET /api/v1/auth/session | 인증 사용자만 200, no-store JSON `{userId}`; 익명 401 |
+| DELETE /api/v1/account | 계정·세대 및 최근 대표 이메일 소유 증명 확인, 삭제 커밋 후 204. [계약](../api/account-withdrawal.md) |
 | POST /api/v1/auth/logout | 유효한 CSRF 필요, 세션 무효화 후 204 |
 | POST /api/v1/auth/email-otp/request, /api/v1/auth/email-otp/verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |
 | GET /oauth2/authorization/google, /login/oauth2/code/google | 명시적 활성화 시 OIDC 시작/콜백, 비활성 503; 기존 인증 세션은 409 |

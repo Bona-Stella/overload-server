@@ -21,15 +21,39 @@ public class AccountProvisioningService {
 		this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 	}
 
+	public long loginGeneration() {
+		return repository.loginGeneration();
+	}
+
+	/** Takes the login boundary in an existing transaction, before owner or OTP locks. */
+	public long lockLoginGeneration() {
+		return repository.lockLoginGeneration();
+	}
+
 	public Account provision(VerifiedIdentity identity, String nickname) {
+		return provisionVerified(identity, nickname, null);
+	}
+
+	public Account provisionForLogin(VerifiedIdentity identity, long loginGeneration) {
+		Objects.requireNonNull(identity, "identity");
+		// An existing credential can be confirmed under its owner's locks without waiting on other withdrawals.
+		var existing = transaction.execute(status -> repository.findByIdentity(identity, loginGeneration));
+		return existing.orElseGet(() -> provisionVerified(identity, null, loginGeneration));
+	}
+
+	private Account provisionVerified(VerifiedIdentity identity, String nickname, Long loginGeneration) {
 		Objects.requireNonNull(identity, "identity");
 		var account = transaction.execute(status -> {
-			var existing = repository.findByIdentity(identity);
+			long currentGeneration = repository.lockLoginGeneration();
+			var existing = repository.findByIdentity(identity, loginGeneration);
 			if (existing.isPresent()) {
 				return existing.get();
 			}
+			if (loginGeneration != null && loginGeneration != currentGeneration) {
+				throw new LoginAttemptSuperseded();
+			}
 			var created = repository.createUser(nickname);
-			if (!repository.claimIdentity(created, identity)) {
+			if (!repository.claimIdentity(created, identity, currentGeneration)) {
 				// A concurrent winner committed this credential. Roll back the losing user as well.
 				status.setRollbackOnly();
 				return null;
@@ -41,8 +65,13 @@ public class AccountProvisioningService {
 			return account;
 		}
 		// Read the winner in a fresh transaction, after the losing transaction has fully rolled back.
-		return transaction.execute(status -> repository.findByIdentity(identity)
-				.orElseThrow(() -> new IllegalStateException("Concurrent account is no longer available")));
+		return transaction.execute(status -> repository.findByIdentity(identity, loginGeneration)
+				.orElseThrow(LoginAttemptSuperseded::new));
 	}
 
+	public static final class LoginAttemptSuperseded extends RuntimeException {
+		public LoginAttemptSuperseded() {
+			super("Login attempt needs a fresh start");
+		}
+	}
 }

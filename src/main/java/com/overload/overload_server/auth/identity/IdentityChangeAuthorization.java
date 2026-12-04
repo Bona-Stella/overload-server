@@ -29,15 +29,24 @@ public class IdentityChangeAuthorization {
 
     /** Call after locking the owner so the representative contact stays stable through commit. */
     public Authorized requireRecentEmailOwnership(SessionReauthentication.Snapshot snapshot) {
-        var contact=contacts.contact(snapshot.userId()).orElseThrow(()->new IdentityChangeFailure(409,"REAUTH_EMAIL_REQUIRED"));
-        var proof=sessions.requireEmailOwnership(snapshot,contact.id(),contact.email());
+        var authorized = validateRecentEmailOwnership(snapshot);
+        var contact = authorized.contact();
+        var proof = authorized.proof();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
             @Override public void beforeCommit(boolean readOnly){
                 if(!proof.equals(sessions.requireEmailOwnership(snapshot,contact.id(),contact.email()))){throw new com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired();}
             }
         });
-        return new Authorized(contact,proof);
+        return authorized;
     }
+
+    /** The owner lock protects this check when withdrawal will delete the proof in the same transaction. */
+    public Authorized validateRecentEmailOwnership(SessionReauthentication.Snapshot snapshot) {
+        var contact = contacts.contact(snapshot.userId())
+                .orElseThrow(() -> new IdentityChangeFailure(409, "REAUTH_EMAIL_REQUIRED"));
+        return new Authorized(contact, sessions.requireEmailOwnership(snapshot, contact.id(), contact.email()));
+    }
+
     public record Authorized(ReauthenticationEmails.Contact contact,EmailOwnershipProof proof){
         @Override public String toString(){return "IdentityChangeAuthorization[redacted]";}
     }

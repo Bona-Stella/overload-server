@@ -3083,6 +3083,366 @@ class WorkoutSessionIntegrationTests {
         assertThat(count("performed_sets")).isZero();
     }
 
+    @Test void withdrawalDeletesWorkoutHistoryAuthenticationAndEveryJdbcSession() throws Exception {
+        var initial = initialState();
+        var approval = approval(initial, 1, null, 0, "60", "65");
+        var performed = state(initial, List.of(set(initial, UUID.randomUUID(), 1, "65", 10,
+                new Context("APPROVAL_REQUEST", approval.id()))), List.of(), List.of(), List.of(), List.of(approval));
+        node(finish(1, performed));
+        node(browser.send("DELETE", path(), json(recordScope()), csrf));
+        session = UUID.randomUUID();
+        var active = initialState();
+        node(save(1, confirmed(active, new int[]{8}, new Context("INITIAL_APPROVED", null))));
+        var oldStart = json(startBody());
+        var oldSnapshot = json(saveBody(2, active));
+
+        node(browser.send("PUT", MEMOS + exercise, json(Map.of("dataGeneration", "0",
+                "writerId", UUID.randomUUID(), "writerRevision", "1", "text", "seat 3")), csrf));
+        var file = node(browser.send("POST", "/api/v1/routines/export",
+                json(Map.of("dataGeneration", "0", "routineIds", List.of(routine))), csrf));
+        node(browser.send("POST", IMPORT, json(Map.of("dataGeneration", "0", "requestId", UUID.randomUUID(), "file", file)), csrf));
+        var googleId = UUID.randomUUID();
+        jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google','https://accounts.google.com',?)",
+                googleId, owner.id(), UUID.randomUUID().toString());
+        jdbc.update("INSERT INTO google_identity_change_versions VALUES (?,1)", owner.id());
+        jdbc.update("""
+                INSERT INTO reauth_email_candidates(id,user_id,google_identity_id,google_subject,email,binding_hash,expires_at)
+                VALUES (?,?,?,'synthetic',?,repeat('a',64),CURRENT_TIMESTAMP + INTERVAL '5 minutes')
+                """, UUID.randomUUID(), owner.id(), googleId, email);
+        jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", owner.id());
+        jdbc.update("INSERT INTO exercise_video_usage(user_id,usage_date,daily_attempts,monthly_attempts) VALUES (?,CURRENT_DATE,2,3)", owner.id());
+        var contactChallenge = browser.send("POST", "/api/v1/auth/reauth/email/request", "{}", csrf);
+        assertThat(contactChallenge.statusCode()).isEqualTo(202);
+
+        var deviceId = jdbc.queryForObject("SELECT device_id FROM auth_device_sessions WHERE user_id=?", UUID.class, owner.id());
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        try (var sameDevice = new Browser(); var second = new Browser(); var pending = new Browser(); var other = new Browser()) {
+            sameDevice.login(email, deviceId);
+            EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+            second.login(email);
+            EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+            var oldToken = pending.csrf();
+            var oldIssuance = pending.issueLogin(email, oldToken);
+            String otherEmail = UUID.randomUUID() + "@example.test";
+            other.login(otherEmail);
+            var otherId = UUID.fromString(node(other.get("/api/v1/auth/session")).get("userId").asString());
+            var otherSettings = node(other.get(SETTINGS));
+            var publicExercise = jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise);
+
+            // Include an expired row with no membership, so principal_name must drive deletion.
+            var expired = UUID.randomUUID().toString();
+            jdbc.update("""
+                    INSERT INTO spring_session(primary_id,session_id,creation_time,last_access_time,max_inactive_interval,expiry_time,principal_name)
+                    VALUES (?,?,1,1,1,2,?)
+                    """, expired, UUID.randomUUID().toString(), owner.id().toString());
+            jdbc.update("INSERT INTO spring_session_attributes VALUES (?,'expired-fixture',decode('00','hex'))", expired);
+            var oldPrimaryKeys = jdbc.queryForList("SELECT primary_id FROM spring_session WHERE principal_name=?", String.class, owner.id().toString());
+            assertThat(oldPrimaryKeys).hasSize(4);
+            error(withdraw(other, other.csrf(), "0"), 409, "ACCOUNT_MISMATCH");
+
+            var result = withdraw(browser, csrf, "0");
+            assertThat(result.statusCode()).as(result.body()).isEqualTo(204);
+            assertThat(result.body()).isEmpty();
+            headers(result);
+            assertThat(result.headers().allValues("Set-Cookie")).anyMatch(value -> value.contains("SESSION=") && value.contains("Max-Age=0"));
+
+            for (var view : List.of(browser, sameDevice, second)) {
+                error(view.get("/api/v1/auth/session"), 401, "AUTHENTICATION_REQUIRED");
+            }
+            error(withdraw(browser, csrf, "0"), 401, "AUTHENTICATION_REQUIRED");
+            error(second.send("PUT", path() + "/snapshot", oldSnapshot, csrf), 401, "AUTHENTICATION_REQUIRED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Long.class, owner.id())).isZero();
+            for (var table : List.of("routines", "workout_sessions", "progress_change_events", "daily_training_assessments",
+                    "exercise_combination_memos", "user_workout_settings", "auth_identities", "google_identity_change_versions",
+                    "user_reauthentication_emails", "reauth_email_candidates", "auth_device_sessions", "exercise_video_access", "exercise_video_usage")) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=?", Long.class, owner.id())).as(table).isZero();
+            }
+            for (var primary : oldPrimaryKeys) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session_attributes WHERE session_primary_id=?", Long.class, primary)).isZero();
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?", Long.class, owner.id().toString())).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE reauth_user_id=? OR (purpose='LOGIN' AND recipient=?)",
+                    Long.class, owner.id(), email)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE recipient=?", Long.class, otherEmail)).isOne();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_limits WHERE purpose='LOGIN' AND active_challenge_id IS NULL",
+                    Long.class)).isPositive();
+            error(pending.verifyLogin(email, oldIssuance, oldToken, UUID.randomUUID()), 401, "OTP_INVALID");
+            assertThat(node(other.get(SETTINGS))).isEqualTo(otherSettings);
+            assertThat(jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise)).isEqualTo(publicExercise);
+            assertThat(node(other.get("/api/v1/auth/session")).get("userId").asString()).isEqualTo(otherId.toString());
+
+            EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+            browser.login(email);
+            var fresh = node(browser.get("/api/v1/auth/session")).get("userId").asString();
+            assertThat(fresh).isNotEqualTo(owner.id().toString());
+            var settings = node(browser.get(SETTINGS));
+            assertThat(settings.get("dataGeneration").asString()).isEqualTo("0");
+            assertThat(settings.get("rest").findValues("seconds").stream().map(JsonNode::asInt)).containsExactly(210, 180, 120, 90);
+            assertThat(node(browser.get(BASE + "/active")).get("session").isNull()).isTrue();
+            assertThat(node(browser.get("/api/v1/routines")).get("routines")).isEmpty();
+            var newCsrf = browser.csrf();
+            error(withdraw(browser, newCsrf, "0"), 409, "ACCOUNT_MISMATCH");
+            assertThat(browser.send("POST", BASE, oldStart, newCsrf).statusCode()).isEqualTo(404);
+            assertThat(browser.send("PUT", path() + "/snapshot", oldSnapshot, newCsrf).statusCode()).isEqualTo(404);
+            var imported = node(browser.send("POST", IMPORT,
+                    json(Map.of("dataGeneration", "0", "requestId", UUID.randomUUID(), "file", file)), newCsrf));
+            assertThat(imported.get("routineIds")).hasSize(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_combination_memos WHERE user_id=?::uuid", Long.class, fresh)).isZero();
+        }
+    }
+
+    @Test void withdrawalRequiresCsrfAndRecentProofAndRollsBackAtTheFinalUserDelete() throws Exception {
+        initialState();
+        error(withdraw(browser, null, "0"), 403, "CSRF_INVALID");
+        error(withdraw(browser, "wrong-csrf-token", "0"), 403, "CSRF_INVALID");
+        error(withdraw(browser, csrf, "1"), 409, "DATA_GENERATION_MISMATCH");
+        error(browser.send("DELETE", WITHDRAW, json(Map.of("expectedUserId", owner.id(), "expectedDataGeneration", 0)), csrf),
+                400, "INVALID_REQUEST");
+        EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(10).plusSeconds(1));
+        error(withdraw(browser, csrf, "0"), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
+        jdbc.update("DELETE FROM user_reauthentication_emails WHERE user_id=?", owner.id());
+        error(withdraw(browser, csrf, "0"), 409, "REAUTH_EMAIL_REQUIRED");
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        assertThat(browser.send("POST", "/api/v1/auth/logout", null, csrf).statusCode()).isEqualTo(204);
+        browser.login(email);
+        csrf = browser.csrf();
+        var settings = node(browser.get(SETTINGS));
+        var generation = jdbc.queryForObject("SELECT generation FROM account_login_boundary", Long.class);
+        var sessions = jdbc.queryForList("SELECT primary_id FROM spring_session WHERE principal_name=?", String.class, owner.id().toString());
+        WorkoutReadFixtures.observer = event -> {
+            if (event.before() && event.sql().stripLeading().startsWith("DELETE FROM users")) {
+                try (var statement = event.connection().createStatement()) {
+                    statement.execute("SELECT 1/0");
+                } catch (java.sql.SQLException failure) {
+                    throw new DataIntegrityViolationException("Isolated deletion failure", failure);
+                }
+            }
+        };
+        try {
+            var response = withdraw(browser, csrf, "0");
+            error(response, 503, "ACCOUNT_WITHDRAWAL_UNAVAILABLE");
+            assertThat(response.headers().allValues("Set-Cookie")).noneMatch(value -> value.contains("Max-Age=0"));
+        } finally {
+            WorkoutReadFixtures.observer = null;
+        }
+        assertThat(node(browser.get(SETTINGS))).isEqualTo(settings);
+        assertThat(row().get("status")).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT generation FROM account_login_boundary", Long.class)).isEqualTo(generation);
+        assertThat(jdbc.queryForList("SELECT primary_id FROM spring_session WHERE principal_name=?", String.class, owner.id().toString()))
+                .isEqualTo(sessions);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE recipient=?", Long.class, email)).isEqualTo(2);
+        assertThat(withdraw(browser, csrf, "0").statusCode()).isEqualTo(204);
+    }
+
+    @Test void withdrawalCommitsWhenTheClientLosesTheResponse() throws Exception {
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        var readyToCommit = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var once = new AtomicBoolean();
+        try (var other = new Browser()) {
+            other.login(email);
+            var token = other.csrf();
+            WorkoutReadFixtures.observer = event -> {
+                if (!event.before() && event.sql().startsWith("DELETE FROM users") && once.compareAndSet(false, true)) {
+                    readyToCommit.countDown();
+                    await(release);
+                }
+            };
+            try {
+                var request = browser.request("DELETE", WITHDRAW, withdrawalBody("0"), csrf);
+                var response = browser.client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+                assertThat(readyToCommit.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(response.cancel(true)).isTrue();
+            } finally {
+                release.countDown();
+                WorkoutReadFixtures.observer = null;
+            }
+            error(withdraw(other, token, "0"), 401, "AUTHENTICATION_REQUIRED");
+            error(other.get("/api/v1/auth/session"), 401, "AUTHENTICATION_REQUIRED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Long.class, owner.id())).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"snapshot", "finish", "start", "correction", "routine", "schedule", "memo",
+            "settings", "reset", "reauth", "identity", "duplicate", "login"})
+    void queuedMutationCannotRestoreAWithdrawnAccount(String action) throws Exception {
+        var active = List.of("snapshot", "finish", "correction").contains(action) ? initialState() : null;
+        var recorded = action.equals("correction") ? confirmed(active, new int[]{8}, new Context("INITIAL_APPROVED", null)) : null;
+        if (recorded != null) node(finish(1, recorded));
+        var locked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var mutationStarted = new CountDownLatch(1);
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        try (var other = new Browser(); var executor = Executors.newFixedThreadPool(2)) {
+            other.login(email);
+            var otherToken = other.csrf();
+            String method;
+            String route;
+            String body;
+            switch (action) {
+                case "snapshot" -> { method = "PUT"; route = path() + "/snapshot"; body = json(saveBody(1, active)); }
+                case "finish" -> { method = "POST"; route = path() + "/finish"; body = json(finishBody(1, active)); }
+                case "start" -> { method = "POST"; route = BASE; body = json(startBody()); }
+                case "correction" -> {
+                    method = "PATCH";
+                    route = path() + "/records";
+                    body = json(recordEdit(List.of(new WorkoutRecordData.SetCorrection(recorded.performedSets().getFirst().id(), "60", 9)),
+                            List.of(), List.of(), List.of()));
+                }
+                case "routine" -> {
+                    method = "POST";
+                    route = "/api/v1/routines";
+                    var newRoutine = routineBody();
+                    newRoutine.put("id", UUID.randomUUID());
+                    body = json(newRoutine);
+                }
+                case "schedule" -> {
+                    method = "PUT";
+                    route = schedulePath();
+                    body = json(scheduleBody("0", List.of(Map.of("dayOfWeek", 1, "routineId", routine))));
+                }
+                case "memo" -> {
+                    method = "PUT";
+                    route = MEMOS + exercise;
+                    body = json(Map.of("dataGeneration", "0", "writerId", UUID.randomUUID(), "writerRevision", "1", "text", "seat 2"));
+                }
+                case "settings" -> {
+                    method = "PATCH";
+                    route = SETTINGS;
+                    body = """
+                            {"dataGeneration":"0","expectedVersion":"0","alerts":{"volume":12}}
+                            """;
+                }
+                case "reset" -> { method = "POST"; route = RESET; body = json(Map.of("expectedDataGeneration", "0")); }
+                case "identity" -> { method = "POST"; route = "/api/v1/auth/identities/email/link"; body = "{}"; }
+                case "reauth" -> {
+                    method = "POST";
+                    route = "/api/v1/auth/reauth/email/verify";
+                    var issued = other.send("POST", "/api/v1/auth/reauth/email/request", "{}", otherToken);
+                    assertThat(issued.statusCode()).isEqualTo(202);
+                    var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
+                    body = json(Map.of("challengeId", message.issuanceId(), "code", message.code()));
+                }
+                case "login" -> {
+                    method = "POST";
+                    route = "/api/v1/auth/email-otp/verify";
+                    assertThat(other.send("POST", "/api/v1/auth/logout", null, otherToken).statusCode()).isEqualTo(204);
+                    otherToken = other.csrf();
+                    EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+                    body = Browser.loginBody(email, other.issueLogin(email, otherToken), UUID.randomUUID());
+                }
+                default -> { method = "DELETE"; route = WITHDRAW; body = withdrawalBody("0"); }
+            }
+            var token = otherToken;
+            var waitSql = switch (action) {
+                case "duplicate" -> "UPDATE account_login_boundary";
+                case "identity" -> "SELECT generation FROM account_login_boundary";
+                default -> "SELECT";
+            };
+            WorkoutReadFixtures.observer = event -> {
+                var sql = event.sql().stripLeading();
+                if (!event.before() && sql.startsWith("DELETE FROM daily_training_assessments")) {
+                    locked.countDown();
+                    await(release);
+                }
+                var upper = sql.toUpperCase(Locale.ROOT);
+                if (locked.getCount() == 0 && event.before() && sql.startsWith(waitSql)
+                        && (!waitSql.equals("SELECT") || upper.contains("FROM USERS")
+                        && (upper.contains("FOR UPDATE") || upper.contains("FOR SHARE")))) {
+                    mutationStarted.countDown();
+                }
+            };
+            try {
+                var deletion = executor.submit(() -> withdraw(browser, csrf, "0"));
+                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+                var mutation = executor.submit(() -> other.send(method, route, body, token));
+                assertThat(mutationStarted.await(10, TimeUnit.SECONDS)).isTrue();
+                release.countDown();
+                assertThat(deletion.get(15, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+                var rejected = mutation.get(15, TimeUnit.SECONDS);
+                assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(401);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Long.class, owner.id())).isZero();
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?", Long.class, owner.id().toString())).isZero();
+            } finally {
+                release.countDown();
+                WorkoutReadFixtures.observer = null;
+            }
+        }
+    }
+
+    @Test void withdrawalWaitsForASnapshotThatAlreadyHoldsTheOwnerLock() throws Exception {
+        var confirmed = confirmed(initialState(), new int[]{8}, new Context("INITIAL_APPROVED", null));
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        var applied = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var other = new Browser(); var executor = Executors.newFixedThreadPool(2)) {
+            other.login(email);
+            var token = other.csrf();
+            WorkoutReadFixtures.observer = event -> {
+                if (!event.before() && event.sql().stripLeading().toLowerCase(Locale.ROOT).startsWith("insert into performed_sets")) {
+                    applied.countDown();
+                    await(release);
+                }
+            };
+            try {
+                var update = executor.submit(() -> save(1, confirmed));
+                assertThat(applied.await(10, TimeUnit.SECONDS)).isTrue();
+                var deletion = executor.submit(() -> withdraw(other, token, "0"));
+                assertLockWait("users");
+                release.countDown();
+                node(update.get(15, TimeUnit.SECONDS));
+                assertThat(deletion.get(15, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=?", Long.class, session))
+                        .isZero();
+            } finally {
+                release.countDown();
+                WorkoutReadFixtures.observer = null;
+            }
+        }
+    }
+
+    @Test void aLoginVerifiedBeforeWithdrawalCannotCreateALateJdbcSession() throws Exception {
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        var establishing = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var once = new AtomicBoolean();
+        try (var newDevice = new Browser(); var executor = Executors.newSingleThreadExecutor()) {
+            var token = newDevice.csrf();
+            var otp = newDevice.issueLogin(email, token);
+            WorkoutReadFixtures.observer = event -> {
+                if (event.before() && event.sql().equals("SELECT id FROM users WHERE id = ? FOR UPDATE")
+                        && once.compareAndSet(false, true)) {
+                    establishing.countDown();
+                    await(release);
+                }
+            };
+            try {
+                var login = executor.submit(() -> newDevice.verifyLogin(email, otp, token, UUID.randomUUID()));
+                assertThat(establishing.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(withdraw(browser, csrf, "0").statusCode()).isEqualTo(204);
+                release.countDown();
+                error(login.get(15, TimeUnit.SECONDS), 503, "OTP_UNAVAILABLE");
+                error(newDevice.get("/api/v1/auth/session"), 401, "AUTHENTICATION_REQUIRED");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?",
+                        Long.class, owner.id().toString())).isZero();
+            } finally {
+                release.countDown();
+                WorkoutReadFixtures.observer = null;
+            }
+        }
+    }
+
+    private static final String WITHDRAW = "/api/v1/account";
+
+    private String withdrawalBody(String generation) {
+        return json(Map.of("expectedUserId", owner.id(), "expectedDataGeneration", generation));
+    }
+
+    private HttpResponse<String> withdraw(Browser view, String token, String generation) throws Exception {
+        return view.send("DELETE", WITHDRAW, withdrawalBody(generation), token);
+    }
+
     private static HttpResponse<String> resetWorkout(Browser client, String token, String generation) throws Exception {
         return client.send("POST", RESET, json(Map.of("expectedDataGeneration", generation)), token);
     }
@@ -3207,11 +3567,22 @@ class WorkoutSessionIntegrationTests {
     }
     static final class Browser implements AutoCloseable {
         final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).connectTimeout(Duration.ofSeconds(5)).build();
-        void login(String email) throws Exception {
-            String token = csrf(); var issued = send("POST", "/api/v1/auth/email-otp/request", json(Map.of("email", email)), token);
+        void login(String email) throws Exception { login(email, UUID.randomUUID()); }
+        void login(String email, UUID device) throws Exception {
+            String token = csrf();
+            assertThat(verifyLogin(email, issueLogin(email, token), token, device).statusCode()).isEqualTo(204);
+        }
+        com.overload.overload_server.auth.email.OtpEmailSender.Message issueLogin(String email, String token) throws Exception {
+            var issued = send("POST", "/api/v1/auth/email-otp/request", json(Map.of("email", email)), token);
             assertThat(issued.statusCode()).as(issued.body()).isEqualTo(202);
-            var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
-            assertThat(send("POST", "/api/v1/auth/email-otp/verify", json(Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", java.util.UUID.randomUUID())), token).statusCode()).isEqualTo(204);
+            return app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
+        }
+        HttpResponse<String> verifyLogin(String email, com.overload.overload_server.auth.email.OtpEmailSender.Message message,
+                String token, UUID device) throws Exception {
+            return send("POST", "/api/v1/auth/email-otp/verify", loginBody(email, message, device), token);
+        }
+        static String loginBody(String email, com.overload.overload_server.auth.email.OtpEmailSender.Message message, UUID device) {
+            return json(Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", device));
         }
         String csrf() throws Exception { return JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString(); }
         HttpResponse<String> get(String path) throws Exception { return send("GET", path, null, null); }

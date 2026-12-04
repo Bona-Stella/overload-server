@@ -13,7 +13,8 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.BiFunction;
+import java.util.function.LongSupplier;
 
 /** Shared challenge mechanics only. Account provisioning belongs solely to the LOGIN caller. */
 final class OtpChallenges {
@@ -22,11 +23,14 @@ final class OtpChallenges {
 	private final OtpCrypto crypto;
 	private final OtpEmailSender sender;
 	private final Clock clock;
+	private final LongSupplier lockLoginGeneration;
 
-	OtpChallenges(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender, Clock clock) {
+	OtpChallenges(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender, Clock clock,
+			LongSupplier lockLoginGeneration) {
 		repository = new EmailOtpRepository(jdbc); transaction = new TransactionTemplate(manager);
 		transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 		this.crypto = crypto; this.sender = sender; this.clock = clock;
+		this.lockLoginGeneration = lockLoginGeneration;
 	}
 
 	UUID request(Context context, String remoteIp, Runnable validateContext) {
@@ -37,11 +41,12 @@ final class OtpChallenges {
 		requireNoTransaction();
 		if (!crypto.ready() || !sender.ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
 		var reservation = transaction.execute(status -> {
+			validateContext.run();
+			long loginGeneration = context.purpose() == OtpPurpose.LOGIN ? lockLoginGeneration.getAsLong() : 0;
 			var now = now();
 			long ip = repository.rate(context.purpose(), "request-ip", remoteIp, 20, Duration.ofHours(1), now);
 			long email = repository.rate(context.purpose(), "request-email", context.rateRecipient(), 5, Duration.ofHours(1), now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
-			validateContext.run();
 			long retry = Math.max(ip, email);
 			if (guard.failures() >= 5) { retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.failureWindowEnd())); }
 			if (guard.lastIssuedAt() != null && now.isBefore(guard.lastIssuedAt().plusSeconds(60))) {
@@ -49,7 +54,7 @@ final class OtpChallenges {
 			}
 			if (retry > 0) { return new Reservation(null, retry); }
 			var id = UUID.randomUUID(); var code = crypto.newCode();
-			repository.reserve(id, context, crypto.verifier(context.purpose(), context.email(), id, code, context.bindingHash()), now);
+			repository.reserve(id, context, crypto.verifier(context.purpose(), context.email(), id, code, context.bindingHash()), now, loginGeneration);
 			reserved.accept(now);
 			return new Reservation(new OtpEmailSender.Message(id, context.email(), code, context.purpose()), 0);
 		});
@@ -60,22 +65,26 @@ final class OtpChallenges {
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		}
 		boolean active = Boolean.TRUE.equals(transaction.execute(status -> {
-			repository.lock(context.purpose(), context.emailKey(), now()); validateContext.run();
-			return repository.activate(reservation.message().issuanceId(), context, now());
+			validateContext.run();
+			var now = now();
+			repository.lock(context.purpose(), context.emailKey(), now);
+			return repository.activate(reservation.message().issuanceId(), context, now);
 		}));
 		if (!active) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
 		return reservation.message().issuanceId();
 	}
 
-	<T> T consume(Context context, UUID id, String code, String remoteIp, Runnable validateContext, Function<Instant, T> afterProof) {
+	<T> T consume(Context context, UUID id, String code, String remoteIp, Runnable validateContext, BiFunction<Instant, Long, T> afterProof) {
 		requireNoTransaction();
 		if (id == null || code == null || !code.matches("[0-9]{6}")) { throw new OtpFailure(400, "INVALID_REQUEST"); }
 		if (!crypto.ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
 		var result = transaction.execute(status -> {
+			// Bound OTP shares the account-first order with withdrawal and identity changes.
+			validateContext.run();
 			var now = now();
 			long ip = repository.rate(context.purpose(), "verify-ip", remoteIp, 100, Duration.ofMinutes(15), now);
 			long email = repository.rate(context.purpose(), "verify-email", context.rateRecipient(), 20, Duration.ofMinutes(15), now);
-			var guard = repository.lock(context.purpose(), context.emailKey(), now); validateContext.run();
+			var guard = repository.lock(context.purpose(), context.emailKey(), now);
 			var challenge = repository.challenge(id, context);
 			boolean matches = MessageDigest.isEqual(crypto.verifier(context.purpose(), context.email(), id, code, context.bindingHash()),
 					challenge.map(EmailOtpRepository.Challenge::verifier).orElseGet(() -> new byte[32]));
@@ -95,7 +104,7 @@ final class OtpChallenges {
 				return new Outcome<T>(null, 0, false);
 			}
 			repository.consume(id, context.purpose(), now);
-			return new Outcome<>(afterProof.apply(now), 0, true);
+			return new Outcome<>(afterProof.apply(now, challenge.orElseThrow().loginGeneration()), 0, true);
 		});
 		if (result.retryAfter() > 0) { throw new OtpFailure(429, "OTP_RATE_LIMITED", result.retryAfter()); }
 		if (!result.valid()) { throw new OtpFailure(401, "OTP_INVALID"); }

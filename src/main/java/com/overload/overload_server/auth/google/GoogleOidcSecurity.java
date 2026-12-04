@@ -126,12 +126,13 @@ public class GoogleOidcSecurity {
 								|| TransactionSynchronizationManager.isActualTransactionActive()) {
 							throw new IllegalStateException();
 						}
-						if (!(request.getAttribute(JdbcAuthorizationRequestRepository.DEVICE_ID) instanceof UUID deviceId)) {
+						if (!(request.getAttribute(JdbcAuthorizationRequestRepository.DEVICE_ID) instanceof UUID deviceId)
+								|| !(request.getAttribute(JdbcAuthorizationRequestRepository.LOGIN_GENERATION) instanceof Long loginGeneration)) {
 							throw new IllegalStateException();
 						}
 						var identity = VerifiedIdentity.google(user.getIdToken().getIssuer().toString(), user.getIdToken().getSubject());
 						SecurityContextHolder.clearContext();
-						var account = accounts.provision(identity, null);
+						var account = accounts.provisionForLogin(identity, loginGeneration);
 						sessions.establish(request, response, account.id(), deviceId, null);
 						redirect(request, response, frontend.success());
 					} catch (RuntimeException exception) {
@@ -165,14 +166,17 @@ public class GoogleOidcSecurity {
 		linking.configure(http,tokenClient,users);
 	}
 
-	private static OAuth2AuthorizationRequest bindDevice(HttpServletRequest request, OAuth2AuthorizationRequest pending) {
+	private OAuth2AuthorizationRequest bindDevice(HttpServletRequest request, OAuth2AuthorizationRequest pending) {
 		String[] values = request.getParameterValues("deviceId");
 		if (values == null || values.length != 1 || values[0].length() != 36) {
 			throw new OAuth2AuthorizationException(new OAuth2Error("invalid_device"));
 		}
 		UUID device = UUID.fromString(values[0]);
 		return OAuth2AuthorizationRequest.from(pending)
-				.attributes(attributes -> attributes.put(JdbcAuthorizationRequestRepository.DEVICE_ID, device)).build();
+				.attributes(attributes -> {
+					attributes.put(JdbcAuthorizationRequestRepository.DEVICE_ID, device);
+					attributes.put(JdbcAuthorizationRequestRepository.LOGIN_GENERATION, accounts.loginGeneration());
+				}).build();
 	}
 
 	private static boolean exactGet(HttpServletRequest request, String path) {

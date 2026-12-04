@@ -1,6 +1,7 @@
 package com.overload.overload_server.auth.identity;
 
 import com.overload.overload_server.auth.google.GooglePendingInvalidation;
+import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.security.EmailOwnershipProof;
 import com.overload.overload_server.security.SessionPolicy;
@@ -17,6 +18,7 @@ import java.util.UUID;
 @Service @ConditionalOnWebApplication(type=ConditionalOnWebApplication.Type.SERVLET)
 public class GoogleIdentityService {
     private final JdbcTemplate jdbc;
+    private final AccountProvisioningService accounts;
     private final TransactionTemplate transaction;
     private final IdentityChangeAuthorization authorization;
     private final SessionReauthentication sessions;
@@ -24,9 +26,11 @@ public class GoogleIdentityService {
     private final SessionPolicy policy;
     private final GooglePendingInvalidation pending;
     public GoogleIdentityService(JdbcTemplate jdbc,PlatformTransactionManager manager,IdentityChangeAuthorization authorization,
-            SessionReauthentication sessions,LoginAvailability availability,SessionPolicy policy,GooglePendingInvalidation pending){
+            SessionReauthentication sessions,LoginAvailability availability,SessionPolicy policy,GooglePendingInvalidation pending,
+            AccountProvisioningService accounts){
         this.jdbc=jdbc;this.transaction=new TransactionTemplate(manager);this.authorization=authorization;this.sessions=sessions;
         this.availability=availability;this.policy=policy;this.pending=pending;
+        this.accounts=accounts;
         transaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
     public long version(UUID user){return jdbc.queryForList("SELECT version FROM google_identity_change_versions WHERE user_id=?",Long.class,user).stream().findFirst().orElse(0L);}
@@ -41,11 +45,13 @@ public class GoogleIdentityService {
     }
     public void link(SessionReauthentication.Snapshot snapshot,EmailOwnershipProof proof,long version,VerifiedIdentity google,Runnable requestValid){
         transaction.executeWithoutResult(status->{
+            long generation = accounts.lockLoginGeneration();
             authorizeLink(snapshot,proof,version);requestValid.run();
             jdbc.update("""
-                    INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google',?,?)
+                    INSERT INTO auth_identities(id,user_id,provider,issuer,subject,login_generation)
+                    VALUES (?,?,'google',?,?,?)
                     ON CONFLICT ON CONSTRAINT auth_identities_credential_unique DO NOTHING
-                    """,UUID.randomUUID(),snapshot.userId(),google.issuer(),google.subject());
+                    """,UUID.randomUUID(),snapshot.userId(),google.issuer(),google.subject(),generation);
             var owners=jdbc.queryForList("SELECT user_id FROM auth_identities WHERE provider='google' AND issuer=? AND subject=?",UUID.class,google.issuer(),google.subject());
             if(owners.size()!=1){throw new org.springframework.dao.DataAccessResourceFailureException("Identity write could not be confirmed");}
             if(!owners.getFirst().equals(snapshot.userId())){throw new IdentityChangeFailure(409,"IDENTITY_ALREADY_OWNED");}

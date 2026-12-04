@@ -45,7 +45,7 @@ class V9MigrationCompatibilityTests {
 		}
 		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,rest_low_seconds,rest_medium_seconds,rest_high_seconds,created_at,updated_at) VALUES (?,?,17,29,43,'2026-10-01T00:00:00.123456Z','2026-10-02T00:00:00.654321Z')", owner, generation);
 		var users = jdbc.queryForList("SELECT * FROM users ORDER BY id");
-		var identities = jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id");
+		var identities = jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id");
 		var exercises = jdbc.queryForList("SELECT id,user_id,data_generation,name,created_at,updated_at FROM exercise_definitions ORDER BY id");
 		var settings = jdbc.queryForList("SELECT user_id,data_generation,created_at,updated_at FROM user_workout_settings");
 		var v9 = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("9").load();
@@ -63,10 +63,10 @@ class V9MigrationCompatibilityTests {
 						"--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false", "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
 			MixedPersistenceAssertions.verify(app);
 			var flyway = app.getBean(Flyway.class);
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("61");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("62");
 			assertThat(Arrays.stream(flyway.info().applied()).limit(8).map(value -> value.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(jdbc.queryForList("SELECT * FROM users ORDER BY id")).isEqualTo(users);
-			assertThat(jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id")).isEqualTo(identities);
+			assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id")).isEqualTo(identities);
 			assertThat(jdbc.queryForList("SELECT user_id,data_generation,created_at,updated_at FROM user_workout_settings")).isEqualTo(settings);
 			assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow().getRest().getFirst().seconds()).isEqualTo(180);
 			var provisioning = app.getBean(AccountProvisioningService.class);

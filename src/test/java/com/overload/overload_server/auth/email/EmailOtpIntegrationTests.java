@@ -488,7 +488,7 @@ class EmailOtpIntegrationTests {
 		String nonce = stored.getAttribute(EmailOtpController.class.getName() + ".browserNonce");
 		var interruptedAccounts = org.mockito.Mockito.spy(application.getBean(AccountProvisioningService.class));
 		org.mockito.Mockito.doThrow(new EmailOtpFixtures.SimulatedCrash()).when(interruptedAccounts)
-				.provision(org.mockito.ArgumentMatchers.any(VerifiedIdentity.class), org.mockito.ArgumentMatchers.isNull());
+				.provisionForLogin(org.mockito.ArgumentMatchers.any(VerifiedIdentity.class), org.mockito.ArgumentMatchers.anyLong());
 		var interrupted = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class),
 				new OtpCrypto(HMAC_KEY), sender, interruptedAccounts, CLOCK);
 		assertThatThrownBy(() -> interrupted.verify(message.recipient(), message.issuanceId(), message.code(), "ip", nonce))
@@ -526,7 +526,7 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void schemaHasDurableConstraintsAndIndexesAndMigrationIsNotRepeated() {
-		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("61");
+		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("62");
 		assertThat(application.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
 		assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'email_otp_challenges'", String.class))
 				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index");

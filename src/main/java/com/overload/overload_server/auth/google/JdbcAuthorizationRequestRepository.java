@@ -22,6 +22,7 @@ final class JdbcAuthorizationRequestRepository implements AuthorizationRequestRe
 
 	static final String ATTRIBUTE = JdbcAuthorizationRequestRepository.class.getName() + ".request";
 	static final String DEVICE_ID = JdbcAuthorizationRequestRepository.class.getName() + ".deviceId";
+	static final String LOGIN_GENERATION = JdbcAuthorizationRequestRepository.class.getName() + ".loginGeneration";
 	private final JdbcTemplate jdbc;
 	private final TransactionTemplate transaction;
 	private final SessionRepository<? extends Session> sessions;
@@ -87,7 +88,8 @@ final class JdbcAuthorizationRequestRepository implements AuthorizationRequestRe
 						WHERE session_primary_id = ? AND attribute_name = ?
 						""", byte[].class, locked.getFirst(), ATTRIBUTE);
 				if (attributes.isEmpty() || !(deserializer.convert(attributes.getFirst()) instanceof OAuth2AuthorizationRequest pending)
-						|| !matches(pending, request.getParameter("state")) || !(pending.getAttribute(DEVICE_ID) instanceof UUID)) {
+						|| !matches(pending, request.getParameter("state")) || !(pending.getAttribute(DEVICE_ID) instanceof UUID)
+						|| !(pending.getAttribute(LOGIN_GENERATION) instanceof Long)) {
 					return null;
 				}
 				jdbc.update("DELETE FROM spring_session WHERE primary_id = ?", locked.getFirst());
@@ -97,6 +99,7 @@ final class JdbcAuthorizationRequestRepository implements AuthorizationRequestRe
 				// The row deletion committed before the HTTP wrapper invalidation or any provider network call.
 				session.invalidate();
 				request.setAttribute(DEVICE_ID, claimed.getAttribute(DEVICE_ID));
+				request.setAttribute(LOGIN_GENERATION, claimed.getAttribute(LOGIN_GENERATION));
 			}
 			return claimed;
 		} catch (RuntimeException exception) {

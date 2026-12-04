@@ -11,6 +11,8 @@ EMAIL 수단 연결·해제는 [별도 명시 API](email-identities.md)이며 �
 이미 VERIFIED 연락처가 있으면 변경하지 않으며 추가 메일을 보내지 않는다. 일반 프로비저닝만으로는 등록하지 않는다.
 공통 REAUTH와 CONTACT_ENROLL은 목적/사용자/세션을 분리하며 이 LOGIN API의 익명 성공 계약은 유지한다.
 
+V62부터 LOGIN OTP는 발급 시점의 세대를 저장하며, 실제 OTP 소비 결과를 계정 확인에 전달한다. 발급 세대 또는 그 이전에 연결된 신원이 유지되면 다른 회원이 탈퇴해도 로그인할 수 있다. 신원 미귀속으로 신규 가입이 필요하고 그 사이 탈퇴가 커밋되었거나, 현재 신원이 발급보다 뒤 세대에 연결된 경우 기존 `401 OTP_INVALID`를 반환하고 새 OTP를 요구한다. 계정에 귀속된 챌린지와 claim은 탈퇴 트랜잭션에서 삭제하고 공용 주소·IP 제한은 보존한다. [회원 탈퇴와 DB 잠금](../database/schema.md#account-withdrawal-data)
+
 ## HTTP 계약
 
 모든 POST는 기존 GET `/api/v1/auth/csrf`에서 얻은 `X-CSRF-TOKEN`과 같은 세션 쿠키가 필요하다.

@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V61](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V62](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1921,4 +1921,18 @@ V61은 `user_workout_settings.rest_intervals`의 삽입 기본값을 변경하�
 - OTP와 남용 방지는 `email_otp_challenges`, `email_otp_limits`, `email_otp_login_claims`, `email_otp_rate_limits`에 남는다.
 - 공용 운동·분류·미디어는 `standard_exercise`, `exercise_alias`, `exercise_muscle`, `muscle`, `manufacturer`, `cardio_activity_catalog`, `exercise_source`, `exercise_db_v1_candidate`에 남는다. 계정의 시연 접근과 사용량은 `exercise_video_access`, `exercise_video_usage`에 남는다. `flyway_schema_history`도 보존한다.
 
-회원 탈퇴는 삭제 처리만 재사용할 수 있다. [SQL 삭제 순서](../../src/main/java/com/overload/overload_server/account/WorkoutDataDeletion.java) · [API](../api/workout-reset.md)
+회원 탈퇴는 같은 삭제 처리를 재사용하며 계정·로그인·계정의 시연 권한과 사용량도 정리한다. [SQL 삭제 순서](../../src/main/java/com/overload/overload_server/account/WorkoutDataDeletion.java) · [초기화 API](../api/workout-reset.md)
+
+<a id="account-withdrawal-data"></a>
+
+## V62 회원 탈퇴의 물리 삭제와 로그인 세대
+
+1. `account_login_boundary`의 단일 행을 갱신하고 `users`의 기존 계정 행을 잠근다. 계정의 데이터 세대 및 현재 JDBC 세션에 저장된 대표 이메일 소유 증명을 검증한 뒤, 기존 24개 운동 테이블의 물리 삭제를 실행한다. V60 가져오기 메타데이터는 `routines`에 포함된다.
+2. `email_otp_challenges`에서 `reauth_user_id`가 일치하는 챌린지와 현재 계정의 고유 EMAIL 로그인 신원에 해당하는 LOGIN 챌린지를 찾는다. 연결된 `email_otp_limits.active_challenge_id`를 비우고 `email_otp_login_claims`와 챌린지를 차례로 삭제한다. UUID 기반 REAUTH·CONTACT_ENROLL 제한과 요청·검증 주소 버킷도 삭제한다. 공용 주소·IP 기반 버킷은 기존 제한 기간을 적용한다. 다른 계정의 대표 이메일이 같은 경우 대표 이메일 문자열만으로 그 계정의 챌린지를 선택하지 않는다.
+3. `reauth_email_candidates`, `google_identity_change_versions`, `auth_identities`는 사용자 삭제에 앞서 명시적으로 삭제한다. OTP를 먼저 제거해 연락처와 인증 신원 FK를 해소한다.
+4. `spring_session.principal_name`이 사용자 UUID이거나 그 사용자의 기기 멤버십에 연결된 JDBC 세션을 삭제한다. `spring_session_attributes`와 `auth_device_sessions`가 FK로 연쇄 삭제된다.
+5. `users` 삭제로 `user_reauthentication_emails`, `exercise_video_access`, `exercise_video_usage`와 남아 있는 해당 사용자 멤버십이 FK로 연쇄 삭제된다. 공용 카탈로그와 다른 계정 행은 유지된다. 계정의 운동 세대 증가 및 초기 운동 생성은 전체 초기화 경로에서 수행한다.
+
+V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `singleton=TRUE`와 음이 아닌 BIGINT `generation`으로 구성되며 초기값은 0이다. 사용자 UUID, 신원 및 탈퇴 시각을 저장하는 열은 없다. `email_otp_challenges.login_generation`과 `auth_identities.login_generation`은 기본값 0의 non-null BIGINT다. V61에서 이어지는 신원은 세대 0에 속한다. Google 익명 시작은 같은 세대를 기존 JDBC Pending에 저장한다.
+
+현재 존재하는 인증 신원은 사용자 및 신원 행을 잠근 뒤 연결 세대가 시도 세대 이하인지 확인한다. 신원이 없으면 새 트랜잭션에서 공용 세대 행의 공유 잠금 아래 현재 소유권을 재확인하고, 여전히 미귀속이면 시도 세대가 현재 세대와 일치할 때 신규 가입한다. 신규 가입·신원 연결·LOGIN OTP 발급은 공용 세대를 공유 잠금으로 읽어 저장하고, 탈퇴는 그 행을 먼저 배타 갱신한다. 로그인과 신원 연결은 이 순서를 따라 트랜잭션 간 소유권이 바뀌어도 이전 요청을 통과시키지 않는다. 탈퇴 트랜잭션이 롤백되면 공용 세대도 보존된다. 로그인 세대는 DB 잠금으로 순서를 보장하므로 애플리케이션과 DB 시계의 차이 또는 같은 시각의 이벤트에 의존하지 않는다. 신규 가입과 연결 시 기록한 세대는 현존하는 신원에만 귀속된다. V62는 계정별 챌린지 조회와 LOGIN 수신 주소 조회에 부분 인덱스를 추가한다. [마이그레이션](../../src/main/resources/db/migration/V62__fence_pending_logins_on_account_withdrawal.sql) · [탈퇴 API](../api/account-withdrawal.md)

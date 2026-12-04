@@ -326,6 +326,179 @@ class GoogleIdentityIntegrationTests {
         assertError(callback(browser,flow),403,"EMAIL_OWNERSHIP_PROOF_REQUIRED");assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='google'")).isEqualTo(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void withdrawalFencesThePendingGoogleLoginAndAReusedSubjectJoinsAsNew(boolean duringExchange) throws Exception {
+        emailLogin(browser, "owner@example.test");
+        var oldOwner = metadata(browser).userId();
+        assertSuccess(callback(browser, begin(browser)));
+        try (var pending = new Browser(); var fresh = new Browser(); var staleAfterRejoin = new Browser()) {
+            var attempt = beginGoogleLogin(pending);
+            var oldSecondAttempt = beginGoogleLogin(staleAfterRejoin);
+            var linkAttempt = begin(browser);
+            var token = csrf(browser);
+            if (duringExchange) {
+                provider.onExchange = () -> {
+                    try {
+                        assertThat(withdraw(browser, oldOwner, token).statusCode()).isEqualTo(204);
+                    } catch (Exception failure) {
+                        throw new AssertionError(failure);
+                    }
+                };
+            } else {
+                assertThat(withdraw(browser, oldOwner, token).statusCode()).isEqualTo(204);
+            }
+            var oldCallback = callback(pending, attempt);
+            provider.onExchange = null;
+            assertThat(oldCallback.headers().firstValue("Location")).contains(GoogleOidcSecurity.FAILURE);
+            assertThat(get(pending, "/api/v1/auth/session").statusCode()).isEqualTo(401);
+            assertThat(callback(browser, linkAttempt).statusCode()).isEqualTo(401);
+            assertThat(count("SELECT count(*) FROM users")).isZero();
+            assertThat(count("SELECT count(*) FROM auth_identities")).isZero();
+
+            googleLogin(fresh);
+            var newOwner = metadata(fresh).userId();
+            assertThat(newOwner).isNotEqualTo(oldOwner);
+            assertThat(callback(staleAfterRejoin, oldSecondAttempt).headers().firstValue("Location")).contains(GoogleOidcSecurity.FAILURE);
+            assertThat(get(staleAfterRejoin, "/api/v1/auth/session").statusCode()).isEqualTo(401);
+            assertThat(metadata(fresh).userId()).isEqualTo(newOwner);
+            assertThat(count("SELECT count(*) FROM users WHERE data_generation=0")).isOne();
+            assertThat(count("SELECT count(*) FROM workout_sessions")).isZero();
+            assertThat(count("SELECT count(*) FROM routines")).isZero();
+            var rest = JSON.readTree(get(fresh, "/api/v1/workout-settings").body()).get("rest");
+            assertThat(rest.findValues("seconds").stream().map(value -> value.asInt())).containsExactly(210, 180, 120, 90);
+            assertError(withdraw(fresh, newOwner, csrf(fresh)), 409, "REAUTH_EMAIL_REQUIRED");
+            assertNoTokens();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void withdrawalKeepsOtherMembersPendingEmailAndGoogleLoginsAndTheirExistingSession(boolean duringDelivery) throws Exception {
+        emailLogin(browser, "withdrawing@example.test");
+        var withdrawing = metadata(browser).userId();
+        var withdrawalToken = csrf(browser);
+        try (var other = new Browser(); var pendingOtp = new Browser(); var pendingGoogle = new Browser()) {
+            String otherEmail = "existing@example.test";
+            emailLogin(other, otherEmail);
+            var existing = metadata(other).userId();
+            assertSuccess(callback(other, begin(other)));
+            var originalSession = other.cookie();
+
+            CLOCK.advance(Duration.ofSeconds(61));
+            var googleAttempt = beginGoogleLogin(pendingGoogle);
+            Runnable delete = () -> {
+                try {
+                    assertThat(withdraw(browser, withdrawing, withdrawalToken).statusCode()).isEqualTo(204);
+                } catch (Exception failure) {
+                    throw new AssertionError(failure);
+                }
+            };
+            if (duringDelivery) sender.action = ignored -> delete.run();
+            else provider.onExchange = delete;
+
+            var message = issue(pendingOtp, "/api/v1/auth/email-otp/request", Map.of("email", otherEmail));
+            sender.action = null;
+            assertThat(callback(pendingGoogle, googleAttempt).statusCode()).isEqualTo(302);
+            provider.onExchange = null;
+            assertThat(metadata(pendingGoogle).userId()).isEqualTo(existing);
+            assertThat(verifyLogin(pendingOtp, message).statusCode()).isEqualTo(204);
+            assertThat(metadata(pendingOtp).userId()).isEqualTo(existing);
+            assertThat(get(other, "/api/v1/auth/session").statusCode()).isEqualTo(200);
+            assertThat(other.cookie()).isEqualTo(originalSession);
+            assertThat(count("SELECT count(*) FROM users")).isOne();
+        }
+    }
+
+    @Test void withdrawalStillRejectsAnOldGoogleAttemptAfterTheSubjectIsLinkedToAnExistingMember() throws Exception {
+        emailLogin(browser, "withdrawing@example.test");
+        var withdrawing = metadata(browser).userId();
+        try (var other = new Browser(); var pending = new Browser(); var fresh = new Browser()) {
+            emailLogin(other, "existing@example.test");
+            var existing = metadata(other).userId();
+            var oldGoogle = beginGoogleLogin(pending);
+            assertThat(withdraw(browser, withdrawing, csrf(browser)).statusCode()).isEqualTo(204);
+            assertSuccess(callback(other, begin(other)));
+            assertThat(callback(pending, oldGoogle).headers().firstValue("Location")).contains(GoogleOidcSecurity.FAILURE);
+            assertThat(get(pending, "/api/v1/auth/session").statusCode()).isEqualTo(401);
+            googleLogin(fresh);
+            assertThat(metadata(fresh).userId()).isEqualTo(existing);
+        }
+    }
+
+    @Test void withdrawalStillRejectsAnOldOtpAfterTheAddressIsLinkedToAnExistingMember() throws Exception {
+        emailLogin(browser, "withdrawing@example.test");
+        var withdrawing = metadata(browser).userId();
+        try (var other = new Browser(); var pending = new Browser(); var fresh = new Browser()) {
+            googleLogin(other);
+            var existing = metadata(other).userId();
+            enroll(other);
+            var oldOtp = issue(pending, "/api/v1/auth/email-otp/request", Map.of("email", provider.email));
+            assertThat(withdraw(browser, withdrawing, csrf(browser)).statusCode()).isEqualTo(204);
+            assertThat(post(other, ELINK, Map.of()).statusCode()).isEqualTo(201);
+            assertError(verifyLogin(pending, oldOtp), 401, "OTP_INVALID");
+            assertThat(get(pending, "/api/v1/auth/session").statusCode()).isEqualTo(401);
+            CLOCK.advance(Duration.ofSeconds(61));
+            emailLogin(fresh, provider.email);
+            assertThat(metadata(fresh).userId()).isEqualTo(existing);
+        }
+    }
+
+    @Test void anUnclaimedCredentialMustRestartAfterAnUnrelatedWithdrawal() throws Exception {
+        emailLogin(browser, "withdrawing@example.test");
+        var withdrawing = metadata(browser).userId();
+        try (var newOtp = new Browser(); var newGoogle = new Browser()) {
+            var oldOtp = issue(newOtp, "/api/v1/auth/email-otp/request", Map.of("email", "new@example.test"));
+            var oldGoogle = beginGoogleLogin(newGoogle);
+            assertThat(withdraw(browser, withdrawing, csrf(browser)).statusCode()).isEqualTo(204);
+            assertError(verifyLogin(newOtp, oldOtp), 401, "OTP_INVALID");
+            assertThat(callback(newGoogle, oldGoogle).headers().firstValue("Location")).contains(GoogleOidcSecurity.FAILURE);
+            assertThat(count("SELECT count(*) FROM users")).isZero();
+
+            CLOCK.advance(Duration.ofSeconds(61));
+            emailLogin(newOtp, oldOtp.recipient());
+            googleLogin(newGoogle);
+            assertThat(metadata(newOtp).userId()).isNotEqualTo(metadata(newGoogle).userId());
+            assertThat(count("SELECT count(*) FROM users")).isEqualTo(2);
+        }
+    }
+
+    @Test void withdrawalRejectsAnOldEmailCodeEvenAfterTheAddressSignsUpAgain() throws Exception {
+        String email = "returning@example.test";
+        emailLogin(browser, email);
+        var original = metadata(browser).userId();
+        try (var pending = new Browser(); var fresh = new Browser()) {
+            CLOCK.advance(Duration.ofSeconds(61));
+            var old = issue(pending, "/api/v1/auth/email-otp/request", Map.of("email", email));
+            assertThat(withdraw(browser, original, csrf(browser)).statusCode()).isEqualTo(204);
+            CLOCK.advance(Duration.ofSeconds(61));
+            emailLogin(fresh, email);
+            var replacement = metadata(fresh).userId();
+            assertThat(replacement).isNotEqualTo(original);
+            assertError(verifyLogin(pending, old), 401, "OTP_INVALID");
+            assertThat(get(pending, "/api/v1/auth/session").statusCode()).isEqualTo(401);
+            assertThat(metadata(fresh).userId()).isEqualTo(replacement);
+            assertThat(count("SELECT count(*) FROM users")).isOne();
+        }
+    }
+
+    private URI beginGoogleLogin(Browser current) throws Exception {
+        return flow(get(current, "/oauth2/authorization/google?deviceId=" + UUID.randomUUID()));
+    }
+
+    private HttpResponse<String> verifyLogin(Browser current, OtpEmailSender.Message message) throws Exception {
+        return post(current, "/api/v1/auth/email-otp/verify", Map.of("email", message.recipient(),
+                "challengeId", message.issuanceId(), "code", message.code(), "deviceId", UUID.randomUUID()));
+    }
+
+    private HttpResponse<String> withdraw(Browser current, UUID owner, String token) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(base + "/api/v1/account"))
+                .header("Content-Type", "application/json").header("X-CSRF-TOKEN", token)
+                .method("DELETE", HttpRequest.BodyPublishers.ofString(
+                        JSON.writeValueAsString(Map.of("expectedUserId", owner, "expectedDataGeneration", "0")))).build();
+        return current.client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     private UUID googleIdentity(Browser current){return jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='google'",UUID.class,metadata(current).userId());}
     private HttpResponse<String> start(Browser current,boolean csrf)throws Exception{
         var request=HttpRequest.newBuilder(URI.create(base+LINK)).header("Content-Type","application/x-www-form-urlencoded");if(csrf)request.header("X-CSRF-TOKEN",csrf(current));

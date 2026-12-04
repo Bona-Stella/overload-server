@@ -1,5 +1,6 @@
 package com.overload.overload_server.account;
 
+import com.overload.overload_server.security.SessionReauthentication.SessionChanged;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import com.overload.overload_server.deload.DeloadAnalysisRepository;
@@ -18,7 +19,19 @@ class AccountRepository {
 		this.analysis = analysis;
 	}
 
-	Optional<Account> findByIdentity(VerifiedIdentity identity) {
+	long loginGeneration() {
+		return jdbc.queryForObject("SELECT generation FROM account_login_boundary WHERE singleton", Long.class);
+	}
+
+	long lockLoginGeneration() {
+		return jdbc.queryForObject("SELECT generation FROM account_login_boundary WHERE singleton FOR SHARE", Long.class);
+	}
+
+	void advanceLoginGeneration() {
+		jdbc.update("UPDATE account_login_boundary SET generation = generation + 1 WHERE singleton");
+	}
+
+	Optional<Account> findByIdentity(VerifiedIdentity identity, Long attemptGeneration) {
 		var result=jdbc.query("""
 				SELECT u.id, u.data_generation, u.nickname
 				FROM users u JOIN auth_identities a ON a.user_id = u.id
@@ -29,9 +42,16 @@ class AccountRepository {
 				identity.provider().databaseValue(), identity.issuer(), identity.subject()).stream().findFirst();
 		// A SELECT waiting for the user lock may have seen a credential deleted by unlink.
 		// Re-read its ownership in this READ COMMITTED transaction after the lock was acquired.
-		return result.filter(account->!jdbc.queryForList("""
-				SELECT id FROM auth_identities WHERE user_id=? AND provider=? AND issuer=? AND subject=? FOR SHARE
-				""",UUID.class,account.id(),identity.provider().databaseValue(),identity.issuer(),identity.subject()).isEmpty());
+		return result.flatMap(account -> jdbc.queryForList("""
+				SELECT login_generation FROM auth_identities
+				WHERE user_id = ? AND provider = ? AND issuer = ? AND subject = ? FOR SHARE
+				""", Long.class, account.id(), identity.provider().databaseValue(), identity.issuer(), identity.subject())
+				.stream().findFirst().map(credentialGeneration -> {
+					if (attemptGeneration != null && credentialGeneration > attemptGeneration) {
+						throw new AccountProvisioningService.LoginAttemptSuperseded();
+					}
+					return account;
+				}));
 	}
 
 	Account createUser(String nickname) {
@@ -43,13 +63,13 @@ class AccountRepository {
 				row.getLong("data_generation"), row.getString("nickname")), userId, nickname);
 	}
 
-	boolean claimIdentity(Account account, VerifiedIdentity identity) {
+	boolean claimIdentity(Account account, VerifiedIdentity identity, long loginGeneration) {
 		return jdbc.update("""
-				INSERT INTO auth_identities (id, user_id, provider, issuer, subject)
-				VALUES (?, ?, ?, ?, ?)
+				INSERT INTO auth_identities (id, user_id, provider, issuer, subject, login_generation)
+				VALUES (?, ?, ?, ?, ?, ?)
 				ON CONFLICT ON CONSTRAINT auth_identities_credential_unique DO NOTHING
 				""", UUID.randomUUID(), account.id(), identity.provider().databaseValue(),
-				identity.issuer(), identity.subject()) == 1;
+				identity.issuer(), identity.subject(), loginGeneration) == 1;
 	}
 
 	Optional<Long> lockWorkoutGeneration(UUID userId) {
@@ -79,6 +99,22 @@ class AccountRepository {
 				INSERT INTO weekly_schedule_state (user_id, data_generation, active_preset_id)
 				VALUES (?, ?, ?)
 				""", userId, generation, presetId);
+	}
+
+	void deleteAccount(UUID owner) {
+		jdbc.update("DELETE FROM reauth_email_candidates WHERE user_id = ?", owner);
+		jdbc.update("DELETE FROM google_identity_change_versions WHERE user_id = ?", owner);
+		jdbc.update("DELETE FROM auth_identities WHERE user_id = ?", owner);
+		// Principal ownership covers sessions without a device membership, including expired rows.
+		jdbc.update("""
+				DELETE FROM spring_session s WHERE s.principal_name = ? OR EXISTS (
+				    SELECT 1 FROM auth_device_sessions d
+				    WHERE d.user_id = ? AND d.spring_session_primary_id = s.primary_id
+				)
+				""", owner.toString(), owner);
+		if (jdbc.update("DELETE FROM users WHERE id = ?", owner) != 1) {
+			throw new SessionChanged();
+		}
 	}
 
 }

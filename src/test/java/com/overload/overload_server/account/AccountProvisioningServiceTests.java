@@ -32,13 +32,35 @@ class AccountProvisioningServiceTests {
 		var winner = new Account(UUID.randomUUID(), 0, null);
 		var losingTransaction = new SimpleTransactionStatus();
 		when(manager.getTransaction(any())).thenReturn(losingTransaction, new SimpleTransactionStatus());
-		when(repository.findByIdentity(identity)).thenReturn(Optional.empty(), Optional.of(winner));
+		when(repository.findByIdentity(identity, null)).thenReturn(Optional.empty(), Optional.of(winner));
 		when(repository.createUser(null)).thenReturn(loser);
-		when(repository.claimIdentity(loser, identity)).thenReturn(false);
+		when(repository.claimIdentity(loser, identity, 0)).thenReturn(false);
 
 		assertThat(service.provision(identity, null)).isEqualTo(winner);
 		assertThat(losingTransaction.isRollbackOnly()).isTrue();
 		verify(repository, never()).insertInitialWorkoutData(any(), anyLong());
+	}
+
+	@Test
+	void existingCredentialFromTheAttemptGenerationDoesNotLockTheGlobalBoundary() {
+		var existing = new Account(UUID.randomUUID(), 0, null);
+		when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+		when(repository.findByIdentity(identity, 2L)).thenReturn(Optional.of(existing));
+
+		assertThat(service.provisionForLogin(identity, 2)).isEqualTo(existing);
+		verify(repository, never()).lockLoginGeneration();
+		verify(repository, never()).createUser(any());
+	}
+
+	@Test
+	void olderAttemptCannotCreateAnAccountAfterTheBoundaryAdvances() {
+		when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+		when(repository.findByIdentity(identity, 2L)).thenReturn(Optional.empty());
+		when(repository.lockLoginGeneration()).thenReturn(3L);
+
+		assertThatThrownBy(() -> service.provisionForLogin(identity, 2))
+				.isInstanceOf(AccountProvisioningService.LoginAttemptSuperseded.class);
+		verify(repository, never()).createUser(any());
 	}
 
 	@Test
@@ -47,9 +69,9 @@ class AccountProvisioningServiceTests {
 		var transaction = new SimpleTransactionStatus();
 		var failure = new DataIntegrityViolationException("seed failed");
 		when(manager.getTransaction(any())).thenReturn(transaction);
-		when(repository.findByIdentity(identity)).thenReturn(Optional.empty());
+		when(repository.findByIdentity(identity, null)).thenReturn(Optional.empty());
 		when(repository.createUser(null)).thenReturn(account);
-		when(repository.claimIdentity(account, identity)).thenReturn(true);
+		when(repository.claimIdentity(account, identity, 0)).thenReturn(true);
 		doThrow(failure).when(repository).insertInitialWorkoutData(account.id(), account.dataGeneration());
 
 		assertThatThrownBy(() -> service.provision(identity, null)).isSameAs(failure);

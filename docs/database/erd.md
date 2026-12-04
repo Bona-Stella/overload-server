@@ -423,6 +423,10 @@ erDiagram
 
 V58은 가변 휴식 구간을 `user_workout_settings.rest_intervals`에 순서가 있는 배열로 저장한다. 계정 알림과 버전은 같은 행에 있다. V55는 V24 초기화 함수를 제거하며 일정·일별 판단의 저장 관계는 유지한다. [운동 설정 스키마](schema.md#user_workout_settings) · [V38~V55 이력](schema.md#v38v55-적용-이력)
 
+### 9. V62 회원 탈퇴와 로그인 경계
+
+익명 Google Pending과 `email_otp_challenges.login_generation`은 시작 세대를 저장한다. 기존 신원 로그인에서는 `auth_identities.login_generation`과, 새 가입에서는 `account_login_boundary.generation`과 비교한다. 단일 세대 행에는 계정 FK가 없다. JDBC 세션의 UUID principal은 논리 관계다. 물리 삭제는 사용자의 기기 멤버십 FK와 principal 양쪽으로 세션을 찾고, OTP 제한↔챌린지 참조를 먼저 정리한다. [삭제 순서와 FK](schema.md#account-withdrawal-data)
+
 ## 논리 관계와 뷰
 
 | 저장 위치 | 연결 대상 | 연결 근거 |

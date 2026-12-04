@@ -8,6 +8,8 @@ Boot 4.1.2 BOM을 사용하며, JWT를 앱 인증 수단으로 발급하지 않�
 EMAIL/Google identity 연결·해제에는 최근 대표 이메일 OTP 증명이 따로 필요하다.
 Google 변경은 [별도 LINK/UNLINK 계약](google-identities.md)이며 일반 LOGIN 성공/프로비저닝과 분리한다.
 
+V62부터 익명 로그인 시작 시 공용 로그인 세대를 기존 Pending에 기록한다. 서버는 OIDC 콜백에서 subject가 검증된 뒤 현재 신원의 연결 세대를 비교한다. 그 신원의 연결 세대가 시도 세대 이하라면 다른 계정의 탈퇴 후에도 로그인할 수 있다. 현재 신원이 사라져 신규 가입이 필요하거나 더 늦은 세대에 연결된 경우 과거 요청은 기존 로그인 실패로 복귀한다. 다른 계정의 탈퇴를 사이에 둔 미귀속 가입도 새로 시작해야 한다. 콜백 전에는 subject와 계정 소유권을 알 수 없다. [회원 탈퇴 계약](../api/account-withdrawal.md)
+
 ## 로컬 설정·실행
 
 Google Cloud Console에서 OAuth **웹 애플리케이션**을 준비한다. 개발 클라이언트 이름은 Overload Web Dev로

@@ -9,7 +9,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 | 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V61**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
 | 합성 UI 미리보기 | `npm run review:lan`과 테스트 전용 fixture를 사용한다. 일반 Vite `ui-review`는 제품 루트를 위한 모드이며 `/routine-preview`, `/auth-preview`, `/ui-foundation`, `/demo` 등 직접 진입은 차단한다. [LAN 실행기](../../../overload-pwa/scripts/lan-review-server.mjs) · [Vite 설정](../../../overload-pwa/vite.config.ts) |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker 엔진으로 `integrationTest`를 실행한다. `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용하며 공통 DB와 분리한다. |
-| 일회용 브라우저 검증 | V1~V61을 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
+| 일회용 브라우저 검증 | V1~V62를 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
 | 이전 검토·보존 환경 | 4173 V37 검수 이력, 4174 V37 복원 검수, V24 보존 홈 환경 및 과거 승인 카탈로그는 별도다. [과거 4173 기록](#review-4173-backend) · [4174 복원 검수](../../../overload-pwa/docs/engineering/frontend.md#review-4174-mac) |
 | 일반 개발·운영 | 개발용 Compose는 loopback 5433, 기본 Spring 8080, 일반 Vite 3000을 사용한다. 운영은 별도 HTTPS·계정·DB이며 실제 설치 환경과 버전은 배포 때 확인한다. [로컬 PostgreSQL](local-postgresql.md) |
 
@@ -80,7 +80,9 @@ N-04B 통합 검증 후 공통 4175를 V61과 최신 FRONT로 전환했다. 기�
 
 <a id="v55-자동-테스트와-일회용-브라우저-fixture"></a>
 
-## V61 자동 테스트와 일회용 브라우저 fixture
+## V62 자동 테스트와 일회용 브라우저 fixture
+
+회원 탈퇴는 일회용 PostgreSQL 18.6과 실제 Spring HTTP에서 검증한다. V62 및 새 탈퇴 API의 공통 4175 적용은 N-05B FRONT 연동과 통합 검증 이후다. [API](../api/account-withdrawal.md)
 
 Backend 루트의 `sh gradlew test`는 비-`postgres` 테스트, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 회귀다. `sh gradlew build`에는 `check`를 거쳐 통합 테스트가 포함된다. Windows에서는 `.\gradlew.bat`를 사용한다. Flyway 집중 테스트는 `sh gradlew integrationTest --tests '*PostgresMigrationTests' --tests '*ExerciseVideoQuotaIntegrationTests'` 등 변경 영역으로 좁힌다. [실제 Gradle 태스크](../../build.gradle)
 

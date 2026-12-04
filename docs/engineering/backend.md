@@ -58,6 +58,12 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 <a id="n04a-workout-reset-status"></a>
 
+**N-05A 회원 탈퇴 · 2026-12-04.** `DELETE /api/v1/account`는 인증된 계정 UUID·기대 운동 세대와 현재 JDBC 세션의 대표 이메일 소유 증명을 검증한다. N-04A 물리 삭제를 재사용하고 계정별 OTP·연결 신원·대표 이메일·모든 JDBC 세션·기기 멤버십·시연 권한과 사용량을 함께 삭제한다. V62는 이전 익명 로그인 시도가 탈퇴 후 새 계정을 만들지 않도록 로그인 세대를 도입한다. N-05A-R부터 현재 신원의 연결 세대가 시도 세대 이하이면 다른 회원 탈퇴 후에도 로그인한다. 공용 세대 일치는 신규 계정 생성 경로에서 검사하고, 이전 시도는 더 늦은 세대에 연결된 신원에도 접근할 수 없다. N-05B에서 화면과 브라우저 폐기를 연결하고 공통 4175에 함께 적용한다. [API](../api/account-withdrawal.md) · [DB](../database/schema.md#account-withdrawal-data) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#n05b-account-withdrawal-handoff)
+
+- 검증 기준은 BACKEND `eecf566`에 N-05A 작업 트리 변경을 포함한 코드다. 집중 단위 12건, 일회용 PostgreSQL 18.6·실제 Spring 통합 196건과 별도 응답 유실 1건, BACKEND 빌드, 양쪽 `git diff --check`를 통과했다. 이메일 발송은 테스트 sender, Google은 서명된 토큰의 루프백 제공자를 사용했다. 공통 4175 적용과 N-05B 브라우저 로컬 삭제 및 실기기 검증은 후속 범위다.
+
+- **N-05A-R 검증 · 2026-12-04.** BACKEND `eecf566`과 N-05A·N-05A-R 작업 트리 기준 단위 4건, 격리 PostgreSQL 18.6·실제 Spring HTTP 집중 통합 87건, BACKEND 빌드와 양쪽 diff 검사를 통과했다. 다른 기존 회원의 OTP 발송·Google 콜백과 탈퇴 경합, 이전 요청의 재가입·새 연결 신원 접근 차단, 미귀속 가입의 재시작과 기존 로그인 세션 보존을 확인했다. PostgreSQL에서 V61의 신원과 Flyway 체크섬을 보존하고 V62 초기 세대를 검증했다. Google 및 이메일은 테스트 제공자와 발송 대역을 사용했다. [로그인·오류 인계](../api/account-withdrawal.md#재가입)
+
 **N-04A 전체 운동 데이터 초기화 · 2026-12-04.** `POST /api/v1/account/workout-reset`은 현재 세션의 최근 대표 이메일 증명과 계정의 기대 데이터 세대를 검증한다. PostgreSQL 사용자 행 잠금 아래 승인 요청↔사건 참조를 해소하고, 이전 세대의 운동 데이터를 물리 삭제한 뒤 세대 증가와 신규 가입 기본값 생성을 한 번에 커밋한다. 재사용 가능한 `WorkoutDataDeletion`에는 운동 데이터 삭제 책임만 있다. V61은 휴식 기본값과 디로딩 세대 초기화 트리거를 갱신한다. 공통 4175 적용은 N-04B 연동과 통합 검증 이후에 진행한다. [API](../api/workout-reset.md) · [테이블 순서](../database/schema.md#workout-reset-data)
 
 - PostgreSQL 18.6과 실제 Spring HTTP의 집중 통합 검사 247건, 단위 검사 5건과 백엔드 빌드를 통과했다. V61 격리 실행기의 기동과 정상·실패 종료를 확인했다. 활성 세션·논리 삭제 행·V60 가져오기 정보·승인 참조 순환을 포함해 이전 세대 24개 테이블의 물리 삭제를 확인했다. 가입과 동일한 기본값, 기존 휴식값 및 계정·다른 기기·다른 계정 보존을 검증했다. 기본값 생성 실패의 롤백, 연결 취소 후 재조회, 같은 기대 세대 중복 방지와 Snapshot 경합 두 방향도 확인했다. [초기화 통합 검사](../../src/test/java/com/overload/overload_server/workoutsession/WorkoutSessionIntegrationTests.java) · [마이그레이션 검사](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java)

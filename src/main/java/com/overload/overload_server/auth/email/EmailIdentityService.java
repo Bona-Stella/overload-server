@@ -1,5 +1,6 @@
 package com.overload.overload_server.auth.email;
 
+import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.security.SessionReauthentication;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -17,6 +18,7 @@ import java.util.UUID;
 @ConditionalOnWebApplication(type=ConditionalOnWebApplication.Type.SERVLET)
 public class EmailIdentityService {
     private final JdbcTemplate jdbc;
+    private final AccountProvisioningService accounts;
     private final TransactionTemplate transaction;
     private final com.overload.overload_server.auth.identity.IdentityChangeAuthorization authorization;
     private final SessionReauthentication sessions;
@@ -24,21 +26,24 @@ public class EmailIdentityService {
 
     public EmailIdentityService(JdbcTemplate jdbc, PlatformTransactionManager manager,
             com.overload.overload_server.auth.identity.IdentityChangeAuthorization authorization, SessionReauthentication sessions,
-            com.overload.overload_server.auth.identity.LoginAvailability availability) {
+            com.overload.overload_server.auth.identity.LoginAvailability availability, AccountProvisioningService accounts) {
         this.jdbc=jdbc; this.transaction=new TransactionTemplate(manager); this.authorization=authorization; this.sessions=sessions;
         this.transaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.availability=availability;
+        this.accounts=accounts;
     }
 
     public Linked link(UUID user, HttpServletRequest request) {
         var snapshot=sessions.capture(request,user);
         return transaction.execute(status->{
+            long generation = accounts.lockLoginGeneration();
             var contact=authorize(snapshot);
             var id=UUID.randomUUID();
             int inserted=jdbc.update("""
-                    INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'email','overload:email',?)
+                    INSERT INTO auth_identities(id,user_id,provider,issuer,subject,login_generation)
+                    VALUES (?,?,'email','overload:email',?,?)
                     ON CONFLICT ON CONSTRAINT auth_identities_credential_unique DO NOTHING
-                    """,id,user,contact.email());
+                    """,id,user,contact.email(),generation);
             var rows=jdbc.query("SELECT id,user_id FROM auth_identities WHERE provider='email' AND issuer='overload:email' AND subject=?",
                     (row,index)->new Owner(row.getObject(1,UUID.class),row.getObject(2,UUID.class)),contact.email());
             if(rows.size()!=1){throw new org.springframework.dao.DataAccessResourceFailureException("Identity write could not be confirmed");}

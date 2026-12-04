@@ -32,7 +32,7 @@ public class EmailReauthenticationService {
 		var snapshot = sessions.capture(request, user);
 		var context = context(snapshot);
 		var rotation = challenges.consume(context, challenge, code, request.getRemoteAddr(),
-				() -> validate(context, snapshot), now -> {
+				() -> validate(context, snapshot), (now, ignored) -> {
 					var updated = sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(context.contactId(),context.email(),now,EmailOwnershipProof.Source.EMAIL_REAUTH));
 					sessions.validateRotation(updated);
 					return updated;
@@ -64,7 +64,7 @@ public class EmailReauthenticationService {
 	public void enrollVerify(UUID user,UUID candidateId,UUID challenge,String code,HttpServletRequest request,HttpServletResponse response) {
 		var snapshot=sessions.capture(request,user);var candidate=contacts.candidate(snapshot,candidateId);
 		var context=new OtpChallenges.Context(OtpPurpose.CONTACT_ENROLL,candidate.email(),candidate.binding(),user,candidate.identity());
-		var rotation=challenges.consume(context,challenge,code,request.getRemoteAddr(),()->validateCandidate(snapshot,candidate),now->{
+		var rotation=challenges.consume(context,challenge,code,request.getRemoteAddr(),()->validateCandidate(snapshot,candidate),(now, ignored)->{
 			contacts.registerCandidate(snapshot,candidate,now);
 			var contact=contacts.contact(user).orElseThrow(SessionReauthentication.SessionChanged::new);
 			var updated=sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(contact.id(),contact.email(),now,EmailOwnershipProof.Source.CONTACT_ENROLL));sessions.validateRotation(updated);return updated;

@@ -17,7 +17,7 @@ public class EmailOtpService {
 
 	EmailOtpService(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender,
 			AccountProvisioningService accounts, Clock clock) {
-		this.challenges = new OtpChallenges(jdbc, manager, crypto, sender, clock); this.accounts = accounts;
+		this.challenges = new OtpChallenges(jdbc, manager, crypto, sender, clock, accounts::lockLoginGeneration); this.accounts = accounts;
 		this.contacts = new ReauthenticationEmails(jdbc, manager, clock);
 	}
 
@@ -31,16 +31,23 @@ public class EmailOtpService {
 
 	VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce) {
 		var context = login(inputEmail, browserNonce);
-		var provedAt=challenges.consume(context, issuanceId, code, remoteIp, () -> { }, now -> now);
+		var proofOfLogin = challenges.consume(context, issuanceId, code, remoteIp, () -> { }, LoginProof::new);
 		try {
-			var account=accounts.provision(VerifiedIdentity.email(context.email()), null);
+			var account=accounts.provisionForLogin(VerifiedIdentity.email(context.email()), proofOfLogin.generation());
+			var provedAt = proofOfLogin.at();
 			var contact=contacts.verifiedEmailLogin(account.id(),context.email(),provedAt);
 			var proof=contact.email().equals(context.email())
 					? EmailOwnershipProof.verified(contact.id(),contact.email(),provedAt,EmailOwnershipProof.Source.EMAIL_LOGIN) : null;
 			return new VerifiedLogin(account,proof);
 		}
+		catch (AccountProvisioningService.LoginAttemptSuperseded superseded) {
+			challenges.releaseLogin(issuanceId);
+			throw new OtpFailure(401, "OTP_INVALID");
+		}
 		catch (RuntimeException exception) { challenges.releaseLogin(issuanceId); throw exception; }
 	}
+	private record LoginProof(java.time.Instant at, long generation) { }
+
 	record VerifiedLogin(Account account,EmailOwnershipProof.Verification proof) {
 		@Override public String toString(){return "VerifiedEmailLogin[redacted]";}
 	}

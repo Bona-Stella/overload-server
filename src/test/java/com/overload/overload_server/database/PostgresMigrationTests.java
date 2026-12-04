@@ -111,6 +111,33 @@ class PostgresMigrationTests {
 	}
 
 	@Test
+	void v62PreservesExistingCredentialsAndStartsTheirLoginGenerationAtZero() {
+		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		Flyway.configure().dataSource(source).target("61").load().migrate();
+		var jdbc = new JdbcTemplate(source);
+		var owner = UUID.randomUUID();
+		jdbc.update("INSERT INTO users(id) VALUES (?)", owner);
+		jdbc.update("""
+				INSERT INTO auth_identities(id,user_id,provider,issuer,subject)
+				VALUES (?,?,'email','overload:email','existing@example.test'),
+				       (?,?,'google','https://accounts.google.com','existing-test-subject')
+				""", UUID.randomUUID(), owner, UUID.randomUUID(), owner);
+		var checkpoint = "SELECT version,checksum FROM flyway_schema_history WHERE version <> '62' ORDER BY installed_rank";
+		var oldChecksums = jdbc.queryForList(checkpoint);
+		var oldCredentials = jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY provider", owner);
+
+		var flyway = Flyway.configure().dataSource(source).target("62").load();
+		assertThat(flyway.migrate().migrationsExecuted).isOne();
+		flyway.validate();
+		assertThat(jdbc.queryForList(checkpoint)).isEqualTo(oldChecksums);
+		assertThat(jdbc.queryForObject("SELECT generation FROM account_login_boundary WHERE singleton", Long.class)).isZero();
+		var newCredentials = jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY provider", owner);
+		assertThat(newCredentials).allSatisfy(row -> assertThat(row.remove("login_generation")).isEqualTo(0L));
+		assertThat(newCredentials).isEqualTo(oldCredentials);
+	}
+
+	@Test
 	void v59PreservesExistingDeviceMembershipWithUnknownEnvironment() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
 				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -354,7 +381,7 @@ class PostgresMigrationTests {
 					SELECT table_name FROM information_schema.tables
 					WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
 					""", String.class)).containsExactly(
-					"auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
+					"account_login_boundary", "auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
 					"deload_analysis_versions", "deload_periods", "deload_temporary_plans", "deload_weekly_assessments", "email_otp_challenges",
 					"email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers",
 					"exercise_combination_memos", "exercise_db_v1_candidate", "exercise_muscle", "exercise_source", "exercise_video_access",
@@ -365,21 +392,23 @@ class PostgresMigrationTests {
 					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("61");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("62");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(61);
+			assertThat(history).hasSize(62);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
 					.containsEntry("script", "V59__add_device_execution_environment.sql").containsEntry("success", true);
 			assertThat(history.get(59)).containsEntry("version", "60")
 					.containsEntry("script", "V60__record_routine_import_requests.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "61")
+			assertThat(history.get(60)).containsEntry("version", "61")
 					.containsEntry("script", "V61__initialize_workout_generations.sql").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "62")
+					.containsEntry("script", "V62__fence_pending_logins_on_account_withdrawal.sql").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -708,7 +737,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("61");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("62");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();
@@ -967,12 +996,12 @@ class PostgresMigrationTests {
 		}
 		var oldLimits=jdbc.queryForList("SELECT * FROM email_otp_limits ORDER BY email_key,purpose");
 		var oldRates=jdbc.queryForList("SELECT * FROM email_otp_rate_limits ORDER BY bucket_key,purpose");
-		var users=jdbc.queryForList("SELECT * FROM users ORDER BY id");var identities=jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id");
+		var users=jdbc.queryForList("SELECT * FROM users ORDER BY id");var identities=jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id");
 		var challenges=jdbc.queryForList("SELECT id,purpose,state,consumed_at FROM email_otp_challenges ORDER BY id");
 		try(var context=startApplication(WebApplicationType.NONE)){
 			var latest=context.getBean(Flyway.class);
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(5).map(info->info.getChecksum()).toList()).isEqualTo(checksums);
-			assertThat(jdbc.queryForList("SELECT * FROM users ORDER BY id")).isEqualTo(users);assertThat(jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id")).isEqualTo(identities);
+			assertThat(jdbc.queryForList("SELECT * FROM users ORDER BY id")).isEqualTo(users);assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id")).isEqualTo(identities);
 			assertThat(jdbc.queryForList("SELECT id,purpose,state,consumed_at FROM email_otp_challenges ORDER BY id")).isEqualTo(challenges);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reauthentication_emails",Integer.class)).isEqualTo(1);
 			assertThat(jdbc.queryForObject("SELECT user_id FROM user_reauthentication_emails",UUID.class)).isEqualTo(proven);
@@ -1000,12 +1029,12 @@ class PostgresMigrationTests {
 		var at=java.time.Instant.now();var metadata=new com.overload.overload_server.security.SessionMetadata(user,at,at.plus(java.time.Duration.ofDays(90)),at);
 		var bytes=new org.springframework.core.serializer.support.SerializingConverter().convert(metadata);
 		jdbc.update("INSERT INTO spring_session_attributes VALUES (?,?,?)",primary,com.overload.overload_server.security.SessionMetadata.ATTRIBUTE,bytes);
-		var users=jdbc.queryForList("SELECT * FROM users");var identities=jdbc.queryForList("SELECT * FROM auth_identities");
+		var users=jdbc.queryForList("SELECT * FROM users");var identities=jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities");
 		var history=jdbc.queryForList("SELECT id,state,reauth_identity_id,consumed_at,encode(verifier,'hex') AS verifier FROM email_otp_challenges");
 		try(var context=startApplication(WebApplicationType.NONE)){
 			var latest=context.getBean(Flyway.class);
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(6).map(info->info.getChecksum()).toList()).isEqualTo(checksums);
-			assertThat(jdbc.queryForList("SELECT * FROM users")).isEqualTo(users);assertThat(jdbc.queryForList("SELECT * FROM auth_identities")).isEqualTo(identities);
+			assertThat(jdbc.queryForList("SELECT * FROM users")).isEqualTo(users);assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities")).isEqualTo(identities);
 			assertThat(jdbc.queryForList("SELECT id,state,reauth_identity_id,consumed_at,encode(verifier,'hex') AS verifier FROM email_otp_challenges")).isEqualTo(history);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE retired_reauth_identity_id IS NOT NULL",Integer.class)).isZero();
 			var stored=jdbc.queryForObject("SELECT attribute_bytes FROM spring_session_attributes WHERE session_primary_id=?",byte[].class,primary);
@@ -1029,12 +1058,12 @@ class PostgresMigrationTests {
 		var at=java.time.Instant.now();var proof=com.overload.overload_server.security.EmailOwnershipProof.verified(contact,"preserved@example.test",at,com.overload.overload_server.security.EmailOwnershipProof.Source.CONTACT_ENROLL).bind(user,sid);
 		var bytes=new org.springframework.core.serializer.support.SerializingConverter().convert(proof);
 		jdbc.update("INSERT INTO spring_session_attributes VALUES (?,?,?)",primary,com.overload.overload_server.security.EmailOwnershipProof.ATTRIBUTE,bytes);
-		var owners=jdbc.queryForList("SELECT * FROM auth_identities");var candidates=jdbc.queryForList("SELECT id,user_id,google_identity_id,email,consumed_at FROM reauth_email_candidates");
+		var owners=jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities");var candidates=jdbc.queryForList("SELECT id,user_id,google_identity_id,email,consumed_at FROM reauth_email_candidates");
 		var history=jdbc.queryForList("SELECT id,state,reauth_user_id,reauth_identity_id,consumed_at,encode(verifier,'hex') AS verifier FROM email_otp_challenges");
 		try(var context=startApplication(WebApplicationType.NONE)){
 			var latest=context.getBean(Flyway.class);
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(7).map(info->info.getChecksum()).toList()).isEqualTo(checksums);
-			assertThat(jdbc.queryForList("SELECT * FROM auth_identities")).isEqualTo(owners);
+			assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities")).isEqualTo(owners);
 			assertThat(jdbc.queryForList("SELECT id,user_id,google_identity_id,email,consumed_at FROM reauth_email_candidates")).isEqualTo(candidates);
 			assertThat(jdbc.queryForList("SELECT id,state,reauth_user_id,reauth_identity_id,consumed_at,encode(verifier,'hex') AS verifier FROM email_otp_challenges")).isEqualTo(history);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM google_identity_change_versions",Integer.class)).isZero();
