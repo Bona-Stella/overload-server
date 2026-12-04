@@ -86,7 +86,7 @@ FK는 잘못된 소유자·세대의 **관계 연결**을 거부한다. SQL에 �
 테스트는 일회성 실제 PostgreSQL을 사용한다. 프로비저닝 테스트의 SQL 실패 트리거·경쟁 제어 잠금·
 소유권 FK 검사용 참조 테이블은 **테스트 DB에만** 만들며 애플리케이션과 버전 SQL에는 포함하지 않는다.
 
-실제 계정 운동의 휴식 선택은 Frontend `features/workout-local/model.ts:restSeconds`가 담당한다. L-02에서 이 함수가 V58 배열을 사용하도록 전환한다. 데모의 예시 설정은 별도 저장 경로를 사용한다. [L-02 인계](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
+실제 계정 운동의 휴식 선택은 Frontend `features/workout-local/model.ts:restSeconds`가 V58 배열을 읽어 처리한다. 데모의 예시 설정은 별도 저장 경로를 사용한다. [L-02 구현](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
 
 ## 다음 단계 전달 사항
 

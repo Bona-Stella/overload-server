@@ -64,7 +64,7 @@ PATCH는 음이 아닌 정수의 정규 문자열 `dataGeneration`과 `expectedV
 
 계정 세대 확인, 설정 행 잠금, 예상 버전 비교와 저장을 한 트랜잭션에서 처리한다. 검증이나 저장이 실패하면 설정 전체를 보존한다. 실제 변경 후에만 버전이 증가한다. 현재 버전의 동일한 값은 그대로 반환하고 오래된 버전은 `409 WRITE_CONFLICT`를 반환한다. 충돌 시 최신 GET으로 버전을 확인하고 초안과 비교한 뒤 명시적으로 다시 저장한다.
 
-자동 휴식 선택은 PWA 세트 완료 시점에 현재 계획의 목표 반복 상한 `plan.maxReps`로 한다. 위 설정에서는 상한 7회에 0초, 8회에 90초가 적용된다. 이미 시작한 타이머는 시작 때 계산한 종료 시각을 사용한다. [V58 저장 구조](../database/schema.md#user_workout_settings) · [L-02 인계](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
+자동 휴식 선택은 PWA 세트 완료 시점에 현재 계획의 목표 반복 상한 `plan.maxReps`로 한다. 위 설정에서는 상한 7회에 0초, 8회에 90초가 적용된다. 이미 시작한 타이머는 시작 때 계산한 종료 시각을 사용한다. [V58 저장 구조](../database/schema.md#user_workout_settings) · [L-02 FRONT 구현](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
 
 | HTTP | code | 조건 |
 | --- | --- | --- |
