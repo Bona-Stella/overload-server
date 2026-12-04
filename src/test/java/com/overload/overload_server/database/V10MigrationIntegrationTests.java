@@ -60,7 +60,6 @@ class V10MigrationIntegrationTests {
         return new SpringApplicationBuilder(OverloadServerApplication.class).web(WebApplicationType.NONE)
                 .run("--spring.profiles.active=integration", "--spring.datasource.url=" + postgres.getJdbcUrl(),
                         "--spring.datasource.username=" + postgres.getUsername(), "--spring.datasource.password=" + postgres.getPassword(),
-                        "--spring.flyway.target=51",
                         "--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false", "--logging.level.root=WARN", "--spring.main.banner-mode=off");
     }
 
@@ -74,8 +73,8 @@ class V10MigrationIntegrationTests {
             MixedPersistenceAssertions.verify(context);
             var account = context.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email("fresh-v10@example.test"), null);
             var read = context.getBean(WorkoutReadService.class);
-            assertThat(jdbc().queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=?",Integer.class,account.id())).isZero();
-            assertThat(read.settings(account.id()).rest().reps1To5Seconds()).isEqualTo(180);
+            assertThat(jdbc().queryForObject("SELECT count(*) FROM routines WHERE user_id=?",Integer.class,account.id())).isZero();
+            assertThat(read.settings(account.id()).rest().getFirst().seconds()).isEqualTo(180);
         }
         assertThat(flyway.migrate().migrationsExecuted).isZero();
     }
@@ -112,16 +111,17 @@ class V10MigrationIntegrationTests {
         assertThat(history().subList(0,9)).isEqualTo(historyBefore);
         assertThat(jdbc.queryForObject("SELECT attribute_bytes FROM spring_session_attributes WHERE session_primary_id=?", byte[].class,session)).isEqualTo(bytes);
         assertRemoved(); flyway.validate(); assertThat(flyway.migrate().migrationsExecuted).isZero();
+        // V10 preserved this synthetic exercise. Remove the fixture before booting through V52.
+        assertThat(jdbc.update("DELETE FROM exercise_definitions WHERE id=?", exercise)).isOne();
         try (var context = app()) {
             MixedPersistenceAssertions.verify(context);
             var read = context.getBean(WorkoutReadService.class);
             assertThat(read.settings(owner).dataGeneration()).isEqualTo("9007199254740993");
-            assertThat(jdbc().queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=?",Integer.class,owner)).isEqualTo(1);
-            assertThat(read.settings(owner).rest().reps1To5Seconds()).isEqualTo(180);
+            assertThat(read.settings(owner).rest().getFirst().seconds()).isEqualTo(180);
             var provisioning = context.getBean(AccountProvisioningService.class);
             assertThat(provisioning.provision(VerifiedIdentity.email("preserved-v10@example.test"),null).id()).isEqualTo(emailOwner);
             assertThat(provisioning.provision(VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER,"isolated-google-subject"),null).id()).isEqualTo(owner);
-            assertThat(jdbc().queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=?",Integer.class,owner)).isEqualTo(1);
+            assertThat(jdbc().queryForObject("SELECT count(*) FROM routines WHERE user_id=?",Integer.class,owner)).isZero();
         }
     }
 

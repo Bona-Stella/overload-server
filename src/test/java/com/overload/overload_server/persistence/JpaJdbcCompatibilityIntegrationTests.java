@@ -141,7 +141,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		assertThat(settings.getDataGeneration()).isZero();
 		assertThat(settings.getCreatedAt()).isNotNull();
 		assertThat(settings.getUpdatedAt()).isEqualTo(settings.getCreatedAt());
-		assertThat(List.of(settings.getRest().reps1To5Seconds(), settings.getRest().reps11To12Seconds(), settings.getRest().reps13PlusSeconds())).containsExactly(180, 120, 90);
+		assertThat(settings.getRest()).extracting(UserWorkoutSettings.RestInterval::seconds).containsExactly(180, 150, 120, 90);
 		assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(UUID.randomUUID(), 0)).isEmpty();
 		assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(account.id(), 1)).isEmpty();
 		assertThat(rows()).isEqualTo(before);
@@ -151,7 +151,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		jdbc = app.getBean(JdbcTemplate.class);
 		factory = app.getBean(EntityManagerFactory.class);
 		assertThat(rows()).isEqualTo(before);
-		assertThat(jdbc.queryForList("SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank")).isEqualTo(history).hasSize(57);
+		assertThat(jdbc.queryForList("SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank")).isEqualTo(history).hasSize(58);
 	}
 
 	@Test
@@ -160,14 +160,14 @@ class JpaJdbcCompatibilityIntegrationTests {
 		long generation = 9007199254740993L;
 		var instant = Instant.parse("2026-10-27T00:00:00.123456Z");
 		jdbc.update("INSERT INTO users(id,data_generation) VALUES (?,?)", owner, generation);
-		jdbc.update("INSERT INTO user_workout_settings (user_id,data_generation,reps1_to5_seconds,reps11_to12_seconds,reps13_plus_seconds,created_at,updated_at) VALUES (?,?,77,88,99,?,?)", owner, generation,
+		jdbc.update("INSERT INTO user_workout_settings (user_id,data_generation, rest_intervals,created_at,updated_at) VALUES (?,?, '[{\"minReps\":1,\"maxReps\":5,\"seconds\":77},{\"minReps\":6,\"maxReps\":10,\"seconds\":150},{\"minReps\":11,\"maxReps\":12,\"seconds\":88},{\"minReps\":13,\"maxReps\":null,\"seconds\":99}]',?,?)", owner, generation,
 				java.sql.Timestamp.from(instant), java.sql.Timestamp.from(instant));
 		var settings = app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow();
 		assertThat(settings.getUserId()).isEqualTo(owner);
 		assertThat(settings.getDataGeneration()).isEqualTo(generation);
 		assertThat(settings.getCreatedAt()).isEqualTo(instant);
 		assertThat(settings.getUpdatedAt()).isEqualTo(instant);
-		assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow().getRest().reps1To5Seconds()).isEqualTo(77);
+		assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow().getRest().getFirst().seconds()).isEqualTo(77);
 	}
 
 	@Test
@@ -194,14 +194,14 @@ class JpaJdbcCompatibilityIntegrationTests {
 
 	@Test
 	void tx02ValidateRejectsMissingColumnWithoutRepairingSchema() {
-		jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN reps11_to12_seconds TO compat_missing_rest");
+		jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN rest_intervals TO compat_missing_rest");
 		try {
 			assertThatThrownBy(() -> {
 				try (var unexpected = startApplication()) { throw new AssertionError("Missing column was accepted"); }
 			}).hasRootCauseInstanceOf(org.hibernate.tool.schema.spi.SchemaManagementException.class);
-			assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_name='user_workout_settings' AND column_name='reps11_to12_seconds'", Integer.class)).isZero();
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_name='user_workout_settings' AND column_name='rest_intervals'", Integer.class)).isZero();
 		} finally {
-			jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN compat_missing_rest TO reps11_to12_seconds");
+			jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN compat_missing_rest TO rest_intervals");
 		}
 	}
 
@@ -210,10 +210,10 @@ class JpaJdbcCompatibilityIntegrationTests {
 	void tx03JpaAndJdbcCommitOnTheSamePhysicalTransaction(boolean jdbcFirst) {
 		jpa.executeWithoutResult(status -> {
 			assertSameConnection();
-			if (jdbcFirst) jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=321 WHERE user_id=?", account.id());
+			if (jdbcFirst) jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '321') WHERE user_id=?", account.id());
 			changeMedium(entityManager().find(UserWorkoutSettings.class, account.id()), 222);
 			entityManager().flush();
-			if (!jdbcFirst) jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=321 WHERE user_id=?", account.id());
+			if (!jdbcFirst) jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '321') WHERE user_id=?", account.id());
 		});
 		assertThat(medium()).isEqualTo(222);
 		assertThat(low()).isEqualTo(321);
@@ -225,10 +225,10 @@ class JpaJdbcCompatibilityIntegrationTests {
 		var before = rows();
 		assertThatThrownBy(() -> jpa.executeWithoutResult(status -> {
 			assertSameConnection();
-			if (jdbcFirst) jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=333 WHERE user_id=?", account.id());
+			if (jdbcFirst) jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '333') WHERE user_id=?", account.id());
 			changeMedium(entityManager().find(UserWorkoutSettings.class, account.id()), 223);
 			entityManager().flush();
-			if (!jdbcFirst) jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=333 WHERE user_id=?", account.id());
+			if (!jdbcFirst) jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '333') WHERE user_id=?", account.id());
 			throw new IllegalStateException("synthetic rollback");
 		})).isInstanceOf(IllegalStateException.class);
 		assertThat(rows()).isEqualTo(before);
@@ -239,7 +239,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		var before = rows();
 		assertThatThrownBy(() -> jpa.executeWithoutResult(status -> {
 			changeMedium(entityManager().find(UserWorkoutSettings.class, account.id()), -1);
-			jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=444 WHERE user_id=?", account.id());
+			jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '444') WHERE user_id=?", account.id());
 			// No explicit flush: the real constraint fails during transaction completion.
 		})).isInstanceOf(RuntimeException.class);
 		assertThat(rows()).isEqualTo(before);
@@ -249,20 +249,20 @@ class JpaJdbcCompatibilityIntegrationTests {
 	void tx04ExplicitFlushAndRefreshReconcileJdbcAndNativeUpdates() {
 		jpa.executeWithoutResult(status -> {
 			var settings = entityManager().find(UserWorkoutSettings.class, account.id());
-			var old = settings.getRest().reps11To12Seconds();
+			var old = settings.getRest().get(2).seconds();
 			changeMedium(settings, 224);
 			assertThat(medium()).isEqualTo(old);
 			entityManager().flush();
 			assertThat(medium()).isEqualTo(224);
-			jdbc.update("UPDATE user_workout_settings SET reps11_to12_seconds=225 WHERE user_id=?", account.id());
-			assertThat(settings.getRest().reps11To12Seconds()).isEqualTo(224);
+			jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{2,seconds}', '225') WHERE user_id=?", account.id());
+			assertThat(settings.getRest().get(2).seconds()).isEqualTo(224);
 			entityManager().refresh(settings);
-			assertThat(settings.getRest().reps11To12Seconds()).isEqualTo(225);
-			entityManager().createNativeQuery("UPDATE user_workout_settings SET reps11_to12_seconds=226 WHERE user_id=:id")
+			assertThat(settings.getRest().get(2).seconds()).isEqualTo(225);
+			entityManager().createNativeQuery("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{2,seconds}', '226') WHERE user_id=:id")
 					.setParameter("id", account.id()).executeUpdate();
-			assertThat(settings.getRest().reps11To12Seconds()).isEqualTo(225);
+			assertThat(settings.getRest().get(2).seconds()).isEqualTo(225);
 			entityManager().clear();
-			assertThat(entityManager().find(UserWorkoutSettings.class, account.id()).getRest().reps11To12Seconds()).isEqualTo(226);
+			assertThat(entityManager().find(UserWorkoutSettings.class, account.id()).getRest().get(2).seconds()).isEqualTo(226);
 		});
 		assertThat(medium()).isEqualTo(226);
 	}
@@ -273,10 +273,10 @@ class JpaJdbcCompatibilityIntegrationTests {
 		assertThatThrownBy(() -> jpa.executeWithoutResult(status -> {
 			changeMedium(entityManager().find(UserWorkoutSettings.class, account.id()), 227);
 			entityManager().flush();
-			jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,reps1_to5_seconds,reps11_to12_seconds,reps13_plus_seconds) VALUES (?,0,1,1,1)", account.id());
+			jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation) VALUES (?,0)", account.id());
 		})).isInstanceOf(DataIntegrityViolationException.class);
 		assertThat(rows()).isEqualTo(before);
-		jpa.executeWithoutResult(status -> assertThat(entityManager().find(UserWorkoutSettings.class, account.id()).getRest().reps11To12Seconds()).isEqualTo(medium()));
+		jpa.executeWithoutResult(status -> assertThat(entityManager().find(UserWorkoutSettings.class, account.id()).getRest().get(2).seconds()).isEqualTo(medium()));
 	}
 
 	@Test
@@ -284,7 +284,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		var email = UUID.randomUUID() + "@example.test";
 		var created = primary.execute(status -> {
 			var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
-			jdbc.update("UPDATE user_workout_settings SET reps11_to12_seconds=228 WHERE user_id=?", account.id());
+			jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{2,seconds}', '228') WHERE user_id=?", account.id());
 			var result = accounts.provision(VerifiedIdentity.email(email), null);
 			assertThat(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)).isEqualTo(pid);
 			assertThat(independentJdbc().queryForObject("SELECT count(*) FROM users WHERE id=?", Integer.class, result.id())).isEqualTo(1);
@@ -304,7 +304,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		jdbc.execute("CREATE TRIGGER compat_seed_fail BEFORE INSERT ON user_workout_settings FOR EACH ROW EXECUTE FUNCTION compat_seed_fail()");
 		primary.executeWithoutResult(status -> {
 			assertThatThrownBy(() -> accounts.provision(VerifiedIdentity.email(email), null)).isInstanceOf(DataIntegrityViolationException.class);
-			jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=789 WHERE user_id=?", account.id());
+			jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '789') WHERE user_id=?", account.id());
 		});
 		assertThat(low()).isEqualTo(789);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isEqualTo(usersBefore);
@@ -402,13 +402,14 @@ class JpaJdbcCompatibilityIntegrationTests {
 	}
 	private Object rows() { return jdbc.queryForList("SELECT * FROM user_workout_settings WHERE user_id=?", account.id()); }
 	private static void changeMedium(UserWorkoutSettings settings, int seconds) {
-		var rest = settings.getRest();
-		ReflectionTestUtils.setField(settings, "rest", new UserWorkoutSettings.Rest(
-				rest.reps1To5Seconds(), rest.reps6To10Seconds(), seconds, rest.reps13PlusSeconds()));
+		var rest = new ArrayList<>(settings.getRest());
+		var interval = rest.get(2);
+		rest.set(2, new UserWorkoutSettings.RestInterval(interval.minReps(), interval.maxReps(), seconds));
+		ReflectionTestUtils.setField(settings, "rest", rest);
 	}
 
-	private int medium() { return jdbc.queryForObject("SELECT reps11_to12_seconds FROM user_workout_settings WHERE user_id=?", Integer.class, account.id()); }
-	private int low() { return jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id=?", Integer.class, account.id()); }
+	private int medium() { return jdbc.queryForObject("SELECT (rest_intervals #>> '{2,seconds}')::int FROM user_workout_settings WHERE user_id=?", Integer.class, account.id()); }
+	private int low() { return jdbc.queryForObject("SELECT (rest_intervals #>> '{0,seconds}')::int FROM user_workout_settings WHERE user_id=?", Integer.class, account.id()); }
 	private JdbcTemplate independentJdbc() { return new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())); }
 	private static String randomKey() { var bytes = new byte[32]; new SecureRandom().nextBytes(bytes); return Base64.getEncoder().encodeToString(bytes); }
 	private static com.overload.overload_server.auth.email.OtpEmailSender.Message message(HttpResponse<String> response) {

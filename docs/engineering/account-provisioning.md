@@ -64,7 +64,7 @@ V1은 수정하지 않는다. `V2__create_account_provisioning.sql`은 다음만
   종목을 참조하는 관계가 소유자·세대를 함께 검증할 수 있는 키다. 사용자·세대별 탐색도 이 인덱스를 사용한다.
   현재 신규 루틴·세션은 공용 표준 카탈로그 UUID를 사용한다.
 - `user_workout_settings`: user_id PK (계정당 1행), 현재 user_id·data_generation 복합 FK,
-  휴식 세 필드 INTEGER NOT NULL CHECK > 0, 생성/변경 시각.
+  V58의 가변 휴식 구간 JSONB, 알림, 버전, 생성/변경 시각.
 - UUID는 서버에서 새로 생성한다. 생성/변경 시각은 TIMESTAMPTZ와 CURRENT_TIMESTAMP 기본값이며,
   향후 편집 구현에서 updated_at을 명시적으로 갱신한다. 삭제/갱신 cascade는 없다.
 
@@ -78,7 +78,7 @@ FK는 잘못된 소유자·세대의 **관계 연결**을 거부한다. SQL에 �
 
 ## 승인된 운영 초기값
 
-신규 계정은 `UserWorkoutSettings`의 네 휴식 구간과 알림의 초기값을 사용한다. 구간은 목표 반복 상한 1~5, 6~10, 11~12, 13+이며 기본 휴식은 각각 180, 150, 120, 90초다. 계정별 알림 기본값·응답·변경 계약은 [통합 운동 설정](../api/workout-online-write.md#patch-apiv1workout-settings)에 있다. 개인 운동 seed, 적용 일정 및 수행 기록은 신규 가입에서 만들지 않는다. [주간 프리셋](../api/weekly-schedule.md#v30-프리셋-저장-기반과-신규-계정-초기화) · [V55 컬럼](../database/schema.md#user_workout_settings)
+신규 계정 INSERT는 DB 기본값을 사용한다. 가변 구간은 목표 반복 상한 1~5회 180초, 6~10회 150초, 11~12회 120초, 13회 이상 90초로 시작한다. 기존 계정 재진입에서는 저장 배열을 유지한다. 계정별 알림 기본값과 저장 계약은 [통합 운동 설정](../api/workout-online-write.md#patch-apiv1workout-settings)에 있다. 개인 운동 seed, 적용 일정 및 수행 기록은 신규 가입에서 만들지 않는다. [주간 프리셋](../api/weekly-schedule.md#v30-프리셋-저장-기반과-신규-계정-초기화) · [V58 컬럼](../database/schema.md#user_workout_settings)
 
 ## 검증과 후속 연동
 
@@ -86,7 +86,7 @@ FK는 잘못된 소유자·세대의 **관계 연결**을 거부한다. SQL에 �
 테스트는 일회성 실제 PostgreSQL을 사용한다. 프로비저닝 테스트의 SQL 실패 트리거·경쟁 제어 잠금·
 소유권 FK 검사용 참조 테이블은 **테스트 DB에만** 만들며 애플리케이션과 버전 SQL에는 포함하지 않는다.
 
-실제 계정 운동은 Frontend `features/workout-local/model.ts:restSeconds`의 **≤10 / 11~12 / ≥13**을 사용한다. `features/workout/model.ts`와 `features/settings/SettingsScreen.tsx`의 **≤8 / 9~12 / ≥13**은 `/demo` 경로의 예시이며 실제 계정의 휴식 계약으로 사용하지 않는다. 데모 저장 데이터를 실제 계정으로 이관하거나 전송하지 않는다.
+실제 계정 운동의 휴식 선택은 Frontend `features/workout-local/model.ts:restSeconds`가 담당한다. L-02에서 이 함수가 V58 배열을 사용하도록 전환한다. 데모의 예시 설정은 별도 저장 경로를 사용한다. [L-02 인계](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
 
 ## 다음 단계 전달 사항
 

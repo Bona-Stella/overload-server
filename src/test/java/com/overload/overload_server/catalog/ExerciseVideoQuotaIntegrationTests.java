@@ -58,7 +58,7 @@ class ExerciseVideoQuotaIntegrationTests {
         var grant = jdbc.queryForMap("SELECT * FROM exercise_gif_access WHERE user_id = ?", EXISTING);
         var history = jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
 
-        var flyway = Flyway.configure().dataSource(source).load();
+        var flyway = Flyway.configure().dataSource(source).target("57").load();
         assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
         flyway.validate();
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("57");

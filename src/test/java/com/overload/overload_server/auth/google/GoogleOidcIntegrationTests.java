@@ -177,7 +177,7 @@ class GoogleOidcIntegrationTests {
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='google' AND issuer='https://accounts.google.com'")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM routines")).isZero();
-		assertThat(count("SELECT count(*) FROM user_workout_settings WHERE reps1_to5_seconds=180 AND reps11_to12_seconds=120 AND reps13_plus_seconds=90")).isEqualTo(1);
+		assertThat(count("SELECT count(*) FROM user_workout_settings WHERE (rest_intervals #>> '{0,seconds}')::int=180 AND (rest_intervals #>> '{2,seconds}')::int=120 AND (rest_intervals #>> '{3,seconds}')::int=90")).isEqualTo(1);
 		var status = get(browser, "/api/v1/auth/session");
 		assertThat(status.statusCode()).isEqualTo(200);
 		assertThat(JSON.readTree(status.body()).size()).isEqualTo(1);
@@ -327,7 +327,7 @@ class GoogleOidcIntegrationTests {
 		WeeklyPresetFixtures.clear(jdbc, user);
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", user); jdbc.update("UPDATE users SET data_generation=7,nickname='edited nickname' WHERE id=?", user);
 		jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES(?,?,7,'edited routine',now(),now())", routine, user);
-		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,reps1_to5_seconds,reps11_to12_seconds,reps13_plus_seconds) VALUES(?,7,210,150,100)", user);
+		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation, rest_intervals) VALUES(?,7, '[{\"minReps\":1,\"maxReps\":5,\"seconds\":210},{\"minReps\":6,\"maxReps\":10,\"seconds\":150},{\"minReps\":11,\"maxReps\":12,\"seconds\":150},{\"minReps\":13,\"maxReps\":null,\"seconds\":100}]')", user);
 		post(browser, "/api/v1/auth/logout", Map.of(), csrf(browser));
 		provider.email = "changed-address@example.test";
 		assertSuccess(complete(browser, begin(browser)));
@@ -335,7 +335,7 @@ class GoogleOidcIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT data_generation FROM users WHERE id=?", Long.class, user)).isEqualTo(7L);
 		assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, user)).isEqualTo("edited nickname");
 		assertThat(jdbc.queryForObject("SELECT id FROM routines WHERE user_id=?", UUID.class, user)).isEqualTo(routine);
-		assertThat(count("SELECT count(*) FROM user_workout_settings WHERE reps1_to5_seconds=210 AND reps11_to12_seconds=150 AND reps13_plus_seconds=100")).isEqualTo(1);
+		assertThat(count("SELECT count(*) FROM user_workout_settings WHERE (rest_intervals #>> '{0,seconds}')::int=210 AND (rest_intervals #>> '{2,seconds}')::int=150 AND (rest_intervals #>> '{3,seconds}')::int=100")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
 	}
 

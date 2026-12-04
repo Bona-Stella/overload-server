@@ -56,6 +56,10 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**L-01 / F-33 · 2026-12-04.** BACKEND `c705879` 기준 작업 트리에서 계정 운동 설정의 휴식을 가변 목록으로 전환했다. V58은 V57의 계정별 휴식시간을 `rest_intervals` 배열로 옮기며 알림·버전·시각을 보존한다. 기존 GET·PATCH는 같은 URL에서 전체 목록을 읽고 교체한다. 계정·세대 조회, 행 잠금과 버전 검사, 변경 실패 시 롤백을 유지한다. 휴식시간 선택은 PWA 세트 완료 경로가 담당한다. 공통 4175는 상태와 Health를 읽기 전용으로 확인했으며 V57로 응답했다. L-02 편집·운동 연동 이후 V58과 함께 검수한다. [설정 계약](../api/workout-online-write.md#patch-apiv1workout-settings) · [V58 저장 구조](../database/schema.md#user_workout_settings) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
+
+- 집중 단위 검사 3건과 BACKEND 빌드, 일회용 PostgreSQL 18.6·Spring 통합 124건이 통과했다. V1~V58 초기화, V57 맞춤 설정 이전, 계정별 1·2·4·5개 배열의 실 HTTP 저장·재조회, 분할·삭제·경계 수정, 잘못된 요청 거부와 DB 트랜잭션 롤백, 동시 저장 충돌과 알림 보존을 확인했다. PWA의 기존 경계 선택과 타이머 복원·저장 보호 검사 7건도 통과했다. 가변 목록의 실제 PWA 타이머와 실기기 검수는 L-02 범위다. [설정 통합 검사](../../src/test/java/com/overload/overload_server/workout/WorkoutWriteIntegrationTests.java) · [마이그레이션 검사](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java)
+
 **C-03 · 2026-12-03.** 종료 이력의 루틴 후보와 식별자 기반 결과를 계정·세대별로 조회한다. 운동 결과는 수행 후보의 키 계산과 실제 수행 조건을 공유한다. 검수 스크립트의 전체 순회에는 `view=ALL`을 사용한다. 쿼리 단위 3건과 격리 V57 통합 18건을 확인했다. 소규모 일회용 데이터의 `EXPLAIN ANALYZE`에서 기존 종료 날짜·종료순 인덱스를 사용했다. [종료 이력 API](../api/workout-sessions.md#종료-운동-목록)
 
 **C-02 · 2026-12-03.** 성장 후보는 선택 기간의 공식 승인 사건으로 한정한다. 종목 단위 조회는 현재 계정·세대의 모든 배치를 대상으로 하고, 발생 시각과 사건 ID 커서로 읽는다. 배치 선택 API를 제거했다. 일회용 V57에서 HTTP 통합 검증과 실행계획 확인 후 기존 인덱스를 사용했다. [공식 승인 성장 API](../api/approved-weight-growth.md)
@@ -71,7 +75,7 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 | 인증·계정 | Google OAuth와 이메일 OTP, 프로비저닝, 재인증과 신원 연결·해제, JDBC 세션과 CSRF, V51 기기 목록·원격 종료. [세션 보안](security-session.md) |
 | 루틴·일정·운동 세션 | 표준 운동, 계정의 주간 프리셋, START·스냅샷·FINISH·인계, 종료 검색·배치 정정·감사·승인. [루틴](../api/routine-management.md) · [주간 일정](../api/weekly-schedule.md) · [세션](../api/workout-sessions.md) |
 | 평가·통계 | 최초 계획 대조와 봉인 Benchmark, 종료 기록의 Overview·기간별 운동 추이·성장, 선택 프리셋 근육 계획. [통계](../api/statistics.md) · [성장](../api/approved-weight-growth.md) |
-| 계정 운동 설정 | V49 기구 조합 메모, V50 네 반복 구간 휴식과 알림의 버전 관리. [설정과 메모 API](../api/workout-online-write.md) |
+| 계정 운동 설정 | V49 기구 조합 메모. 현행 소스의 V58 가변 휴식 구간과 계정 알림은 같은 버전으로 관리한다. 공통 V57은 V50 휴식 계약으로 동작한다. [설정과 메모 API](../api/workout-online-write.md) |
 | 카탈로그·시연 | 표준 정보와 신규 선택 경로, ExerciseDB V2 MP4 PoC, V54 계정 허용과 일 20회·월 200회 기본 한도. [카탈로그 API](../api/standard-exercise-catalog.md) |
 | DB·검증 | V55에서 폐기 함수 제거. 공통 4175는 Node·Java 호스트, PostgreSQL은 기존 Docker 볼륨. 별도 격리 단위 426건·통합 915건과 V55 집중 32건의 이전 통과 기록이 있다. [스키마](../database/schema.md) · [검수·검증](test-environment.md) |
 

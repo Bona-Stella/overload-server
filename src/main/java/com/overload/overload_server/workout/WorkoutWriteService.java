@@ -33,7 +33,8 @@ public class WorkoutWriteService {
 			if (value.getVersion() != request.expectedVersion()) {
 				throw new WorkoutWriteFailure(WorkoutWriteFailure.Reason.WRITE_CONFLICT);
 			}
-			value.change(request.mergeRest(value.getRest()), request.mergeAlerts(value.getAlerts()), Instant.now());
+			value.change(request.rest() == null ? value.getRest() : request.rest(),
+					request.mergeAlerts(value.getAlerts()), Instant.now());
 			settings.flush();
 			return WorkoutSettingsResponse.from(value);
 		});

@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-현행 스키마는 [Flyway V1~V55](../../src/main/resources/db/migration/)의 누적 결과다. 2026-12-02에 공통 검수 4175의 기존 PostgreSQL 18.6에서 읽기 전용으로 적용 이력과 public 카탈로그를 대조했다. V1~V55가 각각 한 번 성공했으며 반복 실행 migration은 없다. 개인 개발·보존·운영 DB의 현재 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V58](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -178,9 +178,9 @@ Google 식별자 연결 변경 버전을 사용자별로 관리한다.
 
 ### `user_workout_settings`
 
-V50의 계정별 네 휴식 구간·알림 및 version. 소유권은 사용자와 데이터 세대 복합 FK로 보호한다. [통합 설정 API](../api/workout-online-write.md#patch-apiv1workout-settings)
+계정별 가변 휴식 구간과 알림을 버전이 있는 한 행에 저장한다. V58은 V50의 네 정수 컬럼 값을 기존 경계 순서의 배열로 변환한 뒤 해당 컬럼과 개별 CHECK를 제거한다. 사용자·세대 복합 FK와 설정 버전·시각·알림은 보존한다. JPA는 전체 배열을 JSONB로 매핑하며 API가 순서·연속성·상한을 검증한다. [통합 설정 API](../api/workout-online-write.md#patch-apiv1workout-settings)
 
-근거 [V2](../../src/main/resources/db/migration/V2__create_account_provisioning.sql) · [V9](../../src/main/resources/db/migration/V9__add_workout_write_foundation.sql) · [V10](../../src/main/resources/db/migration/V10__remove_obsolete_workout_command_storage.sql) · [V50](../../src/main/resources/db/migration/V50__unify_account_workout_settings.sql)
+근거 [V2](../../src/main/resources/db/migration/V2__create_account_provisioning.sql) · [V9](../../src/main/resources/db/migration/V9__add_workout_write_foundation.sql) · [V10](../../src/main/resources/db/migration/V10__remove_obsolete_workout_command_storage.sql) · [V50](../../src/main/resources/db/migration/V50__unify_account_workout_settings.sql) · [V58](../../src/main/resources/db/migration/V58__store_variable_rest_intervals.sql)
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
@@ -189,10 +189,7 @@ V50의 계정별 네 휴식 구간·알림 및 version. 소유권은 사용자�
 | `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
 | `updated_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 마지막 갱신 시각. |
 | `version` | `bigint` | NO | `0` | — | 행 또는 이력의 버전. |
-| `reps1_to5_seconds` | `integer` | NO | `180` | — | 목표 반복 상한 1~5회의 휴식 초. |
-| `reps6_to10_seconds` | `integer` | NO | `150` | — | 목표 반복 상한 6~10회의 휴식 초. |
-| `reps11_to12_seconds` | `integer` | NO | `120` | — | 목표 반복 상한 11~12회의 휴식 초. |
-| `reps13_plus_seconds` | `integer` | NO | `90` | — | 목표 반복 상한 13회 이상의 휴식 초. |
+| `rest_intervals` | `jsonb` | NO | 1~5회 180초, 6~10회 150초, 11~12회 120초, 13회 이상 90초 | — | 순서가 있는 `{minReps,maxReps,seconds}` 배열. 마지막 `maxReps`는 JSON null. |
 | `visual` | `text` | NO | `'FLASH'::text` | — | 시각 모드. |
 | `top` | `boolean` | NO | `true` | — | 타이머 상단 시각 표시. |
 | `bottom` | `boolean` | NO | `true` | — | 타이머 하단 시각 표시. |
@@ -208,10 +205,7 @@ V50의 계정별 네 휴식 구간·알림 및 version. 소유권은 사용자�
 | FK | `user_workout_settings_owner_generation_fk` | `FOREIGN KEY (user_id, data_generation) REFERENCES users(id, data_generation)` · 삭제 `NO ACTION` |
 | CHECK | `user_workout_settings_data_generation_check` | `CHECK ((data_generation >= 0))` |
 | CHECK | `user_workout_settings_middle_at_seconds_check` | `CHECK ((middle_at_seconds = ANY (ARRAY[20, 30, 60])))` |
-| CHECK | `user_workout_settings_reps11_to12_seconds_check` | `CHECK (((reps11_to12_seconds >= 0) AND (reps11_to12_seconds <= 3600)))` |
-| CHECK | `user_workout_settings_reps13_plus_seconds_check` | `CHECK (((reps13_plus_seconds >= 0) AND (reps13_plus_seconds <= 3600)))` |
-| CHECK | `user_workout_settings_reps1_to5_seconds_check` | `CHECK (((reps1_to5_seconds >= 0) AND (reps1_to5_seconds <= 3600)))` |
-| CHECK | `user_workout_settings_reps6_to10_seconds_check` | `CHECK (((reps6_to10_seconds >= 0) AND (reps6_to10_seconds <= 3600)))` |
+| CHECK | `user_workout_settings_rest_intervals_check` | 비어 있지 않은 JSON 배열. 각 항목은 객체이며 `seconds`는 0~3600 범위의 정수 값. |
 | CHECK | `user_workout_settings_threshold_seconds_check` | `CHECK ((threshold_seconds = ANY (ARRAY[3, 5, 10])))` |
 | CHECK | `user_workout_settings_version_check` | `CHECK ((version >= 0))` |
 | CHECK | `user_workout_settings_visual_check` | `CHECK ((visual = ANY (ARRAY['OFF'::text, 'DIM'::text, 'FLASH'::text])))` |
@@ -1866,6 +1860,11 @@ JPA는 카탈로그, 설정, 루틴과 주요 세션·수행의 17개 테이블�
 | `V53` | 계정별 영상 사용량. |
 | `V54` | exercise_gif_access를 exercise_video_access로 이름 변경. |
 | `V55` | initialize_workout_calendar(uuid,bigint) 제거. V24가 설치한 기존 데이터의 초기화는 당시 이력이다. 신규 계정은 현재 계정 프로비저닝 경로를 사용한다. |
+
+| 후속 소스 버전 | 변경 |
+| --- | --- |
+| `V56~V57` | 실제 유산소 활동 시간 반올림과 정수 초 제약. |
+| `V58` | 기존 계정의 휴식시간을 가변 구간 배열로 변환하고 V50 고정 휴식 컬럼 제거. |
 
 현행 함수에는 봉인된 계획·평가·기록의 불변성 트리거와 `normalize_workout_record_name(text)`, 카탈로그 PRIMARY 검증, 디로딩 시간대·종료 계산이 포함된다. 함수의 본문과 연동 트리거는 [Flyway SQL](../../src/main/resources/db/migration/)에 정의한다.
 

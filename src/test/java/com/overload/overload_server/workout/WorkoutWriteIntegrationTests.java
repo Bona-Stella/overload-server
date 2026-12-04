@@ -4,6 +4,7 @@ import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.VerifiedIdentity;
+import com.overload.overload_server.workoutsettings.UserWorkoutSettings.RestInterval;
 import com.overload.testfixture.CatalogFixtures;
 import com.overload.testfixture.EmailOtpFixtures;
 import com.overload.testfixture.MixedPersistenceAssertions;
@@ -206,8 +207,11 @@ class WorkoutWriteIntegrationTests {
 
 	@Test void settingsPatchPreservesOmittedFieldsAndNoOpVersion() throws Exception {
 		var before = snapshot(owner.id());
+		var defaults = JSON.readTree(browser.get(SETTINGS).body());
+		assertThat(defaults.get("rest")).isEqualTo(JSON.valueToTree(defaultBounds(180, 120, 90)));
 		String body = """
-				{"dataGeneration":"0","expectedVersion":"0","rest":{"reps1To5Seconds":0,"reps13PlusSeconds":3600},
+				{"dataGeneration":"0","expectedVersion":"0","rest":[
+				 {"minReps":1,"maxReps":2,"seconds":0},{"minReps":3,"maxReps":null,"seconds":3600}],
 				 "alerts":{"visual":"OFF","top":false,"middleSound":true,"middleAtSeconds":60,"volume":100}}
 				""";
 		var response = browser.send("PATCH", SETTINGS, body, csrf);
@@ -215,9 +219,8 @@ class WorkoutWriteIntegrationTests {
 		var saved = JSON.readTree(response.body());
 		assertThat(saved.size()).isEqualTo(5);
 		assertThat(saved.get("version").asString()).isEqualTo("1");
-		assertThat(saved.get("rest")).isEqualTo(JSON.readTree("""
-				{"reps1To5Seconds":0,"reps6To10Seconds":150,"reps11To12Seconds":120,"reps13PlusSeconds":3600}
-				"""));
+		assertThat(saved.get("rest")).isEqualTo(JSON.valueToTree(List.of(
+				new RestInterval(1, 2, 0), new RestInterval(3, null, 3600))));
 		assertThat(saved.get("alerts")).isEqualTo(JSON.readTree("""
 				{"visual":"OFF","top":false,"bottom":true,"thresholdSeconds":5,"endSound":true,
 				 "middleSound":true,"middleAtSeconds":60,"volume":100}
@@ -231,6 +234,52 @@ class WorkoutWriteIntegrationTests {
 		assertThat(snapshot(owner.id())).isEqualTo(after);
 		assertThat(after.get("exercises")).isEqualTo(before.get("exercises"));
 		assertThat(jdbc.queryForObject("SELECT version FROM user_workout_settings WHERE user_id=?", Long.class, owner.id())).isEqualTo(1L);
+		var alertsOnly = browser.send("PATCH", SETTINGS, """
+				{"dataGeneration":"0","expectedVersion":"1","alerts":{"volume":42}}
+				""", csrf);
+		assertThat(alertsOnly.statusCode()).isEqualTo(200);
+		assertThat(JSON.readTree(alertsOnly.body()).get("rest")).isEqualTo(saved.get("rest"));
+	}
+
+	@Test void savesWholeListsAfterSplittingEditingAndRemovingEachKindOfInterval() throws Exception {
+		var defaults = JSON.readTree(browser.get(SETTINGS).body());
+		var edits = List.of(
+				// Split the last interval.
+				List.of(new RestInterval(1, 5, 180), new RestInterval(6, 10, 150), new RestInterval(11, 12, 120),
+						new RestInterval(13, 15, 90), new RestInterval(16, null, 60)),
+				// Change the first end and connect the next start.
+				List.of(new RestInterval(1, 7, 180), new RestInterval(8, 10, 150), new RestInterval(11, 12, 120),
+						new RestInterval(13, 15, 90), new RestInterval(16, null, 60)),
+				// Remove the middle interval and extend its predecessor.
+				List.of(new RestInterval(1, 7, 180), new RestInterval(8, 12, 150),
+						new RestInterval(13, 15, 90), new RestInterval(16, null, 60)),
+				// Remove the first interval, then the last, then down to a single interval.
+				List.of(new RestInterval(1, 12, 150), new RestInterval(13, 15, 90), new RestInterval(16, null, 60)),
+				List.of(new RestInterval(1, 12, 150), new RestInterval(13, null, 90)),
+				List.of(new RestInterval(1, null, 150)));
+		for (int index = 0; index < edits.size(); index++) {
+			var rest = edits.get(index);
+			var response = browser.send("PATCH", SETTINGS, restPatch("0", index, rest), csrf);
+			assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+			var saved = JSON.readTree(response.body());
+			assertThat(saved.get("version").asString()).isEqualTo(Integer.toString(index + 1));
+			assertThat(saved.get("rest")).isEqualTo(JSON.valueToTree(rest));
+			assertThat(saved.get("alerts")).isEqualTo(defaults.get("alerts"));
+			assertThat(JSON.readTree(browser.get(SETTINGS).body())).isEqualTo(saved);
+		}
+	}
+
+	@Test void savingRestIntervalsOnlyChangesTheAuthenticatedAccount() throws Exception {
+		try (var other = new Browser()) {
+			other.login(UUID.randomUUID() + "@example.test");
+			var original = JSON.readTree(other.get(SETTINGS).body());
+			var response = browser.send("PATCH", SETTINGS,
+					restPatch("0", 0, List.of(new RestInterval(1, 7, 0), new RestInterval(8, null, 90))), csrf);
+			assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+			assertThat(JSON.readTree(response.body()).get("userId").asString()).isEqualTo(owner.id().toString());
+			assertThat(JSON.readTree(browser.get(SETTINGS).body())).isEqualTo(JSON.readTree(response.body()));
+			assertThat(JSON.readTree(other.get(SETTINGS).body())).isEqualTo(original);
+		}
 	}
 
 	@Test
@@ -261,7 +310,7 @@ class WorkoutWriteIntegrationTests {
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
 		WeeklyPresetFixtures.clear(jdbc, owner.id());
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); jdbc.update("UPDATE users SET data_generation=? WHERE id=?", generation, owner.id());
-		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,reps1_to5_seconds,reps11_to12_seconds,reps13_plus_seconds) VALUES (?,?,180,120,90)", owner.id(), generation);
+		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation) VALUES (?,?)", owner.id(), generation);
 		var before = snapshot(owner.id());
 		error(changeSettings(), 409, "DATA_GENERATION_MISMATCH");
 		assertThat(snapshot(owner.id())).isEqualTo(before);
@@ -274,7 +323,9 @@ class WorkoutWriteIntegrationTests {
 	static Stream<String> invalidBodies() {
 		String valid = rest("0", 31, 47, 59);
 		var bodies = new ArrayList<String>();
-		for (String value : List.of("-1", "1.5", "1.0", "2147483648", "\"30\"", "true", "null")) bodies.add(valid.replace("\"reps1To5Seconds\":31", "\"reps1To5Seconds\":" + value));
+		for (String value : List.of("-1", "3601", "1.5", "1.0", "2147483648", "\"30\"", "true", "null")) {
+			bodies.add(valid.replace("\"seconds\":31", "\"seconds\":" + value));
+		}
 		for (String value : List.of("0", "null", "\"-1\"", "\"01\"", "\"9223372036854775808\"")) bodies.add(valid.replace("\"dataGeneration\":\"0\"", "\"dataGeneration\":" + value));
 		for (String value : List.of("{}", "[]", "null", "{bad", valid.replaceFirst("\\{", "{\"userId\":\"spoof\","))) bodies.add(value);
 		for (String groups : List.of("", ",\"rest\":null", ",\"alerts\":{}", ",\"alerts\":null",
@@ -282,6 +333,33 @@ class WorkoutWriteIntegrationTests {
 				",\"alerts\":{\"visual\":\"flash\"}", ",\"alerts\":{\"thresholdSeconds\":20}",
 				",\"alerts\":{\"middleAtSeconds\":10}")) {
 			bodies.add("{\"dataGeneration\":\"0\",\"expectedVersion\":\"0\"" + groups + "}");
+		}
+		for (String intervals : List.of("[]", "{}", """
+				[{"minReps":1,"maxReps":3,"seconds":30}]
+				""", """
+				[{"minReps":1,"maxReps":null,"seconds":30},{"minReps":4,"maxReps":null,"seconds":60}]
+				""", """
+				[{"minReps":1,"maxReps":3,"seconds":30},{"minReps":3,"maxReps":null,"seconds":60}]
+				""", """
+				[{"minReps":1,"maxReps":3,"seconds":30},{"minReps":5,"maxReps":null,"seconds":60}]
+				""", """
+				[{"minReps":4,"maxReps":null,"seconds":60},{"minReps":1,"maxReps":3,"seconds":30}]
+				""", """
+				[{"minReps":1,"maxReps":4,"seconds":30},{"minReps":5,"maxReps":4,"seconds":40},{"minReps":6,"maxReps":null,"seconds":60}]
+				""", """
+				[{"minReps":0,"maxReps":null,"seconds":30}]
+				""", """
+				[{"minReps":1.0,"maxReps":null,"seconds":30}]
+				""", """
+				[{"minReps":1,"maxReps":3.5,"seconds":30},{"minReps":4,"maxReps":null,"seconds":60}]
+				""", """
+				[{"minReps":1,"seconds":30}]
+				""", """
+				[{"minReps":1,"maxReps":null}]
+				""", """
+				[{"minReps":1,"maxReps":null,"seconds":30,"id":1}]
+				""")) {
+			bodies.add("{\"dataGeneration\":\"0\",\"expectedVersion\":\"0\",\"alerts\":{\"volume\":42},\"rest\":" + intervals + "}");
 		}
 		return bodies.stream();
 	}
@@ -317,6 +395,8 @@ class WorkoutWriteIntegrationTests {
 		assertThat(responses.stream().map(HttpResponse::statusCode).sorted().toList()).containsExactly(200, 409);
 		var conflict = responses.stream().filter(response -> response.statusCode()==409).findFirst().orElseThrow();
 		error(conflict,409,"WRITE_CONFLICT");
+		var winner = responses.stream().filter(response -> response.statusCode() == 200).findFirst().orElseThrow();
+		assertThat(JSON.readTree(browser.get(SETTINGS).body())).isEqualTo(JSON.readTree(winner.body()));
 		assertThat(jdbc.queryForObject("SELECT version FROM user_workout_settings WHERE user_id=?",Long.class,owner.id())).isEqualTo(1L);
 	}
 
@@ -377,7 +457,16 @@ class WorkoutWriteIntegrationTests {
 	}
 
 	HttpResponse<String> changeSettings() throws Exception { return browser.send("PATCH", SETTINGS, rest("0",31,47,59), csrf); }
-	static String rest(String generation, int low, int medium, int high) { return JSON.writeValueAsString(Map.of("dataGeneration", generation, "expectedVersion", "0", "rest", Map.of("reps1To5Seconds", low, "reps11To12Seconds", medium, "reps13PlusSeconds", high))); }
+	static String rest(String generation, int low, int medium, int high) {
+		return restPatch(generation, 0, defaultBounds(low, medium, high));
+	}
+	private static List<RestInterval> defaultBounds(int low, int medium, int high) {
+		return List.of(new RestInterval(1, 5, low), new RestInterval(6, 10, 150),
+				new RestInterval(11, 12, medium), new RestInterval(13, null, high));
+	}
+	private static String restPatch(String generation, int version, List<RestInterval> rest) {
+		return JSON.writeValueAsString(Map.of("dataGeneration", generation, "expectedVersion", Integer.toString(version), "rest", rest));
+	}
 	static boolean domainDml(String sql) { String value=sql.toLowerCase(Locale.ROOT); return (value.startsWith("update")||value.startsWith("insert")) && value.contains("user_workout_settings"); }
 	static JdbcTemplate independent() { return new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword())); }
 	static Map<String,Object> snapshot(UUID user) {

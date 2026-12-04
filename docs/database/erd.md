@@ -81,6 +81,8 @@ erDiagram
     user_workout_settings {
         uuid user_id PK, FK
         bigint data_generation FK
+        jsonb rest_intervals
+        bigint version
     }
     users ||..o{ auth_identities : "user_id"
     users ||--o| google_identity_change_versions : "user_id"
@@ -419,7 +421,7 @@ erDiagram
     session_exercises ||..o| workout_assessment_benchmarks : "session_id, session_exercise_id, kind"
 ```
 
-네 휴식 구간과 알림은 기존 `user_workout_settings` 행의 V50 컬럼에 저장한다. V55는 V24 초기화 함수를 제거하며 일정·일별 판단의 저장 관계는 유지한다. [V38~V55 이력](schema.md#v38v55-적용-이력)
+V58은 가변 휴식 구간을 `user_workout_settings.rest_intervals`에 순서가 있는 배열로 저장한다. 계정 알림과 버전은 같은 행에 있다. V55는 V24 초기화 함수를 제거하며 일정·일별 판단의 저장 관계는 유지한다. [운동 설정 스키마](schema.md#user_workout_settings) · [V38~V55 이력](schema.md#v38v55-적용-이력)
 
 ## 논리 관계와 뷰
 

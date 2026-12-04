@@ -9,8 +9,11 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -19,12 +22,7 @@ public class UserWorkoutSettings {
 
 	public enum Visual { OFF, DIM, FLASH }
 
-	@Embeddable
-	public record Rest(
-			@Column(name = "reps1_to5_seconds", nullable = false) int reps1To5Seconds,
-			@Column(name = "reps6_to10_seconds", nullable = false) int reps6To10Seconds,
-			@Column(name = "reps11_to12_seconds", nullable = false) int reps11To12Seconds,
-			@Column(name = "reps13_plus_seconds", nullable = false) int reps13PlusSeconds) { }
+	public record RestInterval(int minReps, Integer maxReps, int seconds) { }
 
 	@Embeddable
 	public record Alerts(
@@ -44,8 +42,9 @@ public class UserWorkoutSettings {
 	@Column(name = "data_generation", nullable = false, updatable = false)
 	private long dataGeneration;
 
-	@Embedded
-	private Rest rest;
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "rest_intervals", nullable = false, columnDefinition = "jsonb")
+	private List<RestInterval> rest;
 
 	@Embedded
 	private Alerts alerts;
@@ -62,7 +61,7 @@ public class UserWorkoutSettings {
 
 	protected UserWorkoutSettings() { }
 
-	public void change(Rest nextRest, Alerts nextAlerts, Instant now) {
+	public void change(List<RestInterval> nextRest, Alerts nextAlerts, Instant now) {
 		if (rest.equals(nextRest) && alerts.equals(nextAlerts)) return;
 		rest = nextRest;
 		alerts = nextAlerts;
@@ -71,7 +70,7 @@ public class UserWorkoutSettings {
 
 	public UUID getUserId() { return userId; }
 	public long getDataGeneration() { return dataGeneration; }
-	public Rest getRest() { return rest; }
+	public List<RestInterval> getRest() { return List.copyOf(rest); }
 	public Alerts getAlerts() { return alerts; }
 	public Instant getCreatedAt() { return createdAt; }
 	public Instant getUpdatedAt() { return updatedAt; }

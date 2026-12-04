@@ -159,8 +159,8 @@ class EmailOtpIntegrationTests {
 		jdbc.update("INSERT INTO routines (id, user_id, data_generation, name, created_at, updated_at) VALUES (?, ?, 7, '개인 루틴', now(), now())",
 				routine, email.id());
 		jdbc.update("""
-				INSERT INTO user_workout_settings (user_id, data_generation, reps1_to5_seconds, reps11_to12_seconds, reps13_plus_seconds)
-				VALUES (?, 7, 77, 66, 55)
+				INSERT INTO user_workout_settings (user_id, data_generation, rest_intervals)
+				VALUES (?, 7, '[{"minReps":1,"maxReps":5,"seconds":77},{"minReps":6,"maxReps":10,"seconds":150},{"minReps":11,"maxReps":12,"seconds":66},{"minReps":13,"maxReps":null,"seconds":55}]')
 				""", email.id());
 		var csrf = token();
 		var response = post("request", Map.of("email", "a@EXAMPLE.COM"), csrf);
@@ -171,7 +171,7 @@ class EmailOtpIntegrationTests {
 		assertThat(me.get("data_generation").asLong()).isEqualTo(7);
 		assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id = ?", String.class, email.id())).isEqualTo("보존할 닉네임");
 		assertThat(jdbc.queryForObject("SELECT id FROM routines WHERE user_id = ?", UUID.class, email.id())).isEqualTo(routine);
-		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?", Integer.class, email.id()))
+		assertThat(jdbc.queryForObject("SELECT (rest_intervals #>> '{0,seconds}')::int FROM user_workout_settings WHERE user_id = ?", Integer.class, email.id()))
 				.isEqualTo(77);
 		assertCounts(2, 2, 1, 2);
 	}
@@ -526,7 +526,7 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void schemaHasDurableConstraintsAndIndexesAndMigrationIsNotRepeated() {
-		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("57");
+		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("58");
 		assertThat(application.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
 		assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'email_otp_challenges'", String.class))
 				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index");

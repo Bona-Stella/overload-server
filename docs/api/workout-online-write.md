@@ -13,15 +13,58 @@
   "userId": "11111111-1111-4111-8111-111111111111",
   "dataGeneration": "0",
   "version": "0",
-  "rest": {"reps1To5Seconds": 180, "reps6To10Seconds": 150, "reps11To12Seconds": 120, "reps13PlusSeconds": 90},
+  "rest": [
+    {"minReps": 1, "maxReps": 5, "seconds": 180},
+    {"minReps": 6, "maxReps": 10, "seconds": 150},
+    {"minReps": 11, "maxReps": 12, "seconds": 120},
+    {"minReps": 13, "maxReps": null, "seconds": 90}
+  ],
   "alerts": {"visual": "FLASH", "top": true, "bottom": true, "thresholdSeconds": 5,
              "endSound": true, "middleSound": false, "middleAtSeconds": 30, "volume": 70}
 }
 ```
 
-위 값은 신규 계정 기본값이다. 네 휴식 구간은 현재 웨이트 계획의 목표 반복 상한 1~5, 6~10, 11~12, 13 이상으로 나뉜다. 각 값은 0~3600초 정수이고 0초는 해당 구간 자동 휴식 비활성이다. `visual`은 `OFF|DIM|FLASH`, `top`·`bottom`·`endSound`·`middleSound`는 boolean, `thresholdSeconds`는 3·5·10초, `middleAtSeconds`는 20·30·60초, `volume`은 0~100 정수다.
+위 GET 응답은 신규 계정 기본값이다. `rest`는 시작 반복 횟수 순서로 나열한 구간 목록이다. 각 항목은 `minReps`, `maxReps`, `seconds`를 모두 포함한다.
 
-PATCH는 음이 아닌 정수의 정규 문자열 `dataGeneration`과 `expectedVersion`, `rest` 또는 `alerts` 아래의 변경 필드 하나 이상을 요구한다. 예를 들어 `{"dataGeneration":"0","expectedVersion":"0","alerts":{"volume":40}}`은 볼륨만 바꾼다. 생략한 필드와 객체는 유지한다. 명시적 null과 알 수 없는 필드는 거부한다. 계정 세대 확인과 설정 행 잠금, 예상 버전 비교와 저장을 한 트랜잭션에서 처리한다. 실제 변경 후 버전이 증가하며 현재 버전의 같은 값은 변경 없이 반환한다. 기기 오디오 준비와 유산소 임시 추정은 별도 클라이언트 상태다. [FRONT의 설정 사용과 휴식 앵커](../../../overload-pwa/docs/engineering/frontend.md#t035-휴식-타이머-시각효과음-알림) · [V50 저장 구조](../database/schema.md#user_workout_settings)
+- 최소 한 구간이 필요하다. 첫 시작은 1이며 유한 구간의 끝은 시작 이상이다. 다음 시작은 이전 끝 + 1이다. 양쪽 경계는 포함되며, 빈 범위·중복·순서 오류를 거부한다.
+- 반복 경계는 양의 JSON 정수로 signed 32-bit 정수 범위에서 표현한다. 마지막 항목만 `maxReps: null`이며 한 구간만 있으면 1회 이상 전체를 포함한다. 구간 개수에 별도 제품상 상한은 없다.
+- `seconds`는 0~3600의 JSON 정수다. 0초는 해당 구간의 자동 휴식을 끈다. 문자열·소수·누락·알 수 없는 필드를 거부한다.
+- `alerts.visual`은 `OFF|DIM|FLASH`, `top`·`bottom`·`endSound`·`middleSound`는 boolean, `thresholdSeconds`는 3·5·10초, `middleAtSeconds`는 20·30·60초, `volume`은 0~100 정수다.
+
+PATCH는 음이 아닌 정수의 정규 문자열 `dataGeneration`과 `expectedVersion` 및 변경할 설정을 요구한다. `rest`를 보내면 배열 전체를 검증하고 교체한다. 생략하면 저장된 배열을 유지한다. `alerts`는 보낸 필드만 수정한다. `maxReps`의 마지막 구간을 제외한 명시적 null과 알 수 없는 필드는 거부한다. 추가·삭제·경계 변경은 PWA 초안에서 처리하고 저장 시 한 번의 PATCH로 적용한다.
+
+예를 들어 신규 계정에서 1~7회는 0초, 8회 이상은 90초로 저장한다.
+
+```json
+{
+  "dataGeneration": "0",
+  "expectedVersion": "0",
+  "rest": [
+    {"minReps": 1, "maxReps": 7, "seconds": 0},
+    {"minReps": 8, "maxReps": null, "seconds": 90}
+  ]
+}
+```
+
+성공한 PATCH와 이어지는 GET의 응답은 다음과 같다.
+
+```json
+{
+  "userId": "11111111-1111-4111-8111-111111111111",
+  "dataGeneration": "0",
+  "version": "1",
+  "rest": [
+    {"minReps": 1, "maxReps": 7, "seconds": 0},
+    {"minReps": 8, "maxReps": null, "seconds": 90}
+  ],
+  "alerts": {"visual": "FLASH", "top": true, "bottom": true, "thresholdSeconds": 5,
+             "endSound": true, "middleSound": false, "middleAtSeconds": 30, "volume": 70}
+}
+```
+
+계정 세대 확인, 설정 행 잠금, 예상 버전 비교와 저장을 한 트랜잭션에서 처리한다. 검증이나 저장이 실패하면 설정 전체를 보존한다. 실제 변경 후에만 버전이 증가한다. 현재 버전의 동일한 값은 그대로 반환하고 오래된 버전은 `409 WRITE_CONFLICT`를 반환한다. 충돌 시 최신 GET으로 버전을 확인하고 초안과 비교한 뒤 명시적으로 다시 저장한다.
+
+자동 휴식 선택은 PWA 세트 완료 시점에 현재 계획의 목표 반복 상한 `plan.maxReps`로 한다. 위 설정에서는 상한 7회에 0초, 8회에 90초가 적용된다. 이미 시작한 타이머는 시작 때 계산한 종료 시각을 사용한다. [V58 저장 구조](../database/schema.md#user_workout_settings) · [L-02 인계](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
 
 | HTTP | code | 조건 |
 | --- | --- | --- |

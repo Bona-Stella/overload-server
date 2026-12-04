@@ -2,45 +2,35 @@ package com.overload.overload_server.workout;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.overload.overload_server.workoutsettings.UserWorkoutSettings.Alerts;
-import com.overload.overload_server.workoutsettings.UserWorkoutSettings.Rest;
+import com.overload.overload_server.workoutsettings.UserWorkoutSettings.RestInterval;
 import com.overload.overload_server.workoutsettings.UserWorkoutSettings.Visual;
 import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 public final class WorkoutWriteRequests {
 
 	private WorkoutWriteRequests() { }
 
-	public record ChangeSettings(long dataGeneration, long expectedVersion, JsonNode rest, JsonNode alerts) {
+	public record ChangeSettings(long dataGeneration, long expectedVersion, List<RestInterval> rest, JsonNode alerts) {
 		@JsonCreator(mode = JsonCreator.Mode.DELEGATING)
 		public static ChangeSettings from(JsonNode body) {
 			fields(body, Set.of("dataGeneration", "expectedVersion", "rest", "alerts"));
 			var rest = body.get("rest");
 			var alerts = body.get("alerts");
-			if (rest == null && alerts == null) throw invalid();
-			if (rest != null) {
-				fields(rest, Set.of("reps1To5Seconds", "reps6To10Seconds", "reps11To12Seconds", "reps13PlusSeconds"));
-			}
 			if (alerts != null) {
 				fields(alerts, Set.of("visual", "top", "bottom", "thresholdSeconds",
 						"endSound", "middleSound", "middleAtSeconds", "volume"));
 			}
-			if ((rest == null || rest.isEmpty()) && (alerts == null || alerts.isEmpty())) throw invalid();
+			if (rest == null && (alerts == null || alerts.isEmpty())) throw invalid();
 
-			var request = new ChangeSettings(counter(body, "dataGeneration"), counter(body, "expectedVersion"), rest, alerts);
+			var request = new ChangeSettings(counter(body, "dataGeneration"), counter(body, "expectedVersion"),
+					rest == null ? null : restIntervals(rest), alerts);
 			// Validate supplied values before taking any database locks.
-			request.mergeRest(new Rest(0, 0, 0, 0));
 			request.mergeAlerts(new Alerts(Visual.OFF, false, false, 5, false, false, 30, 0));
 			return request;
-		}
-
-		Rest mergeRest(Rest current) {
-			return new Rest(
-					integer(rest, "reps1To5Seconds", current.reps1To5Seconds(), WorkoutInputLimits.MAX_REST_SECONDS),
-					integer(rest, "reps6To10Seconds", current.reps6To10Seconds(), WorkoutInputLimits.MAX_REST_SECONDS),
-					integer(rest, "reps11To12Seconds", current.reps11To12Seconds(), WorkoutInputLimits.MAX_REST_SECONDS),
-					integer(rest, "reps13PlusSeconds", current.reps13PlusSeconds(), WorkoutInputLimits.MAX_REST_SECONDS));
 		}
 
 		Alerts mergeAlerts(Alerts current) {
@@ -54,6 +44,29 @@ public final class WorkoutWriteRequests {
 					bool(alerts, "endSound", current.endSound()), bool(alerts, "middleSound", current.middleSound()),
 					middleAt, integer(alerts, "volume", current.volume(), 100));
 		}
+	}
+
+	private static List<RestInterval> restIntervals(JsonNode rest) {
+		if (!rest.isArray() || rest.isEmpty()) throw invalid();
+		var intervals = new ArrayList<RestInterval>(rest.size());
+		long nextMin = 1;
+		for (int index = 0; index < rest.size(); index++) {
+			var interval = rest.get(index);
+			fields(interval, Set.of("minReps", "maxReps", "seconds"));
+			int min = integer(interval, "minReps", 0, Integer.MAX_VALUE);
+			int seconds = integer(interval, "seconds", -1, WorkoutInputLimits.MAX_REST_SECONDS);
+			var end = interval.get("maxReps");
+			if (min != nextMin || seconds < 0 || end == null || end.isNull() != (index == rest.size() - 1)) {
+				throw invalid();
+			}
+			Integer max = end.isNull() ? null : integer(interval, "maxReps", 0, Integer.MAX_VALUE);
+			if (max != null) {
+				if (max < min) throw invalid();
+				nextMin = (long) max + 1;
+			}
+			intervals.add(new RestInterval(min, max, seconds));
+		}
+		return List.copyOf(intervals);
 	}
 
 	private static void fields(JsonNode body, Set<String> names) {

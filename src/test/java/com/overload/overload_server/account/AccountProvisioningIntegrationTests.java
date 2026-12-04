@@ -25,6 +25,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("postgres")
@@ -103,12 +104,12 @@ class AccountProvisioningIntegrationTests {
 		var ids = routineIds(first);
 		jdbc.update("UPDATE routines SET name = '개인 편집' WHERE id = ? AND user_id = ?",
 				ids.getFirst(), first.id());
-		jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds = 77 WHERE user_id = ?", first.id());
+		jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '77') WHERE user_id = ?", first.id());
 		var again = service.provision(VerifiedIdentity.email("First.Last+Tag@example.com"), "새 닉네임");
 		assertThat(again).isEqualTo(first);
 		assertThat(presetId(again)).isEqualTo(initialPreset);
 		assertThat(routineIds(again)).containsExactlyElementsOf(ids);
-		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?",
+		assertThat(jdbc.queryForObject("SELECT (rest_intervals #>> '{0,seconds}')::int FROM user_workout_settings WHERE user_id = ?",
 				Integer.class, first.id())).isEqualTo(77);
 		assertThat(jdbc.queryForObject("SELECT name FROM routines WHERE id = ?", String.class,
 				ids.getFirst())).isEqualTo("개인 편집");
@@ -128,8 +129,8 @@ class AccountProvisioningIntegrationTests {
 				routineId, userId);
 		jdbc.update("""
 				INSERT INTO user_workout_settings
-				(user_id, data_generation, reps1_to5_seconds, reps11_to12_seconds, reps13_plus_seconds)
-				VALUES (?, 7, 100, 80, 60)
+				(user_id, data_generation, rest_intervals)
+				VALUES (?, 7, '[{"minReps":1,"maxReps":5,"seconds":100},{"minReps":6,"maxReps":10,"seconds":150},{"minReps":11,"maxReps":12,"seconds":80},{"minReps":13,"maxReps":null,"seconds":60}]')
 				""", userId);
 		var account = service.provision(VerifiedIdentity.email("existing@example.com"), "덮어쓰면 안 됨");
 		assertThat(account).isEqualTo(new Account(userId, 7, "기존 계정"));
@@ -137,7 +138,7 @@ class AccountProvisioningIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_state", Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Integer.class,userId)).isZero();
 		assertThat(routineIds(account)).containsExactly(routineId);
-		assertThat(jdbc.queryForObject("SELECT reps1_to5_seconds FROM user_workout_settings WHERE user_id = ?",
+		assertThat(jdbc.queryForObject("SELECT (rest_intervals #>> '{0,seconds}')::int FROM user_workout_settings WHERE user_id = ?",
 				Integer.class, userId)).isEqualTo(100);
 		assertCounts(1, 1, 1, 1);
 	}
@@ -270,16 +271,16 @@ class AccountProvisioningIntegrationTests {
 				INSERT INTO auth_identities (id, user_id, provider, issuer, subject)
 				VALUES (?, ?, 'email', 'overload:email', 'unknown@example.com')
 				""", UUID.randomUUID(), UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
-		for (var column : List.of("reps1_to5_seconds", "reps6_to10_seconds", "reps11_to12_seconds", "reps13_plus_seconds")) {
-			for (var invalid : new String[]{"-1", "3601", "NULL"}) {
-				assertThatThrownBy(() -> jdbc.update("UPDATE user_workout_settings SET " + column + " = "
-						+ invalid + " WHERE user_id = ?", first.id())).isInstanceOf(DataIntegrityViolationException.class);
-			}
+		for (var invalid : List.of("[]", "{}", "null", "[{}]", "[42]", "[{\"seconds\":1.5}]",
+				"[{\"seconds\":-1}]", "[{\"seconds\":3601}]", "[{\"seconds\":null}]", "[{\"seconds\":\"30\"}]",
+				"[{\"seconds\":[30]}]", "[[{\"seconds\":30}]]")) {
+			assertThatCode(() -> jdbc.update("UPDATE user_workout_settings SET rest_intervals = ?::jsonb WHERE user_id = ?",
+					invalid, first.id())).as("rest_intervals = %s", invalid).isInstanceOf(DataIntegrityViolationException.class);
 		}
 		assertThat(jdbc.queryForList("""
 				SELECT data_type FROM information_schema.columns WHERE table_name = 'user_workout_settings'
-				AND column_name IN ('reps1_to5_seconds', 'reps6_to10_seconds', 'reps11_to12_seconds', 'reps13_plus_seconds')
-				""", String.class)).containsOnly("integer").hasSize(4);
+				AND column_name = 'rest_intervals'
+				""", String.class)).containsExactly("jsonb");
 		assertCounts(2, 2, 0, 2);
 	}
 
@@ -358,13 +359,15 @@ class AccountProvisioningIntegrationTests {
 				""", String.class, account.id(), account.dataGeneration()))
 				.isEmpty();
 		var settings = jdbc.queryForMap("""
-				SELECT reps1_to5_seconds, reps6_to10_seconds, reps11_to12_seconds, reps13_plus_seconds,
+				SELECT rest_intervals = '[
+						{"minReps":1,"maxReps":5,"seconds":180},{"minReps":6,"maxReps":10,"seconds":150},
+						{"minReps":11,"maxReps":12,"seconds":120},{"minReps":13,"maxReps":null,"seconds":90}
+					]'::jsonb AS default_rest,
 					visual, top, bottom, threshold_seconds, end_sound, middle_sound, middle_at_seconds, volume, version
 				FROM user_workout_settings WHERE user_id = ? AND data_generation = ?
 				""", account.id(), account.dataGeneration());
 		assertThat(settings).containsExactlyInAnyOrderEntriesOf(java.util.Map.ofEntries(
-				java.util.Map.entry("reps1_to5_seconds", 180), java.util.Map.entry("reps6_to10_seconds", 150),
-				java.util.Map.entry("reps11_to12_seconds", 120), java.util.Map.entry("reps13_plus_seconds", 90),
+				java.util.Map.entry("default_rest", true),
 				java.util.Map.entry("visual", "FLASH"), java.util.Map.entry("top", true), java.util.Map.entry("bottom", true),
 				java.util.Map.entry("threshold_seconds", 5), java.util.Map.entry("end_sound", true),
 				java.util.Map.entry("middle_sound", false), java.util.Map.entry("middle_at_seconds", 30),

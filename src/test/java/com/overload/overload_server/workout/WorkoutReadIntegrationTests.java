@@ -113,7 +113,7 @@ class WorkoutReadIntegrationTests {
 	}
 
 	@Test void editedSettingsArePreserved(TestReporter reporter) throws Exception {
-		jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=17,reps11_to12_seconds=29,reps13_plus_seconds=43 WHERE user_id=?", owner.id());
+		jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(jsonb_set(jsonb_set(rest_intervals, '{0,seconds}', '17'), '{2,seconds}', '29'), '{3,seconds}', '43') WHERE user_id=?", owner.id());
 		var original = snapshot();
 		var settingsResponse = browser.get(SETTINGS);
 		reporter.publishEntry("actualSettingsResponse", settingsResponse.body());
@@ -121,9 +121,9 @@ class WorkoutReadIntegrationTests {
 		assertThat(settings.size()).isEqualTo(5);
 		assertThat(settings.get("userId").asString()).isEqualTo(owner.id().toString());
 		assertThat(settings.get("dataGeneration").asString()).isEqualTo("0");
-		assertThat(settings.get("rest").get("reps1To5Seconds").asInt()).isEqualTo(17);
-		assertThat(settings.get("rest").get("reps11To12Seconds").asInt()).isEqualTo(29);
-		assertThat(settings.get("rest").get("reps13PlusSeconds").asInt()).isEqualTo(43);
+		assertThat(settings.get("rest").get(0).get("seconds").asInt()).isEqualTo(17);
+		assertThat(settings.get("rest").get(2).get("seconds").asInt()).isEqualTo(29);
+		assertThat(settings.get("rest").get(3).get("seconds").asInt()).isEqualTo(43);
 		assertThat(snapshot()).isEqualTo(original);
 	}
 
@@ -131,11 +131,11 @@ class WorkoutReadIntegrationTests {
 		try (var other = new Browser()) {
 			other.login(UUID.randomUUID() + "@example.test");
 			var otherId = UUID.fromString(JSON.readTree(other.get("/api/v1/auth/session").body()).get("userId").asString());
-			jdbc.update("UPDATE user_workout_settings SET reps1_to5_seconds=99 WHERE user_id=?", otherId);
+			jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '99') WHERE user_id=?", otherId);
 			assertThat(success(browser.get(SETTINGS)).get("userId").asString()).isEqualTo(owner.id().toString());
 			assertThat(success(other.get(SETTINGS)).get("userId").asString()).isEqualTo(otherId.toString());
-			assertThat(success(browser.get(SETTINGS)).get("rest").get("reps1To5Seconds").asInt()).isEqualTo(180);
-			assertThat(success(other.get(SETTINGS)).get("rest").get("reps1To5Seconds").asInt()).isEqualTo(99);
+			assertThat(success(browser.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(180);
+			assertThat(success(other.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(99);
 		}
 	}
 
@@ -199,7 +199,7 @@ class WorkoutReadIntegrationTests {
 		WorkoutReadFixtures.observer = null;
 		assertThat(changed).isTrue();
 		assertThat(result.get("dataGeneration").asString()).isEqualTo("0");
-		assertThat(result.get("rest").get("reps1To5Seconds").asInt()).isEqualTo(180);
+		assertThat(result.get("rest").get(0).get("seconds").asInt()).isEqualTo(180);
 		assertThat(samples).hasSize(2).containsOnly(samples.getFirst());
 		assertThat(requestIds).hasSize(2).containsOnly(response.headers().firstValue("X-Request-ID").orElseThrow());
 		assertThat(executions.stream().filter(WorkoutReadIntegrationTests::workoutSql).toList()).hasSize(2)
@@ -208,7 +208,7 @@ class WorkoutReadIntegrationTests {
 		assertThat(executions).noneMatch(sql -> sql.toLowerCase(Locale.ROOT).matches("(?s).*(insert into|update|delete from) (users|routines|user_workout_settings).*"));
 		var current = success(browser.get(path));
 		assertThat(current.get("dataGeneration").asString()).isEqualTo("1");
-		assertThat(current.get("rest").get("reps1To5Seconds").asInt()).isEqualTo(77);
+		assertThat(current.get("rest").get(0).get("seconds").asInt()).isEqualTo(77);
 	}
 
 	@ParameterizedTest @ValueSource(strings = {SETTINGS})
@@ -231,10 +231,10 @@ class WorkoutReadIntegrationTests {
 	}
 
 	@Test void actualSqlMappingFailureIs500WithoutSqlLeakage() throws Exception {
-		jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN reps1_to5_seconds TO compat_hidden_rest");
+		jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN rest_intervals TO compat_hidden_rest");
 		try { error(browser.get(SETTINGS), 500, "WORKOUT_DATA_READ_FAILED"); }
-		finally { jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN compat_hidden_rest TO reps1_to5_seconds"); }
-		assertThat(success(browser.get(SETTINGS)).get("rest").get("reps1To5Seconds").asInt()).isEqualTo(180);
+		finally { jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN compat_hidden_rest TO rest_intervals"); }
+		assertThat(success(browser.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(180);
 	}
 
 	@ParameterizedTest @ValueSource(strings = {SETTINGS})
@@ -296,7 +296,7 @@ class WorkoutReadIntegrationTests {
 				writer.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
 				WeeklyPresetFixtures.clear(writer, owner.id());
 				writer.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); writer.update("UPDATE users SET data_generation=? WHERE id=?", generation, owner.id());
-				writer.update("INSERT INTO user_workout_settings(user_id,data_generation,reps1_to5_seconds,reps11_to12_seconds,reps13_plus_seconds) VALUES (?,?,77,88,99)", owner.id(), generation);
+				writer.update("INSERT INTO user_workout_settings(user_id,data_generation, rest_intervals) VALUES (?,?, '[{\"minReps\":1,\"maxReps\":5,\"seconds\":77},{\"minReps\":6,\"maxReps\":10,\"seconds\":150},{\"minReps\":11,\"maxReps\":12,\"seconds\":88},{\"minReps\":13,\"maxReps\":null,\"seconds\":99}]')", owner.id(), generation);
 				connection.commit();
 			} catch (Throwable failure) { connection.rollback(); throw failure; }
 		} catch (SQLException exception) { throw new IllegalStateException(exception); }

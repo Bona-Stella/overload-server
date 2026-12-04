@@ -25,6 +25,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 ### 공통 4175 통합 실사용 정상화 · 2026-12-04
 
+- L-01 종료 검수 시 실행 상태의 Flyway V57과 `GET /api/v1/health`의 `{"status":"UP"}`를 확인했다. V58은 일회용 PostgreSQL에만 적용했다. 공통 검수에 적용할 때 L-02 PWA와 V58을 함께 전환한다. [L-02 인계](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
 - 실행 중이던 V55 전용 DB의 Docker 라벨·볼륨·loopback 연결·PostgreSQL 클러스터 식별자를 확인했다. 유산소 완료 데이터 3행이 V57 계약과 달라 승인된 `reset`으로 새 전용 볼륨을 초기화했고 기존 볼륨의 컨테이너는 중지했다.
 - PostgreSQL 18.6에 Flyway V1~V57 57건 성공·실패 0건을 확인했다. 2026-12-04 기준 전체 합성 시나리오와 기존 전용 검수 계정을 구성했다. 달성 표본은 실제 거리가 없으면 시간 기준을 적용하고, 실제 계산 거리가 목표에 못 미치면 현행 부분 판정을 확인하도록 조정했다.
 - PC loopback, LAN HTTP, LAN HTTPS에서 Spring Health·검수 OTP·기본 API와 주요 탭에 접속했다. HTTPS에서 운동 START·종료 요약과 PWA Service Worker·설치 요건을 Chromium으로 확인했다. iPhone Safari·홈 화면 앱의 실제 동작은 검수 기기에서 확인한다. [공통 실행과 접속 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#2026-12-04-통합-검수-실행)
