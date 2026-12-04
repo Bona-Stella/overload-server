@@ -42,6 +42,15 @@ public final class V22BrowserEnvironment implements AutoCloseable {
     private V22BrowserControl control;
     private volatile boolean closed;
     private boolean ready;
+    private final BrowserClock clock = new BrowserClock();
+
+    private static final class BrowserClock extends Clock {
+        private final java.util.concurrent.atomic.AtomicLong seconds = new java.util.concurrent.atomic.AtomicLong();
+        void expireEmailProof() { seconds.addAndGet(Duration.ofMinutes(10).plusSeconds(1).toSeconds()); }
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return Clock.offset(Clock.system(zone), Duration.ofSeconds(seconds.get())); }
+        @Override public Instant instant() { return Instant.now().plusSeconds(seconds.get()); }
+    }
 
     private V22BrowserEnvironment(UUID runId) throws Exception {
         this.runId = runId;
@@ -119,6 +128,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         app = new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class)
                 .sources(additionalSources)
                 .initializers(context -> {
+                    if (additionalSources.length == 0) context.getBeanFactory().registerSingleton("isolatedBrowserClock", clock);
                     var identity = new FilterRegistrationBean<Filter>((request, response, chain) -> {
                         var incoming = (HttpServletRequest) request;
                         var http = (HttpServletResponse) response;
@@ -181,7 +191,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
             evidence.put("httpSmokePassed", true);
         }
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 1, "One normal OTP account required");
-        control = new V22BrowserControl(app.getBean(EmailOtpFixtures.FakeSender.class), jdbc, identityHeaders(origin));
+        control = new V22BrowserControl(app.getBean(EmailOtpFixtures.FakeSender.class), jdbc, identityHeaders(origin), clock::expireEmailProof);
         evidence.put("browserControlOrigin", control.origin());
         evidence.put("instanceId", instanceId.toString());
     }

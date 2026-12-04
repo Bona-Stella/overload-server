@@ -6,7 +6,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 | 환경 | 용도와 경계 |
 | --- | --- |
-| 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V60**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
+| 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V61**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
 | 합성 UI 미리보기 | `npm run review:lan`과 테스트 전용 fixture를 사용한다. 일반 Vite `ui-review`는 제품 루트를 위한 모드이며 `/routine-preview`, `/auth-preview`, `/ui-foundation`, `/demo` 등 직접 진입은 차단한다. [LAN 실행기](../../../overload-pwa/scripts/lan-review-server.mjs) · [Vite 설정](../../../overload-pwa/vite.config.ts) |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker 엔진으로 `integrationTest`를 실행한다. `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용하며 공통 DB와 분리한다. |
 | 일회용 브라우저 검증 | V1~V61을 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
@@ -21,7 +21,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 - 2026-12-02 전환 작업은 V53 백업을 격리 DB에 복원 검증한 후 기존 컨테이너·볼륨에 V54·V55를 적용했다. 전환 기록상 기존 계정, 운동 기록 40건, 설정, 영상 허용 및 사용량을 보존했다. Chrome PC와 LAN 모바일 뷰포트에서 기존 계정 OTP, 홈·루틴·기록 상세·카탈로그·기기 관리·휴식과 알림을 확인했고, 해당 검수의 외부 영상 API 호출은 0건이다.
 - 3D에서는 Docker와 호스트 리스너를 확인하고 해당 DB의 읽기 전용 카탈로그에서 V1~V55 55건 성공을 재확인했다. 4175를 정상 사용하기 위해 계정·볼륨의 재시드나 초기화가 필요하지 않다. 실행에 관한 단일 절차는 [공통 검수 실행 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md)를 따른다. iPhone Safari와 설치형 PWA는 미검증이며 LAN HTTP와 신뢰된 HTTPS는 검증 조건이 다르다.
 
-N-04A V61은 격리 환경에서 검증한다. 공통 4175는 N-04B FRONT 연동과 통합 검증 후 함께 전환한다. [N-04A 현황](backend.md#n04a-workout-reset-status)
+N-04B 통합 검증 후 공통 4175를 V61과 최신 FRONT로 전환했다. 기존 V60 볼륨을 백업하고 격리 복제본에서 V61을 검증한 뒤 원래 볼륨을 재사용했다. 전환 후 기존 휴식 설정을 포함한 32개 테이블과 루틴 파일 서명 키의 지문이 일치했다. 공통 확인은 읽기와 최종 확인 취소로 진행했다. [접속·공통 전환 기록](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#n04b-common-v61)
 
 <a id="m02-m03-common"></a>
 

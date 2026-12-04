@@ -12,11 +12,21 @@ import java.util.UUID;
 final class V22BrowserControl implements AutoCloseable {
     private final HttpServer server;
     V22BrowserControl(EmailOtpFixtures.FakeSender sender, JdbcTemplate jdbc, Map<String, String> identity) throws Exception {
-        this(sender, jdbc, identity, null, null);
+        this(sender, jdbc, identity, null);
+    }
+
+    V22BrowserControl(EmailOtpFixtures.FakeSender sender, JdbcTemplate jdbc, Map<String, String> identity,
+                      Runnable expireEmailProof) throws Exception {
+        this(sender, jdbc, identity, null, null, expireEmailProof);
     }
 
     V22BrowserControl(EmailOtpFixtures.FakeSender sender, JdbcTemplate jdbc, Map<String, String> identity,
                       String reviewEmail, String reviewKey) throws Exception {
+        this(sender, jdbc, identity, reviewEmail, reviewKey, null);
+    }
+
+    private V22BrowserControl(EmailOtpFixtures.FakeSender sender, JdbcTemplate jdbc, Map<String, String> identity,
+                              String reviewEmail, String reviewKey, Runnable expireEmailProof) throws Exception {
         var json = JsonMapper.builder().build();
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
@@ -46,6 +56,13 @@ final class V22BrowserControl implements AutoCloseable {
                                 exchange.sendResponseHeaders(404, -1); return;
                             }
                             result = Map.of("code", message.code());
+                        }
+                        case "/expire-email-proof" -> {
+                            if (expireEmailProof == null || !input.isObject() || !input.isEmpty()) {
+                                exchange.sendResponseHeaders(403, -1); return;
+                            }
+                            expireEmailProof.run();
+                            result = Map.of("advanced", true);
                         }
                         case "/expire-session" -> {
                             UUID user = UUID.fromString(input.get("userId").asString());
