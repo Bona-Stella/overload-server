@@ -39,6 +39,34 @@ class PostgresMigrationTests {
 			.withPassword(UUID.randomUUID().toString());
 
 	@Test
+	void v59PreservesExistingDeviceMembershipWithUnknownEnvironment() {
+		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		Flyway.configure().dataSource(source).target("58").load().migrate();
+		var jdbc = new JdbcTemplate(source);
+		var owner = UUID.randomUUID();
+		var primary = UUID.randomUUID().toString();
+		var device = UUID.randomUUID();
+		jdbc.update("INSERT INTO users(id) VALUES (?)", owner);
+		jdbc.update("""
+				INSERT INTO spring_session VALUES (?, ?, 1, 1, 1000, 1001, ?)
+				""", primary, UUID.randomUUID().toString(), owner.toString());
+		jdbc.update("""
+				INSERT INTO auth_device_sessions
+					(id, user_id, device_id, spring_session_primary_id, login_started_at, last_authenticated_at, os, browser, device_type)
+				VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'iOS', 'Safari', 'MOBILE')
+				""", UUID.randomUUID(), owner, device, primary);
+		var before = jdbc.queryForMap("SELECT * FROM auth_device_sessions WHERE device_id = ?", device);
+		var flyway = Flyway.configure().dataSource(source).load();
+		assertThat(flyway.migrate().migrationsExecuted).isOne();
+		var after = jdbc.queryForMap("SELECT * FROM auth_device_sessions WHERE device_id = ?", device);
+		assertThat(after).containsEntry("execution_environment", null);
+		after.remove("execution_environment");
+		assertThat(after).isEqualTo(before);
+		flyway.validate();
+	}
+
+	@Test
 	void v58MigratesCustomRestValuesWithoutChangingSettingsMetadataOrAlerts() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
 				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -59,7 +87,7 @@ class PostgresMigrationTests {
 		for (String column : List.of("reps1_to5_seconds", "reps6_to10_seconds", "reps11_to12_seconds", "reps13_plus_seconds")) {
 			previous.remove(column);
 		}
-		var flyway = Flyway.configure().dataSource(source).load();
+		var flyway = Flyway.configure().dataSource(source).target("58").load();
 		assertThat(flyway.migrate().migrationsExecuted).isOne();
 		flyway.validate();
 		assertThat(jdbc.queryForList("SELECT version, checksum FROM flyway_schema_history WHERE version <> '58' ORDER BY installed_rank"))
@@ -265,15 +293,17 @@ class PostgresMigrationTests {
 					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("58");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("59");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(58);
-			assertThat(history.getLast()).containsEntry("version", "58")
+			assertThat(history).hasSize(59);
+			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "59")
+					.containsEntry("script", "V59__add_device_execution_environment.sql").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -602,7 +632,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("58");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("59");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();

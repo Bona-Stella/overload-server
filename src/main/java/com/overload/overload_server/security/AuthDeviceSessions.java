@@ -96,14 +96,30 @@ public class AuthDeviceSessions {
 			var started = first != null && first.loginStartedAt().isBefore(row.started()) ? first.loginStartedAt() : row.started();
 			grouped.put(row.deviceId(), first == null
 					? new Device(row.deviceId(), row.deviceId().equals(current.deviceId()), "SIGNED_IN",
-						row.os(), row.browser(), row.type(), started, row.activity())
+						row.os(), row.browser(), row.type(), row.environment(), started, row.activity())
 					: new Device(first.deviceId(), first.current(), first.status(), first.os(), first.browser(),
-						first.deviceType(), started, first.lastAuthenticatedAt()));
+						first.deviceType(), first.executionEnvironment() != null ? first.executionEnvironment() : row.environment(),
+						started, first.lastAuthenticatedAt()));
 		}
 		var devices = new ArrayList<Device>();
 		devices.add(grouped.remove(current.deviceId()));
 		devices.addAll(grouped.values());
 		return new DeviceList(userId, current.deviceId(), devices);
+	}
+
+	void observeEnvironment(UUID userId, String sessionId, ExecutionEnvironment environment) {
+		transaction.executeWithoutResult(status -> {
+			lockAccount(userId);
+			var deviceId = jdbc.queryForList("""
+					SELECT d.device_id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
+					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+					""", UUID.class, sessionId, userId, userId.toString(), System.currentTimeMillis())
+					.stream().findFirst().orElseThrow(SessionReauthentication.SessionChanged::new);
+			jdbc.update("""
+					UPDATE auth_device_sessions SET execution_environment = ?
+					WHERE user_id = ? AND device_id = ? AND execution_environment IS DISTINCT FROM ?
+					""", environment.name(), userId, deviceId, environment.name());
+		});
 	}
 
 	Revocation revoke(UUID userId, String sessionId, Logout body) {
@@ -139,7 +155,7 @@ public class AuthDeviceSessions {
 
 	private List<Membership> liveSessions(UUID userId) {
 		return jdbc.query("""
-				SELECT s.session_id, d.device_id, d.os, d.browser, d.device_type, d.last_authenticated_at,
+				SELECT s.session_id, d.device_id, d.os, d.browser, d.device_type, d.execution_environment, d.last_authenticated_at,
 					m.attribute_bytes AS metadata, c.attribute_bytes AS security_context
 				FROM auth_device_sessions d
 				JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
@@ -158,7 +174,7 @@ public class AuthDeviceSessions {
 			}
 			return new Membership(row.getString("session_id"), row.getObject("device_id", UUID.class),
 					row.getString("os"), row.getString("browser"), row.getString("device_type"),
-					metadata.loginStartedAt(), row.getTimestamp("last_authenticated_at").toInstant());
+					row.getString("execution_environment"), metadata.loginStartedAt(), row.getTimestamp("last_authenticated_at").toInstant());
 		}, SessionMetadata.ATTRIBUTE, HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
 				userId, userId.toString(), System.currentTimeMillis()).stream().filter(java.util.Objects::nonNull).toList();
 	}
@@ -169,12 +185,17 @@ public class AuthDeviceSessions {
 	}
 
 	enum Scope { DEVICE, OTHERS, ALL }
+	enum ExecutionEnvironment { BROWSER, STANDALONE }
+	record EnvironmentObservation(String executionEnvironment) {
+		@com.fasterxml.jackson.annotation.JsonAnySetter
+		public void unexpected(String field, Object value) { throw new IllegalArgumentException("Unexpected field"); }
+	}
 	record Logout(Scope scope, UUID deviceId) { }
 	record Revocation(UUID userId, long revokedDeviceCount, int revokedSessionCount, boolean currentSessionRevoked) { }
 	record DeviceList(UUID userId, UUID currentDeviceId, List<Device> devices) { }
-	record Device(UUID deviceId, boolean current, String status, String os, String browser, String deviceType,
+	record Device(UUID deviceId, boolean current, String status, String os, String browser, String deviceType, String executionEnvironment,
 			Instant loginStartedAt, Instant lastAuthenticatedAt) { }
-	private record Membership(String sessionId, UUID deviceId, String os, String browser, String type, Instant started,
+	private record Membership(String sessionId, UUID deviceId, String os, String browser, String type, String environment, Instant started,
 			Instant activity) { }
 
 	private record DeviceAgent(String os, String browser, String type) {

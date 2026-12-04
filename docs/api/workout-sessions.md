@@ -165,7 +165,7 @@ initialPlan = {schemaVersion:2,routineId,routineName,routineVersion,
 
 Counter는 문자열, 계획 수는 JSON 정수, decimal은 기존 루틴 정규 문자열이다. 두 배열은 원래 배치 순서이며 루틴 version은 출처 정보일 뿐 비교 계보 key가 아니다.
 세션 종목/활동에는 새 UUID를 부여하고 배치 UUID와 구별한다. 수행 슬롯이나 세트 UUID는 생성하지 않는다.
-ACTIVE 응답은 `{userId,dataGeneration,session:상세|null}`이다. 호출 기기는 응답 editorDeviceId와 자신의 ID를 비교해 읽기 전용 여부를 표시한다.
+ACTIVE 응답은 `{userId,dataGeneration,session:상세|null}`이다. 호출 기기는 응답 editorDeviceId와 자신의 ID를 비교해 읽기 전용 여부를 표시한다. 인계 화면은 같은 계정의 [로그인 기기 목록](../engineering/security-session.md#로그인-기기와-원격-종료)에서 이 ID의 OS·브라우저·유형·실행 환경을 선택적으로 표시한다. 로그인 기기 목록에 편집 기기가 없거나 조회에 실패해도 기존 인계의 인증·편집권 검증은 적용한다.
 snapshot 구조는 아래를 따른다. START·상세·takeover 및 ACTIVE 내부 상세는 같은 확장 DTO를 사용한다.
 
 START는 고정 UUID와 원래 요청을 사용한다. 이미 본인 현재 세대의 동일 ID가 있으면 루틴·최초 기기·시각·날짜·시간대 일치 확인 후 현재 세션을 반환한다.

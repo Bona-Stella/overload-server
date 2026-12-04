@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V58](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V59](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -394,7 +394,7 @@ Spring Session이 직렬화한 세션 속성. 부모 세션 삭제 시 연쇄 �
 
 Spring Session과 계정·브라우저 기기 간 멤버십이다. 세션당 멤버십은 한 행이고 기기에는 여러 세션이 있을 수 있다. 로그인 기기와 운동 편집 기기는 독립적이다. [세션 보안](../engineering/security-session.md#로그인-기기와-원격-종료)
 
-근거 [V51](../../src/main/resources/db/migration/V51__add_auth_device_sessions.sql)
+근거 [V51](../../src/main/resources/db/migration/V51__add_auth_device_sessions.sql) · [V59](../../src/main/resources/db/migration/V59__add_device_execution_environment.sql)
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
@@ -407,6 +407,7 @@ Spring Session과 계정·브라우저 기기 간 멤버십이다. 세션당 멤
 | `os` | `text` | YES | — | — | — |
 | `browser` | `text` | YES | — | — | — |
 | `device_type` | `text` | YES | — | — | — |
+| `execution_environment` | `text` | YES | — | CHECK | 로그인 기기의 마지막 실행 환경 관찰. 미확인은 NULL. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
@@ -414,6 +415,7 @@ Spring Session과 계정·브라우저 기기 간 멤버십이다. 세션당 멤
 | FK | `auth_device_sessions_spring_session_primary_id_fkey` | `FOREIGN KEY (spring_session_primary_id) REFERENCES spring_session(primary_id) ON DELETE CASCADE` |
 | FK | `auth_device_sessions_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
 | UNIQUE | `auth_device_sessions_spring_session_primary_id_key` | `UNIQUE (spring_session_primary_id)` |
+| CHECK | `auth_device_sessions_execution_environment_check` | `execution_environment IN ('BROWSER', 'STANDALONE')` |
 | CHECK | `auth_device_sessions_device_type_check` | `CHECK ((device_type = ANY (ARRAY['DESKTOP'::text, 'MOBILE'::text, 'TABLET'::text])))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
@@ -1865,6 +1867,7 @@ JPA는 카탈로그, 설정, 루틴과 주요 세션·수행의 17개 테이블�
 | --- | --- |
 | `V56~V57` | 실제 유산소 활동 시간 반올림과 정수 초 제약. |
 | `V58` | 기존 계정의 휴식시간을 가변 구간 배열로 변환하고 V50 고정 휴식 컬럼 제거. |
+| `V59` | 로그인 기기 멤버십에 NULL 허용 실행 환경 컬럼 추가. 이미 저장된 계정·기기·세션은 유지. |
 
 현행 함수에는 봉인된 계획·평가·기록의 불변성 트리거와 `normalize_workout_record_name(text)`, 카탈로그 PRIMARY 검증, 디로딩 시간대·종료 계산이 포함된다. 함수의 본문과 연동 트리거는 [Flyway SQL](../../src/main/resources/db/migration/)에 정의한다.
 

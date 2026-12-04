@@ -6,10 +6,10 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 | 환경 | 용도와 경계 |
 | --- | --- |
-| 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V58**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
+| 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V59**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
 | 합성 UI 미리보기 | `npm run review:lan`과 테스트 전용 fixture를 사용한다. 일반 Vite `ui-review`는 제품 루트를 위한 모드이며 `/routine-preview`, `/auth-preview`, `/ui-foundation`, `/demo` 등 직접 진입은 차단한다. [LAN 실행기](../../../overload-pwa/scripts/lan-review-server.mjs) · [Vite 설정](../../../overload-pwa/vite.config.ts) |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker 엔진으로 `integrationTest`를 실행한다. `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용하며 공통 DB와 분리한다. |
-| 일회용 브라우저 검증 | V1~V57을 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
+| 일회용 브라우저 검증 | V1~V59를 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
 | 이전 검토·보존 환경 | 4173 V37 검수 이력, 4174 V37 복원 검수, V24 보존 홈 환경 및 과거 승인 카탈로그는 별도다. [과거 4173 기록](#review-4173-backend) · [4174 복원 검수](../../../overload-pwa/docs/engineering/frontend.md#review-4174-mac) |
 | 일반 개발·운영 | 개발용 Compose는 loopback 5433, 기본 Spring 8080, 일반 Vite 3000을 사용한다. 운영은 별도 HTTPS·계정·DB이며 실제 설치 환경과 버전은 배포 때 확인한다. [로컬 PostgreSQL](local-postgresql.md) |
 
@@ -20,6 +20,14 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 - PC `http://127.0.0.1:4175/`, 현행 LAN `http://192.168.0.9:4175/`. `GET /api/v1/health`의 `200 {"status":"UP"}`와 별도로 실제 DB의 Flyway 이력을 확인한다. Spring과 제어 포트, DB 호스트 매핑은 실행마다 달라질 수 있으므로 실행 상태를 참조한다. LAN에 공개하는 앱 포트는 4175다. 3D 대조 시점의 loopback 포트는 Spring 59708, 제어 59709, PostgreSQL 32835였다.
 - 2026-12-02 전환 작업은 V53 백업을 격리 DB에 복원 검증한 후 기존 컨테이너·볼륨에 V54·V55를 적용했다. 전환 기록상 기존 계정, 운동 기록 40건, 설정, 영상 허용 및 사용량을 보존했다. Chrome PC와 LAN 모바일 뷰포트에서 기존 계정 OTP, 홈·루틴·기록 상세·카탈로그·기기 관리·휴식과 알림을 확인했고, 해당 검수의 외부 영상 API 호출은 0건이다.
 - 3D에서는 Docker와 호스트 리스너를 확인하고 해당 DB의 읽기 전용 카탈로그에서 V1~V55 55건 성공을 재확인했다. 4175를 정상 사용하기 위해 계정·볼륨의 재시드나 초기화가 필요하지 않다. 실행에 관한 단일 절차는 [공통 검수 실행 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md)를 따른다. iPhone Safari와 설치형 PWA는 미검증이며 LAN HTTP와 신뢰된 HTTPS는 검증 조건이 다르다.
+
+<a id="m02-m03-common"></a>
+
+### M-02·M-03 공통 V59 · 2026-12-04
+
+이 PC의 기존 검수 포인터는 V40 전용 볼륨이었다. 해당 클러스터를 확인해 백업을 일회용 PostgreSQL에 복원했고 V41~V59 적용 후 운동 9건·웨이트 세트 19건을 비교했다. 기존 전용 볼륨에 같은 마이그레이션을 적용하고 `--scenarios none`으로 최신 FRONT·BACKEND를 시작했다. HTTP 4175와 LAN HTTPS 4176 스프링 Health를 확인했다. 이 PC의 LAN 주소는 `192.168.0.3`이며 과거 검수 주소는 아래 이력에 남긴다. [공통 실행](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#m02-m03-common-v59)
+
+격리 환경에서는 `node tests/fixtures/verify-m02-account-devices.mjs <run-id> 3094`로 인접 포트의 두 Chromium 프로필, 실제 Spring·OTP 대역과 두 기기 정보를 확인한다. 공통 검수 계정과 실기기·외부 이메일은 사용하지 않는다.
 
 ### L-02 공통 V58 · 2026-12-04
 
@@ -64,7 +72,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 <a id="v55-자동-테스트와-일회용-브라우저-fixture"></a>
 
-## V58 자동 테스트와 일회용 브라우저 fixture
+## V59 자동 테스트와 일회용 브라우저 fixture
 
 Backend 루트의 `sh gradlew test`는 비-`postgres` 테스트, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 회귀다. `sh gradlew build`에는 `check`를 거쳐 통합 테스트가 포함된다. Windows에서는 `.\gradlew.bat`를 사용한다. Flyway 집중 테스트는 `sh gradlew integrationTest --tests '*PostgresMigrationTests' --tests '*ExerciseVideoQuotaIntegrationTests'` 등 변경 영역으로 좁힌다. [실제 Gradle 태스크](../../build.gradle)
 
@@ -102,7 +110,7 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
 
-실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V58, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
+실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V59, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
 ## 확인한 이전 실행 결과
 

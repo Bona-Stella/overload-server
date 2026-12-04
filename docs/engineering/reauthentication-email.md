@@ -74,7 +74,7 @@ JSON의 알 수 없는 필드와 발급/검증 URL의 주소 입력 파라미터
 | 요청 | 입력 | 결과 |
 |---|---|---|
 | GET /api/v1/auth/identities | 없음 | 기존 `{identities:[{id,provider}]}` |
-| GET /api/v1/auth/reauth/email/contact | 없음 | `{status:"VERIFIED",maskedEmail}` 또는 `{status:"REQUIRED",candidate?:{id,maskedEmail}}` |
+| GET /api/v1/auth/reauth/email/contact | 없음 | `{status:"VERIFIED",maskedEmail,emailLoginLinked,emailProof?}` 또는 `{status:"REQUIRED",candidate?:{id,maskedEmail}}` |
 | POST /oauth2/contact/google | form `identityId`, CSRF | 공식 Google authorization으로 302 |
 | GET /login/oauth2/code/google-contact | 표준 code/state | 성공 시 고정 contact 조회 경로로 302, 이메일 발송 없음 |
 | GET /auth/google/contact/failure | 없음 | 401 `GOOGLE_CONTACT_FAILED` |
@@ -90,6 +90,8 @@ JSON의 알 수 없는 필드와 발급/검증 URL의 주소 입력 파라미터
 `REAUTH_EMAIL_ALREADY_VERIFIED`다. 형식 400, 잘못된/만료/다른 세션 증명 401 `OTP_INVALID`, 세션 만료/교체
 401 `AUTHENTICATION_REQUIRED`, 제한 429 `OTP_RATE_LIMITED`+Retry-After, 발송/DB 설정 장애 503 `OTP_UNAVAILABLE`을 사용한다.
 OIDC 실패는 세부 provider 정보를 반사하지 않는 고정 failure 경로를 사용한다. 익명은 401, CSRF 오류는 403이다.
+
+VERIFIED 응답의 `emailLoginLinked`는 현재 계정에 이 대표 주소의 EMAIL 신원이 실제로 연결돼 있는지 나타낸다. `emailProof`는 현재 사용자·JDBC 세션·대표 연락처에 일치하는 기존 `EmailOwnershipProof`가 있는 경우에만 `verifiedAt,expiresAt,checkedAt,valid`를 표시한다. 시간은 UTC Instant다. 동일한 10분 유효성 조건을 사용하며 정확히 10분은 유효하다. 만료된 증명은 확인 시각과 `valid:false`를 표시할 수 있다. 연락처의 `verified_at` 및 일반 세션의 `reauthenticatedAt`과 별도다. 표시 조회는 새 증명을 발급하거나 갱신하지 않는다.
 
 ## OTP·중복 발송·동시성
 

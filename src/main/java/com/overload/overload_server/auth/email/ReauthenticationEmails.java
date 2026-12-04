@@ -1,6 +1,8 @@
 package com.overload.overload_server.auth.email;
 
 import com.overload.overload_server.account.AccountIdentityService;
+import com.overload.overload_server.security.EmailOwnershipProof;
+import com.overload.overload_server.security.SessionPolicy;
 import com.overload.overload_server.security.SessionReauthentication;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -78,9 +80,25 @@ public class ReauthenticationEmails {
 		if(jdbc.update("UPDATE reauth_email_candidates SET expires_at=GREATEST(expires_at,?) WHERE user_id=? AND id=? AND consumed_at IS NULL",
 				Timestamp.from(issuedAt.plusSeconds(300)),snapshot.userId(),candidate)!=1){throw new SessionReauthentication.SessionChanged();}
 	}
-	public Map<String,Object> status(SessionReauthentication.Snapshot snapshot) {
-		var contact=contact(snapshot.userId());
-		if(contact.isPresent()){return Map.of("status","VERIFIED","maskedEmail",mask(contact.get().email()));}
+	public Map<String,Object> status(SessionReauthentication.Snapshot snapshot, Object evidence) {
+		var contact = contact(snapshot.userId());
+		if (contact.isPresent()) {
+			var verified = contact.get();
+			var linked = jdbc.queryForObject("""
+					SELECT EXISTS (SELECT FROM auth_identities
+					    WHERE user_id = ? AND provider = 'email' AND issuer = 'overload:email' AND subject = ?)
+					""", Boolean.class, snapshot.userId(), verified.email());
+			Map<String, Object> result = new java.util.HashMap<>(Map.of("status", "VERIFIED",
+					"maskedEmail", mask(verified.email()), "emailLoginLinked", linked));
+			var now = clock.instant();
+			if (evidence instanceof EmailOwnershipProof proof
+					&& proof.matchesContact(snapshot.userId(), snapshot.sessionId(), verified.id(), verified.email(), now)) {
+				result.put("emailProof", Map.of("verifiedAt", proof.verifiedAt(), "checkedAt", now,
+						"expiresAt", proof.verifiedAt().plus(SessionPolicy.RECENT_REAUTHENTICATION),
+						"valid", proof.matches(snapshot.userId(), snapshot.sessionId(), verified.id(), verified.email(), now)));
+			}
+			return result;
+		}
 		var candidates=jdbc.queryForList("SELECT id FROM reauth_email_candidates WHERE user_id=? AND consumed_at IS NULL AND expires_at>? ORDER BY expires_at DESC",UUID.class,snapshot.userId(),Timestamp.from(clock.instant()));
 		for(var id:candidates){try{var candidate=candidate(snapshot,id);return Map.of("status","REQUIRED","candidate",Map.of("id",id,"maskedEmail",mask(candidate.email())));}catch(OtpFailure ignored){/* Other session's candidate is never disclosed. */}}
 		return Map.of("status","REQUIRED");

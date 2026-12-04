@@ -56,6 +56,10 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**M-02·M-03 / F-37·F-40·F-41·F-43 · 2026-12-04.** BACKEND `b1861fe` 기준 작업 트리에 V59 기기 실행 환경과 인증된 현재 기기 갱신을 추가했다. 현재 세션의 대표 이메일 소유 증명은 기존 연락처 조회에 표시용으로 제공한다. 계정 변경·재인증·세션 회전·원격 종료·운동 편집권 정책은 기존 조건을 사용한다. PostgreSQL 통합 검사와 393px Chromium 격리 검사로 기기 소유권, 세션별 증명, OAuth 복귀와 인계를 확인했다. 실기기·실제 인증 검수는 남아 있다. [세션 계약](security-session.md#로그인-기기와-원격-종료) · [공통 환경](test-environment.md#m02-m03-common)
+
+- 전체 PostgreSQL 검사 941건 중 V57 개수를 고정하던 재시작 검사 1건을 수정했다. 수정 후 해당 검사를 포함한 세션·재인증·신원·마이그레이션 집중 검사 141건과 단위 검사·패키징을 확인했다.
+
 **L-02 / F-33 · 2026-12-04.** FRONT 편집 및 실제 세트 사이 휴식 선택을 V58에 연결했다. 공통 4175는 기존 V57 전용 볼륨을 재사용했으며 백업을 격리 PostgreSQL에 복원해 기존 설정과 운동 기록을 비교했다. [공통 환경 확인](test-environment.md#l-02-공통-v58--2026-12-04) · [FRONT 구현](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)
 
 **L-01 / F-33 · 2026-12-04.** BACKEND `c705879` 기준 작업 트리에서 계정 운동 설정의 휴식을 가변 목록으로 전환했다. V58은 V57의 계정별 휴식시간을 `rest_intervals` 배열로 옮기며 알림·버전·시각을 보존한다. 기존 GET·PATCH는 같은 URL에서 전체 목록을 읽고 교체한다. 계정·세대 조회, 행 잠금과 버전 검사, 변경 실패 시 롤백을 유지한다. 휴식시간 선택은 PWA 세트 완료 경로가 담당한다. 공통 4175는 상태와 Health를 읽기 전용으로 확인했으며 V57로 응답했다. L-02 편집·운동 연동 이후 V58과 함께 검수한다. [설정 계약](../api/workout-online-write.md#patch-apiv1workout-settings) · [V58 저장 구조](../database/schema.md#user_workout_settings) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#l02-variable-rest-handoff)

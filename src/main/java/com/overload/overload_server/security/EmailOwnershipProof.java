@@ -16,13 +16,21 @@ public record EmailOwnershipProof(UUID userId, String sessionId, UUID contactId,
     public enum Source { EMAIL_LOGIN, EMAIL_REAUTH, CONTACT_ENROLL }
 
     public boolean matches(UUID user, String session, UUID contact, String email, Instant now) {
-        return boundTo(user,session,now) && contact.equals(contactId) && digest(email).equals(emailHash);
+        return matchesContact(user, session, contact, email, now) && !verifiedAt.isBefore(now.minus(SessionPolicy.RECENT_REAUTHENTICATION));
+    }
+
+    public boolean matchesContact(UUID user, String session, UUID contact, String email, Instant now) {
+        return sameSession(user, session, now) && contact.equals(contactId) && digest(email).equals(emailHash);
     }
 
     public boolean boundTo(UUID user,String session,Instant now) {
+        return sameSession(user, session, now) && !verifiedAt.isBefore(now.minus(SessionPolicy.RECENT_REAUTHENTICATION));
+    }
+
+    private boolean sameSession(UUID user, String session, Instant now) {
         return user.equals(userId) && session.equals(sessionId) && contactId!=null && emailHash!=null
                 && source != null && verifiedAt != null
-                && !verifiedAt.isAfter(now) && !verifiedAt.isBefore(now.minus(SessionPolicy.RECENT_REAUTHENTICATION));
+                && !verifiedAt.isAfter(now);
     }
 
     public EmailOwnershipProof rebind(String session) {

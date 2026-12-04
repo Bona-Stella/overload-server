@@ -52,7 +52,10 @@ public class EmailReauthenticationService {
 		sessions.validate(snapshot);
 	}
 
-	public java.util.Map<String,Object> status(UUID user,HttpServletRequest request){return contacts.status(sessions.capture(request,user));}
+	public java.util.Map<String,Object> status(UUID user,HttpServletRequest request) {
+		var snapshot = sessions.capture(request, user);
+		return contacts.status(snapshot, request.getSession(false).getAttribute(EmailOwnershipProof.ATTRIBUTE));
+	}
 	public UUID enrollRequest(UUID user,UUID candidateId,HttpServletRequest request) {
 		var snapshot=sessions.capture(request,user);var candidate=contacts.candidate(snapshot,candidateId);
 		var context=new OtpChallenges.Context(OtpPurpose.CONTACT_ENROLL,candidate.email(),candidate.binding(),user,candidate.identity());

@@ -79,10 +79,19 @@ class CommonReauthenticationEmailIntegrationTests {
 		assertThat(verify(browser,REAUTH+"verify",Map.of("challengeId",message.issuanceId(),"code",message.code())).statusCode()).isEqualTo(204);
 		var after=metadata(browser);assertThat(after.userId().equals(before.userId())).isTrue();assertThat(after.loginStartedAt()).isEqualTo(before.loginStartedAt());
 		assertThat(after.absoluteExpiresAt()).isEqualTo(before.absoluteExpiresAt());assertThat(after.reauthenticatedAt()).isEqualTo(CLOCK.instant());assertThat(browser.cookie().equals(old)).isFalse();
+		var proof = status(browser).path("emailProof");
+		assertThat(proof.path("valid").asBoolean()).isTrue();
+		assertThat(java.time.Instant.parse(proof.path("verifiedAt").asString())).isEqualTo(CLOCK.instant());
+		assertThat(status(browser).path("emailLoginLinked").asBoolean()).isTrue();
 		assertThat(post(browser,"/__otp_test__/mutate",Map.of(),csrf).statusCode()).isEqualTo(403);
 		assertThat(post(browser,"/__otp_test__/mutate",Map.of(),csrf(browser)).statusCode()).isEqualTo(204);
 		CLOCK.advance(Duration.ofMinutes(10));assertThat(get(browser,"/__google_reauth_test__/recent").statusCode()).isEqualTo(204);
+		assertThat(status(browser).path("emailProof").path("valid").asBoolean()).isTrue();
 		CLOCK.advance(Duration.ofNanos(1));assertThat(get(browser,"/__google_reauth_test__/recent").statusCode()).isEqualTo(403);
+		var expired = status(browser).path("emailProof");
+		assertThat(expired.path("valid").asBoolean()).isFalse();
+		assertThat(expired.path("verifiedAt")).isEqualTo(proof.path("verifiedAt"));
+		assertThat(expired.path("expiresAt")).isEqualTo(proof.path("expiresAt"));
 	}
 
 	@Test void googleOnlyRequiresBoundOidcAndActualEmailOtpButNeverCreatesAnEmailLoginIdentity() throws Exception {
@@ -94,6 +103,15 @@ class CommonReauthenticationEmailIntegrationTests {
 		assertThat(message.recipient().equals(provider.email)).isTrue();assertThat(status(browser).get("status").asString()).isEqualTo("REQUIRED");
 		var result=verify(browser,ENROLL+"verify",enrollment(candidate,message));assertThat(result.statusCode()).isEqualTo(204);
 		assertThat(status(browser).get("status").asString()).isEqualTo("VERIFIED");assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='email'")).isZero();
+		try (var second = new Browser()) {
+			googleLogin(second);
+			assertThat(metadata(second).userId()).isEqualTo(metadata(browser).userId());
+			var secondStatus = status(second);
+			assertThat(secondStatus.path("status").asString()).isEqualTo("VERIFIED");
+			assertThat(secondStatus.has("emailProof")).isFalse();
+			assertThat(secondStatus.path("emailLoginLinked").asBoolean()).isFalse();
+			assertThat(status(browser).path("emailProof").path("valid").asBoolean()).isTrue();
+		}
 		assertThat(metadata(browser).userId().equals(before.userId())).isTrue();assertThat(metadata(browser).absoluteExpiresAt()).isEqualTo(before.absoluteExpiresAt());
 		CLOCK.advance(Duration.ofMinutes(11));var reauth=issue(browser,REAUTH+"request",Map.of());
 		assertThat(verify(browser,REAUTH+"verify",Map.of("challengeId",reauth.issuanceId(),"code",reauth.code())).statusCode()).isEqualTo(204);

@@ -201,7 +201,7 @@ class SecuritySessionIntegrationTests {
 		jdbc = application.getBean(JdbcTemplate.class);
 		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
 		assertThat(sessionId()).isEqualTo(id);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class)).isEqualTo(57);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class)).isEqualTo(59);
 	}
 
 	@Test
@@ -329,6 +329,45 @@ class SecuritySessionIntegrationTests {
 			assertThat(all.headers().allValues("Set-Cookie").toString()).contains("Max-Age=0");
 			assertThat(deviceRequest(fourth, "GET", "/api/v1/auth/session", null, null).statusCode()).isEqualTo(401);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_device_sessions", Integer.class)).isEqualTo(1);
+		}
+	}
+
+	@Test
+	void observesOnlyTheAuthenticatedDeviceAndPreservesItsEnvironmentThroughSessionRotation() throws Exception {
+		var current = UUID.randomUUID();
+		var other = UUID.randomUUID();
+		var outsideUser = UUID.randomUUID();
+		jdbc.update("INSERT INTO users (id) VALUES (?)", outsideUser);
+		String endpoint = "/api/v1/auth/devices/current";
+		String standalone = "{\"executionEnvironment\":\"STANDALONE\"}";
+		try (var second = browser(); var outsider = browser()) {
+			loginDevice(client, current, SecurityFixtures.USER_ID);
+			loginDevice(second, other, SecurityFixtures.USER_ID);
+			loginDevice(outsider, current, outsideUser);
+			assertThat(deviceRequest(client, "PATCH", endpoint, null, standalone).statusCode()).isEqualTo(403);
+			assertThat(deviceRequest(client, "PATCH", endpoint, deviceToken(client), standalone).statusCode()).isEqualTo(204);
+			assertThat(deviceRequest(second, "PATCH", endpoint, deviceToken(second), "{\"executionEnvironment\":\"BROWSER\"}")
+					.statusCode()).isEqualTo(204);
+			assertThat(deviceRequest(second, "PATCH", endpoint + "?deviceId=" + current, deviceToken(second), standalone)
+					.statusCode()).isEqualTo(400);
+			assertThat(deviceRequest(second, "PATCH", endpoint, deviceToken(second),
+					"{\"executionEnvironment\":\"STANDALONE\",\"deviceId\":\"" + current + "\"}").statusCode()).isEqualTo(400);
+			var list = JSON.readTree(deviceRequest(client, "GET", "/api/v1/auth/devices", null, null).body()).path("devices");
+			assertThat(list.get(0).path("executionEnvironment").asString()).isEqualTo("STANDALONE");
+			assertThat(list.get(1).path("executionEnvironment").asString()).isEqualTo("BROWSER");
+			assertThat(list.get(0).path("browser").asString()).isEqualTo("Safari");
+			assertThat(list.get(1).path("browser").asString()).isEqualTo("Safari");
+			var outside = JSON.readTree(deviceRequest(outsider, "GET", "/api/v1/auth/devices", null, null).body());
+			assertThat(outside.path("devices").size()).isEqualTo(1);
+			assertThat(outside.path("devices").get(0).path("executionEnvironment").isNull()).isTrue();
+			var token = deviceToken(second);
+			assertCounts(revoke(client, "{\"scope\":\"OTHERS\"}"), 1, 1, false);
+			assertThat(deviceRequest(second, "PATCH", endpoint, token, standalone).statusCode()).isEqualTo(401);
+			assertThat(request("POST", "/__test__/reauthenticate", token()).statusCode()).isEqualTo(204);
+			var rotated = JSON.readTree(deviceRequest(client, "GET", "/api/v1/auth/devices", null, null).body()).path("devices");
+			assertThat(rotated.size()).isEqualTo(1);
+			assertThat(rotated.get(0).path("deviceId").asString()).isEqualTo(current.toString());
+			assertThat(rotated.get(0).path("executionEnvironment").asString()).isEqualTo("STANDALONE");
 		}
 	}
 

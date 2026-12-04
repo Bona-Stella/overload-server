@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -36,6 +37,18 @@ public class AuthSessionController {
 			HttpServletRequest request) {
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
 				.body(devices.list(principal.userId(), request.getSession(false).getId()));
+	}
+
+	@PatchMapping("/api/v1/auth/devices/current")
+	ResponseEntity<Void> observeEnvironment(@AuthenticationPrincipal SessionPrincipal principal,
+			HttpServletRequest request, @RequestBody AuthDeviceSessions.EnvironmentObservation body) {
+		var value = body.executionEnvironment();
+		if (!("BROWSER".equals(value) || "STANDALONE".equals(value)) || !request.getParameterMap().isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+		}
+		devices.observeEnvironment(principal.userId(), request.getSession(false).getId(),
+				AuthDeviceSessions.ExecutionEnvironment.valueOf(value));
+		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 
 	@ExceptionHandler(SessionReauthentication.SessionChanged.class)

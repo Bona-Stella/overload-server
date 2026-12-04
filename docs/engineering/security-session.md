@@ -45,11 +45,12 @@ V51 `auth_device_sessions`는 로그인 성공 시 계정·기기 UUID와 Spring
 
 | 요청 | 200 응답과 조건 |
 | --- | --- |
-| GET `/api/v1/auth/devices` | `{userId,currentDeviceId,devices}`. 항목은 `deviceId,current,status,os,browser,deviceType,loginStartedAt,lastAuthenticatedAt`다. `status`는 `SIGNED_IN`이고 분류 불가 OS·브라우저·기기 유형은 null일 수 있다. 로그인 세션의 최근 인증 요청 시각이며 실시간 연결 상태를 수집하지 않는다. |
+| GET `/api/v1/auth/devices` | `{userId,currentDeviceId,devices}`. 항목은 `deviceId,current,status,os,browser,deviceType,executionEnvironment,loginStartedAt,lastAuthenticatedAt`다. `status`는 `SIGNED_IN`이고 분류 불가 OS·브라우저·기기 유형은 null일 수 있다. `executionEnvironment`는 같은 기기의 마지막 관찰값 `BROWSER`·`STANDALONE` 또는 미확인 null이다. 로그인 세션의 최근 인증 요청 시각을 제공하며 실시간 연결 상태는 수집하지 않는다. |
+| PATCH `/api/v1/auth/devices/current` | 인증·CSRF와 JSON `{executionEnvironment}` 필수. 요청 세션의 사용자·기기 멤버십만 대상으로 하며 다른 기기·계정 ID는 입력받지 않는다. 값이 달라질 때만 저장하고 204를 반환한다. |
 | POST `/api/v1/auth/devices/logout` | CSRF와 JSON `{scope,deviceId?}`. `DEVICE`에는 대상 UUID 필수, `OTHERS`는 같은 계정의 현재 기기 제외, `ALL`은 현재 기기 포함. `{userId,revokedDeviceCount,revokedSessionCount,currentSessionRevoked}`를 반환한다. |
 | POST `/api/v1/auth/logout` | 현재 요청의 로그인 세션 종료. 기존 로그아웃 계약에 따라 204를 반환한다. |
 
-로그인 계정 안에서만 삭제하며 계정 잠금과 트랜잭션에서 대상 Spring Session 행을 정리한다. 대상이 없으면 0건 성공을 반환한다. 현재 세션을 포함하면 요청의 인증 상태도 무효화한다. 잘못된 종료 범위나 필수 값 누락은 400, 유효한 현재 세션 확인 실패는 401, CSRF 거부는 403이다. 인증·목록·종료 응답은 no-store다. 로그인 기기 레코드와 운동의 `editorDeviceId`·`writerEpoch`는 각 계약을 따른다. [FRONT의 미전송 보호](../../../overload-pwa/docs/engineering/authentication.md#로그인-기기와-미전송-보호) · [구현](../../src/main/java/com/overload/overload_server/security/AuthSessionController.java)
+로그인 계정 안에서만 삭제하며 계정 잠금과 트랜잭션에서 대상 Spring Session 행을 정리한다. 대상이 없으면 0건 성공을 반환한다. 현재 세션을 포함하면 요청의 인증 상태도 무효화한다. 잘못된 종료 범위나 필수 값 누락은 400, 유효한 현재 세션 확인 실패는 401, CSRF 거부는 403이다. 인증·목록·종료 응답은 no-store다. V59에서 종료·만료된 멤버십은 실행 환경 조회에서 제외한다. 기존 행의 실행 환경은 null로 시작하고 세션 회전 시 기존 멤버십과 함께 보존한다. 클라이언트 관찰값은 표시 전용이다. 운동의 `editorDeviceId`·`writerEpoch`는 기존 세션 계약을 따른다. [FRONT의 미전송 보호](../../../overload-pwa/docs/engineering/authentication.md#로그인-기기와-미전송-보호) · [구현](../../src/main/java/com/overload/overload_server/security/AuthSessionController.java)
 
 ## 세션 상태와 시간 경계
 
