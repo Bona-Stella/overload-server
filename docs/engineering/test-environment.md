@@ -6,7 +6,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 | 환경 | 용도와 경계 |
 | --- | --- |
-| 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V61**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
+| 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V62**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
 | 합성 UI 미리보기 | `npm run review:lan`과 테스트 전용 fixture를 사용한다. 일반 Vite `ui-review`는 제품 루트를 위한 모드이며 `/routine-preview`, `/auth-preview`, `/ui-foundation`, `/demo` 등 직접 진입은 차단한다. [LAN 실행기](../../../overload-pwa/scripts/lan-review-server.mjs) · [Vite 설정](../../../overload-pwa/vite.config.ts) |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker 엔진으로 `integrationTest`를 실행한다. `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용하며 공통 DB와 분리한다. |
 | 일회용 브라우저 검증 | V1~V62를 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
@@ -22,6 +22,8 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 - 3D에서는 Docker와 호스트 리스너를 확인하고 해당 DB의 읽기 전용 카탈로그에서 V1~V55 55건 성공을 재확인했다. 4175를 정상 사용하기 위해 계정·볼륨의 재시드나 초기화가 필요하지 않다. 실행에 관한 단일 절차는 [공통 검수 실행 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md)를 따른다. iPhone Safari와 설치형 PWA는 미검증이며 LAN HTTP와 신뢰된 HTTPS는 검증 조건이 다르다.
 
 N-04B 통합 검증 후 공통 4175를 V61과 최신 FRONT로 전환했다. 기존 V60 볼륨을 백업하고 격리 복제본에서 V61을 검증한 뒤 원래 볼륨을 재사용했다. 전환 후 기존 휴식 설정을 포함한 32개 테이블과 루틴 파일 서명 키의 지문이 일치했다. 공통 확인은 읽기와 최종 확인 취소로 진행했다. [접속·공통 전환 기록](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#n04b-common-v61)
+
+N-05B는 공통 V61 볼륨 백업을 일회용 PostgreSQL 18.6에 복원해 V62 전환을 먼저 검증했다. 기존 볼륨과 HMAC 서명 키를 재사용하고 FRONT·BACKEND를 함께 적용했으며, 기존 인증 신원·계정·운동 데이터 등 39개 테이블과 이전 Flyway 체크섬이 일치했다. PC/LAN 4175 HTTP와 신뢰 CA의 4176 HTTPS에서 Spring Health가 UP이다. 공통 Chromium은 회원 탈퇴 확인 취소까지만 실행했다. 실제 삭제는 격리 합성 계정에 적용했다. [공통 실행 기록](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#n05b-common-v62)
 
 <a id="m02-m03-common"></a>
 
@@ -82,7 +84,7 @@ N-04B 통합 검증 후 공통 4175를 V61과 최신 FRONT로 전환했다. 기�
 
 ## V62 자동 테스트와 일회용 브라우저 fixture
 
-회원 탈퇴는 일회용 PostgreSQL 18.6과 실제 Spring HTTP에서 검증한다. V62 및 새 탈퇴 API의 공통 4175 적용은 N-05B FRONT 연동과 통합 검증 이후다. [API](../api/account-withdrawal.md)
+회원 탈퇴는 일회용 PostgreSQL 18.6과 실제 Spring HTTP에서 검증한다. N-05B 격리 완료 후 공통 4175에 V62와 FRONT를 함께 적용했다. [API](../api/account-withdrawal.md)
 
 Backend 루트의 `sh gradlew test`는 비-`postgres` 테스트, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 회귀다. `sh gradlew build`에는 `check`를 거쳐 통합 테스트가 포함된다. Windows에서는 `.\gradlew.bat`를 사용한다. Flyway 집중 테스트는 `sh gradlew integrationTest --tests '*PostgresMigrationTests' --tests '*ExerciseVideoQuotaIntegrationTests'` 등 변경 영역으로 좁힌다. [실제 Gradle 태스크](../../build.gradle)
 

@@ -58,7 +58,7 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 <a id="n04a-workout-reset-status"></a>
 
-**N-05A 회원 탈퇴 · 2026-12-04.** `DELETE /api/v1/account`는 인증된 계정 UUID·기대 운동 세대와 현재 JDBC 세션의 대표 이메일 소유 증명을 검증한다. N-04A 물리 삭제를 재사용하고 계정별 OTP·연결 신원·대표 이메일·모든 JDBC 세션·기기 멤버십·시연 권한과 사용량을 함께 삭제한다. V62는 이전 익명 로그인 시도가 탈퇴 후 새 계정을 만들지 않도록 로그인 세대를 도입한다. N-05A-R부터 현재 신원의 연결 세대가 시도 세대 이하이면 다른 회원 탈퇴 후에도 로그인한다. 공용 세대 일치는 신규 계정 생성 경로에서 검사하고, 이전 시도는 더 늦은 세대에 연결된 신원에도 접근할 수 없다. N-05B에서 화면과 브라우저 폐기를 연결하고 공통 4175에 함께 적용한다. [API](../api/account-withdrawal.md) · [DB](../database/schema.md#account-withdrawal-data) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#n05b-account-withdrawal-handoff)
+**N-05A 회원 탈퇴 · 2026-12-04.** `DELETE /api/v1/account`는 인증된 계정 UUID·기대 운동 세대와 현재 JDBC 세션의 대표 이메일 소유 증명을 검증한다. N-04A 물리 삭제를 재사용하고 계정별 OTP·연결 신원·대표 이메일·모든 JDBC 세션·기기 멤버십·시연 권한과 사용량을 함께 삭제한다. V62는 이전 익명 로그인 시도가 탈퇴 후 새 계정을 만들지 않도록 로그인 세대를 도입한다. N-05A-R부터 현재 신원의 연결 세대가 시도 세대 이하이면 다른 회원 탈퇴 후에도 로그인한다. 공용 세대 일치는 신규 계정 생성 경로에서 검사하고, 이전 시도는 더 늦은 세대에 연결된 신원에도 접근할 수 없다. N-05B에서 화면과 브라우저 폐기를 연결했고 공통 4175에 V62와 함께 적용했다. [API](../api/account-withdrawal.md) · [DB](../database/schema.md#account-withdrawal-data) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#n05b-account-withdrawal-handoff)
 
 - 검증 기준은 BACKEND `eecf566`에 N-05A 작업 트리 변경을 포함한 코드다. 집중 단위 12건, 일회용 PostgreSQL 18.6·실제 Spring 통합 196건과 별도 응답 유실 1건, BACKEND 빌드, 양쪽 `git diff --check`를 통과했다. 이메일 발송은 테스트 sender, Google은 서명된 토큰의 루프백 제공자를 사용했다. 공통 4175 적용과 N-05B 브라우저 로컬 삭제 및 실기기 검증은 후속 범위다.
 
