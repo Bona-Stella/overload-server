@@ -44,7 +44,7 @@ public final class CommonReviewEnvironment {
         var overlay = CommonReviewEnvironment.class.getClassLoader().getResource("application-local.yaml");
         require(overlay != null && overlay.toString().contains("/build/resources/test/"), "Test resource overlay required");
         require(System.getenv().keySet().stream().noneMatch(key ->
-                key.matches("(?i)^(SPRING_|OTP_|RESEND_|GOOGLE_|AUTH_|OVERLOAD_).*")), "Clean test environment required");
+                key.matches("(?i)^(SPRING_|OTP_|RESEND_|GOOGLE_|AUTH_|OVERLOAD_|ROUTINE_SHARE_).*")), "Clean test environment required");
         try (var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             var config = JSON.readTree(Objects.requireNonNull(input.readLine(), "Review launcher input required"));
             var run = UUID.fromString(config.get("runId").asString());
@@ -59,6 +59,8 @@ public final class CommonReviewEnvironment {
             String password = config.get("password").asString();
             String cluster = config.get("cluster").asString();
             String controlKey = config.get("key").asString();
+            String routineShareHmacKey = config.path("routineShareHmacKey").asString();
+            require(routineShareHmacKey.matches("[A-Za-z0-9+/]{43}="), "Dedicated review routine-file signing key required");
             require(port > 1024 && port <= 65535 && port != 5432 && port != 5433
                     && password.matches("[0-9a-f]{64}") && controlKey.matches("[0-9a-f]{64}") && cluster.matches("[0-9]+"),
                     "Dedicated review database configuration required");

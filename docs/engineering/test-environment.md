@@ -23,6 +23,12 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 <a id="m02-m03-common"></a>
 
+<a id="n03-common-v60"></a>
+
+### N-02·N-03B 공통 V60 · 2026-12-04
+
+이 실행 호스트의 전용 V58 볼륨을 백업하고 일회용 PostgreSQL 18.6 복제본에서 V59·V60을 복원 검증했다. 이후 같은 볼륨에 FRONT와 BACKEND를 함께 적용했다. 전환 직후 사용자·루틴·운동 기록·메모·일정 등 20개 관련 테이블의 기존 행 수와 지문이 일치했다. 공통 Chromium에서 실제 파일 다운로드와 가져오기를 확인하고 시험으로 생성한 루틴만 API로 논리 삭제했다. 4175 HTTP와 신뢰 CA를 사용한 4176 HTTPS가 모두 Spring Health `UP`을 반환했다. 검수 데이터셋의 루틴 파일 서명 키는 비공개 상태 디렉터리에서 재사용한다. [공통 실행 상태](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#n03-common-v60) · [FRONT 검증](../../../overload-pwa/docs/engineering/frontend.md#n02-n03b-routine-file-status)
+
 ### M-02·M-03 공통 V59 · 2026-12-04
 
 이 PC의 기존 검수 포인터는 V40 전용 볼륨이었다. 해당 클러스터를 확인해 백업을 일회용 PostgreSQL에 복원했고 V41~V59 적용 후 운동 9건·웨이트 세트 19건을 비교했다. 기존 전용 볼륨에 같은 마이그레이션을 적용하고 `--scenarios none`으로 최신 FRONT·BACKEND를 시작했다. HTTP 4175와 LAN HTTPS 4176 스프링 Health를 확인했다. 이 PC의 LAN 주소는 `192.168.0.3`이며 과거 검수 주소는 아래 이력에 남긴다. [공통 실행](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#m02-m03-common-v59)
