@@ -15,10 +15,14 @@ import static com.overload.overload_server.deload.DeloadAnalysisFailure.Reason.*
 public class DeloadAnalysisRepository {
     private final JdbcTemplate jdbc;
     public DeloadAnalysisRepository(JdbcTemplate jdbc) { this.jdbc=jdbc; }
-    public void initializeNewAccount(UUID owner,long generation) {
+    public void initializeWorkoutGeneration(UUID owner,long generation) {
         jdbc.update("""
             INSERT INTO deload_analysis_versions(user_id,data_generation,version,enabled,epoch,recorded_at,epoch_started_at,reason)
-            SELECT id,data_generation,0,true,0,created_at,created_at,'INITIAL' FROM users WHERE id=? AND data_generation=?
+            SELECT id,data_generation,0,true,0,started_at,started_at,'INITIAL'
+            FROM (
+                SELECT id,data_generation,CASE WHEN data_generation=0 THEN created_at ELSE statement_timestamp() END AS started_at
+                FROM users WHERE id=? AND data_generation=?
+            ) owner
             """,owner,generation);
     }
     long generation(UUID owner,boolean lock) {

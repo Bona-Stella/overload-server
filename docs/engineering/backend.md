@@ -56,6 +56,12 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+<a id="n04a-workout-reset-status"></a>
+
+**N-04A 전체 운동 데이터 초기화 · 2026-12-04.** `POST /api/v1/account/workout-reset`은 현재 세션의 최근 대표 이메일 증명과 계정의 기대 데이터 세대를 검증한다. PostgreSQL 사용자 행 잠금 아래 승인 요청↔사건 참조를 해소하고, 이전 세대의 운동 데이터를 물리 삭제한 뒤 세대 증가와 신규 가입 기본값 생성을 한 번에 커밋한다. 재사용 가능한 `WorkoutDataDeletion`에는 운동 데이터 삭제 책임만 있다. V61은 휴식 기본값과 디로딩 세대 초기화 트리거를 갱신한다. 공통 4175 적용은 N-04B 연동과 통합 검증 이후에 진행한다. [API](../api/workout-reset.md) · [테이블 순서](../database/schema.md#workout-reset-data)
+
+- PostgreSQL 18.6과 실제 Spring HTTP의 집중 통합 검사 247건, 단위 검사 5건과 백엔드 빌드를 통과했다. V61 격리 실행기의 기동과 정상·실패 종료를 확인했다. 활성 세션·논리 삭제 행·V60 가져오기 정보·승인 참조 순환을 포함해 이전 세대 24개 테이블의 물리 삭제를 확인했다. 가입과 동일한 기본값, 기존 휴식값 및 계정·다른 기기·다른 계정 보존을 검증했다. 기본값 생성 실패의 롤백, 연결 취소 후 재조회, 같은 기대 세대 중복 방지와 Snapshot 경합 두 방향도 확인했다. [초기화 통합 검사](../../src/test/java/com/overload/overload_server/workoutsession/WorkoutSessionIntegrationTests.java) · [마이그레이션 검사](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java)
+
 <a id="n03a-routine-file-status"></a>
 
 **N-03A 루틴 파일 · 2026-12-04.** BACKEND `1e71c4c` 기준 작업 트리에 인증 계정·현재 세대의 루틴 파일 내보내기/가져오기를 구현했다. PostgreSQL 읽기 스냅샷과 기존 루틴 생성·표준 참조 검증·계획 이력 경로를 재사용한다. 메모는 환경별 고정 `ROUTINE_SHARE_HMAC_KEY`로 같은 계정의 파일을 검증한 경우에만 V49 유일 키의 조건부 INSERT로 새 행을 만든다. V60은 기존 `routines`에 선택 열 세 개와 부분 유일 인덱스를 추가한다. 첫 신규 루틴 행에 재시도 확인 정보와 최초 응답을 저장한다. 기존 행을 백필하지 않는다. [파일과 API](../api/routine-management.md#n03a-routine-file) · [DB 구조](../database/schema.md#routines)

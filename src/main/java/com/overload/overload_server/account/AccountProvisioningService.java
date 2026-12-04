@@ -34,7 +34,7 @@ public class AccountProvisioningService {
 				status.setRollbackOnly();
 				return null;
 			}
-			repository.insertInitialWorkoutData(created);
+			repository.insertInitialWorkoutData(created.id(), created.dataGeneration());
 			return created;
 		});
 		if (account != null) {

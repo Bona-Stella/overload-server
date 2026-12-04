@@ -11,6 +11,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -36,7 +38,7 @@ class AccountProvisioningServiceTests {
 
 		assertThat(service.provision(identity, null)).isEqualTo(winner);
 		assertThat(losingTransaction.isRollbackOnly()).isTrue();
-		verify(repository, never()).insertInitialWorkoutData(any());
+		verify(repository, never()).insertInitialWorkoutData(any(), anyLong());
 	}
 
 	@Test
@@ -48,7 +50,7 @@ class AccountProvisioningServiceTests {
 		when(repository.findByIdentity(identity)).thenReturn(Optional.empty());
 		when(repository.createUser(null)).thenReturn(account);
 		when(repository.claimIdentity(account, identity)).thenReturn(true);
-		doThrow(failure).when(repository).insertInitialWorkoutData(account);
+		doThrow(failure).when(repository).insertInitialWorkoutData(account.id(), account.dataGeneration());
 
 		assertThatThrownBy(() -> service.provision(identity, null)).isSameAs(failure);
 		verify(manager).rollback(transaction);

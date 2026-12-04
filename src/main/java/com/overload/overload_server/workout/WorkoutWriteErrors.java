@@ -1,5 +1,6 @@
 package com.overload.overload_server.workout;
 
+import com.overload.overload_server.account.WorkoutResetController;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.CacheControl;
@@ -15,7 +16,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.sql.SQLException;
 
-@RestControllerAdvice(assignableTypes = {WorkoutWriteController.class, CombinationMemoController.class})
+@RestControllerAdvice(assignableTypes = {WorkoutWriteController.class, CombinationMemoController.class, WorkoutResetController.class})
 public class WorkoutWriteErrors {
 
 	@ExceptionHandler(WorkoutWriteFailure.class)

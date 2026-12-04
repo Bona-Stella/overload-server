@@ -360,8 +360,8 @@ class AccountProvisioningIntegrationTests {
 				.isEmpty();
 		var settings = jdbc.queryForMap("""
 				SELECT rest_intervals = '[
-						{"minReps":1,"maxReps":5,"seconds":180},{"minReps":6,"maxReps":10,"seconds":150},
-						{"minReps":11,"maxReps":12,"seconds":120},{"minReps":13,"maxReps":null,"seconds":90}
+						{"minReps":1,"maxReps":5,"seconds":210},{"minReps":6,"maxReps":10,"seconds":180},
+						{"minReps":11,"maxReps":15,"seconds":120},{"minReps":16,"maxReps":null,"seconds":90}
 					]'::jsonb AS default_rest,
 					visual, top, bottom, threshold_seconds, end_sound, middle_sound, middle_at_seconds, volume, version
 				FROM user_workout_settings WHERE user_id = ? AND data_generation = ?

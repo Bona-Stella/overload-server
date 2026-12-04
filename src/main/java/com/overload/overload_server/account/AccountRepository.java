@@ -52,20 +52,33 @@ class AccountRepository {
 				identity.issuer(), identity.subject()) == 1;
 	}
 
-	void insertInitialWorkoutData(Account account) {
+	Optional<Long> lockWorkoutGeneration(UUID userId) {
+		return jdbc.query("SELECT data_generation FROM users WHERE id = ? FOR UPDATE",
+				(row, index) -> row.getLong(1), userId).stream().findFirst();
+	}
+
+	long advanceWorkoutGeneration(UUID userId, long generation) {
+		return jdbc.queryForObject("""
+				UPDATE users SET data_generation = data_generation + 1
+				WHERE id = ? AND data_generation = ?
+				RETURNING data_generation
+				""", Long.class, userId, generation);
+	}
+
+	void insertInitialWorkoutData(UUID userId, long generation) {
 		jdbc.update("""
 				INSERT INTO user_workout_settings (user_id, data_generation) VALUES (?, ?)
-				""", account.id(), account.dataGeneration());
-		analysis.initializeNewAccount(account.id(), account.dataGeneration());
+				""", userId, generation);
+		analysis.initializeWorkoutGeneration(userId, generation);
 		var presetId = UUID.randomUUID();
 		jdbc.update("""
 				INSERT INTO weekly_schedule_presets (user_id, data_generation, id, display_order)
 				VALUES (?, ?, ?, 1)
-				""", account.id(), account.dataGeneration(), presetId);
+				""", userId, generation, presetId);
 		jdbc.update("""
 				INSERT INTO weekly_schedule_state (user_id, data_generation, active_preset_id)
 				VALUES (?, ?, ?)
-				""", account.id(), account.dataGeneration(), presetId);
+				""", userId, generation, presetId);
 	}
 
 }

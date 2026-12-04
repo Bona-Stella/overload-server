@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V60](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V61](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -29,7 +29,7 @@
 
 ## 1. 계정·인증·휴식 설정
 
-사용자 소유권의 기준은 계정 ID다. 운동 도메인에는 현재 데이터 세대를 함께 저장하고 복합 FK로 보호한다.
+사용자 소유권의 기준은 계정 ID다. 운동 도메인에는 현재 데이터 세대를 함께 저장하고 복합 FK로 보호한다. [V61 전체 초기화](#workout-reset-data)는 기존 운동 행을 삭제하고 계정의 세대를 증가시킨다.
 
 [`users`](#users) · [`auth_identities`](#auth_identities) · [`user_reauthentication_emails`](#user_reauthentication_emails) · [`reauth_email_candidates`](#reauth_email_candidates) · [`google_identity_change_versions`](#google_identity_change_versions) · [`user_workout_settings`](#user_workout_settings)
 
@@ -189,7 +189,7 @@ Google 식별자 연결 변경 버전을 사용자별로 관리한다.
 | `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
 | `updated_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 마지막 갱신 시각. |
 | `version` | `bigint` | NO | `0` | — | 행 또는 이력의 버전. |
-| `rest_intervals` | `jsonb` | NO | 1~5회 180초, 6~10회 150초, 11~12회 120초, 13회 이상 90초 | — | 순서가 있는 `{minReps,maxReps,seconds}` 배열. 마지막 `maxReps`는 JSON null. |
+| `rest_intervals` | `jsonb` | NO | 1~5회 210초, 6~10회 180초, 11~15회 120초, 16회 이상 90초 (V61 신규 행) | — | 순서가 있는 `{minReps,maxReps,seconds}` 배열. 마지막 `maxReps`는 JSON null. |
 | `visual` | `text` | NO | `'FLASH'::text` | — | 시각 모드. |
 | `top` | `boolean` | NO | `true` | — | 타이머 상단 시각 표시. |
 | `bottom` | `boolean` | NO | `true` | — | 타이머 하단 시각 표시. |
@@ -1897,3 +1897,28 @@ workout_sessions의 최초 completion_assessment 보존과 record_change_events�
 | V37 트리거 | workout_weight_timing_immutable → preserve_closed_weight_timing. OLD.status가 ACTIVE가 아니면 구간 변경 거부 | 실제 수행 정정은 activeMs 등을 허용하나 이 구간 원본은 바꾸지 않음 |
 
 두 JSON 컬럼은 기존 데이터에 null이며 권고·시간을 소급 생성/백필하지 않는다. DB CHECK만으로 모든 JSON 내부 필수 필드나 업무 규칙이 보장되는 것은 아니다. [종료 승인 API](../api/workout-sessions.md#종료-후-중량-검토와-명시-승인--v36)와 [시간 계약](../api/workout-sessions.md#웨이트-시간-구간--v37)을 함께 읽는다. approved_weight는 여전히 루틴 배치별 현재 승인 원본이고 실제 세트 중량·권고·사용자 초안과 구별된다. 기록 정정은 승인 사건/루틴 version을 쓰지 않는다. 메모 서버 테이블/컬럼은 없다.
+
+
+<a id="workout-reset-data"></a>
+
+## V61 전체 운동 데이터 초기화
+
+V61은 `user_workout_settings.rest_intervals`의 삽입 기본값을 변경하고, 디로딩 최초 분석 트리거가 새 운동 세대의 시각을 허용하도록 갱신한다. 기존 설정 행, 가입일과 Flyway 이력을 보존한다. [V61](../../src/main/resources/db/migration/V61__initialize_workout_generations.sql)
+
+초기화는 현재 `users` 행의 배타적 잠금과 운동 쓰기의 공유·배타 잠금을 사용한다. 운동 데이터는 아래 순서로 해당 소유자와 세대의 행을 삭제한다. 세션 하위 행은 계정·세대로 제한한 `workout_sessions`에 조인한다.
+
+| 순서 | 테이블과 관계 |
+| --- | --- |
+| 1 | `daily_training_assessments`, `workout_assessment_benchmarks`, `record_change_events`, `performed_sets`, `cardio_results`. 세션, 종목, 승인 요청 또는 일정의 참조를 먼저 제거한다. |
+| 2 | `session_weight_approval_requests.expected_approval_event_id`만 NULL로 변경한 후 `progress_change_events`와 `session_weight_approval_requests`를 차례로 삭제한다. 요청의 self-FK는 같은 세대의 행을 한 문장으로 삭제한다. 이어 `session_exercises`, `workout_sessions`를 삭제한다. |
+| 3 | `deload_weekly_assessments`, `deload_analysis_versions`, `deload_temporary_plans`, `deload_periods`. 주간 평가→epoch 및 분석→종료 기간 참조를 정리한다. 운동 세션의 임시 계획 참조는 앞 단계에서 제거된다. |
+| 4 | `workout_calendar_control`, `weekly_schedule_versions`, `weekly_schedule_state`, `weekly_schedule_presets`, `routine_plan_history`, `routine_weight_placements`, `routine_cardio_placements`, `routines`. V60 가져오기 요청 정보는 루틴 행과 함께 삭제된다. |
+| 5 | `exercise_combination_memos`, 연쇄 삭제되는 `exercise_combination_memo_writers`, `user_workout_settings`. |
+
+같은 트랜잭션으로 `users.data_generation`을 증가시키고 `user_workout_settings`, `deload_analysis_versions`, `weekly_schedule_presets`, `weekly_schedule_state`를 새 세대에 생성한다. 다른 계정의 행과 아래 데이터를 보존한다.
+
+- 계정·인증은 `users`의 나머지 컬럼, `auth_identities`, `user_reauthentication_emails`, `reauth_email_candidates`, `google_identity_change_versions`, `auth_device_sessions`, `spring_session`, `spring_session_attributes`에 남는다.
+- OTP와 남용 방지는 `email_otp_challenges`, `email_otp_limits`, `email_otp_login_claims`, `email_otp_rate_limits`에 남는다.
+- 공용 운동·분류·미디어는 `standard_exercise`, `exercise_alias`, `exercise_muscle`, `muscle`, `manufacturer`, `cardio_activity_catalog`, `exercise_source`, `exercise_db_v1_candidate`에 남는다. 계정의 시연 접근과 사용량은 `exercise_video_access`, `exercise_video_usage`에 남는다. `flyway_schema_history`도 보존한다.
+
+회원 탈퇴는 삭제 처리만 재사용할 수 있다. [SQL 삭제 순서](../../src/main/java/com/overload/overload_server/account/WorkoutDataDeletion.java) · [API](../api/workout-reset.md)

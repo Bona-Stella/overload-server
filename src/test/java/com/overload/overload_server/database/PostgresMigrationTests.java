@@ -57,7 +57,7 @@ class PostgresMigrationTests {
 				""", owner, routine);
 		var before = jdbc.queryForMap("SELECT * FROM routines WHERE id=?", routine);
 		var history = jdbc.queryForMap("SELECT * FROM routine_plan_history WHERE routine_id=?", routine);
-		var flyway = Flyway.configure().dataSource(source).load();
+		var flyway = Flyway.configure().dataSource(source).target("60").load();
 		assertThat(flyway.migrate().migrationsExecuted).isOne();
 		flyway.validate();
 		var after = jdbc.queryForMap("SELECT * FROM routines WHERE id=?", routine);
@@ -69,6 +69,45 @@ class PostgresMigrationTests {
 		assertThat(jdbc.queryForObject("SELECT to_regclass('routines_import_request_unique') IS NOT NULL", Boolean.class)).isTrue();
 		assertThatThrownBy(() -> jdbc.update("UPDATE routines SET import_request_id=? WHERE id=?", UUID.randomUUID(), routine))
 				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void v61ChangesOnlyTheDefaultForNewSettingsRows() {
+		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		Flyway.configure().dataSource(source).target("60").load().migrate();
+		var jdbc = new JdbcTemplate(source);
+		var oldDefault = UUID.randomUUID();
+		var customized = UUID.randomUUID();
+		var newAccount = UUID.randomUUID();
+		for (var owner : List.of(oldDefault, customized, newAccount)) {
+			jdbc.update("INSERT INTO users(id) VALUES (?)", owner);
+		}
+		String initial = "INSERT INTO user_workout_settings(user_id,data_generation) VALUES (?,0)";
+		jdbc.update(initial, oldDefault);
+		jdbc.update(initial, customized);
+		jdbc.update("""
+				UPDATE user_workout_settings
+				SET rest_intervals = '[{"minReps":1,"maxReps":null,"seconds":3600}]', volume=42, version=2
+				WHERE user_id=?
+				""", customized);
+		String oldRows = "SELECT * FROM user_workout_settings WHERE user_id IN (?,?) ORDER BY user_id";
+		var before = jdbc.queryForList(oldRows, oldDefault, customized);
+		String history = "SELECT version,checksum FROM flyway_schema_history WHERE version <> '61' ORDER BY installed_rank";
+		var priorHistory = jdbc.queryForList(history);
+
+		var flyway = Flyway.configure().dataSource(source).target("61").load();
+		assertThat(flyway.migrate().migrationsExecuted).isOne();
+		flyway.validate();
+		assertThat(jdbc.queryForList(history)).isEqualTo(priorHistory);
+		assertThat(jdbc.queryForList(oldRows, oldDefault, customized)).isEqualTo(before);
+		jdbc.update(initial, newAccount);
+		assertThat(jdbc.queryForObject("""
+				SELECT rest_intervals = '[
+				    {"minReps":1,"maxReps":5,"seconds":210},{"minReps":6,"maxReps":10,"seconds":180},
+				    {"minReps":11,"maxReps":15,"seconds":120},{"minReps":16,"maxReps":null,"seconds":90}
+				]'::jsonb FROM user_workout_settings WHERE user_id=?
+				""", Boolean.class, newAccount)).isTrue();
 	}
 
 	@Test
@@ -326,19 +365,21 @@ class PostgresMigrationTests {
 					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("60");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("61");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(60);
+			assertThat(history).hasSize(61);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
 					.containsEntry("script", "V59__add_device_execution_environment.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "60")
+			assertThat(history.get(59)).containsEntry("version", "60")
 					.containsEntry("script", "V60__record_routine_import_requests.sql").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "61")
+					.containsEntry("script", "V61__initialize_workout_generations.sql").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -667,7 +708,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("60");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("61");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();

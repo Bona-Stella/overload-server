@@ -208,7 +208,9 @@ class WorkoutWriteIntegrationTests {
 	@Test void settingsPatchPreservesOmittedFieldsAndNoOpVersion() throws Exception {
 		var before = snapshot(owner.id());
 		var defaults = JSON.readTree(browser.get(SETTINGS).body());
-		assertThat(defaults.get("rest")).isEqualTo(JSON.valueToTree(defaultBounds(180, 120, 90)));
+		assertThat(defaults.get("rest")).isEqualTo(JSON.valueToTree(List.of(
+				new RestInterval(1, 5, 210), new RestInterval(6, 10, 180),
+				new RestInterval(11, 15, 120), new RestInterval(16, null, 90))));
 		String body = """
 				{"dataGeneration":"0","expectedVersion":"0","rest":[
 				 {"minReps":1,"maxReps":2,"seconds":0},{"minReps":3,"maxReps":null,"seconds":3600}],
@@ -458,11 +460,8 @@ class WorkoutWriteIntegrationTests {
 
 	HttpResponse<String> changeSettings() throws Exception { return browser.send("PATCH", SETTINGS, rest("0",31,47,59), csrf); }
 	static String rest(String generation, int low, int medium, int high) {
-		return restPatch(generation, 0, defaultBounds(low, medium, high));
-	}
-	private static List<RestInterval> defaultBounds(int low, int medium, int high) {
-		return List.of(new RestInterval(1, 5, low), new RestInterval(6, 10, 150),
-				new RestInterval(11, 12, medium), new RestInterval(13, null, high));
+		return restPatch(generation, 0, List.of(new RestInterval(1, 5, low), new RestInterval(6, 10, 150),
+				new RestInterval(11, 12, medium), new RestInterval(13, null, high)));
 	}
 	private static String restPatch(String generation, int version, List<RestInterval> rest) {
 		return JSON.writeValueAsString(Map.of("dataGeneration", generation, "expectedVersion", Integer.toString(version), "rest", rest));

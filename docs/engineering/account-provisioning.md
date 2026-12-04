@@ -72,13 +72,11 @@ FK는 잘못된 소유자·세대의 **관계 연결**을 거부한다. SQL에 �
 권한까지 증명하지는 않는다. AccountRepository는 패키지 내부에 제한되어 있고 신원 조회·새 계정 기본값을 처리한다.
 운동 읽기/편집은 인증 principal의 user_id와 서버 세대를 조건으로 사용하며 클라이언트 user_id를 신뢰하지 않는다.
 
-전체 초기화는 미구현이다. 구현 시 사용자 행의 `SELECT ... FOR UPDATE` 잠금과 이전 운동 데이터·설정·FK 관계를 고려한 명시적 계약이 필요하다. 세대 증가·데이터 삭제·새 기본값 생성 작업을 이 문서로 승인하지 않는다.
-현재의 즉시 검사 FK는 자식 행을 둔 채 세대만 바꾸는 작업을 거부한다.
-신원·닉네임은 유지한다. 기존 신원 재진입은 seed를 다시 실행하지 않으므로 초기화와 새 가입 처리를 혼동하지 않는다.
+전체 초기화는 사용자 행을 `SELECT ... FOR UPDATE`로 잠그고 현재 세대의 운동 행을 삭제한 뒤 세대를 증가시킨다. 사용자 UUID, 가입일, 신원, 닉네임을 유지한다. 운동 기본값은 초기화와 신규 가입에서 생성하며 기존 신원의 재로그인에서는 저장된 행을 사용한다. [물리 삭제와 FK 순서](../database/schema.md#workout-reset-data)
 
 ## 승인된 운영 초기값
 
-신규 계정 INSERT는 DB 기본값을 사용한다. 가변 구간은 목표 반복 상한 1~5회 180초, 6~10회 150초, 11~12회 120초, 13회 이상 90초로 시작한다. 기존 계정 재진입에서는 저장 배열을 유지한다. 계정별 알림 기본값과 저장 계약은 [통합 운동 설정](../api/workout-online-write.md#patch-apiv1workout-settings)에 있다. 개인 운동 seed, 적용 일정 및 수행 기록은 신규 가입에서 만들지 않는다. [주간 프리셋](../api/weekly-schedule.md#v30-프리셋-저장-기반과-신규-계정-초기화) · [V58 컬럼](../database/schema.md#user_workout_settings)
+신규 가입과 전체 초기화는 같은 `AccountRepository.insertInitialWorkoutData`로 V61 DB 기본값을 사용한다. 가변 구간은 목표 반복 상한 1~5회 210초, 6~10회 180초, 11~15회 120초, 16회 이상 90초다. 기존 계정 재진입에서는 저장 배열을 유지한다. 계정별 알림 기본값은 [통합 운동 설정](../api/workout-online-write.md#patch-apiv1workout-settings)을 따른다. [전체 초기화 API](../api/workout-reset.md) 개인 운동 seed, 적용 일정 및 수행 기록은 신규 가입에서 만들지 않는다. [주간 프리셋](../api/weekly-schedule.md#v30-프리셋-저장-기반과-신규-계정-초기화) · [V58 컬럼](../database/schema.md#user_workout_settings)
 
 ## 검증과 후속 연동
 

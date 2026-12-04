@@ -984,7 +984,7 @@ class WorkoutSessionIntegrationTests {
         jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", owner.id());
         WeeklyPresetFixtures.clear(jdbc, owner.id());
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", owner.id()); jdbc.update("UPDATE users SET data_generation=9007199254740993 WHERE id=?", owner.id());
-        app.getBean(com.overload.overload_server.deload.DeloadAnalysisRepository.class).initializeNewAccount(owner.id(),9007199254740993L);
+        app.getBean(com.overload.overload_server.deload.DeloadAnalysisRepository.class).initializeWorkoutGeneration(owner.id(),9007199254740993L);
         error(start(startBody()), 409, "DATA_GENERATION_MISMATCH");
         assertThat(node(browser.get(BASE + "/active")).get("dataGeneration").asString()).isEqualTo("9007199254740993");
         error(browser.get(path()), 404, "SESSION_NOT_FOUND");
@@ -2786,6 +2786,336 @@ class WorkoutSessionIntegrationTests {
         assertThat(eventCount()).isEqualTo(2);assertThat(row().get("completion_weight_review_snapshot")).isNotNull();
     }
 
+    private static final String RESET = "/api/v1/account/workout-reset";
+    private static final String SETTINGS = "/api/v1/workout-settings";
+    private static final String MEMOS = "/api/v1/exercise-combination-memos/";
+    private static final String IMPORT = "/api/v1/routines/import";
+
+    @Test void workoutResetDeletesPhysicalHistoryAndKeepsTheAccountAndBothSessions() throws Exception {
+        var benchmark = initialState();
+        node(finish(1, confirmed(benchmark, new int[]{10, 10, 10}, new Context("INITIAL_APPROVED", null))));
+        session = UUID.randomUUID();
+        var original = initialState();
+        var approval = approval(original, 1, null, 0, "60", "65");
+        var set = set(original, UUID.randomUUID(), 1, "65", 10, new Context("APPROVAL_REQUEST", approval.id()));
+        var performed = state(original, List.of(set), List.of(completedCardio(original, UUID.randomUUID())),
+                List.of(), List.of(), List.of(approval));
+        node(finish(1, performed));
+        var ended = session;
+        // The live schema allows a request to rely on an event that itself references the request.
+        jdbc.update("""
+                UPDATE session_weight_approval_requests r SET expected_approval_event_id = e.id
+                FROM progress_change_events e WHERE r.id = e.approval_request_id AND r.id = ?
+                """, approval.id());
+        assertThat(jdbc.queryForObject("SELECT expected_approval_event_id FROM session_weight_approval_requests WHERE id=?",
+                UUID.class, approval.id())).isNotNull();
+        node(browser.send("DELETE", path(), json(recordScope()), csrf));
+        var assignment = List.of(Map.of("dayOfWeek", 1, "routineId", routine));
+        node(browser.send("PUT", schedulePath(), json(scheduleBody("0", assignment)), csrf));
+
+        var memo = json(Map.of("dataGeneration", "0", "writerId", UUID.randomUUID(), "writerRevision", "1", "text", "seat 3"));
+        node(browser.send("PUT", MEMOS + exercise, memo, csrf));
+        var file = node(browser.send("POST", "/api/v1/routines/export",
+                json(Map.of("dataGeneration", "0", "routineIds", List.of(routine))), csrf));
+        var importBody = Map.of("dataGeneration", "0", "requestId", UUID.randomUUID(), "file", file);
+        var imported = node(browser.send("POST", IMPORT, json(importBody), csrf)).at("/routineIds/0").asString();
+        assertThat(browser.send("DELETE", "/api/v1/routines/" + imported,
+                json(Map.of("dataGeneration", "0", "expectedVersion", "0")), csrf).statusCode()).isEqualTo(204);
+        assertThat(jdbc.queryForMap("SELECT import_request_id, deleted_at FROM routines WHERE id=?::uuid", imported))
+                .doesNotContainValue(null);
+
+        session = UUID.randomUUID();
+        var active = initialState();
+        var activeId = session;
+        node(save(1, confirmed(active, new int[]{8}, new Context("INITIAL_APPROVED", null))));
+        assertThat(row().get("status")).isEqualTo("ACTIVE");
+        addResetDeloadEvidence();
+        node(browser.send("PATCH", SETTINGS,
+                """
+                {"dataGeneration":"0","expectedVersion":"0","rest":[{"minReps":1,"maxReps":null,"seconds":37}],"alerts":{"volume":12}}
+                """, csrf));
+
+        jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", owner.id());
+        jdbc.update("""
+                INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google','https://accounts.google.com',?)
+                """, UUID.randomUUID(), owner.id(), UUID.randomUUID().toString());
+        jdbc.update("INSERT INTO exercise_video_usage(user_id,usage_date,daily_attempts,monthly_attempts) VALUES (?, CURRENT_DATE,2,3)", owner.id());
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        try (var secondDevice = new Browser(); var other = new Browser()) {
+            secondDevice.login(email);
+            other.login(UUID.randomUUID() + "@example.test");
+            var otherId = UUID.fromString(node(other.get("/api/v1/auth/session")).get("userId").asString());
+            var otherRoutine = routineBody();
+            otherRoutine.put("id", UUID.randomUUID());
+            otherRoutine.put("weightPlacements", List.of(equipment(Map.of("id", UUID.randomUUID(),
+                    "standardExerciseId", exercise, "setCount", 3, "minReps", 6, "maxReps", 10, "initialWeightKg", "60"))));
+            otherRoutine.put("cardioPlacements", List.of());
+            node(other.send("POST", "/api/v1/routines", json(otherRoutine), other.csrf()));
+            var otherBefore = node(other.get("/api/v1/routines"));
+            var otherSettings = node(other.get(SETTINGS));
+            var deviceEndpoint = "/api/v1/auth/devices/current";
+            assertThat(browser.send("PATCH", deviceEndpoint, json(Map.of("executionEnvironment", "BROWSER")), csrf).statusCode())
+                    .isEqualTo(204);
+            assertThat(secondDevice.send("PATCH", deviceEndpoint,
+                    json(Map.of("executionEnvironment", "STANDALONE")), secondDevice.csrf()).statusCode()).isEqualTo(204);
+            var currentDevices = jdbc.queryForList("SELECT * FROM auth_device_sessions WHERE user_id=? ORDER BY device_id", owner.id());
+            var identities = jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id());
+            var contact = jdbc.queryForMap("SELECT * FROM user_reauthentication_emails WHERE user_id=?", owner.id());
+            var account = jdbc.queryForMap("SELECT id,nickname,created_at,updated_at FROM users WHERE id=?", owner.id());
+            var catalog = jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise);
+            var usage = jdbc.queryForMap("SELECT * FROM exercise_video_usage WHERE user_id=?", owner.id());
+            var access = jdbc.queryForMap("SELECT * FROM exercise_video_access WHERE user_id=?", owner.id());
+
+            var workoutTables = List.of("routines", "routine_weight_placements", "routine_cardio_placements",
+                    "routine_plan_history", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions",
+                    "workout_calendar_control", "daily_training_assessments", "workout_sessions", "session_exercises",
+                    "workout_assessment_benchmarks", "progress_change_events", "exercise_combination_memos",
+                    "deload_analysis_versions", "deload_weekly_assessments", "deload_periods", "deload_temporary_plans",
+                    "user_workout_settings");
+            var sessionTables = List.of("performed_sets", "cardio_results", "record_change_events", "session_weight_approval_requests");
+            for (String table : workoutTables) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=? AND data_generation=0",
+                        Long.class, owner.id())).as("before reset: %s", table).isPositive();
+            }
+            for (String table : sessionTables) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE session_id IN (?,?)",
+                        Long.class, ended, activeId)).as("before reset: %s", table).isPositive();
+            }
+            var memoId = jdbc.queryForObject("SELECT id FROM exercise_combination_memos WHERE user_id=?", UUID.class, owner.id());
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_combination_memo_writers WHERE memo_id=?", Long.class, memoId))
+                    .isOne();
+            var startedBefore = jdbc.queryForObject("SELECT clock_timestamp()", java.sql.Timestamp.class);
+            assertThat(node(resetWorkout(browser, csrf, "0"))).isEqualTo(JSON.readTree("""
+                    {"dataGeneration":"1"}
+                    """));
+            for (String table : workoutTables) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=? AND data_generation=0",
+                        Long.class, owner.id())).as("after reset: %s", table).isZero();
+            }
+            for (String table : sessionTables) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE session_id IN (?,?)",
+                        Long.class, ended, activeId)).as("after reset: %s", table).isZero();
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_combination_memo_writers WHERE memo_id=?", Long.class, memoId))
+                    .isZero();
+            var resetSettings = node(browser.get(SETTINGS));
+            assertThat(resetSettings.get("rest")).isEqualTo(otherSettings.get("rest"));
+            assertThat(resetSettings.get("alerts")).isEqualTo(otherSettings.get("alerts"));
+            assertThat(resetSettings.get("version").asString()).isEqualTo("0");
+            assertThat(node(browser.get("/api/v1/routines")).get("routines")).isEmpty();
+            assertThat(node(browser.get(BASE + "/active")).get("session").isNull()).isTrue();
+            var schedule = node(browser.get("/api/v1/weekly-schedule"));
+            assertThat(schedule.get("presets")).hasSize(1);
+            assertThat(schedule.at("/presets/0/assignments")).isEmpty();
+            assertThat(schedule.get("autoEnabled").asBoolean()).isFalse();
+            assertThat(schedule.get("appliedScheduleVersion").isNull()).isTrue();
+            var analysis = jdbc.queryForMap("SELECT * FROM deload_analysis_versions WHERE user_id=?", owner.id());
+            assertThat(analysis).containsEntry("data_generation", 1L).containsEntry("version", 0L).containsEntry("epoch", 0L)
+                    .containsEntry("enabled", true).containsEntry("time_zone", null).containsEntry("reason", "INITIAL");
+            assertThat((java.sql.Timestamp) analysis.get("epoch_started_at")).isAfterOrEqualTo(startedBefore)
+                    .isEqualTo(analysis.get("recorded_at"));
+
+            assertThat(jdbc.queryForMap("SELECT id,nickname,created_at,updated_at FROM users WHERE id=?", owner.id())).isEqualTo(account);
+            assertThat(jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id())).isEqualTo(identities);
+            assertThat(jdbc.queryForMap("SELECT * FROM user_reauthentication_emails WHERE user_id=?", owner.id())).isEqualTo(contact);
+            assertThat(jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise)).isEqualTo(catalog);
+            assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_usage WHERE user_id=?", owner.id())).isEqualTo(usage);
+            assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_access WHERE user_id=?", owner.id())).isEqualTo(access);
+            assertThat(jdbc.queryForList("SELECT * FROM auth_device_sessions WHERE user_id=? ORDER BY device_id", owner.id())).isEqualTo(currentDevices);
+            assertThat(node(browser.get("/api/v1/auth/session"))).isEqualTo(node(secondDevice.get("/api/v1/auth/session")));
+            assertThat(node(secondDevice.get(SETTINGS)).get("dataGeneration").asString()).isEqualTo("1");
+            assertThat(node(other.get("/api/v1/routines"))).isEqualTo(otherBefore);
+            assertThat(node(other.get(SETTINGS))).isEqualTo(otherSettings);
+            assertThat(jdbc.queryForObject("SELECT data_generation FROM users WHERE id=?", Long.class, otherId)).isZero();
+
+            error(resetWorkout(browser, csrf, "0"), 409, "DATA_GENERATION_MISMATCH");
+            error(save(2, active), 409, "DATA_GENERATION_MISMATCH");
+            error(finish(2, active), 409, "DATA_GENERATION_MISMATCH");
+            error(browser.send("PUT", MEMOS + exercise, memo, csrf), 409, "DATA_GENERATION_MISMATCH");
+            error(browser.send("POST", IMPORT, json(importBody), csrf), 409, "DATA_GENERATION_MISMATCH");
+
+            routine = UUID.randomUUID();
+            session = UUID.randomUUID();
+            placement = UUID.randomUUID();
+            cardio = UUID.randomUUID();
+            var newRoutine = routineBody();
+            newRoutine.put("dataGeneration", "1");
+            node(browser.send("POST", "/api/v1/routines", json(newRoutine), csrf));
+            var newStart = startBody();
+            newStart.put("dataGeneration", "1");
+            var restarted = JSON.treeToValue(node(start(newStart)).at("/snapshot/state"), State.class);
+            var nextFinish = finishBody(1, confirmed(restarted, new int[]{8}, new Context("INITIAL_APPROVED", null)));
+            nextFinish.put("dataGeneration", "1");
+            assertThat(node(sendFinish(nextFinish)).get("status").asString()).isEqualTo("FINISHED");
+            assertThat(count("performed_sets")).isOne();
+        }
+    }
+
+    @Test void workoutResetRequiresCsrfAndProofInTheCurrentSession() throws Exception {
+        error(resetWorkout(browser, null, "0"), 403, "CSRF_INVALID");
+        try (var anonymous = new Browser(); var other = new Browser()) {
+            error(resetWorkout(anonymous, anonymous.csrf(), "0"), 401, "AUTHENTICATION_REQUIRED");
+            other.login(UUID.randomUUID() + "@example.test");
+            error(other.send("POST", RESET, json(Map.of("expectedDataGeneration", "0", "userId", owner.id())), other.csrf()),
+                    400, "INVALID_REQUEST");
+            // A second account can reset its own empty data, leaving the originating account and routine alone.
+            assertThat(node(resetWorkout(other, other.csrf(), "0")).get("dataGeneration").asString()).isEqualTo("1");
+        }
+        for (var invalid : List.of("{}", "null", "{\"expectedDataGeneration\":0}",
+                "{\"expectedDataGeneration\":\"00\"}", "{\"expectedDataGeneration\":\"9223372036854775808\"}",
+                "{\"expectedDataGeneration\":\"0\",\"emailVerified\":true}")) {
+            error(browser.send("POST", RESET, invalid, csrf), 400, "INVALID_REQUEST");
+        }
+        EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(10).plusSeconds(1));
+        error(resetWorkout(browser, csrf, "0"), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
+        jdbc.update("""
+                DELETE FROM spring_session_attributes a USING spring_session s
+                WHERE a.session_primary_id=s.primary_id AND s.principal_name=? AND a.attribute_name=?
+                """, owner.id().toString(), com.overload.overload_server.security.EmailOwnershipProof.ATTRIBUTE);
+        error(resetWorkout(browser, csrf, "0"), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
+        assertThat(node(browser.get(routinePath())).get("id").asString()).isEqualTo(routine.toString());
+
+        var issued = browser.send("POST", "/api/v1/auth/reauth/email/request", "{}", csrf);
+        assertThat(issued.statusCode()).isEqualTo(202);
+        var id = UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());
+        var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(id);
+        assertThat(browser.send("POST", "/api/v1/auth/reauth/email/verify",
+                json(Map.of("challengeId", id, "code", message.code())), csrf).statusCode()).isEqualTo(204);
+        assertThat(node(resetWorkout(browser, browser.csrf(), "0")).get("dataGeneration").asString()).isEqualTo("1");
+    }
+
+    @Test void workoutResetRollsBackDeletedDataAndGenerationWhenDefaultsFail() throws Exception {
+        var active = initialState();
+        node(save(1, confirmed(active, new int[]{8}, new Context("INITIAL_APPROVED", null))));
+        var before = row();
+        var settings = node(browser.get(SETTINGS));
+        var preset = node(browser.get("/api/v1/weekly-schedule"));
+        WorkoutReadFixtures.observer = event -> {
+            if (event.before() && event.sql().stripLeading().startsWith("INSERT INTO weekly_schedule_state")) {
+                try (var statement = event.connection().createStatement()) {
+                    statement.execute("SELECT 1/0");
+                } catch (java.sql.SQLException failure) {
+                    throw new org.springframework.dao.DataIntegrityViolationException("Isolated default creation failed", failure);
+                }
+            }
+        };
+        try {
+            error(resetWorkout(browser, csrf, "0"), 500, "WORKOUT_DATA_WRITE_FAILED");
+        } finally {
+            WorkoutReadFixtures.observer = null;
+        }
+        assertThat(row()).isEqualTo(before);
+        assertThat(count("performed_sets")).isOne();
+        assertThat(node(browser.get(SETTINGS))).isEqualTo(settings);
+        assertThat(node(browser.get("/api/v1/weekly-schedule"))).isEqualTo(preset);
+        assertThat(node(resetWorkout(browser, csrf, "0")).get("dataGeneration").asString()).isEqualTo("1");
+    }
+
+    @Test void workoutResetCommitsOnceWhenTheClientLosesTheResponse() throws Exception {
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        try (var second = new Browser()) {
+            second.login(email);
+            var readyToCommit = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var once = new AtomicBoolean();
+            WorkoutReadFixtures.observer = event -> {
+                if (!event.before() && event.sql().stripLeading().startsWith("INSERT INTO weekly_schedule_state")
+                        && once.compareAndSet(false, true)) {
+                    readyToCommit.countDown();
+                    await(release);
+                }
+            };
+            try {
+                var request = browser.request("POST", RESET, json(Map.of("expectedDataGeneration", "0")), csrf);
+                var response = browser.client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+                assertThat(readyToCommit.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(response.cancel(true)).isTrue();
+            } finally {
+                release.countDown();
+                WorkoutReadFixtures.observer = null;
+            }
+            error(resetWorkout(second, second.csrf(), "0"), 409, "DATA_GENERATION_MISMATCH");
+            assertThat(node(second.get(SETTINGS)).get("dataGeneration").asString()).isEqualTo("1");
+            assertThat(node(second.get("/api/v1/routines")).get("routines")).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void workoutResetAndSnapshotSerializeInEitherOrder(boolean resetFirst) throws Exception {
+        var initial = initialState();
+        var performed = confirmed(initial, new int[]{8}, new Context("INITIAL_APPROVED", null));
+        var locked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var once = new AtomicBoolean();
+        var firstSql = resetFirst ? "delete from daily_training_assessments" : "insert into performed_sets";
+        EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+        try (var secondDevice = new Browser(); var executor = Executors.newFixedThreadPool(2)) {
+            secondDevice.login(email);
+            var secondToken = secondDevice.csrf();
+            WorkoutReadFixtures.observer = event -> {
+                if (!event.before() && event.sql().stripLeading().toLowerCase(Locale.ROOT).startsWith(firstSql)
+                        && once.compareAndSet(false, true)) {
+                    locked.countDown();
+                    await(release);
+                }
+            };
+            try {
+                var first = executor.submit(() -> resetFirst ? resetWorkout(browser, csrf, "0") : save(1, performed));
+                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+                var second = executor.submit(() -> resetFirst
+                        ? secondDevice.send("PUT", path() + "/snapshot", json(saveBody(1, performed)), secondToken)
+                        : resetWorkout(secondDevice, secondToken, "0"));
+                try {
+                    assertLockWait("users");
+                } finally {
+                    release.countDown();
+                }
+                node(first.get(15, TimeUnit.SECONDS));
+                if (resetFirst) error(second.get(15, TimeUnit.SECONDS), 409, "DATA_GENERATION_MISMATCH");
+                else assertThat(node(second.get(15, TimeUnit.SECONDS)).get("dataGeneration").asString()).isEqualTo("1");
+            } finally {
+                release.countDown();
+                WorkoutReadFixtures.observer = null;
+            }
+        }
+        assertThat(node(browser.get(BASE + "/active")).get("session").isNull()).isTrue();
+        assertThat(count("performed_sets")).isZero();
+    }
+
+    private static HttpResponse<String> resetWorkout(Browser client, String token, String generation) throws Exception {
+        return client.send("POST", RESET, json(Map.of("expectedDataGeneration", generation)), token);
+    }
+
+    private void addResetDeloadEvidence() {
+        var period = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO deload_periods(id,user_id,data_generation,request_id,request_hash,source_hash,started_at,
+                    start_date,time_zone,status,version,method,split,source_snapshot,closed_at,closed_date,updated_at,
+                    end_reason,end_request_id)
+                VALUES (?,?,0,?,repeat('a',64),repeat('b',64),'2026-11-01T00:00:00Z','2026-11-01','Asia/Seoul',
+                    'COMPLETED',1,'KEEP','ORIGINAL','{}','2026-11-04T00:00:00Z','2026-11-04','2026-11-04T00:00:00Z',
+                    'MANUAL_COMPLETION',?)
+                """, period, owner.id(), UUID.randomUUID(), UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan)
+                VALUES (?,?,0,?,0,'2026-11-01','{}')
+                """, UUID.randomUUID(), owner.id(), period);
+        jdbc.update("""
+                INSERT INTO deload_weekly_assessments(user_id,data_generation,epoch,week_start,status,rule_version,
+                    revision,input_revision,updated_at)
+                VALUES (?,0,0,'2026-11-02','PENDING',1,0,'fixture',CURRENT_TIMESTAMP)
+                """, owner.id());
+        jdbc.update("""
+                INSERT INTO deload_analysis_versions(user_id,data_generation,version,enabled,epoch,recorded_at,
+                    epoch_started_at,time_zone,reason,completed_period_id)
+                SELECT a.user_id,a.data_generation,a.version+1,true,a.version+1,clock_timestamp(),
+                       p.closed_at,a.time_zone,'DELOAD_COMPLETED',p.id
+                FROM deload_analysis_versions a JOIN deload_periods p ON p.user_id=a.user_id AND p.data_generation=a.data_generation
+                WHERE p.id=? ORDER BY a.version DESC LIMIT 1
+                """, period);
+    }
+
     State initialStateAt(String started) throws Exception {var body=startBody();body.put("startedAt",started);return JSON.treeToValue(node(start(body)).get("snapshot").get("state"),State.class);}
     State confirmed(State base,int[] reps,Context context) {
         var values=new ArrayList<SetValue>();var started=((java.sql.Timestamp)row().get("started_at")).toInstant();
@@ -2886,10 +3216,14 @@ class WorkoutSessionIntegrationTests {
         String csrf() throws Exception { return JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString(); }
         HttpResponse<String> get(String path) throws Exception { return send("GET", path, null, null); }
         HttpResponse<String> send(String method, String path, String body, String token) throws Exception {
+            return client.send(request(method, path, body, token), HttpResponse.BodyHandlers.ofString());
+        }
+        HttpRequest request(String method, String path, String body, String token) {
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort() + path)).timeout(Duration.ofSeconds(20));
             if (token != null) request.header("X-CSRF-TOKEN", token);
             if (body != null) request.header("Content-Type", "application/json");
-            return client.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+            return request.method(method, body == null
+                    ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build();
         }
         @Override public void close() { client.close(); }
     }

@@ -63,7 +63,7 @@ class V9MigrationCompatibilityTests {
 						"--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false", "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
 			MixedPersistenceAssertions.verify(app);
 			var flyway = app.getBean(Flyway.class);
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("60");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("61");
 			assertThat(Arrays.stream(flyway.info().applied()).limit(8).map(value -> value.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(jdbc.queryForList("SELECT * FROM users ORDER BY id")).isEqualTo(users);
 			assertThat(jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id")).isEqualTo(identities);
@@ -75,7 +75,7 @@ class V9MigrationCompatibilityTests {
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM routines", Integer.class)).isZero();
 			var freshSettings = app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(fresh.id(), 0).orElseThrow();
 			assertThat(freshSettings.getRest()).extracting(com.overload.overload_server.workoutsettings.UserWorkoutSettings.RestInterval::seconds)
-					.containsExactly(180, 150, 120, 90);
+					.containsExactly(210, 180, 120, 90);
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
 		}
 	}

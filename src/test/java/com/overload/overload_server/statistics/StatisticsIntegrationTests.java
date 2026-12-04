@@ -501,7 +501,7 @@ class StatisticsIntegrationTests {
         // This historical API fixture uses October's clock; align its new account before creating exercise facts.
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);
         jdbc.update("UPDATE users SET created_at='2026-10-01T00:00:00Z' WHERE id=?",owner);
-        app.getBean(com.overload.overload_server.deload.DeloadAnalysisRepository.class).initializeNewAccount(owner,0);
+        app.getBean(com.overload.overload_server.deload.DeloadAnalysisRepository.class).initializeWorkoutGeneration(owner,0);
         var planned=routine(1);var alternate=routine(1);var saved=schedule(planned,"0",List.of(1,2));
         var monday=LocalDate.parse(saved.get("appliedAt").asString().substring(0,10));
         perform(alternate,monday,4);perform(planned,monday.plusDays(2),4);

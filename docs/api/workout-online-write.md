@@ -14,17 +14,17 @@
   "dataGeneration": "0",
   "version": "0",
   "rest": [
-    {"minReps": 1, "maxReps": 5, "seconds": 180},
-    {"minReps": 6, "maxReps": 10, "seconds": 150},
-    {"minReps": 11, "maxReps": 12, "seconds": 120},
-    {"minReps": 13, "maxReps": null, "seconds": 90}
+    {"minReps": 1, "maxReps": 5, "seconds": 210},
+    {"minReps": 6, "maxReps": 10, "seconds": 180},
+    {"minReps": 11, "maxReps": 15, "seconds": 120},
+    {"minReps": 16, "maxReps": null, "seconds": 90}
   ],
   "alerts": {"visual": "FLASH", "top": true, "bottom": true, "thresholdSeconds": 5,
              "endSound": true, "middleSound": false, "middleAtSeconds": 30, "volume": 70}
 }
 ```
 
-위 GET 응답은 신규 계정 기본값이다. `rest`는 시작 반복 횟수 순서로 나열한 구간 목록이다. 각 항목은 `minReps`, `maxReps`, `seconds`를 모두 포함한다.
+위 GET 응답은 V61 신규 가입의 기본값이며, 전체 초기화 후에도 같은 기본값을 새 세대에 생성한다. V61 이전에 저장된 휴식 구간은 기존 기본값과 맞춤값 모두 보존한다. [전체 초기화 API](workout-reset.md) `rest`는 시작 반복 횟수 순서로 나열한 구간 목록이다. 각 항목은 `minReps`, `maxReps`, `seconds`를 모두 포함한다.
 
 - 최소 한 구간이 필요하다. 첫 시작은 1이며 유한 구간의 끝은 시작 이상이다. 다음 시작은 이전 끝 + 1이다. 양쪽 경계는 포함되며, 빈 범위·중복·순서 오류를 거부한다.
 - 반복 경계는 양의 JSON 정수로 signed 32-bit 정수 범위에서 표현한다. 마지막 항목만 `maxReps: null`이며 한 구간만 있으면 1회 이상 전체를 포함한다. 구간 개수에 별도 제품상 상한은 없다.

@@ -81,6 +81,7 @@ owner FOR UPDATE·READ_COMMITTED에서 현재 세대→설정 존재→expectedV
 | 전이 | 결과 |
 |---|---|
 | 신규 가입 | enabled=true·version0/epoch0·INITIAL. users.created_at이 recorded_at/epoch_started_at이며 계정/identity/휴식 설정과 함께 원자 생성 |
+| 전체 운동 데이터 초기화 | 새 세대에 enabled=true·version0/epoch0·INITIAL. 초기 분석 행을 만드는 PostgreSQL 시각을 recorded_at/epoch_started_at에 사용하며, 등록된 일정과 시간대가 없는 상태에서 시작한다. [초기화 API](workout-reset.md) |
 | 시간대 최초 확정 | version+1·TIME_ZONE_SET, enabled/epoch/epoch_started_at 유지 |
 | ON→OFF | version+1·DISABLED, 기존 epoch/기준 시각 유지. 최초 시간대 지정과 함께 처리 가능 |
 | OFF→ON | version+1·ENABLED, 그 새 version이 epoch 식별자, 서버 전환 시각이 새 epoch_started_at·초기0 |

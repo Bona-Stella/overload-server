@@ -20,9 +20,17 @@ public class IdentityChangeAuthorization {
     public Authorized authorize(SessionReauthentication.Snapshot snapshot,EmailOwnershipProof expected){
         contacts.lockUser(snapshot.userId());
         jdbc.queryForList("SELECT id FROM auth_identities WHERE user_id=? ORDER BY id FOR UPDATE",UUID.class,snapshot.userId());
+        var authorized = requireRecentEmailOwnership(snapshot);
+        if (expected != null && !authorized.proof().equals(expected)) {
+            throw new com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired();
+        }
+        return authorized;
+    }
+
+    /** Call after locking the owner so the representative contact stays stable through commit. */
+    public Authorized requireRecentEmailOwnership(SessionReauthentication.Snapshot snapshot) {
         var contact=contacts.contact(snapshot.userId()).orElseThrow(()->new IdentityChangeFailure(409,"REAUTH_EMAIL_REQUIRED"));
         var proof=sessions.requireEmailOwnership(snapshot,contact.id(),contact.email());
-        if(expected!=null&&!proof.equals(expected)){throw new com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired();}
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
             @Override public void beforeCommit(boolean readOnly){
                 if(!proof.equals(sessions.requireEmailOwnership(snapshot,contact.id(),contact.email()))){throw new com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired();}
