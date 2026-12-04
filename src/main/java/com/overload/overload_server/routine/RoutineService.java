@@ -2,6 +2,8 @@ package com.overload.overload_server.routine;
 
 import com.overload.overload_server.persistence.TransactionExecution;
 import com.overload.overload_server.catalog.StandardExercise;
+import com.overload.overload_server.workout.CombinationMemoService;
+import com.overload.overload_server.workout.CombinationMemoService.Combination;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -20,11 +22,15 @@ public class RoutineService {
 	private final RoutinePlanHistory history;
 	private final WeeklyScheduleService schedules;
 	private final Clock clock;
+	private final CombinationMemoService memos;
+	private final RoutineFileProof fileProof;
 	private final TransactionTemplate writes;
 	private final TransactionTemplate reads;
 	RoutineService(RoutineRepository repository, RoutinePlanHistory history, WeeklyScheduleService schedules, ObjectProvider<Clock> clocks,
+			CombinationMemoService memos, RoutineFileProof fileProof,
 			@Qualifier("workoutTransactionManager") PlatformTransactionManager manager) {
 		this.repository = repository; this.history = history; this.schedules = schedules; this.clock = clocks.getIfAvailable(Clock::systemUTC);
+		this.memos = memos; this.fileProof = fileProof;
 		writes = new TransactionTemplate(manager);
 		writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 		reads = new TransactionTemplate(manager); reads.setReadOnly(true);
@@ -45,16 +51,89 @@ public class RoutineService {
 	public RoutineResponses.Detail create(UUID user, RoutineRequests.Create request) {
 		return TransactionExecution.execute(writes, () -> {
 			owner(user, request.dataGeneration());repository.requireGeneralWrite(user,request.dataGeneration());
-			if (repository.occupied("routines", request.id())) throw new RoutineFailure(ROUTINE_ID_CONFLICT);
-			Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-			var routine = Routine.create(request.id(), user, request.dataGeneration(), request.name(), now);
-			routine.tag=request.tag();
-			repository.insert(routine);
-			apply(routine, request.weightPlacements(), request.cardioPlacements(), List.of(), now);
-			repository.flush();
-			var result = response(routine, false); history.record(result, now, false); return result;
+			return createInTransaction(user, request, clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
 		});
 	}
+
+	private RoutineResponses.Detail createInTransaction(UUID user, RoutineRequests.Create request, Instant now) {
+		if (repository.occupied("routines", request.id())) throw new RoutineFailure(ROUTINE_ID_CONFLICT);
+		var routine = Routine.create(request.id(), user, request.dataGeneration(), request.name(), now);
+		routine.tag = request.tag();
+		repository.insert(routine);
+		apply(routine, request.weightPlacements(), request.cardioPlacements(), List.of(), now);
+		repository.flush();
+		var result = response(routine, false);
+		history.record(result, now, false);
+		return result;
+	}
+
+	byte[] exportFile(UUID user, RoutineFile.Export request) {
+		var file = TransactionExecution.execute(reads, () -> {
+			long generation = repository.generation(user, false);
+			if (generation != request.generation()) throw new RoutineFailure(DATA_GENERATION_MISMATCH);
+			var entries = request.routineIds().stream()
+					.map(id -> RoutineFile.Entry.from(response(active(repository.find(user, generation, id, false)), false)))
+					.toList();
+			List<RoutineFile.Memo> equipmentMemos = request.includeEquipmentMemos()
+					? exportMemos(user, generation, entries) : null;
+			return new RoutineFile(RoutineFile.FORMAT, RoutineFile.VERSION, entries, equipmentMemos, null);
+		});
+		if (file.equipmentMemos() != null && !file.equipmentMemos().isEmpty()) file = file.withProof(fileProof.sign(user, file));
+		byte[] bytes = file.bytes();
+		if (bytes.length > RoutineFile.MAX_EXPORT_BYTES) throw new RoutineFailure(ROUTINE_FILE_TOO_LARGE);
+		return bytes;
+	}
+
+	private List<RoutineFile.Memo> exportMemos(UUID user, long generation, List<RoutineFile.Entry> entries) {
+		var result = new ArrayList<RoutineFile.Memo>();
+		var seen = new HashSet<Combination>();
+		for (var entry : entries) {
+			for (var weight : entry.weightPlacements()) {
+				var combination = weight.combination();
+				if (!seen.add(combination)) continue;
+				memos.confirmedText(user, generation, combination).ifPresent(text -> result.add(new RoutineFile.Memo(
+						combination.exerciseId(), combination.manufacturerId(), combination.loadType(), text)));
+			}
+		}
+		return List.copyOf(result);
+	}
+
+	RoutineFile.Imported importFile(UUID user, RoutineFile.Import request) {
+		String hash = RoutineFileProof.requestHash(request.file());
+		return TransactionExecution.execute(writes, () -> {
+			// Serialize imports and keep the current generation fixed through the V49 conditional inserts.
+			long generation = repository.lockOwnerForScheduleChange(user);
+			if (generation != request.generation()) throw new RoutineFailure(DATA_GENERATION_MISMATCH);
+			var previous = repository.importRequest(user, generation, request.requestId());
+			if (previous.isPresent()) {
+				if (!previous.get().hash().equals(hash)) throw new RoutineFailure(ROUTINE_IMPORT_REQUEST_CONFLICT);
+				return previous.get().result();
+			}
+			repository.requireGeneralWrite(user, generation);
+			Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+			var routineIds = request.creates().stream().map(create -> createInTransaction(user, create, now).id()).toList();
+			var result = restoreMemos(user, generation, request.file(), routineIds, now);
+			repository.recordImport(routineIds.getFirst(), request.requestId(), hash, result);
+			return result;
+		});
+	}
+
+	private RoutineFile.Imported restoreMemos(UUID user, long generation, RoutineFile file, List<UUID> ids, Instant now) {
+		var equipmentMemos = file.equipmentMemos();
+		if (equipmentMemos == null || equipmentMemos.isEmpty()) {
+			return new RoutineFile.Imported(ids, RoutineFile.MemoStatus.NOT_INCLUDED, 0, 0);
+		}
+		if (!fileProof.verifies(user, file)) {
+			return new RoutineFile.Imported(ids, RoutineFile.MemoStatus.SKIPPED_UNVERIFIED, 0, 0);
+		}
+
+		int restored = 0;
+		for (var memo : equipmentMemos) {
+			if (memos.restoreIfAbsent(user, generation, memo.combination(), memo.text(), now)) restored++;
+		}
+		return new RoutineFile.Imported(ids, RoutineFile.MemoStatus.VERIFIED, restored, equipmentMemos.size() - restored);
+	}
+
 	public RoutineResponses.Detail update(UUID user, UUID id, RoutineRequests.Update request) {
 		return TransactionExecution.execute(writes, () -> {
 			if(repository.lockOwnerForScheduleChange(user)!=request.dataGeneration())throw new RoutineFailure(DATA_GENERATION_MISMATCH);

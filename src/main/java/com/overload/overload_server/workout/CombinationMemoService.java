@@ -3,6 +3,7 @@ package com.overload.overload_server.workout;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -10,6 +11,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.UUID;
 
 import static com.overload.overload_server.workout.CombinationMemoRequests.*;
@@ -21,6 +24,12 @@ public class CombinationMemoService {
             user_id = ? AND data_generation = ? AND exercise_id = ?
                 AND manufacturer_id IS NOT DISTINCT FROM CAST(? AS uuid)
                 AND load_type IS NOT DISTINCT FROM CAST(? AS text)
+            """;
+    private static final String INSERT_IF_ABSENT = """
+            INSERT INTO exercise_combination_memos
+                (user_id, data_generation, exercise_id, manufacturer_id, load_type, text, version, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (user_id, data_generation, exercise_id, manufacturer_id, load_type) DO NOTHING
             """;
     private static final RowMapper<Memo> MEMO = (row, index) -> {
         var updated = row.getObject("updated_at", OffsetDateTime.class);
@@ -34,6 +43,30 @@ public class CombinationMemoService {
     CombinationMemoService(WorkoutOwnerRepository owners, JdbcTemplate jdbc) {
         this.owners = owners;
         this.jdbc = jdbc;
+    }
+
+    public record Combination(UUID exerciseId, UUID manufacturerId, String loadType) {}
+
+    public static boolean isRestorableText(String text) {
+        return text != null && CombinationMemoRequests.validText(text) && !CombinationMemoRequests.blank(text);
+    }
+
+    /** The caller owns the read snapshot and has obtained the combination from its own routine. */
+    @Transactional(transactionManager = "workoutTransactionManager", propagation = Propagation.MANDATORY)
+    public Optional<String> confirmedText(UUID user, long generation, Combination combination) {
+        return jdbc.query("SELECT text FROM exercise_combination_memos WHERE " + KEY + " AND text IS NOT NULL",
+                (row, index) -> row.getString(1), key(user, generation, combination)).stream().findFirst();
+    }
+
+    /** The caller holds the account lock and has validated the combination as part of a new routine. */
+    @Transactional(transactionManager = "workoutTransactionManager", propagation = Propagation.MANDATORY)
+    public boolean restoreIfAbsent(UUID user, long generation, Combination combination, String text, Instant now) {
+        return insertIfAbsent(user, generation, combination, text, 1, java.sql.Timestamp.from(now.truncatedTo(ChronoUnit.MILLIS))) == 1;
+    }
+
+    private int insertIfAbsent(UUID user, long generation, Combination combination, String text, long version, java.sql.Timestamp updatedAt) {
+        return jdbc.update(INSERT_IF_ABSENT, user, generation, combination.exerciseId(), combination.manufacturerId(),
+                combination.loadType(), text, version, updatedAt);
     }
 
     enum Outcome { APPLIED, CONFIRMED, SUPERSEDED }
@@ -57,11 +90,7 @@ public class CombinationMemoService {
         if (generation != edit.generation()) throw new WorkoutWriteFailure(DATA_GENERATION_MISMATCH);
         validateCombination(combination);
         var key = key(user, generation, combination);
-        jdbc.update("""
-                INSERT INTO exercise_combination_memos (user_id, data_generation, exercise_id, manufacturer_id, load_type)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (user_id, data_generation, exercise_id, manufacturer_id, load_type) DO NOTHING
-                """, key);
+        insertIfAbsent(user, generation, combination, null, 0, null);
 
         // The memo row serializes even different writers until transaction commit.
         Memo memo = jdbc.queryForObject("SELECT id, text, version, updated_at FROM exercise_combination_memos WHERE " + KEY + " FOR UPDATE",

@@ -39,6 +39,39 @@ class PostgresMigrationTests {
 			.withPassword(UUID.randomUUID().toString());
 
 	@Test
+	void v60PreservesExistingRoutineAndPlanningHistoryWhileAddingScopedRequestMetadata() {
+		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		Flyway.configure().dataSource(source).target("59").load().migrate();
+		var jdbc = new JdbcTemplate(source);
+		var owner = UUID.randomUUID();
+		var routine = UUID.randomUUID();
+		jdbc.update("INSERT INTO users(id) VALUES (?)", owner);
+		jdbc.update("""
+				INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at)
+				VALUES (?,?,0,'Existing routine',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+				""", routine, owner);
+		jdbc.update("""
+				INSERT INTO routine_plan_history(user_id,data_generation,routine_id,routine_version,recorded_at,deleted,plan)
+				VALUES (?,0,?,0,CURRENT_TIMESTAMP,false,'{}')
+				""", owner, routine);
+		var before = jdbc.queryForMap("SELECT * FROM routines WHERE id=?", routine);
+		var history = jdbc.queryForMap("SELECT * FROM routine_plan_history WHERE routine_id=?", routine);
+		var flyway = Flyway.configure().dataSource(source).load();
+		assertThat(flyway.migrate().migrationsExecuted).isOne();
+		flyway.validate();
+		var after = jdbc.queryForMap("SELECT * FROM routines WHERE id=?", routine);
+		assertThat(after).containsEntry("import_request_id", null).containsEntry("import_request_hash", null)
+				.containsEntry("import_result", null);
+		after.keySet().removeAll(List.of("import_request_id", "import_request_hash", "import_result"));
+		assertThat(after).isEqualTo(before);
+		assertThat(jdbc.queryForMap("SELECT * FROM routine_plan_history WHERE routine_id=?", routine)).isEqualTo(history);
+		assertThat(jdbc.queryForObject("SELECT to_regclass('routines_import_request_unique') IS NOT NULL", Boolean.class)).isTrue();
+		assertThatThrownBy(() -> jdbc.update("UPDATE routines SET import_request_id=? WHERE id=?", UUID.randomUUID(), routine))
+				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+	}
+
+	@Test
 	void v59PreservesExistingDeviceMembershipWithUnknownEnvironment() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
 				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -57,7 +90,7 @@ class PostgresMigrationTests {
 				VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'iOS', 'Safari', 'MOBILE')
 				""", UUID.randomUUID(), owner, device, primary);
 		var before = jdbc.queryForMap("SELECT * FROM auth_device_sessions WHERE device_id = ?", device);
-		var flyway = Flyway.configure().dataSource(source).load();
+		var flyway = Flyway.configure().dataSource(source).target("59").load();
 		assertThat(flyway.migrate().migrationsExecuted).isOne();
 		var after = jdbc.queryForMap("SELECT * FROM auth_device_sessions WHERE device_id = ?", device);
 		assertThat(after).containsEntry("execution_environment", null);
@@ -293,17 +326,19 @@ class PostgresMigrationTests {
 					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("59");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("60");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(59);
+			assertThat(history).hasSize(60);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "59")
+			assertThat(history.get(58)).containsEntry("version", "59")
 					.containsEntry("script", "V59__add_device_execution_environment.sql").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "60")
+					.containsEntry("script", "V60__record_routine_import_requests.sql").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -632,7 +667,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("59");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("60");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();

@@ -37,8 +37,12 @@ public final class RoutineResponses {
 			List<Weight> weightPlacements, List<Cardio> cardioPlacements, String tag, Instant createdAt) { public Detail(UUID userId,String generation,UUID id,String version,String name,List<Weight> weights,List<Cardio> cardio){this(userId,generation,id,version,name,weights,cardio,null,null);} }
 	static String decimal(BigDecimal value) { return value == null ? null : value.stripTrailingZeros().toPlainString(); }
 	static Cardio cardio(RoutineCardioPlacement value) {
-		return new Cardio(value.id, new Plan(value.kind, value.name, value.targetSeconds, decimal(value.targetDistance),
-				value.intensityMode == null ? null : new Intensity(value.intensityMode, decimal(value.intensityValue)),
-				decimal(value.incline), decimal(value.resistance),value.activityId,value.standardExerciseId,value.heartRateBpm(),value.cadence()), value.deletedAt);
+		return new Cardio(value.id, plan(value.plan()), value.deletedAt);
+	}
+	static Plan plan(RoutineRequests.Plan value) {
+		return new Plan(value.kind(), value.name(), value.targetSeconds(), decimal(value.targetDistanceKm()),
+				value.intensityMode() == null ? null : new Intensity(value.intensityMode(), decimal(value.intensityValue())),
+				decimal(value.inclinePercent()), decimal(value.resistance()), value.activityId(), value.standardExerciseId(),
+				value.heartRateBpm(), value.cadence());
 	}
 }

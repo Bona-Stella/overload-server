@@ -29,7 +29,7 @@ class CombinationMemoRequestsTests {
     @Test void acceptsOmittedDimensionsAndRejectsUnknownOrRepeatedQuery() {
         var request = new MockHttpServletRequest();
         assertThat(CombinationMemoRequests.combination(id.toString(), request))
-                .isEqualTo(new CombinationMemoRequests.Combination(id, null, null));
+                .isEqualTo(new CombinationMemoService.Combination(id, null, null));
         request.addParameter("loadType", "DUMBBELL");
         assertThat(CombinationMemoRequests.combination(id.toString(), request).loadType()).isEqualTo("DUMBBELL");
         request.addParameter("loadType", "PLATE");

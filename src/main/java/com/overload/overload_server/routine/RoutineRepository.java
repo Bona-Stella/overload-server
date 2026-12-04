@@ -158,6 +158,22 @@ public class RoutineRepository {
 		if (lock) query.setLockMode(LockModeType.PESSIMISTIC_WRITE);
 		return query.getResultStream().findFirst().orElseThrow(() -> new RoutineFailure(RoutineFailure.Reason.ROUTINE_NOT_FOUND));
 	}
+	record ImportRequest(String hash, RoutineFile.Imported result) {}
+
+	Optional<ImportRequest> importRequest(UUID owner, long generation, UUID requestId) {
+		return jdbc.query("""
+				SELECT import_request_hash, import_result FROM routines
+				WHERE user_id=? AND data_generation=? AND import_request_id=?
+				""", (row, index) -> new ImportRequest(row.getString(1),
+				RoutineFile.JSON.readValue(row.getString(2), RoutineFile.Imported.class)),
+				owner, generation, requestId).stream().findFirst();
+	}
+
+	void recordImport(UUID firstRoutine, UUID requestId, String hash, RoutineFile.Imported result) {
+		jdbc.update("UPDATE routines SET import_request_id=?, import_request_hash=?, import_result=?::jsonb WHERE id=?",
+				requestId, hash, RoutineFile.JSON.writeValueAsString(result), firstRoutine);
+	}
+
 	boolean occupied(String table, UUID id) {
 		// Only fixed internal table names supplied by this aggregate service, never request strings.
 		return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM " + table + " WHERE id=?)", Boolean.class, id);

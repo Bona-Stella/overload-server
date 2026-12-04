@@ -4,6 +4,10 @@ import com.overload.overload_server.security.SessionPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -26,6 +30,21 @@ public class RoutineController {
 	@GetMapping("/{id}/removed-placements")
 	ResponseEntity<RoutineResponses.Detail> removed(@AuthenticationPrincipal SessionPrincipal principal, @PathVariable String id, HttpServletRequest request) {
 		validate(request, true); return ok(service.detail(principal.userId(), RoutineRequests.uuid(id), true));
+	}
+	@PostMapping(value = "/export", consumes = "application/json")
+	ResponseEntity<byte[]> exportFile(@AuthenticationPrincipal SessionPrincipal principal, HttpServletRequest request) {
+		validate(request, false);
+		byte[] file = service.exportFile(principal.userId(), RoutineFile.readExport(request));
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON)
+				.header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("overload-routines.json").build().toString())
+				.body(file);
+	}
+
+	@PostMapping(value = "/import", consumes = "application/json")
+	ResponseEntity<RoutineFile.Imported> importFile(@AuthenticationPrincipal SessionPrincipal principal, HttpServletRequest request) {
+		validate(request, false);
+		var result = service.importFile(principal.userId(), RoutineFile.readImport(request));
+		return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(result);
 	}
 	@PostMapping(consumes = "application/json")
 	ResponseEntity<RoutineResponses.Detail> create(@AuthenticationPrincipal SessionPrincipal principal, @RequestBody String body, HttpServletRequest request) {

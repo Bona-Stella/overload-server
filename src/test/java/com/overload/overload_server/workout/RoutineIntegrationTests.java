@@ -17,6 +17,7 @@ import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import java.net.*;
 import java.net.http.*;
 import java.time.Duration;
@@ -33,30 +34,33 @@ class RoutineIntegrationTests {
 			.withDatabaseName("overload_routine_isolated_test").withUsername("overload_test").withPassword(UUID.randomUUID().toString());
 	static ConfigurableApplicationContext app;
 	static JdbcTemplate jdbc;
-	Account owner; Browser browser; String csrf;
-	UUID routine, exercise, first, second, cardio, otherCardio;
+	Account owner; Browser browser; String csrf, email;
+	UUID routine, exercise, first, second, cardio, otherCardio, loginDevice;
 
 	@BeforeAll static void start() {
 		assertThat(POSTGRES.getMappedPort(5432)).isNotIn(5432, 5433);
 		assertThat(POSTGRES.getDatabaseName()).isEqualTo("overload_routine_isolated_test");
 		var key = new byte[32]; new java.security.SecureRandom().nextBytes(key);
+		var routineFileKey = new byte[32]; new java.security.SecureRandom().nextBytes(routineFileKey);
 		app = new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class, WorkoutReadFixtures.class)
 				.web(WebApplicationType.SERVLET).run("--spring.profiles.active=local,integration",
 						"--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
 						"--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
-						"--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
+						"--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key),
+						"--ROUTINE_SHARE_HMAC_KEY=" + Base64.getEncoder().encodeToString(routineFileKey), "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
 						"--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-", "--logging.level.root=WARN", "--spring.main.banner-mode=off");
 		jdbc = app.getBean(JdbcTemplate.class); MixedPersistenceAssertions.verify(app);
 	}
 	@BeforeEach void prepare() throws Exception {
 		WorkoutReadFixtures.observer = null; EmailOtpFixtures.CLOCK.reset(); app.getBean(EmailOtpFixtures.FakeSender.class).reset();
 		jdbc.update("DELETE FROM email_otp_rate_limits");
-		String email = UUID.randomUUID() + "@example.test";
+		email = UUID.randomUUID() + "@example.test";
 		owner = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null);
 		exercise = CatalogFixtures.reviewedExercise(jdbc);
 		cardioStandard = CatalogFixtures.reviewedCardio(jdbc, "러닝머신", CatalogFixtures.TREADMILL);
 		routine = UUID.randomUUID(); first = UUID.randomUUID(); second = UUID.randomUUID(); cardio = UUID.randomUUID(); otherCardio = UUID.randomUUID();
-		browser = new Browser(); browser.login(email); csrf = browser.csrf();
+		loginDevice = UUID.randomUUID();
+		browser = new Browser(); browser.login(email, loginDevice); csrf = browser.csrf();
 	}
 	@AfterEach void cleanup() { WorkoutReadFixtures.observer = null; if (browser != null) browser.close(); }
 	@AfterAll static void stop() { if (app != null) app.close(); }
@@ -503,6 +507,438 @@ class RoutineIntegrationTests {
 		assertThat(weightRow(first).get("initial_weight").toString()).isEqualTo("60.000000");
 	}
 
+	@Test void routineFileRoundTripsCurrentMixedPlansAndLeavesHistoryAndScheduleAlone() throws Exception {
+		UUID manufacturer = CatalogFixtures.manufacturer(jdbc);
+		var creation = createBody();
+		var firstWeight = newWeight(first, "60");
+		firstWeight.put("manufacturerId", manufacturer);
+		firstWeight.put("loadType", "PLATE");
+		creation.put("weightPlacements", List.of(firstWeight, newWeight(second, "0")));
+		var treadmill = cardio(cardio, null);
+		var treadmillPlan = new LinkedHashMap<>((Map<?, ?>) treadmill.get("plan"));
+		var richCardio = JSON.valueToTree(treadmillPlan);
+		((ObjectNode) richCardio).put("inclinePercent", "4.123456");
+		((ObjectNode) richCardio).putObject("heartRateBpm").put("min", 120).putNull("max");
+		((ObjectNode) richCardio).putObject("cadence").put("min", 70).put("max", 91);
+		treadmill.put("plan", richCardio);
+		UUID bikeActivity = UUID.fromString("ca000000-0000-4000-8000-000000000007");
+		UUID bikeStandard = CatalogFixtures.reviewedCardio(jdbc, "검수 사이클", bikeActivity);
+		var bikePlan = JSON.createObjectNode().put("kind", "BIKE").put("name", "검수 사이클")
+				.put("targetSeconds", 713).put("activityId", bikeActivity.toString())
+				.put("standardExerciseId", bikeStandard.toString()).put("targetDistanceKm", "3.123456")
+				.putNull("inclinePercent").put("resistance", "7.125");
+		bikePlan.putObject("intensity").put("mode", "PACE").put("value", "6.5");
+		creation.put("cardioPlacements", List.of(treadmill, Map.of("id", otherCardio, "plan", bikePlan)));
+		creation.put("tag", "MIXED");
+		node(browser.send("POST", "/api/v1/routines", json(creation), csrf));
+
+		var edit = updateBody(0);
+		var existing = weight(first, "EXISTING", 4);
+		existing.put("manufacturerId", manufacturer);
+		existing.put("loadType", "PLATE");
+		edit.put("weightPlacements", List.of(existing));
+		edit.put("cardioPlacements", List.of(
+				Map.of("id", otherCardio, "mode", "EXISTING", "plan", bikePlan),
+				Map.of("id", cardio, "mode", "EXISTING", "plan", richCardio)));
+		edit.put("weightApprovals", List.of(approval(first, "62.123456")));
+		node(put(edit));
+		UUID secondRoutine = simpleFileRoutine();
+		UUID sessionId = UUID.randomUUID();
+		var start = Map.of("id", sessionId, "dataGeneration", "0", "routineId", routine, "editorDeviceId", loginDevice,
+				"startedAt", "2026-10-31T16:00:00.123Z", "workoutDate", "2026-11-01", "startedTimeZone", "Asia/Seoul");
+		var session = node(browser.send("POST", "/api/v1/workout-sessions", json(start), csrf));
+		var state = (ObjectNode) session.at("/snapshot/state").deepCopy();
+		String sessionExercise = state.at("/appliedPlan/weightExercises/0/sessionExerciseId").asString();
+		var set = ((tools.jackson.databind.node.ArrayNode) state.get("performedSets")).addObject();
+		set.put("id", UUID.randomUUID().toString()).put("sessionExerciseId", sessionExercise).put("ordinal", 1)
+				.put("weightKg", "62.123456").put("reps", 9).put("completedAt", "2026-10-31T16:02:00Z")
+				.put("manufacturerId", manufacturer.toString()).put("loadType", "PLATE");
+		set.putObject("weightContext").put("kind", "INITIAL_APPROVED").putNull("requestId");
+		var finish = Map.of("dataGeneration", "0", "editorDeviceId", loginDevice, "writerEpoch", "0", "localRevision", "1",
+				"snapshot", state, "endedAt", "2026-10-31T16:10:00Z");
+		var ended = node(browser.send("POST", "/api/v1/workout-sessions/" + sessionId + "/finish", json(finish), csrf));
+		assertThat(ended.get("status").asString()).isEqualTo("FINISHED");
+		var beforeExport = snapshot();
+		var beforeFacts = fileProtectedFacts();
+		assertThat(beforeFacts.get("workout_sessions")).hasSize(1);
+		assertThat(beforeFacts.get("performed_sets")).hasSize(1);
+		assertThat(beforeFacts.get("progress_change_events")).hasSize(1);
+		var single = exportFile(false, List.of(routine));
+		assertThat(single.get("routines")).hasSize(1);
+		var file = exportFile(false, List.of(secondRoutine, routine));
+		assertThat(file.propertyNames()).containsExactlyInAnyOrder("format", "version", "routines");
+		assertThat(file.at("/routines/0/cardioPlacements")).isEmpty();
+		assertThat(file.at("/routines/1/weightPlacements")).hasSize(1);
+		assertThat(file.at("/routines/1/weightPlacements/0/startingWeightKg").asString()).isEqualTo("62.123456");
+		assertThat(file.at("/routines/1/weightPlacements/0/manufacturerId").asString()).isEqualTo(manufacturer.toString());
+		assertThat(file.at("/routines/1/weightPlacements/0/loadType").asString()).isEqualTo("PLATE");
+		for (String field : List.of("initialWeightKg", "approvedWeightKg", "userId", "dataGeneration", "createdAt", "deletedAt",
+				"progressChangeEvents", "workoutSessions", "weightApprovals")) assertThat(file.toString()).doesNotContain("\"" + field + "\"");
+		assertThat(file.toString()).doesNotContain(routine.toString(), first.toString(), cardio.toString());
+		assertThat(snapshot()).isEqualTo(beforeExport);
+		assertThat(fileProtectedFacts()).isEqualTo(beforeFacts);
+
+		var result = node(importFile(browser, csrf, file, UUID.randomUUID(), "0"));
+		assertThat(result.get("memoStatus").asString()).isEqualTo("NOT_INCLUDED");
+		assertThat(result.get("routineIds")).hasSize(2);
+		UUID importedId = UUID.fromString(result.at("/routineIds/1").asString());
+		var imported = node(browser.get("/api/v1/routines/" + importedId));
+		assertThat(imported.get("name")).isEqualTo(file.at("/routines/1/name"));
+		assertThat(imported.get("tag").asString()).isEqualTo("MIXED");
+		assertThat(imported.get("version").asString()).isEqualTo("0");
+		assertThat(imported.at("/weightPlacements/0/initialWeightKg").asString()).isEqualTo("62.123456");
+		assertThat(imported.at("/weightPlacements/0/approvedWeightKg").asString()).isEqualTo("62.123456");
+		assertThat(imported.at("/weightPlacements/0/id").asString()).isNotEqualTo(first.toString());
+		assertThat(imported.at("/cardioPlacements/0/id").asString()).isNotEqualTo(otherCardio.toString());
+		assertThat(imported.at("/cardioPlacements/0/plan")).isEqualTo(file.at("/routines/1/cardioPlacements/0/plan"));
+		assertThat(imported.at("/cardioPlacements/1/plan")).isEqualTo(file.at("/routines/1/cardioPlacements/1/plan"));
+		var roundTrip = exportFile(false, List.of(UUID.fromString(result.at("/routineIds/0").asString()), importedId));
+		assertThat(roundTrip).isEqualTo(file);
+		assertThat(jdbc.queryForList("SELECT routine_version FROM routine_plan_history WHERE routine_id=?", Long.class, importedId))
+				.containsExactly(0L);
+		assertThat(fileProtectedFacts()).isEqualTo(beforeFacts);
+	}
+
+	@Test void routineFileVerifiesSameOwnerAndPreservesExistingAndDeletedMemoRows() throws Exception {
+		UUID secondCombination = CatalogFixtures.manufacturer(jdbc);
+		var weight = newWeight(second, "30");
+		weight.put("manufacturerId", secondCombination);
+		weight.put("loadType", "STACK");
+		var create = createBody();
+		create.put("weightPlacements", List.of(newWeight(first, "60"), weight));
+		node(browser.send("POST", "/api/v1/routines", json(create), csrf));
+		UUID otherRoutine = simpleFileRoutine();
+		saveFileMemo(null, null, "공유 메모 🏋️");
+		saveFileMemo(secondCombination, "STACK", "삭제 전 메모");
+		var file = exportFile(true, List.of(routine, otherRoutine));
+		assertThat(file.get("equipmentMemos")).hasSize(2);
+		assertThat(file.get("memoProof").asString()).matches("[A-Za-z0-9_-]{43}");
+		assertThat(file.toString()).doesNotContain(owner.id().toString(), email);
+		saveFileMemo(null, null, "현재 값");
+		saveFileMemo(secondCombination, "STACK", null);
+		var before = fileMemos(owner.id());
+		var result = node(importFile(browser, csrf, file, UUID.randomUUID(), "0"));
+		assertThat(result.get("memoStatus").asString()).isEqualTo("VERIFIED");
+		assertThat(result.get("restoredMemoCount").intValue()).isZero();
+		assertThat(result.get("preservedMemoCount").intValue()).isEqualTo(2);
+		assertThat(fileMemos(owner.id())).isEqualTo(before);
+		var withoutMemos = exportFile(false, List.of(routine));
+		assertThat(withoutMemos.has("equipmentMemos")).isFalse();
+		assertThat(node(importFile(browser, csrf, withoutMemos, UUID.randomUUID(), "0")).get("memoStatus").asString())
+				.isEqualTo("NOT_INCLUDED");
+		assertThat(fileMemos(owner.id())).isEqualTo(before);
+		assertThat(exportFile(true, List.of(routine)).get("equipmentMemos")).hasSize(1);
+	}
+
+	@Test void routineFileRejectsForeignExportsAndSkipsCrossAccountAndAlteredMemoProofs() throws Exception {
+		node(create());
+		saveFileMemo(null, null, "개인 메모");
+		var file = exportFile(true, List.of(routine));
+		String anotherEmail = UUID.randomUUID() + "@example.test";
+		Account other = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(anotherEmail), null);
+		try (var another = new Browser()) {
+			another.login(anotherEmail);
+			String token = another.csrf();
+			error(another.send("POST", "/api/v1/routines/export",
+					json(Map.of("dataGeneration", "0", "routineIds", List.of(routine))), token), 404, "ROUTINE_NOT_FOUND");
+			var result = node(importFile(another, token, file, UUID.randomUUID(), "0"));
+			assertThat(result.get("memoStatus").asString()).isEqualTo("SKIPPED_UNVERIFIED");
+			assertThat(fileMemos(other.id())).isEmpty();
+			var newRoutine = node(another.get("/api/v1/routines/" + result.at("/routineIds/0").asString()));
+			assertThat(newRoutine.get("userId").asString()).isEqualTo(other.id().toString());
+		}
+		jdbc.update("DELETE FROM exercise_combination_memos WHERE user_id=?", owner.id());
+		var alteredProof = (ObjectNode) file.deepCopy();
+		String signature = file.get("memoProof").asString();
+		alteredProof.put("memoProof", (signature.startsWith("A") ? "B" : "A") + signature.substring(1));
+		var alteredText = file.deepCopy();
+		((ObjectNode) alteredText.at("/equipmentMemos/0")).put("text", "변조 값");
+		var missingProof = (ObjectNode) file.deepCopy();
+		missingProof.remove("memoProof");
+		for (var unverified : List.of(alteredProof, alteredText, missingProof)) {
+			assertThat(node(importFile(browser, csrf, unverified, UUID.randomUUID(), "0")).get("memoStatus").asString())
+					.isEqualTo("SKIPPED_UNVERIFIED");
+			assertThat(fileMemos(owner.id())).isEmpty();
+		}
+	}
+
+	@Test void routineFileUsesAccountUuidAcrossGenerationChangeAndSameEmailNewAccount() throws Exception {
+		node(create());
+		saveFileMemo(null, null, "초기화 후 복원");
+		var file = exportFile(true, List.of(routine));
+		clearFileFixtureWorkoutData();
+		jdbc.update("UPDATE users SET data_generation=1 WHERE id=?", owner.id());
+		error(importFile(browser, csrf, file, UUID.randomUUID(), "0"), 409, "DATA_GENERATION_MISMATCH");
+		var restored = node(importFile(browser, csrf, file, UUID.randomUUID(), "1"));
+		assertThat(restored.get("memoStatus").asString()).isEqualTo("VERIFIED");
+		assertThat(restored.get("restoredMemoCount").intValue()).isEqualTo(1);
+		assertThat(jdbc.queryForMap("SELECT text, data_generation, version FROM exercise_combination_memos WHERE user_id=?", owner.id()))
+				.containsEntry("text", "초기화 후 복원").containsEntry("data_generation", 1L).containsEntry("version", 1L);
+		assertThat(node(browser.get("/api/v1/routines/" + restored.at("/routineIds/0").asString())).get("dataGeneration").asString())
+				.isEqualTo("1");
+
+		clearFileFixtureWorkoutData();
+		jdbc.update("DELETE FROM auth_identities WHERE user_id=?", owner.id());
+		jdbc.update("DELETE FROM users WHERE id=?", owner.id());
+		jdbc.update("DELETE FROM email_otp_rate_limits");
+		var replacement = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null);
+		assertThat(replacement.id()).isNotEqualTo(owner.id());
+		EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(5));
+		try (var renewed = new Browser()) {
+			renewed.login(email);
+			var renewedResult = node(importFile(renewed, renewed.csrf(), file, UUID.randomUUID(), "0"));
+			assertThat(renewedResult.get("memoStatus").asString()).isEqualTo("SKIPPED_UNVERIFIED");
+			assertThat(fileMemos(replacement.id())).isEmpty();
+		}
+	}
+
+	@Test void routineFileRollsBackWholeBatchForInvalidPlansReferencesAndMemoKeys() throws Exception {
+		node(create());
+		saveFileMemo(null, null, "서버 값");
+		UUID invalidExercise = CatalogFixtures.reviewedExercise(jdbc);
+		var secondInput = newWeight(UUID.randomUUID(), "25");
+		secondInput.put("standardExerciseId", invalidExercise);
+		UUID manufacturer = CatalogFixtures.manufacturer(jdbc);
+		secondInput.put("manufacturerId", manufacturer);
+		UUID otherRoutine = UUID.randomUUID();
+		node(browser.send("POST", "/api/v1/routines", json(Map.of("id", otherRoutine, "dataGeneration", "0", "name", "두 번째 루틴",
+				"weightPlacements", List.of(secondInput), "cardioPlacements", List.of(cardio(UUID.randomUUID(), null)))), csrf));
+		var file = exportFile(true, List.of(routine, otherRoutine));
+		var before = snapshot();
+		var beforeMemos = fileMemos(owner.id());
+		var requestId = UUID.randomUUID();
+
+		jdbc.update("UPDATE standard_exercise SET is_active=false WHERE id=?", invalidExercise);
+		error(importFile(browser, csrf, file, requestId, "0"), 404, "EXERCISE_NOT_FOUND");
+		assertThat(snapshot()).isEqualTo(before);
+		assertThat(fileMemos(owner.id())).isEqualTo(beforeMemos);
+		jdbc.update("UPDATE standard_exercise SET is_active=true WHERE id=?", invalidExercise);
+		jdbc.update("UPDATE manufacturer SET is_active=false WHERE id=?", manufacturer);
+		error(importFile(browser, csrf, file, requestId, "0"), 400, "INVALID_REQUEST");
+		assertThat(snapshot()).isEqualTo(before);
+		jdbc.update("UPDATE manufacturer SET is_active=true WHERE id=?", manufacturer);
+		jdbc.update("UPDATE standard_exercise SET is_active=false WHERE id=?", cardioStandard);
+		error(importFile(browser, csrf, file, requestId, "0"), 400, "INVALID_REQUEST");
+		assertThat(snapshot()).isEqualTo(before);
+		jdbc.update("UPDATE standard_exercise SET is_active=true WHERE id=?", cardioStandard);
+		var precision = file.deepCopy();
+		((ObjectNode) precision.at("/routines/1/weightPlacements/0")).put("startingWeightKg", "12.0000001");
+		var badSetCount = file.deepCopy();
+		((ObjectNode) badSetCount.at("/routines/1/weightPlacements/0")).put("setCount", 0);
+		var badRepRange = file.deepCopy();
+		((ObjectNode) badRepRange.at("/routines/1/weightPlacements/0")).put("minReps", 11);
+		var badCardio = file.deepCopy();
+		((ObjectNode) badCardio.at("/routines/1/cardioPlacements/0/plan")).put("targetSeconds", 0);
+		var badName = file.deepCopy();
+		((ObjectNode) badName.at("/routines/1")).put("name", " ");
+		var badTag = file.deepCopy();
+		((ObjectNode) badTag.at("/routines/1")).put("tag", "CUSTOM");
+		var duplicateMemo = file.deepCopy();
+		((tools.jackson.databind.node.ArrayNode) duplicateMemo.get("equipmentMemos")).add(duplicateMemo.at("/equipmentMemos/0"));
+		var unrelatedMemo = file.deepCopy();
+		((ObjectNode) unrelatedMemo.at("/equipmentMemos/0")).put("standardExerciseId", UUID.randomUUID().toString());
+		for (var invalid : List.of(precision, badSetCount, badRepRange, badCardio, badName, badTag, duplicateMemo, unrelatedMemo)) {
+			error(importFile(browser, csrf, invalid, requestId, "0"), 400, "INVALID_REQUEST");
+			assertThat(snapshot()).isEqualTo(before);
+			assertThat(fileMemos(owner.id())).isEqualTo(beforeMemos);
+		}
+		jdbc.update("DELETE FROM exercise_combination_memos WHERE user_id=?", owner.id());
+		WorkoutReadFixtures.observer = event -> {
+			if (event.before() && event.sql().startsWith("UPDATE routines SET import_request_id=")) {
+				throw new org.springframework.dao.DataAccessResourceFailureException("fixture: import result write interrupted");
+			}
+		};
+		try {
+			error(importFile(browser, csrf, file, requestId, "0"), 503, "WORKOUT_DATA_UNAVAILABLE");
+		} finally { WorkoutReadFixtures.observer = null; }
+		assertThat(snapshot()).isEqualTo(before);
+		assertThat(fileMemos(owner.id())).isEmpty();
+
+		var result = node(importFile(browser, csrf, file, requestId, "0"));
+		assertThat(result.get("routineIds")).hasSize(2);
+		assertThat(result.get("restoredMemoCount").intValue()).isEqualTo(1);
+		assertThat(fileMemos(owner.id()).getFirst()).contains("서버 값");
+	}
+
+	@Test void routineFileRetriesSameResponseAfterCommitAndAllowsExplicitRepeat() throws Exception {
+		node(create());
+		saveFileMemo(null, null, "내보낸 메모");
+		var file = exportFile(true, List.of(routine));
+		jdbc.update("DELETE FROM exercise_combination_memos WHERE user_id=?", owner.id());
+		UUID request = UUID.randomUUID();
+		var firstBody = json(Map.of("dataGeneration", "0", "requestId", request, "file", file));
+		assertThat(browser.sendDiscardingBody("/api/v1/routines/import", firstBody, csrf)).isEqualTo(201);
+		try (var executor = Executors.newFixedThreadPool(2)) {
+			var firstAttempt = executor.submit(() -> importFile(browser, csrf, file, request, "0"));
+			var retry = executor.submit(() -> importFile(browser, csrf, file, request, "0"));
+			var result = node(retry.get(15, TimeUnit.SECONDS));
+			assertThat(node(firstAttempt.get(15, TimeUnit.SECONDS))).isEqualTo(result);
+			assertThat(result.get("restoredMemoCount").intValue()).isEqualTo(1);
+			String firstImport = result.at("/routineIds/0").asString();
+			assertThat(browser.send("DELETE", "/api/v1/routines/" + firstImport,
+					json(Map.of("dataGeneration", "0", "expectedVersion", "0")), csrf).statusCode()).isEqualTo(204);
+			saveFileMemo(null, null, "나중에 수정");
+			assertThat(node(importFile(browser, csrf, file, request, "0"))).isEqualTo(result);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM routines WHERE user_id=?", Integer.class, owner.id())).isEqualTo(2);
+			var changed = file.deepCopy();
+			((ObjectNode) changed.at("/routines/0")).put("name", "다른 요청");
+			error(importFile(browser, csrf, changed, request, "0"), 409, "ROUTINE_IMPORT_REQUEST_CONFLICT");
+			var intentionalRepeat = node(importFile(browser, csrf, file, UUID.randomUUID(), "0"));
+			assertThat(intentionalRepeat.at("/routineIds/0").asString()).isNotEqualTo(firstImport);
+			assertThat(intentionalRepeat.get("preservedMemoCount").intValue()).isEqualTo(1);
+			assertThat(fileMemos(owner.id()).getFirst()).contains("나중에 수정");
+		}
+	}
+
+	@Test void routineFileExportSeesRoutineAndMemoInOneSnapshotAndImportWaitsForMemoWriter() throws Exception {
+		node(create());
+		saveFileMemo(null, null, "내보낼 메모");
+		var observed = new AtomicBoolean();
+		var independent = new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+		var independentTx = new org.springframework.transaction.support.TransactionTemplate(
+				new org.springframework.jdbc.datasource.DataSourceTransactionManager(independent.getDataSource()));
+		WorkoutReadFixtures.observer = event -> {
+			if (!event.before() && event.sql().equals("SELECT data_generation FROM users WHERE id=?") && observed.compareAndSet(false, true)) {
+				independentTx.executeWithoutResult(status -> {
+					independent.update("UPDATE routines SET name='new snapshot' WHERE id=?", routine);
+					independent.update("UPDATE exercise_combination_memos SET text='new snapshot' WHERE user_id=?", owner.id());
+				});
+			}
+		};
+		JsonNode file;
+		try { file = exportFile(true, List.of(routine)); } finally { WorkoutReadFixtures.observer = null; }
+		assertThat(observed).isTrue();
+		assertThat(file.at("/routines/0/name").asString()).isEqualTo("  同名 루틴 Ω  ");
+		assertThat(file.at("/equipmentMemos/0/text").asString()).isEqualTo("내보낼 메모");
+		assertThat(exportFile(true, List.of(routine)).at("/equipmentMemos/0/text").asString()).isEqualTo("new snapshot");
+
+		jdbc.update("DELETE FROM exercise_combination_memos WHERE user_id=?", owner.id());
+		var stored = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		WorkoutReadFixtures.observer = event -> {
+			if (!event.before() && event.sql().stripLeading().startsWith("UPDATE exercise_combination_memos")) {
+				stored.countDown();
+				try {
+					if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("memo release timeout");
+				} catch (InterruptedException failure) { Thread.currentThread().interrupt(); throw new IllegalStateException(failure); }
+			}
+		};
+		try (var executor = Executors.newFixedThreadPool(2)) {
+			var save = executor.submit(() -> saveFileMemo(null, null, "동시 서버 메모"));
+			Future<HttpResponse<String>> importing;
+			try {
+				assertThat(stored.await(8, TimeUnit.SECONDS)).isTrue();
+				importing = executor.submit(() -> importFile(browser, csrf, file, UUID.randomUUID(), "0"));
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				boolean waiting;
+				do {
+					waiting = independent.queryForObject("""
+							SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock'
+							AND query LIKE 'SELECT data_generation FROM users WHERE id=% FOR UPDATE')
+							""", Boolean.class);
+					if (!waiting) Thread.sleep(20);
+				} while (!waiting && System.nanoTime() < deadline);
+				assertThat(waiting).isTrue();
+			} finally { release.countDown(); }
+			assertThat(save.get(10, TimeUnit.SECONDS).get("text").asString()).isEqualTo("동시 서버 메모");
+			var result = node(importing.get(10, TimeUnit.SECONDS));
+			assertThat(result.get("preservedMemoCount").intValue()).isEqualTo(1);
+			assertThat(fileMemos(owner.id()).getFirst()).contains("동시 서버 메모");
+		} finally { release.countDown(); WorkoutReadFixtures.observer = null; }
+	}
+
+	@Test void routineFileEnforcesProtocolAndSizeWithoutRoutineCountCap() throws Exception {
+		node(create());
+		var file = exportFile(false, List.of(routine));
+		try (var anonymous = new Browser()) {
+			for (String endpoint : List.of("export", "import")) {
+				error(anonymous.send("POST", "/api/v1/routines/" + endpoint, "{}", null), 401, "AUTHENTICATION_REQUIRED");
+				error(browser.send("POST", "/api/v1/routines/" + endpoint, "{}", null), 403, "CSRF_INVALID");
+			}
+		}
+		String exportPath = "/api/v1/routines/export";
+		String importPath = "/api/v1/routines/import";
+		error(browser.send("POST", exportPath, json(Map.of("dataGeneration", "0", "routineIds", List.of())), csrf), 400, "INVALID_REQUEST");
+		error(browser.send("POST", exportPath, json(Map.of("dataGeneration", "0", "routineIds", List.of(routine, routine))), csrf), 400, "INVALID_REQUEST");
+		error(browser.send("POST", exportPath, json(Map.of("dataGeneration", "1", "routineIds", List.of(routine))), csrf), 409, "DATA_GENERATION_MISMATCH");
+		error(browser.send("POST", exportPath + "?ignored=1", "{}", csrf), 400, "INVALID_REQUEST");
+		error(browser.send("POST", importPath, "{\"requestId\":null,\"requestId\":null}", csrf), 400, "INVALID_REQUEST");
+		error(browser.send("POST", importPath, "{} {}", csrf), 400, "INVALID_REQUEST");
+		error(browser.send("POST", importPath, " ".repeat(6_000_001), csrf), 413, "ROUTINE_FILE_TOO_LARGE");
+		var unsupported = (ObjectNode) file.deepCopy();
+		unsupported.put("version", 2);
+		error(importFile(browser, csrf, unsupported, UUID.randomUUID(), "0"), 400, "UNSUPPORTED_ROUTINE_FILE");
+		var empty = (ObjectNode) file.deepCopy();
+		empty.putArray("routines");
+		error(importFile(browser, csrf, empty, UUID.randomUUID(), "0"), 400, "INVALID_REQUEST");
+		var many = JSON.createObjectNode().put("format", "overload-routines").put("version", 1);
+		var entries = many.putArray("routines");
+		var entry = JSON.createObjectNode().put("name", "많은 루틴");
+		entry.putArray("weightPlacements").add(file.at("/routines/0/weightPlacements/0"));
+		entry.putArray("cardioPlacements");
+		for (int i = 0; i < 51; i++) entries.add(entry);
+		assertThat(node(importFile(browser, csrf, many, UUID.randomUUID(), "0")).get("routineIds")).hasSize(51);
+	}
+
+	private UUID simpleFileRoutine() throws Exception {
+		UUID id = UUID.randomUUID();
+		node(browser.send("POST", "/api/v1/routines", json(Map.of("id", id, "dataGeneration", "0",
+				"name", "  同名 루틴 Ω  ", "weightPlacements", List.of(newWeight(UUID.randomUUID(), "47.125")),
+				"cardioPlacements", List.of())), csrf));
+		return id;
+	}
+
+	private JsonNode exportFile(boolean includeMemos, List<UUID> ids) throws Exception {
+		var body = new LinkedHashMap<String, Object>(Map.of("routineIds", ids, "dataGeneration", "0"));
+		if (includeMemos) body.put("includeEquipmentMemos", true);
+		var response = browser.send("POST", "/api/v1/routines/export", json(body), csrf);
+		assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+		assertThat(response.headers().firstValue("Content-Disposition")).hasValue("attachment; filename=\"overload-routines.json\"");
+		assertThat(response.headers().firstValue("Content-Type")).hasValue("application/json");
+		return node(response);
+	}
+
+	private static HttpResponse<String> importFile(Browser target, String token, JsonNode file, UUID requestId,
+			String generation) throws Exception {
+		return target.send("POST", "/api/v1/routines/import", json(Map.of("dataGeneration", generation, "requestId", requestId, "file", file)), token);
+	}
+
+	private JsonNode saveFileMemo(UUID manufacturer, String loadType, String text) throws Exception {
+		var path = "/api/v1/exercise-combination-memos/" + exercise;
+		if (manufacturer != null) path += "?manufacturerId=" + manufacturer + "&loadType=" + loadType;
+		var body = new HashMap<String, Object>(Map.of("dataGeneration", "0", "writerId", UUID.randomUUID(), "writerRevision", "1"));
+		body.put("text", text);
+		return node(browser.send("PUT", path, json(body), csrf));
+	}
+
+	private static List<String> fileMemos(UUID user) {
+		return jdbc.queryForList("SELECT to_jsonb(m)::text FROM exercise_combination_memos m WHERE user_id=? ORDER BY id", String.class, user);
+	}
+
+	private Map<String, List<String>> fileProtectedFacts() {
+		var result = new LinkedHashMap<String, List<String>>();
+		for (String table : List.of("weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions",
+				"workout_sessions", "progress_change_events", "workout_assessment_benchmarks",
+				"user_workout_settings", "deload_periods")) {
+			result.put(table, jdbc.queryForList("SELECT to_jsonb(t)::text FROM " + table + " t WHERE user_id=? ORDER BY 1",
+					String.class, owner.id()));
+		}
+		for (String table : List.of("session_exercises", "performed_sets", "cardio_results")) {
+			result.put(table, jdbc.queryForList("SELECT to_jsonb(t)::text FROM " + table
+					+ " t JOIN workout_sessions w ON w.id=t.session_id WHERE w.user_id=? ORDER BY 1",
+					String.class, owner.id()));
+		}
+		return result;
+	}
+
+	private void clearFileFixtureWorkoutData() {
+		WeeklyPresetFixtures.clear(jdbc, owner.id());
+		for (String table : List.of("exercise_combination_memos", "routine_plan_history", "routine_weight_placements",
+				"routine_cardio_placements", "routines", "deload_analysis_versions", "user_workout_settings")) {
+			jdbc.update("DELETE FROM " + table + " WHERE user_id=?", owner.id());
+		}
+	}
+
 	Map<String, Object> createBody() { return new LinkedHashMap<>(Map.of("id", routine, "dataGeneration", "0", "name", "  同名 루틴 Ω  ", "weightPlacements", List.of(newWeight(first, "60"), newWeight(second, "0")), "cardioPlacements", List.of(cardio(cardio, null), cardio(otherCardio, null)))); }
 	Map<String, Object> updateBody(long version) { return new LinkedHashMap<>(Map.of("dataGeneration", "0", "expectedVersion", Long.toString(version), "name", "  同名 루틴 Ω  ", "weightPlacements", List.of(weight(first, "EXISTING", 3), weight(second, "EXISTING", 3)), "cardioPlacements", List.of(cardio(cardio, "EXISTING"), cardio(otherCardio, "EXISTING")), "weightApprovals", List.of())); }
 	Map<String, Object> updateBodyWithCount(long version, int count) { var value = updateBody(version); value.put("weightPlacements", List.of(weight(first, "EXISTING", count), weight(second, "EXISTING", 3))); return value; }
@@ -537,17 +973,26 @@ class RoutineIntegrationTests {
 	static final class Browser implements AutoCloseable {
 		final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).connectTimeout(Duration.ofSeconds(5)).build();
 		void login(String email) throws Exception {
+			login(email, UUID.randomUUID());
+		}
+		void login(String email, UUID device) throws Exception {
 			String token = csrf(); var issued = send("POST", "/api/v1/auth/email-otp/request", json(Map.of("email", email)), token);
 			assertThat(issued.statusCode()).isEqualTo(202);
 			var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
-			assertThat(send("POST", "/api/v1/auth/email-otp/verify", json(Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", java.util.UUID.randomUUID())), token).statusCode()).isEqualTo(204);
+			assertThat(send("POST", "/api/v1/auth/email-otp/verify", json(Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", device)), token).statusCode()).isEqualTo(204);
 		}
 		String csrf() throws Exception { return JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString(); }
 		HttpResponse<String> get(String path) throws Exception { return send("GET", path, null, null); }
+		int sendDiscardingBody(String path, String body, String token) throws Exception {
+			return client.send(request("POST", path, body, token), HttpResponse.BodyHandlers.discarding()).statusCode();
+		}
 		HttpResponse<String> send(String method, String path, String body, String token) throws Exception {
+			return client.send(request(method, path, body, token), HttpResponse.BodyHandlers.ofString());
+		}
+		private HttpRequest request(String method, String path, String body, String token) {
 			var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort() + path)).timeout(Duration.ofSeconds(20));
 			if (token != null) request.header("X-CSRF-TOKEN", token); if (body != null) request.header("Content-Type", "application/json");
-			return client.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+			return request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build();
 		}
 		@Override public void close() { client.close(); }
 	}

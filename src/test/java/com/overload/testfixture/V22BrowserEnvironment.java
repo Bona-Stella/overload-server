@@ -114,6 +114,8 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         evidence.put("tmpfsOnly", true);
 
         var key = new byte[32]; new SecureRandom().nextBytes(key);
+        byte[] routineFileKey = new byte[32];
+        new SecureRandom().nextBytes(routineFileKey);
         app = new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class)
                 .sources(additionalSources)
                 .initializers(context -> {
@@ -134,7 +136,8 @@ public final class V22BrowserEnvironment implements AutoCloseable {
                 .web(WebApplicationType.SERVLET).run("--spring.profiles.active=local,integration",
                         "--spring.datasource.url=" + jdbcUrl, "--spring.datasource.username=" + postgres.getUsername(),
                         "--spring.datasource.password=" + postgres.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
-                        "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false",
+                        "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key),
+                        "--ROUTINE_SHARE_HMAC_KEY=" + Base64.getEncoder().encodeToString(routineFileKey), "--OTP_EMAIL_ENABLED=false",
                         "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=OFF", "--spring.main.banner-mode=off", "--spring.main.log-startup-info=false");
         MixedPersistenceAssertions.verify(app);
@@ -144,7 +147,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
         app.getBean(Flyway.class).validate();
         var versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 59).mapToObj(Integer::toString).toList()), "V1 through V59 required");
+        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 60).mapToObj(Integer::toString).toList()), "V1 through V60 required");
         require(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class) == 0, "Failed migration");
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 0, "Fresh users required");
         for (var table : List.of("spring_session", "spring_session_attributes", "routine_plan_history", "weekly_schedule_versions")) {

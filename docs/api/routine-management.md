@@ -22,6 +22,8 @@
 | 메서드 | 경로 | 성공 |
 |---|---|---|
 | POST | /api/v1/routines | 201, 상세 및 Location |
+| POST | /api/v1/routines/export | 200, 루틴 JSON 파일 |
+| POST | /api/v1/routines/import | 201, 신규 루틴 ID와 메모 처리 결과 |
 | GET | /api/v1/routines | 200, 현재 세대 비삭제 루틴 목록 |
 | GET | /api/v1/routines/{id} | 200, 활성 배치 상세 |
 | PUT | /api/v1/routines/{id} | 200, 저장한 활성 배치 상세 |
@@ -31,6 +33,123 @@
 UUID는 하이픈을 포함한 완전한 UUID 문자열이다. UUID 대소문자는 허용하되 응답은 정규형이다. dataGeneration·version·expectedVersion은 `0` 또는 선행 0 없는 양의 long 십진 문자열이며 상한은 9223372036854775807이다.
 이름은 비공백·NUL 없음·유효 Unicode를 검사하고 원래 공백과 Unicode를 보존한다. 루틴 이름 중복을 허용하며 임의 길이 제한·trim·이름 UNIQUE는 없다. 유산소 이름은 기존 Java/JS UTF-16 길이 100 이하도 검사한다.
 JSON 중복 키·미지원 필드·필수 필드 누락·부적절한 타입·null을 거부한다. 명시적으로 nullable인 manufacturerId/loadType·유산소 선택값·응답 deletedAt은 예외다.
+
+<a id="n03a-routine-file"></a>
+
+## 루틴 파일 내보내기·가져오기 · N-03A
+
+파일 v1은 현재 루틴 구성의 개인 보관과 계정 간 공유에 사용한다. 설정의 진입 위치와 초기화·탈퇴의 별도 정책은 [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#n03a-routine-sharing)을 따른다.
+
+두 API는 기존 쿠키 세션, `X-CSRF-TOKEN`, `Content-Type: application/json`, 응답 `Cache-Control: no-store`와 `X-Request-ID`를 사용한다. query는 받지 않는다. 요청 전체는 UTF-8 6,000,000바이트까지 받는다. 기존 Snapshot의 6,000,000바이트 상한을 사용하며, 아래 예시처럼 배치당 수백 바이트인 일반 루틴을 여러 개 담을 수 있다. 루틴 개수에 별도 상한을 두지 않는다. 다운로드 파일은 가져오기 요청 본문의 바깥 필드 공간 256바이트를 남긴 5,999,744바이트 이하로 제공한다.
+
+### POST /api/v1/routines/export
+
+```json
+{
+  "dataGeneration": "0",
+  "routineIds": ["6264f7f8-63d6-4d7d-a5a2-a0a74089c039"],
+  "includeEquipmentMemos": true
+}
+```
+
+`routineIds`는 하나 이상의 서로 다른 UUID다. 요청 순서대로 내보낸다. `includeEquipmentMemos`는 선택 boolean이며 기본값은 `false`다. 서버는 인증 계정의 현재 세대와 일치하는 활성 루틴을 하나의 PostgreSQL 읽기 스냅샷에서 읽는다. 루틴·배치·메모에 쓰기가 발생하지 않는다. 요청에 소유하지 않은 루틴, 삭제된 루틴 또는 존재하지 않는 루틴이 하나라도 있으면 404 `ROUTINE_NOT_FOUND`다.
+
+성공은 `200 OK`, `Content-Type: application/json`, `Content-Disposition: attachment; filename="overload-routines.json"`이며 본문 자체가 파일이다. 아래 예시는 검증 문자열을 설명용으로 표시한다.
+
+```json
+{
+  "format": "overload-routines",
+  "version": 1,
+  "routines": [
+    {
+      "name": "웨이트와 러닝",
+      "tag": "MIXED",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "0fc9ef15-9f7a-4e60-8383-f5af924efeb6",
+          "manufacturerId": null,
+          "loadType": null,
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "62.123456"
+        }
+      ],
+      "cardioPlacements": [
+        {
+          "plan": {
+            "kind": "TREADMILL",
+            "name": "러닝머신",
+            "targetSeconds": 600,
+            "targetDistanceKm": "0.001",
+            "intensity": {"mode": "SPEED", "value": "6.5"},
+            "inclinePercent": "0",
+            "resistance": null,
+            "activityId": "ca000000-0000-4000-8000-000000000001",
+            "standardExerciseId": "2ec22019-fa56-4f13-88c4-f111c1662f92",
+            "heartRateBpm": {"min": 120, "max": null},
+            "cadence": {"min": 70, "max": 90}
+          }
+        }
+      ]
+    }
+  ],
+  "equipmentMemos": [
+    {
+      "standardExerciseId": "0fc9ef15-9f7a-4e60-8383-f5af924efeb6",
+      "manufacturerId": null,
+      "loadType": null,
+      "text": "등받이 3번"
+    }
+  ],
+  "memoProof": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}
+```
+
+- 두 배치 배열은 필수이며 합쳐서 하나 이상의 활성 배치가 있어야 한다. 배열 순서가 배치 순서다. 웨이트와 유산소 각각의 순서를 보존하고 웨이트를 먼저 표시하는 기존 앱 구성을 유지한다. `tag`는 기존 태그 또는 null이며 가져올 때 생략할 수 있다. 유산소 계획은 [CardioPlan](#요청-dto)의 현재 필드를 그대로 사용한다. 신규 선택은 표준 운동과 활동의 현행 조합·이름을 검증한다.
+- `startingWeightKg`는 내보내는 시점의 **현재 승인 중량**이다. 가져오면 일반 생성의 최초 중량과 승인 중량이 이 값으로 시작한다. 숫자 정밀도와 범위는 [기존 루틴 API](#수치-계약--이번-사용자-승인으로-확정)를 따른다.
+- 메모 기본 미포함 파일은 `equipmentMemos`와 `memoProof`가 생략된다. 메모 포함을 선택했지만 확정된 텍스트가 없으면 `equipmentMemos: []`만 반환한다. 선택한 웨이트 조합의 확정 텍스트만 조합마다 한 번 포함한다. 기존 최초 중량, 계정·데이터 세대·루틴·배치의 내부 ID 및 변경 이력, 실제 수행, 승인 사건, 평가·성장, 주간 일정·프리셋, 디로딩, 휴식·알림, 인증 정보는 파일 범위에서 제외한다.
+
+### POST /api/v1/routines/import
+
+요청 본문은 `{dataGeneration: String, requestId: UUID, file: RoutineFileV1}`이다. `file` 필드에는 위 파일의 JSON 객체 전체를 넣는다. 소유권과 저장 세대는 서버가 인증 계정과 현재 DB에서 확인한다. 가져오기 전에 별도로 호출할 검증 또는 Preview API는 없다. 프런트는 파일을 로컬에서 읽어 표시하고, 최종 POST 때 원본 JSON 객체의 텍스트를 `file`에 담아 중복 키와 원래 숫자 표기가 서버까지 전달되게 한다.
+
+성공은 새 저장과 같은 요청의 재확인 모두 `201 Created`다. `routineIds`는 파일 순서대로 반환한다. 여러 루틴 응답에는 `Location`이 없다.
+
+```json
+{
+  "routineIds": ["8b4c1923-a824-4d7b-a859-d2068882ab5b"],
+  "memoStatus": "VERIFIED",
+  "restoredMemoCount": 1,
+  "preservedMemoCount": 0
+}
+```
+
+| `memoStatus` | 의미 |
+| --- | --- |
+| `NOT_INCLUDED` | 메모 배열이 없거나 비어 있다. 두 개수는 0이다. |
+| `VERIFIED` | 인증 계정으로 서명을 확인했다. `restoredMemoCount`는 신규 메모 행 수, `preservedMemoCount`는 기존 행을 보존한 수다. 기존 NULL 삭제 상태도 보존한다. |
+| `SKIPPED_UNVERIFIED` | 다른 계정의 파일, 서명 누락·변조, 서버 키 불일치 등으로 메모를 건너뛰었다. 루틴은 저장되고 두 개수는 0이다. |
+
+- 유효한 모든 루틴에 신규 루틴·배치 UUID와 버전 0의 일반 계획 이력을 만든다. 기존 이름 정책대로 중복 이름을 허용한다. 활성·검수·기록 방식 요건을 더 이상 충족하지 않는 종목이나 비활성 제조사는 신규 루틴 규칙에 따라 거부한다. 이름 기반 자동 대체, 일정 자동 배정, 승인 사건 및 공식 평가·성장·운동 기록 생성은 생략한다.
+- 메모 배열은 UTF-8 기준으로 유효한 1~500 코드 포인트의 확정 텍스트를 받는다. 공백만인 값, NUL, 중복 조합, 파일의 활성 웨이트 계획에 없는 조합은 `INVALID_REQUEST`다. 메모 구조 검증은 서명 확인 여부와 관계없이 실행한다. 정상 메모는 V49 유일 키의 조건부 INSERT로 행이 없을 때만 생성한다.
+- 파일 구조 및 숫자를 먼저 검사한다. 공용 참조 검증과 신규 루틴·이력·허용된 신규 메모, 가져오기 결과 저장은 한 트랜잭션에서 처리하며 실패하면 모든 DB 쓰기가 롤백된다. 계정 행 잠금은 세대 변경과 동시 가져오기를 보호하고 기존 메모 쓰기와 같은 잠금 순서를 사용한다.
+- 응답 유실 또는 재시도에서는 같은 `requestId`, 같은 `dataGeneration`, 같은 파일을 보낸다. 서버는 인증 계정·현재 세대·요청 UUID와 정규화한 파일의 SHA-256을 대조하고 최초 저장 결과를 반환한다. 이후 루틴의 이름·버전, 논리 삭제 상태 또는 메모가 달라져도 최초 결과를 반환한다. 같은 UUID를 다른 파일로 쓰면 409 `ROUTINE_IMPORT_REQUEST_CONFLICT`다. 사용자가 의도적으로 다시 가져오면 새 UUID를 발급하고 성공 후 현재 계정의 일반 루틴 목록을 재조회한다.
+
+### 메모 증명 및 오류
+
+서버는 고유 계정 UUID와 정규화한 v1 파일 내용(메모 포함 및 증명 필드 제외)을 용도 구분 HMAC-SHA256으로 서명한다. 파일에는 URL-safe Base64 서명만 기록한다. UUID, 이메일, 데이터 세대, 서명 키나 로그인 자격은 파일에 넣지 않는다. 속성 순서와 JSON 포맷 공백은 정규화하며 배열과 텍스트의 내용은 검증에 포함한다. 동일 계정의 운동 데이터 초기화 후에도 현재 세대로 가져올 수 있다. 탈퇴 후 같은 이메일이나 Google 계정으로 재가입하면 신규 UUID가 발급되어 이전 계정의 서명은 확인되지 않는다.
+
+서버 설정 `ROUTINE_SHARE_HMAC_KEY`에 디코딩 후 32바이트 이상의 독립 Base64 비밀을 넣고 같은 환경의 서버 인스턴스가 같은 값을 사용한다. 지속적으로 동일 값을 사용해야 이전 파일도 확인할 수 있다. 유효 키가 없을 때 내보낼 확정 메모가 있으면 503 `ROUTINE_MEMO_PROOF_UNAVAILABLE`이며, 메모가 없는 내보내기는 사용할 수 있다. 유효 키 부재나 교체로 검증할 수 없는 기존 파일은 루틴만 정상적으로 가져온다.
+
+| HTTP | 코드 및 처리 |
+| --- | --- |
+| 400 | `INVALID_REQUEST` 형식·배열·계획값·조합 검증 실패, 비활성 제조사·유산소 신규 선택 등. `UNSUPPORTED_ROUTINE_FILE`은 지원하지 않는 format 또는 정수 버전. |
+| 401 / 403 | 기존 `AUTHENTICATION_REQUIRED` / `CSRF_INVALID` 처리 사용. |
+| 404 | 내보내기 `ROUTINE_NOT_FOUND`, 가져오기 `EXERCISE_NOT_FOUND`는 신규 선택할 수 없는 표준 웨이트 참조. |
+| 409 | `DATA_GENERATION_MISMATCH`, `ROUTINE_IMPORT_REQUEST_CONFLICT`, `DELOAD_ACTIVE_PERIOD`, 기존 `WRITE_CONFLICT` 등. 세대가 다르면 이전 확인 요청을 새 세대에 자동 제출하지 않는다. |
+| 413 | `ROUTINE_FILE_TOO_LARGE`. 요청 또는 다운로드 파일이 크기 상한을 초과했다. 작은 묶음으로 다시 선택할 수 있다. |
+| 503 | `ROUTINE_MEMO_PROOF_UNAVAILABLE` 또는 기존 `WORKOUT_DATA_UNAVAILABLE`. |
 
 ## 요청 DTO
 

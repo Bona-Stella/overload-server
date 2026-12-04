@@ -18,6 +18,7 @@ public final class RoutineRequests {
 		try{return Optional.of(create(raw));}catch(RoutineFailure invalid){return Optional.empty();}
 	}
 	public enum Mode { NEW, EXISTING, RESTORE }
+	private enum CompositionInput { CREATE, UPDATE, FILE }
 	/** Reuses the existing closed CardioPlan contract without changing the routine HTTP boundary. */
     public static Plan readCanonicalCardioPlan(JsonNode value) {
         return cardioPlan(value);
@@ -25,10 +26,7 @@ public final class RoutineRequests {
 
 	public static Optional<JsonNode> canonicalCardioPlan(JsonNode value) {
 		try {
-			var p = cardioPlan(value);
-			return Optional.of(JSON.valueToTree(new RoutineResponses.Plan(p.kind(),p.name(),p.targetSeconds(),RoutineResponses.decimal(p.targetDistanceKm()),
-					p.intensityMode()==null?null:new RoutineResponses.Intensity(p.intensityMode(),RoutineResponses.decimal(p.intensityValue())),
-					RoutineResponses.decimal(p.inclinePercent()),RoutineResponses.decimal(p.resistance()),p.activityId(),p.standardExerciseId(),p.heartRateBpm(),p.cadence())));
+			return Optional.of(JSON.valueToTree(RoutineResponses.plan(cardioPlan(value))));
 		} catch (RoutineFailure failure) { return Optional.empty(); }
 	}
 	public record Weight(Mode mode, UUID id, UUID standardExerciseId, UUID manufacturerId, String loadType,
@@ -57,13 +55,21 @@ public final class RoutineRequests {
 	public static Create create(String raw) {
 		var body = parse(raw);
 		fieldsWithTag(body, "id", "dataGeneration", "name", "weightPlacements", "cardioPlacements");
-		var weights = weights(body, true); var cardio = cardio(body, true); composition(weights, cardio);
+		var weights = weights(body, CompositionInput.CREATE); var cardio = cardio(body, CompositionInput.CREATE); composition(weights, cardio);
 		return new Create(uuid(text(body, "id")), counter(body, "dataGeneration"), name(body, "name"), weights, cardio, tag(body));
 	}
+	static Create fileCreate(JsonNode body, long generation) {
+		fieldsWithTag(body, "name", "weightPlacements", "cardioPlacements");
+		var weights = weights(body, CompositionInput.FILE);
+		var cardio = cardio(body, CompositionInput.FILE);
+		composition(weights, cardio);
+		return new Create(UUID.randomUUID(), generation, name(body, "name"), weights, cardio, tag(body));
+	}
+
 	public static Update update(String raw) {
 		var body = parse(raw);
 		fieldsWithTag(body, "dataGeneration", "expectedVersion", "name", "weightPlacements", "cardioPlacements", "weightApprovals");
-		var weights = weights(body, false); var cardio = cardio(body, false); composition(weights, cardio);
+		var weights = weights(body, CompositionInput.UPDATE); var cardio = cardio(body, CompositionInput.UPDATE); composition(weights, cardio);
 		var approvals = new ArrayList<Approval>(); var seen = new HashSet<UUID>();
 		for (var item : array(body, "weightApprovals")) {
 			fields(item, "placementId", "nextApprovedWeightKg", "occurredAt");
@@ -93,15 +99,15 @@ public final class RoutineRequests {
 	}
 	private static void fieldsWithTag(JsonNode node,String... required){if(node==null||!node.isObject())throw invalid();if(node.has("tag")){var names=new ArrayList<>(List.of(required));names.add("tag");fields(node,names.toArray(String[]::new));}else fields(node,required);}
 	private static String tag(JsonNode node){var v=node.get("tag");if(v==null||v.isNull())return null;if(!v.isString()||!Set.of("PUSH","PULL","LEGS","FRONT","BACK","FULL","UPPER","LOWER","CARDIO","MIXED").contains(v.asString()))throw invalid();return v.asString();}
-	private static void fields(JsonNode node, String... required) {
+	static void fields(JsonNode node, String... required) {
 		if (node == null || !node.isObject() || node.size() != required.length) throw invalid();
 		var names = Set.of(required);
 		for (String field : node.propertyNames()) if (!names.contains(field)) throw invalid();
 	}
-	private static Iterable<JsonNode> array(JsonNode node, String field) {
+	static Iterable<JsonNode> array(JsonNode node, String field) {
 		var value = node.get(field); if (value == null || !value.isArray()) throw invalid(); return value;
 	}
-	private static String text(JsonNode node, String field) {
+	static String text(JsonNode node, String field) {
 		var value = node.get(field); if (value == null || !value.isString()) throw invalid(); return value.asString();
 	}
 	private static String name(JsonNode node, String field) {
@@ -109,7 +115,7 @@ public final class RoutineRequests {
 		if (value.isBlank() || value.indexOf('\0') >= 0 || !StandardCharsets.UTF_8.newEncoder().canEncode(value)) throw invalid();
 		return value;
 	}
-	private static long counter(JsonNode node, String field) {
+	static long counter(JsonNode node, String field) {
 		String value = text(node, field);
 		if (!value.matches("0|[1-9][0-9]{0,18}")) throw invalid();
 		try { return Long.parseLong(value); } catch (NumberFormatException failure) { throw invalid(); }
@@ -139,36 +145,43 @@ public final class RoutineRequests {
 	private static Mode mode(JsonNode item) {
 		try { return Mode.valueOf(text(item, "mode")); } catch (IllegalArgumentException failure) { throw invalid(); }
 	}
-	private static List<Weight> weights(JsonNode body, boolean create) {
+	private static List<Weight> weights(JsonNode body, CompositionInput source) {
+		boolean file = source == CompositionInput.FILE;
+		boolean create = source != CompositionInput.UPDATE;
 		var result = new ArrayList<Weight>();
 		for (var item : array(body, "weightPlacements")) {
 			Mode mode = create ? Mode.NEW : mode(item);
-			if (create) fields(item, "id", "standardExerciseId", "manufacturerId", "loadType", "setCount", "minReps", "maxReps", "initialWeightKg");
+			if (file) fields(item, "standardExerciseId", "manufacturerId", "loadType", "setCount", "minReps", "maxReps", "startingWeightKg");
+			else if (create) fields(item, "id", "standardExerciseId", "manufacturerId", "loadType", "setCount", "minReps", "maxReps", "initialWeightKg");
 			else if (mode == Mode.NEW) fields(item, "mode", "id", "standardExerciseId", "manufacturerId", "loadType", "setCount", "minReps", "maxReps", "initialWeightKg");
 			else fields(item, "mode", "id", "manufacturerId", "loadType", "setCount", "minReps", "maxReps");
 			int min = count(item, "minReps", WorkoutInputLimits.MAX_REPS), max = count(item, "maxReps", WorkoutInputLimits.MAX_REPS); if (max < min) throw invalid();
-			result.add(new Weight(mode, uuid(text(item, "id")), mode == Mode.NEW ? uuid(text(item, "standardExerciseId")) : null,
+			result.add(new Weight(mode, file ? UUID.randomUUID() : uuid(text(item, "id")), mode == Mode.NEW ? uuid(text(item, "standardExerciseId")) : null,
 					nullableUuid(item, "manufacturerId"), loadType(item),
-					count(item, "setCount", WorkoutInputLimits.MAX_SETS), min, max, mode == Mode.NEW ? weightKg(item, "initialWeightKg") : null));
+					count(item, "setCount", WorkoutInputLimits.MAX_SETS), min, max, mode == Mode.NEW ? weightKg(item, file ? "startingWeightKg" : "initialWeightKg") : null));
 		}
 		return List.copyOf(result);
 	}
-	private static UUID nullableUuid(JsonNode item, String field) {
+	static UUID nullableUuid(JsonNode item, String field) {
 		var value = item.get(field); if (value == null) throw invalid();
 		return value.isNull() ? null : uuid(text(item, field));
 	}
-	private static String loadType(JsonNode item) {
+	static String loadType(JsonNode item) {
 		var value = item.get("loadType"); if (value == null) throw invalid();
 		if (value.isNull()) return null;
 		String code = text(item, "loadType");
 		if (!Set.of("PLATE", "STACK", "DUMBBELL", "BODYWEIGHT").contains(code)) throw invalid();
 		return code;
 	}
-	private static List<Cardio> cardio(JsonNode body, boolean create) {
+	private static List<Cardio> cardio(JsonNode body, CompositionInput source) {
+		boolean file = source == CompositionInput.FILE;
+		boolean create = source != CompositionInput.UPDATE;
 		var result = new ArrayList<Cardio>();
 		for (var item : array(body, "cardioPlacements")) {
-			if (create) fields(item, "id", "plan"); else fields(item, "mode", "id", "plan");
-			result.add(new Cardio(create ? Mode.NEW : mode(item), uuid(text(item, "id")), cardioPlan(item.get("plan"))));
+			if (file) fields(item, "plan");
+			else if (create) fields(item, "id", "plan");
+			else fields(item, "mode", "id", "plan");
+			result.add(new Cardio(create ? Mode.NEW : mode(item), file ? UUID.randomUUID() : uuid(text(item, "id")), cardioPlan(item.get("plan"))));
 		}
 		return List.copyOf(result);
 	}

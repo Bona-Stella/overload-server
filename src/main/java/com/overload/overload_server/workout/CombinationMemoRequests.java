@@ -1,5 +1,6 @@
 package com.overload.overload_server.workout;
 
+import com.overload.overload_server.workout.CombinationMemoService.Combination;
 import jakarta.servlet.http.HttpServletRequest;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
@@ -17,7 +18,6 @@ final class CombinationMemoRequests {
     private static final Set<String> LOAD_TYPES = Set.of("PLATE", "STACK", "DUMBBELL", "BODYWEIGHT");
     private static final Pattern WHITESPACE = Pattern.compile("\\p{IsWhite_Space}*");
 
-    record Combination(UUID exerciseId, UUID manufacturerId, String loadType) {}
     record Edit(long generation, UUID writerId, long revision, String text) {}
 
     static Combination combination(String exerciseId, HttpServletRequest request) {
@@ -48,9 +48,15 @@ final class CombinationMemoRequests {
 
     private static String normalize(String text) {
         if (text == null) return null;
-        if (text.codePointCount(0, text.length()) > 500
-                || text.codePoints().anyMatch(code -> code == 0 || code >= 0xD800 && code <= 0xDFFF)) throw invalid();
-        return WHITESPACE.matcher(text).matches() ? null : text;
+        if (!validText(text)) throw invalid();
+        return blank(text) ? null : text;
+    }
+
+    static boolean blank(String text) { return WHITESPACE.matcher(text).matches(); }
+
+    static boolean validText(String text) {
+        return text.codePointCount(0, text.length()) <= 500
+                && text.codePoints().noneMatch(code -> code == 0 || code >= 0xD800 && code <= 0xDFFF);
     }
 
     private static long counter(JsonNode value) {

@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V59](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V60](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -746,9 +746,9 @@ V52에서 비어 있음을 확인한 뒤 사용하지 않는 `exercise_definitio
 
 ### `routines`
 
-사용자·세대별 루틴 헤더. 수정 버전과 논리 삭제 시각을 유지한다.
+사용자·세대별 루틴 헤더. 수정 버전과 논리 삭제 시각을 유지한다. V60은 가져오기 묶음의 첫 신규 루틴 행에 요청 UUID, SHA-256, 최초 응답의 ID 및 메모 결과를 보관한다. 루틴을 논리 삭제해도 해당 요청의 재확인을 지원한다. 별도 파일·메모 원문·가져오기 테이블을 저장하지 않는다.
 
-근거 [V11](../../src/main/resources/db/migration/V11__create_routine_management.sql) · [V23](../../src/main/resources/db/migration/V23__routine_tag_and_cardio_catalog.sql)
+근거 [V11](../../src/main/resources/db/migration/V11__create_routine_management.sql) · [V23](../../src/main/resources/db/migration/V23__routine_tag_and_cardio_catalog.sql) · [V60](../../src/main/resources/db/migration/V60__record_routine_import_requests.sql)
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
@@ -761,6 +761,9 @@ V52에서 비어 있음을 확인한 뒤 사용하지 않는 `exercise_definitio
 | `updated_at` | `timestamp with time zone` | NO | — | — | 마지막 갱신 시각. |
 | `deleted_at` | `timestamp with time zone` | YES | — | — | 논리 삭제 시각. |
 | `tag` | `text` | YES | — | — | 루틴 분류 태그. |
+| `import_request_id` | `uuid` | YES | — | 부분 유일 | 최초 가져오기 요청 UUID. |
+| `import_request_hash` | `text` | YES | — | — | 정규화한 파일의 SHA-256 64자리 16진수. |
+| `import_result` | `jsonb` | YES | — | — | 최초 응답의 루틴 ID 배열 및 메모 상태·건수. |
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
@@ -770,12 +773,14 @@ V52에서 비어 있음을 확인한 뒤 사용하지 않는 `exercise_definitio
 | CHECK | `routines_data_generation_check` | `CHECK ((data_generation >= 0))` |
 | CHECK | `routines_name_check` | `CHECK ((name !~ '^[[:space:]]*$'::text))` |
 | CHECK | `routines_tag_check` | `CHECK ((tag = ANY (ARRAY['PUSH'::text, 'PULL'::text, 'LEGS'::text, 'FRONT'::text, 'BACK'::text, 'FULL'::text, 'UPPER'::text, 'LOWER'::text, 'CARDIO'::text, 'MIXED'::text])))` |
+| CHECK | `routine_import_metadata_check` | 가져오기 열 세 개는 모두 NULL이거나, 모두 존재하고 해시와 JSON 객체 형식이 유효해야 한다. |
 | CHECK | `routines_version_check` | `CHECK ((version >= 0))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
 | `routines_pkey` | `CREATE UNIQUE INDEX routines_pkey ON public.routines USING btree (id)` | `routines_pkey` |
 | `routines_user_id_data_generation_id_key` | `CREATE UNIQUE INDEX routines_user_id_data_generation_id_key ON public.routines USING btree (user_id, data_generation, id)` | `routines_user_id_data_generation_id_key` |
+| `routines_import_request_unique` | 인증 계정·데이터 세대·요청 UUID의 부분 유일 인덱스. | `import_request_id IS NOT NULL` |
 
 ### `routine_weight_placements`
 
