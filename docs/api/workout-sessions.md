@@ -94,7 +94,7 @@ weightTiming = {schemaVersion:1,complete:boolean,
 
 V12는 `workout_sessions`를 추가한다. InitialPlan은 `initial_plan_snapshot` JSONB 하나가 유일한 원본이다.
 V13은 현재 AppliedPlan과 수행·승인·정정 사실을 추가한다. V14는 명시 종료 시각·서버 종료 시각·최초 평가만 추가한다. 예정 세트 수만큼 수행 행이나 객체를 생성하지 않는다.
-V15는 기존 테이블의 논리 삭제·복구 이력·승인 문맥만 확장한다. 종료·사후 정정과 이전 선택 복구 연결의 당시 근거는 [Frontend 5D 보고서](../../../overload-pwa/docs/tasks/task-009-frontend-5d-report.md)를 따른다. 종료된 세션의 ACTIVE 쓰기나 자동 재개는 제공하지 않는다.
+V15는 기존 테이블의 논리 삭제·복구 이력·승인 문맥만 확장한다. 종료·사후 정정과 이전 선택 복구 연결의 당시 근거는 [진행 운동의 로컬 보호](../../../overload-pwa/docs/engineering/frontend.md#12-진행-운동의-로컬-보호-및-복원)를 따른다. 종료된 세션의 ACTIVE 쓰기나 자동 재개는 제공하지 않는다.
 
 ## HTTP·인증
 
@@ -622,4 +622,4 @@ V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴
 
 ## 일반 운동 PWA 소비 확인 — 2026-11-13
 
-당시의 일반 운동 평가·정정과 화면 연결 근거를 보존한다. 현재는 detail과 봉인 weight-review·변경 이력을 사용한다. 조합별 메모는 [독립 메모 API](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)와 로컬 저장이 담당한다. [당시 FRONT 연결 기록](../../../overload-pwa/docs/tasks/ui-v09-workout-api-integration.md#최종-마감--2026-11-13)
+당시의 일반 운동 평가·정정과 화면 연결 근거를 보존한다. 현재는 detail과 봉인 weight-review·변경 이력을 사용한다. 조합별 메모는 [독립 메모 API](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)와 로컬 저장이 담당한다. [Frontend 현행 구현](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)

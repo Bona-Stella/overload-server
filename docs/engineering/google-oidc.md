@@ -2,7 +2,7 @@
 
 서버 측 Authorization Code + OIDC 로그인이다. 공식 Spring Security OAuth2 Client 7.1.2/Jose와
 Boot 4.1.2 BOM을 사용하며, JWT를 앱 인증 수단으로 발급하지 않는다. 기존 이메일 OTP·JDBC 세션을 유지한다.
-실제 Google 계정 브라우저 E2E는 별도 [3A-LIVE 보고서](../tasks/task-007-1c-3a-live-validation-report.md)에서 검증했다.
+실제 Google 계정의 브라우저 검증은 당시 3A-LIVE에서 수행했습니다. 최신 검증은 실행한 환경과 승인 범위를 별도로 기록합니다.
 이번 재인증 작업의 자동화는 루프백 OIDC 서버의 서명된 토큰과 실제 PostgreSQL을 사용하며 Google 실로그인을 반복하지 않는다.
 일반 SSO가 초기화한 reauthenticatedAt는 [EMAIL 수단 변경의 소유 증명](email-identities.md)이 아니다.
 EMAIL/Google identity 연결·해제에는 최근 대표 이메일 OTP 증명이 따로 필요하다.
@@ -133,7 +133,6 @@ EMAIL·Google 수단 연결·해제는 후속 구현된 [EMAIL 계약](email-ide
 자동화의 Google 자격정보·RSA 키·OIDC 서버는 src/test에만 있으며 생산 JAR에는 포함되지 않는다.
 Mock 등록은 테스트의 루프백 authorization/token/JWKS와 임시 포트만 대체하고 issuer·서명·state·nonce 검증은 유지한다.
 PostgreSQL은 독립 Testcontainers 18.6이며 기존 Compose DB·실메일·개인 Google 계정은 사용하지 않는다.
-최종 개수·실패 수정·Git/정리 증거는 [검증 보고서](../tasks/task-007-1c-3a-validation-report.md)를 따른다.
 
 기존 PC 브라우저 로그인은 3A-LIVE 결과와 구분하며 이번 자동화 결과로 실로그인을 새로 검증했다고 주장하지 않는다.
 Frontend 인증 연동과 EMAIL/Google 연결·해제는 후속 구현됐다. Google auth_time을 사용하는 민감 업무 쓰기는 별도 미구현 범위다. 최신 코드의 실제 브라우저·iPhone/LAN HTTPS 검증과 운영 배포를 이번 자동화 결과로 완료 처리하지 않는다.
@@ -160,7 +159,7 @@ PWA는 localhost:3000의 Vite 프록시로 시작하지만 기존 공식 LOGIN �
 
 기존 364개와 신규 24개를 합한 388개 테스트 및 `test integrationTest build`가 통과했다.
 고정 URI·주입/미승인 경로 거부는 단위 테스트, 성공/실패 콜백과 JDBC 복원은 실제 PostgreSQL Testcontainers와 서명된 테스트 OIDC로 검증했다.
-프론트 연동/브라우저 범위는 [007-1D-1 보고서](../../../overload-pwa/docs/tasks/task-007-1d-1-validation-report.md)를 따른다.
+프론트 연동/브라우저 범위는 [PWA 인증 연동](../../../overload-pwa/docs/engineering/authentication.md)를 따른다.
 
 ### Task 007-1D-2A: CONTACT 전용 선택적 PWA 복귀
 
@@ -179,7 +178,7 @@ React는 복귀 후 서버 contact 상태를 재조회하며, 후보 확인만�
 
 기본 계약 회귀 테스트에는 빈 CONTACT 복귀 인자를 명시해 향후 로컬 설정과 격리했다.
 검증은 PostgreSQL 18.6 Testcontainers·서명된 테스트 OIDC·fake sender로 수행했으며 실제 계정/메일을 사용하지 않았다.
-프론트 범위와 결과는 [1D-2A 보고서](../../../overload-pwa/docs/tasks/task-007-1d-2a-validation-report.md)를 따른다.
+프론트 범위와 결과는 [PWA 인증 연동](../../../overload-pwa/docs/engineering/authentication.md)를 따른다.
 
 기존 OIDC 공식 근거:
 

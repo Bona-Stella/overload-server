@@ -161,7 +161,7 @@ plannedDays에 nullable reviewStatus/reviewRevision을 추가한다. reviewStatu
 
 아래 2A의 `/api/v1/statistics` 및 당시 미구현 설명은 역사적 기록이다. 현재 호출·계획 범위는 아래 overview 절과 위 2C~2E 계약을 따른다.
 
-2026-11-02 (Asia/Seoul). **통계·추적 2단계의 첫 구현 단위**다. 기준은 [Statistics and Tracking v1.1](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.1.md)이며 제품 본문은 한국어로 유지했다. 디로딩 정책은 [Deloading v1.2](../product/Overload_Deloading_Design_Specification_v1.2.md)를 따른다.
+2026-11-02 도입 당시 설명이다. 현재 통계 정책은 [통계·추적 v1.4](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md), 디로딩은 [제품 v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md)을 적용한다.
 
 ## 구현 범위와 데이터 안전
 

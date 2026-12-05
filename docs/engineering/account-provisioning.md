@@ -3,7 +3,7 @@
 현재는 **인증 검증 후 호출할 서버 내부 경로**만 구현되어 있다.
 `AccountProvisioningService.provision(VerifiedIdentity, nickname)`은 계정 생성·재진입을 처리한다.
 이메일 OTP 접점은 [007-1C-2](email-otp.md), Google OIDC 검증 접점은 [007-1C-3A](google-oidc.md)에 구현했다.
-기존 실제 Google 브라우저 로그인 검증은 [3A-LIVE](../tasks/task-007-1c-3a-live-validation-report.md)의 당시 기록이다. 현재 Frontend 연동은 구현됐으며 최신 코드 조합의 실제 연동·실기기 검증은 별도6B 범위다.
+실제 Google 브라우저 로그인은 도입 당시 확인했습니다. 현행 Frontend 연동은 [PWA 인증](../../../overload-pwa/docs/engineering/authentication.md), 최신 환경 검증은 [테스트 환경](test-environment.md)을 적용합니다.
 공개 계정 생성 HTTP API, 테스트용 HTTP 우회 경로, 앱 시작 시 임의 계정/seed 생성은 없다.
 007-1C-3B-1의 [인증 수단 조회·이메일 재인증](email-reauthentication.md)은 소유 identity 조회만 사용하며
 프로비저닝/seed를 호출하거나 계정·신원을 연결·병합·이동·삭제하지 않는다.

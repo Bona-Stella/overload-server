@@ -2,7 +2,7 @@
 
 PWA 실제 API 연동에 사용할 격리 환경의 선택, 검토 서버 재개, 전용 테스트 데이터 준비는 [테스트 환경 안내](test-environment.md)를 따릅니다. 이 문서는 로컬 개발용 Compose와 자동 통합 테스트 명령을 설명합니다.
 
-> **개인 개발 DB의 마지막 확인 기록:** [2026-11-01 V15 재구성](../tasks/task-009-dev-v15-rebuild-report.md) 뒤 [2026-11-02 승인된 V16·V17 적용](../tasks/standard-exercise-catalog-dev-phase-4-report.md)과 소량의 검증 데이터 등록이 있었습니다. 이후 문서의 V18~V22 미적용 표기는 당시 기록입니다. 6A에서는 개인 DB에 접속하지 않았으며 현재 실행·데이터·Flyway 상태를 재확인하지 않았습니다. 아래 실행 예시를 개인 DB에 적용하면 대기 migration이 실행될 수 있으므로 대상·영향과 별도 승인을 먼저 확인합니다.
+> **개인 개발 DB의 마지막 확인 기록:** 2026-11-01 승인된 V15 재구성 뒤 2026-11-02 승인된 V16·V17 적용과 소량의 검증 데이터 등록이 있었습니다. 이후 문서의 V18~V22 미적용 표기는 당시 기록입니다. 6A에서는 개인 DB에 접속하지 않았으며 현재 실행·데이터·Flyway 상태를 재확인하지 않았습니다. 아래 실행 예시를 개인 DB에 적용하면 대기 migration이 실행될 수 있으므로 대상·영향과 별도 승인을 먼저 확인합니다.
 
 Task 007의 개발 환경이다. Windows/WSL에 PostgreSQL을 직접 설치하지 않는다.
 내부 계정·휴식 기본값은 [프로비저닝 문서](account-provisioning.md)를 따른다. 개인 운동 seed는 중단됐다.
@@ -122,7 +122,7 @@ git diff --check
 - `integrationTest`: `postgres` 태그 테스트만 실행한다. Testcontainers PostgreSQL 18.6으로
   각 테스트의 새 컨테이너·빈 DB·임의 포트·임의 비밀번호를 사용한다. `.env` 개발 DB를 사용하지 않는다.
   테스트 클래스패스의 `application-local.yaml`은 개발 `.env` import를 제외하면서 기존 local 쿠키 설정만 유지한다.
-  JPA/JDBC 혼용 및 실제 인증 회귀는 [008-0C 검증 보고서](../tasks/task-008-0c-jpa-jdbc-validation-report.md)를 따른다.
+  JPA/JDBC의 트랜잭션 경계는 [Backend 영속성 규칙](backend.md#7-jpa-및-트랜잭션-규칙), 인증 검증은 [테스트 환경](test-environment.md)을 따른다.
   최초 적용·V1 업그레이드·재시작 후 이력/사용자 보존, 스키마·제약·실제 HTTP Health,
   계정 중복 경쟁·전체 롤백·소유권/세대·운영 seed를 검증한다.
 - `check`와 `build`는 통합 테스트도 포함하므로 Docker가 필요하다.

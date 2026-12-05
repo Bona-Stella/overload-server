@@ -25,13 +25,13 @@ AI 코딩 에이전트와 개발자는 백엔드 코드의 생성, 수정,
 V1 출시 전 설계 우선·호환성·단순화·리팩터링·테스트 기준은 해당 문서 4절과 13절을 참조합니다.
 아래 과거 단계의 구현·보존 기록은 영구적인 구조 유지 의무가 아니며, 제품 정책과 데이터 보호 조건을 구분합니다.
 
-Task 007의 확정 정책과 구현 단계는 [Task 006 최종 설계 v0.3.1](../tasks/task-006-integrated-design-v0.3.1.md)을 따릅니다.
+인증과 계정의 유지된 확정 정책은 [Task 006 최종 설계 v0.3.1](../tasks/task-006-integrated-design-v0.3.1.md)을 따릅니다.
 운동 쓰기·진행 세션·복구는 [Task 009 v1.0](../tasks/task-009-redesign-v1.0.md)이 우선합니다.
 Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 계약은 유지합니다. 개인 운동 GET과 전용 Entity·Repository는 3단계 승인 정리에서 제거했으며 DB·Flyway 이력은 보존합니다.
 현재 온라인 휴식 설정 변경과 개인 운동 POST/PATCH 차단·내부 구현 제거 상태는 [온라인 쓰기 API 계약](../api/workout-online-write.md)을 따릅니다.
 웨이트·유산소 루틴 관리 및 명시적 승인 중량 변경은 [루틴 온라인 계약](../api/routine-management.md)을 따릅니다.
-세션 START·조회·takeover·snapshot·승인 해결·FINISH·최초 평가·AUTO_CLOSED와 종료 후 정정·논리 삭제·현재 평가·승인 해결은 [세션 계약](../api/workout-sessions.md)을 따릅니다. 개인 개발 DB는 2026-11-01 사용자 명시 승인으로 테스트 데이터를 폐기하고 V1~V15를 신규 적용했습니다. [재구성 보고서](../tasks/task-009-dev-v15-rebuild-report.md)를 확인하며 다른 DB·후속 파괴적 작업은 별도 승인합니다.
-개인 개발 DB의 2026-11-02 승인 적용과 당시 Frontend/IndexedDB3·PWA 검증은 [V16·V17 적용 기록](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 있습니다. 최신 확인 범위는 [1.1절](#11-현재-개발-현황)을 참고합니다. 만료 요청은 자동 종료를 커밋한 뒤 오류로 변환하며, 트랜잭션 안의 예외로 정상 만료를 롤백하지 않습니다. 종료 후 편집은 expectedVersion을 사용합니다. 기존 복구로 확정된 수행과 UNVERIFIED 문맥은 보존합니다.
+세션 START·조회·takeover·snapshot·승인 해결·FINISH·최초 평가·AUTO_CLOSED와 종료 후 정정·논리 삭제·승인 해결은 [세션 계약](../api/workout-sessions.md)을 따릅니다. 개인 개발 DB는 2026-11-01 사용자 명시 승인으로 테스트 데이터를 폐기하고 V1~V15를 신규 적용했습니다. [로컬 PostgreSQL 안내](local-postgresql.md)를 확인하며 다른 DB·후속 파괴적 작업은 별도 승인합니다.
+개인 개발 DB의 2026-11-02 승인 적용과 당시 Frontend/IndexedDB3·PWA 검증은 [로컬 PostgreSQL 안내](local-postgresql.md)에 있습니다. 최신 확인 범위는 [1.1절](#11-현재-개발-현황)을 참고합니다. 만료 요청은 자동 종료를 커밋한 뒤 오류로 변환하며, 트랜잭션 안의 예외로 정상 만료를 롤백하지 않습니다. 종료 후 편집은 expectedVersion을 사용합니다. 기존 복구로 확정된 수행과 UNVERIFIED 문맥은 보존합니다.
 
 본 문서는 다음 항목에 집중합니다.
 
@@ -124,7 +124,7 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 | 이전 단계 | 당시 상태와 근거 |
 | --- | --- |
 | 1차 기능 개발 코드 확인 (2026-11-16) | 실제 종료 승인 API는 최신 세션/루틴 version·현재값·출처를 검증하고 수행 정정과 분리한다. 성장 후보 groupCode 필터와 시간 구간·정정 후 현재 평가를 확인했다. 공식 평가 전체 조합 제외·대체 슬롯·독립 분류 집계·메모 API 등은 미완성이다. 상세 범위는 [세션](../api/workout-sessions.md)·[통계](../api/statistics.md)·[성장](../api/approved-weight-growth.md) 계약으로 구분한다. |
-| 일반 운동 UI 검수 지원 (2026-11-13 당시) | **구현·피드백·로컬 코드 커밋·문서 동기화 완료.** ACTIVE 잠정 평가와 종료 weightReview를 읽기 전용으로 제공한다. 공식 자격·최초 평가·기록 보호는 유지하며 스키마는 V35다. 검토 전용 서비스는 정지했고 보존 데이터는 유지한다. 메모 서버 저장·G6·HTTPS 운영 및 API 연동 후 실제 iPhone 검증은 별도다. [계약](../api/workout-sessions.md) · [마감 기록](../../../overload-pwa/docs/tasks/ui-v09-workout-api-integration.md#최종-마감--2026-11-13) |
+| 일반 운동 UI 검수 지원 (2026-11-13 당시) | **구현·피드백·로컬 코드 커밋·문서 동기화 완료.** ACTIVE 잠정 평가와 종료 weightReview를 읽기 전용으로 제공한다. 공식 자격·최초 평가·기록 보호는 유지하며 스키마는 V35다. 검토 전용 서비스는 정지했고 보존 데이터는 유지한다. 메모 서버 저장·G6·HTTPS 운영 및 API 연동 후 실제 iPhone 검증은 별도다. [계약](../api/workout-sessions.md) · [Frontend 현행 구현](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태) |
 | 다중 주간 프리셋과 자동 순환 | **완료.** V30 저장·신규 계정 기본값·관리·수동 활성화·순환·누락 주차 복구와 V31 이름 저장을 구현했다. [API](../api/weekly-schedule.md) · [격리 회귀](#125-다중-주간-일정-프리셋) |
 | G3 일별 검사·일반 통계·G4 분석 (기존 범위) | **기존 범위 구현. 최신 거리 미입력·대체 슬롯·독립 집계 정책은 전환 필요.** 적용 일정과 최초 근거, 통계·성장 조회, 분석 설정·epoch·주별 확정·재계산을 구현했다. [통계 API](../api/statistics.md) · [성장 API](../api/approved-weight-growth.md) · [G3·G4 구현](#124-ui-v09와-디로딩-v17-연동) |
 | G5 기간·세션·프리셋 연동 | **완료.** 기간 시작·임시 계획·세션·종료, 분석 재개와 일반 프리셋 순환 정지·복귀를 구현했다. [디로딩 기간 API](../api/deload-periods.md) · [G5 연동](#124-ui-v09와-디로딩-v17-연동) |
@@ -442,7 +442,7 @@ Repository는 데이터 접근 책임을 담당합니다.
 - 인증·계정 및 007-1B 내부 프로비저닝은 기존 JDBC를 유지합니다.
   신원·운영 seed·트랜잭션 계약은 [계정 프로비저닝 문서](account-provisioning.md)를 따릅니다.
 - 008-0C는 기존 개인 종목·운동 설정 V2 매핑과 운동 전용 JPA 관리자를 추가합니다.
-  기본 JDBC 관리자와 Spring Session은 유지하며 [혼용 검증 보고서](../tasks/task-008-0c-jpa-jdbc-validation-report.md)를 따릅니다.
+  기본 JDBC 관리자와 Spring Session은 유지하며 [트랜잭션 규칙](#73-트랜잭션)을 따릅니다.
 - 단순 CRUD는 제공되는 Repository 기능을 우선 사용합니다.
 - 복잡한 조회가 필요할 때 명시적인 Query를 검토합니다.
 - N+1 문제가 발생하지 않도록 조회 패턴을 확인합니다.
@@ -899,7 +899,7 @@ Jakarta Validation을 기본 검증 도구로 사용합니다.
 - 기존 인증 오류의 상태·본문·헤더를 유지합니다. OAuth 리다이렉트, 본문 없는 응답, MVC 기본 오류, 컨테이너·프록시 오류는 각 경계를 따릅니다. 기능별 계약을 넘어 공통 오류 래퍼나 `ProblemDetail`을 일괄 적용하는 규약은 없습니다.
 - [RequestIdFilter](../../src/main/java/com/overload/overload_server/http/RequestIdFilter.java)는 REQUEST·ERROR 디스패치에 서버 생성 UUID를 `X-Request-ID` 응답 헤더와 로그 MDC에 제공합니다. ERROR 재디스패치는 같은 요청 ID를 재사용하고 외부 요청 헤더는 신뢰하지 않습니다. 추적 ID를 본문 필수 필드로 추가하지 않습니다. 필터 진입 전에 거절된 요청에는 헤더가 없을 수 있습니다.
 
-[공통 HTTP 합의와 당시 검증 기록](../tasks/task-008-0d-common-api-contract-v0.1.md#1-확정된-공통-방향)은 설계 근거로 보존합니다. 개별 요청·응답과 오류 코드는 각 기능의 현행 API 계약을 적용합니다.
+공통 요청·오류 형식은 [9절](#9-rest-api-설계-규칙), 개별 요청·응답 및 오류 코드는 각 기능의 API 계약을 적용합니다.
 
 ---
 
@@ -987,7 +987,7 @@ Authorized Data Access
 
 **변경 기록:** 후속 설계와 기존 1.1·12.1~12.5절 구현 현황을 분리했다. 변경은 Markdown에 한정하며 새 HTTP/DDL·평가 ruleVersion·검증 성공을 선언하지 않는다.
 
-현행 기준은 [Task 009 v1.0](../tasks/task-009-redesign-v1.0.md)입니다. 다음은 서버 구현과 현재 Frontend/IndexedDB 연동의 원칙입니다. V17 실제 개발 환경 검증 범위는 [4단계 보고서](../tasks/standard-exercise-catalog-dev-phase-4-report.md)를 따릅니다.
+현행 기준은 [Task 009 v1.0](../tasks/task-009-redesign-v1.0.md)입니다. 다음은 서버 구현과 현재 Frontend/IndexedDB 연동의 원칙입니다. V17 실제 개발 환경 검증 범위는 [로컬 PostgreSQL 안내](local-postgresql.md)를 따릅니다.
 
 ### 12.1 전송과 중복 판정
 
@@ -1018,7 +1018,7 @@ CD 후 현재 정정은 웨이트·유산소 복수 수정과 삭제를 단일 P
 
 - PostgreSQL을 단일 서버 원본으로 사용하고 불변 계획·승인 사건·최초 종료 평가는 보존합니다.
 - IndexedDB는 이미 시작한 운동의 로컬 복원용입니다. 새 운동의 오프라인 시작·자동 병합·Redis·주기적 heartbeat는 도입하지 않습니다.
-- V1~V9 이력은 수정하지 않습니다. 정식 V10은 폐기 컬럼·테이블만 제거합니다. 2026-10-31 사용자 승인으로 개인 로컬 `127.0.0.1:5433/overload_dev`의 V8→V9→V10 적용·기존 데이터 보존 검증을 완료했습니다. [실제 적용 보고서](../tasks/task-009-v10-local-application-report.md)를 확인하고, 다른 DB·후속 파괴적 migration에는 별도 승인을 받습니다.
+- V1~V9 이력은 수정하지 않습니다. 정식 V10은 폐기 컬럼·테이블만 제거합니다. 2026-10-31 사용자 승인으로 개인 로컬 `127.0.0.1:5433/overload_dev`의 V8→V9→V10 적용·기존 데이터 보존 검증을 완료했습니다. [로컬 PostgreSQL 안내](local-postgresql.md)를 확인하고, 다른 DB·후속 파괴적 migration에는 별도 승인을 받습니다.
 
 ### 12.4 UI v0.9와 디로딩 v1.7 연동
 
@@ -1026,7 +1026,7 @@ CD 후 현재 정정은 웨이트·유산소 복수 수정과 삭제를 단일 P
 
 - [G4 분석](../api/deload-analysis.md)은 신규 기본 ON, 설정·epoch·독립 후보·주별 확정·과거 정정 재계산과 조회를 구현했습니다. [G3 일별 검사와 일정 이력](../api/weekly-schedule.md)은 G4 ON/OFF와 독립입니다.
 - [G5 기간과 임시 계획](../api/deload-periods.md) 및 [디로딩 세션](../api/workout-sessions.md#g5-2-디로딩-세션)은 시작·기간 내 실행·완료·취소·자동 완료와 일반 쓰기 보호를 구현했습니다. 원본 프리셋·순환과 복귀는 12.5절을 확인합니다. [일반 통계](../api/statistics.md)는 전체 실제 수행량과 일반 예정 루틴 달성을 구분합니다.
-- [1차 격리 검증 기록](../../../overload-pwa/docs/tasks/deload-v17-backend-readiness-analysis.md#0-2026-11-08-1차-개발-최종-현황)은 V24→V29 전환에서 계획·수행·평가·고정 요청·승인 사건·정정·검사 근거의 보존을 확인했습니다. 프리셋까지 포함한 후속 회귀 검증은 12.5절에 있습니다.
+- 2026-11-08 Backend `e9824ba80311`의 격리 V24→V29 검증에서 계획·수행·봉인 평가·고정 요청·승인 사건·정정·일별 판정과 이전 Flyway 체크섬을 대조했습니다. 당시 Backend 단위 432건·통합 816건 및 assemble이 통과했고 실제 보존 DB 이행은 수행하지 않았습니다. 프리셋까지 포함한 후속 회귀는 12.5절에서 확인합니다.
 
 **기존 DB 적용 경계.** 공통 검수는 [4175의 최신 전환 기록](test-environment.md#공통-4175)을 따릅니다. 개인 개발·보존·운영 DB 적용과 G6 통합은 별도입니다. V25는 기존 계정을 자동 등록하지 않으며, 미설정 계정의 신규 일반 START와 일정 저장에는 설정 부재 오류를 적용합니다. 기존 검토·개인 DB에 V25나 `T_adopt` 이행을 실행하지 않았습니다. 적용 전 대상과 비소급 경계, 승인된 실행 방법, 쓰기 중단과 영구 백업의 격리 복원, 재개 전 검증을 확인합니다. V30의 [기존 계정 전환](../api/weekly-schedule.md#v1-출시-전-전환)도 별도입니다. G6 이전 PWA는 디로딩 세션의 null `InitialPlan.routineId`를 받아들이지 않으므로 혼재 기록을 노출하는 배포는 별도로 검증합니다. [분석 설정 이행 계약](../api/deload-analysis.md#v25v26와-명시적-기존-계정-이행)
 

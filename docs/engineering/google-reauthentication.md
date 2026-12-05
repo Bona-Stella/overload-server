@@ -121,7 +121,6 @@ Google auth_time 경로 자체는 별도 테이블/새 의존성을 요구하지
 
 테스트는 실제 PostgreSQL 18.6 Testcontainers 및 루프백 OIDC/JWKS/RSA 서버를 사용한다.
 실메일·Google OAuth/JWKS 실서버·개발 Compose DB에 접속하지 않는다. `.env`·키·활성값과 기존 사용자 데이터를 유지한다.
-자세한 테스트 개수/실패 수정/변경 목록은 [3B-2 검증 보고서](../tasks/task-007-1c-3b-2-validation-report.md)를 따른다.
 
 실험 기능의 후속 별도 승인 LIVE에서는 사용자가 callback을 Console에 추가 등록하고 검증 앱/Testing 제한을 확인한 뒤
 직접 Google 인증을 수행한다. 실제 검증된 auth_time이 요청보다 새롭고 최근인지, 없거나 오래되면 거부되는지 확인해야 한다.

@@ -114,7 +114,7 @@ http://localhost:8080/login/oauth2/code/google-link
 
 이번에는 Console/실제 Google/Resend/개발 DB에 접근·마이그레이션하지 않았다. V8은 Testcontainers에서만 적용했다.
 실제 계정 선택/동의·다중 신원·브라우저 동일 세션·메일 proof의 시간과 해제 동작은 후속 승인 LIVE 검증이다.
-실제 결과와 자동화를 혼동하지 않는다. [검증 보고서](../tasks/task-007-1c-3b-3b-validation-report.md)를 참고한다.
+실제 Google 승인 흐름과 격리 자동 검증은 각 실행의 범위에서 확인합니다. [테스트 환경](test-environment.md)
 
 ## Task 007-1D-2B: 선택적 React LINK 복귀
 
@@ -139,4 +139,4 @@ UI는 해당 provider가 하나일 때만 해제 확인을 제공하며 복수 �
 후속 승인 LIVE에는 기존 LOGIN/CONTACT 콜백을 유지하고 Google Console에
 `http://localhost:8080/login/oauth2/code/google-link`를 추가 등록한다. React 복귀 URI로 대체하지 않는다.
 실제 `.env` 변경·개발 DB 접근·실 Google/Resend 요청은 이번 구현에서 수행하지 않았다.
-전체 결과는 [1D-2B 보고서](../../../overload-pwa/docs/tasks/task-007-1d-2b-validation-report.md)를 참고한다.
+전체 결과는 [PWA 인증 연동](../../../overload-pwa/docs/engineering/authentication.md)를 참고한다.

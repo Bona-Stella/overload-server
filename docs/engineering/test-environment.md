@@ -72,7 +72,7 @@ N-05B는 공통 V61 볼륨 백업을 일회용 PostgreSQL 18.6에 복원해 V62 
 ## 보존된 검토 서버 확인과 재개
 
 - 구성은 Windows의 PWA와 Backend 형제 저장소, PowerShell 7, Node.js 24, JDK 25, Docker Desktop Linux 엔진, PostgreSQL named volume 및 Git에서 제외한 로컬 archive다. DB는 전용 loopback 포트를 사용한다. Backend test-classpath의 `HomeReviewResumeEnvironment`는 Spring을 동적 loopback 포트로 실행하고 PWA의 `home-review-server.mjs`는 Vite를 3000에서 제공한다. 시험용 메일 수신함과 제어 포트도 loopback이다.
-- 2026-11-09에 상태 명령으로 보존 컨테이너의 **중지 상태**, named volume 연결과 원본 덤프 해시 일치를 확인했다. 당시 명령은 DB에 접속하지 않았다. 실제 Flyway 버전은 과거 읽기 전용 DB 조회의 **V24**가 마지막 확인 기록이다. T02-A 마감의 V22 복원과 T02-B V23 추가 적용 기록은 그보다 이전 상태다. [V24 직접 확인 기록](../../../overload-pwa/docs/tasks/deload-v17-backend-readiness-analysis.md#9-실제-db서버백업-보존-확인) · [백업·복원 근거](../../../overload-pwa/docs/tasks/ui-v09-t02a-closeout.md)
+- 2026-11-09에 상태 명령으로 보존 컨테이너의 **중지 상태**, named volume 연결과 원본 덤프 해시 일치를 확인했다. 당시 명령은 DB에 접속하지 않았다. 실제 Flyway 버전은 과거 읽기 전용 DB 조회의 **V24**가 마지막 확인 기록이다. T02-A 마감의 V22 복원과 T02-B V23 추가 적용 기록은 그보다 이전 상태다. [백업·복원 근거](../../../overload-pwa/docs/tasks/ui-v09-t02a-closeout.md)
 - 보존 DB 재개 전용 검토 서버는 `actualMigrations`가 정확히 V1~V24인 실행만 수용한다. 현행 작업 트리와 조합하기 전에 호환 리비전과 API·스키마를 별도로 확인한다. 초기화, 자동 적용, 검사 우회로 버전 차이를 해소하지 않는다. [검토 Vite 버전 검사](../../../overload-pwa/scripts/home-review-server.mjs) · [Backend 수동 재개 진입점](../../src/test/java/com/overload/testfixture/HomeReviewResumeEnvironment.java)
 - 실제 연동에 앞서 PWA 루트에서 `pwsh -NoProfile -File scripts/home-review-resume.ps1 -Action Status`를 사용한다. 이 명령은 아카이브·덤프 해시·컨테이너 라벨·볼륨·실행 상태를 읽는다. 상태 확인과 실제 재개는 별개다. 호환성 확인, T02-B 1차 UI 완료, 사용자의 명시적 재개 승인 후에만 같은 스크립트의 `-Action Start -AfterT02BFirstUi`를 수동으로 실행한다. `-JavaHome`에는 설치된 JDK 25, `-LanAddress`에는 필요한 경우 확인한 현재 사설 IPv4를 사용한다. `-MigrateT02BV23`은 당시 V23 전용 승인 옵션이다.
 - 재개한 검토 앱은 PC에서 `http://127.0.0.1:3000/`, 승인된 동일 사설망 실기기에서는 확인한 LAN 주소의 3000으로 접근한다. `/__home_review`에서 실행 ID와 Backend origin을 확인한 뒤 검토 계정으로 로그인한다. LAN HTTP에서 Web Locks를 쓸 수 없으면 새 운동 START는 PC loopback으로 검증한다. 설치형 PWA 및 HTTPS 쿠키 검증은 별도 기록한다. [수동 재개 스크립트](../../../overload-pwa/scripts/home-review-resume.ps1)
@@ -81,8 +81,6 @@ N-05B는 공통 V61 볼륨 백업을 일회용 PostgreSQL 18.6에 복원해 V62 
 <a id="v31-자동-테스트와-일회용-브라우저-fixture"></a>
 
 <a id="v35-자동-테스트와-일회용-브라우저-fixture"></a>
-
-<a id="v55-자동-테스트와-일회용-브라우저-fixture"></a>
 
 <a id="v55-자동-테스트와-일회용-브라우저-fixture"></a>
 
@@ -193,4 +191,4 @@ COMMIT;
 
 DB 컨테이너 overload-workout-review-93028565와 media overload-workout-media-93028565는 정지 상태로 보존한다. named volume overload-workout-review-93028565-data, 기존 V35 덤프/백업 및 공유 read-only GIF 원본은 유지한다. Docker 엔진·공유 서비스·개인/보존 V24 환경은 중단하거나 변경하지 않았다. 삭제/재시드/볼륨 제거는 하지 않았다. 자동 재시드·구형 Stop을 통한 폐기 대신 재개 전 대상·백업·소유권과 사용자 요청을 확인한다.
 
-종료 근거는 PWA Git 제외 .local-backups/workout-api-review 아래 code-stage-shutdown.json에 있으며 인증/DB 비밀값을 문서나 저장소로 옮기지 않는다. 이전 검토 주소는 실행 중 상태를 뜻하지 않는다. 코드 커밋과 이번 문서 동기화에서 테스트·검토 서버를 다시 실행하지 않았다. 당시 검증 수치는 [PWA 마감 기록](../../../overload-pwa/docs/tasks/ui-v09-workout-api-integration.md#최종-마감--2026-11-13)에 시점을 구분해 기록했다.
+종료 근거는 PWA Git 제외 .local-backups/workout-api-review 아래 code-stage-shutdown.json에 있으며 인증/DB 비밀값을 문서나 저장소로 옮기지 않는다. 이전 검토 주소는 실행 중 상태를 뜻하지 않는다. 코드 커밋과 이번 문서 동기화에서 테스트·검토 서버를 다시 실행하지 않았다. 당시 검증 수치는 [Frontend 현행 구현](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)에 시점을 구분해 기록했다.

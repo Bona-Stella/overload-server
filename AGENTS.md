@@ -114,7 +114,7 @@ DB 구조를 확인해야 하는 작업에서는 [ERD](docs/database/erd.md)와 
 | 루틴·세션 쓰기·오프라인 보호 | [오프라인 운동 데이터 보호 정책](../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)을 먼저 적용합니다. 그 외 [Task 009 v1.0](docs/tasks/task-009-redesign-v1.0.md)의 정책과 [루틴](docs/api/routine-management.md)·[세션](docs/api/workout-sessions.md)·[휴식 설정](docs/api/workout-online-write.md)·[표준 카탈로그](docs/api/standard-exercise-catalog.md) 계약을 적용합니다. 현재 카탈로그·세션·PWA 기술 계약이 과거 DTO와 스키마 설명을 대체합니다. 일반 관리는 온라인 API, 진행 운동 보호는 전체 확정 스냅샷과 IndexedDB를 기준으로 하며 범용 명령·Outbox·필드 병합·영수증/feed를 재도입하지 않습니다. 루틴 조합 교체와 저장 전 원복은 [결정 10.21절](../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#10212-최근-실제-중량과-루틴-저장)을 적용합니다. |
 | 인증·계정 및 유지된 도메인 정책 | [Task 006 v0.3.1](docs/tasks/task-006-integrated-design-v0.3.1.md)의 확정 정책 중 Task 009와 후속 확정 계약에서 바꾸지 않은 범위에 적용합니다. 인증 작업은 [PWA 세션 연동](../overload-pwa/docs/engineering/authentication.md) 또는 [서버 세션·보안](docs/engineering/security-session.md)에서 해당 수단의 최신 계약으로 이동합니다. [로그인 기기와 로그아웃](docs/engineering/security-session.md#로그인-기기와-원격-종료)에서 현재 기기의 미전송 운동 보호와 원격 종료 경계를 확인합니다. |
 
-정책 승인, 소스 구현, 격리 테스트, 실제 DB 적용, 실기기 승인은 별도로 확인합니다. 버전 번호와 함께 최신 확정 결정의 승인·적용 범위를 확인합니다. 이전 버전·핸드오프·단계별 계획과 보고서는 당시 결정이나 검증 근거가 필요할 때 읽으며, 4.1절로 해소되지 않는 실질적 충돌은 보고합니다. 기능·단계 마감 및 API·스키마·환경·선행조건 변경 시 작업 담당자가 [Backend 현황 갱신 규칙](docs/engineering/backend.md#현황-갱신)을 적용합니다.
+정책 승인, 소스 구현, 격리 테스트, 실제 DB 적용, 실기기 승인은 별도로 확인합니다. 버전 번호와 함께 최신 확정 결정의 승인·적용 범위를 확인합니다. 이전 단계의 상세 기록은 근거가 필요한 경우 Git 이력에서 확인합니다. 4.1절로 해소되지 않는 실질적 충돌은 보고합니다. 기능·단계 마감 및 API·스키마·환경·선행조건 변경 시 작업 담당자가 [Backend 현황 갱신 규칙](docs/engineering/backend.md#현황-갱신)을 적용합니다.
 
 ---
 
@@ -656,7 +656,7 @@ npm run test
 - 불필요한 문서를 대량 생성하지 않습니다.
 - 공통 V1 원칙은 양쪽 루트 `AGENTS.md`에서 일관되게 관리하고, 기술별 문서는 이를 참조합니다.
 - 제품 정책·기술 구현 지침·과거 검증 기록을 구분하며, 같은 규칙을 여러 문서에 불필요하게 복제하지 않습니다.
-- 과거 결정·검증 이력은 보존하며, 최신 정책이 대체한 범위·날짜·근거를 명시합니다.
+- 현행 규칙을 설명하는 제품 결정과 검증 근거는 공식 문서에 유지합니다. 완료된 단계의 상세 보고·비교 자료는 Git 이력에서 확인합니다.
 
 ### Engineering Decision
 

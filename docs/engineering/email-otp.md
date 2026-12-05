@@ -148,7 +148,7 @@ connect 3초/request 5초, redirect·자동 재시도 없음. `Idempotency-Key: 
 
 1C-2 자동화에는 실제 iPhone/PWA·실메일·Google·운영 검증이 포함되지 않는다.
 이메일 실수신/로그인은 별도 LIVE에서 확인했으며, Google 실브라우저·iPhone/PWA·운영 검증은 아직 하지 않았다.
-[1C-2 검증 보고서](../tasks/task-007-1c-2-validation-report.md)와 [Google 안내](google-oidc.md)를 구분해 따른다.
+Google 로그인은 [Google OIDC 안내](google-oidc.md)를 따릅니다.
 
 - [Resend API](https://resend.com/docs/api-reference/emails/send-email)
 - [Resend 멱등 키](https://resend.com/docs/dashboard/emails/idempotency-keys)

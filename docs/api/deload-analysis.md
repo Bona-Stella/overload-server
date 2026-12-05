@@ -4,7 +4,7 @@
 
 > **2026-11-13 DL-08 후속 정책 / 대체 슬롯 연결 미구현:** 현행 제품 기준은 v1.7이며 v1.6은 과거 근거다. [v1.7 DL-08](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md)의 인정된 대체 수행은 원계획 슬롯 완료로 G4에 반영한다. 공식 증감 평가 전체 제외 여부와 별개이며 3/3=1, 4/5=0.8의 부분 완료율·동일 날짜 단일 최고 세션·기존 E/N 및 유효 훈련 주수 계산은 유지한다. 현재 원래 운동 ID 기반 공통 완료 판정에 대체 연결을 추가해야 하며, 새 피로 점수·별도 계산식·확정 HTTP 변경을 도입하지 않는다.
 
-2026-11-08. [제품 v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md) DL-05~14와 [G4 준비 계약](../../../overload-pwa/docs/tasks/deload-v17-backend-readiness-analysis.md#5-g4-개발-범위의존성검증-계획)을 따른다. 설정/epoch·공통 판정·후보/E/N·주간 확정·재계산과 [G4-6 조회 연동](../tasks/deload-g4-6-report.md)을 구현했다. [G5 기간 계약](deload-periods.md)에 따라 종료 후 분석을 재개한다. [디로딩 세션](workout-sessions.md#g5-2-디로딩-세션)은 일반 G3/G4 후보에 들어가지 않는다. 실제 DB 적용과 G6 PWA 연결은 별도다.
+2026-11-08. [제품 v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md) DL-05~14를 따른다. 설정과 epoch, 공통 판정·후보·E/N, 주간 확정·재계산 및 조회를 제공한다. [G5 기간 계약](deload-periods.md)에 따라 종료 후 분석을 재개한다. [디로딩 세션](workout-sessions.md#g5-2-디로딩-세션)은 일반 G3/G4 후보에 들어가지 않는다. 실제 DB 적용과 G6 PWA 연결은 별도다.
 
 ## GET /api/v1/deload-analysis
 
@@ -115,7 +115,7 @@ owner FOR UPDATE·READ_COMMITTED에서 현재 세대→설정 존재→expectedV
 
 V25는 `deload_analysis_versions`와 `deload_weekly_assessments` 및 scope/FK/CHECK/전이 제약만 추가한다. 기존 V1~V24·운동/계획/수행/승인 JSON·hash는 변경하지 않는다. versions는 현재값과 설정 이력의 단일 저장소이고 epoch는 그 시작 version을 참조한다. 별도 current 설정·누적 캐시·일별 점수·이벤트 표는 없다. 주간 표는 정확 E/N·RESET/ADD·기여·상태/ruleVersion/revision·시각을 저장한다. input_revision은 canonical 계산 SHA-256과 날짜별 source revision 전체 벡터를 담은 JSON TEXT다. 기존 G3 tick 뒤에 분석 배치를 실행한다. G3 dirty 해제와 같은 트랜잭션에서 주간 needs_recheck를 보존하고, 가장 이른 영향 주부터 같은 epoch의 후속 주를 재평가한다.
 
-V26의 EXCLUDED는 E/N·operation·contribution을 NULL로 저장하며 판정 시각·입력 식별·revision을 유지한다. ON 구간 밖의 여행 주에 후보가 없어졌거나, G5-3의 보호 날짜로 인해 RESET을 억제해야 하고 나머지 근거가 해결됐을 때 사용한다. 같은 입력을 두 번 확인한 뒤 CAS로 확정한다. EXCLUDED도 입력이 바뀌면 다시 평가한다. V29는 완료 기간을 참조하는 `DELOAD_COMPLETED` epoch, 종료 메타데이터 및 재개 날짜 조회를 추가한다. [과거 정정 근거](../tasks/deload-g4-5-report.md) · [완료와 취소 후 재개](#g5-3-완료와-취소-후-분석-재개)
+V26의 EXCLUDED는 E/N·operation·contribution을 NULL로 저장하며 판정 시각·입력 식별·revision을 유지한다. ON 구간 밖의 여행 주에 후보가 없어졌거나, G5-3의 보호 날짜로 인해 RESET을 억제해야 하고 나머지 근거가 해결됐을 때 사용한다. 같은 입력을 두 번 확인한 뒤 CAS로 확정한다. EXCLUDED도 입력이 바뀌면 다시 평가한다. V29는 완료 기간을 참조하는 `DELOAD_COMPLETED` epoch, 종료 메타데이터 및 재개 날짜 조회를 추가한다. [완료와 취소 후 재개](#g5-3-완료와-취소-후-분석-재개)
 
 **스키마 migration은 기존 계정을 채우지 않는다.** 내부 `DeloadAnalysisService.adoptExisting(owner,generation,T_adopt)`만 명시적 경계로 이행할 수 있도록 준비했다. HTTP·scheduler·startup hook·자동 T_adopt는 없다. owner 잠금·현재세대 확인 후 설정이 없을 때만 ADOPTED_INITIAL·ON·version0/epoch0을 삽입한다. T_adopt는 필수 마이크로초 시각이고 users.created_at 이전/서버 미래를 거부한다. 기존 일정 시간대는 재사용한다. 이미 설정이 있으면 선택을 보존하며 재실행/동시 호출은 한 번만 생성한다. 과거 users.created_at으로 소급하지 않는다. 실제 기록의 ON/epoch 구간 필터는 G4-3 내부 계산에서 사용하며 주간 확정/내부 fold는 G4-4, 과거 정정 재계산/최종 조회는 G4-5~6 범위다.
 

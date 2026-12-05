@@ -32,7 +32,7 @@
 
 ### 새 채팅에서 시작하기
 
-서버 작업은 [Backend AGENTS.md](AGENTS.md#3-required-engineering-documents)와 [Backend 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)에서 시작합니다. UI·PWA를 맡는 `overload-pwa`와 연동할 때는 양쪽 진입점과 해당 API·테스트 환경을 확인합니다. 새 ChatGPT 채팅에 제공할 최소 자료는 [Frontend README의 공통 시작 안내](../overload-pwa/README.md#새-채팅에서-시작하기)에 있습니다. 아래 기능 체크리스트는 초기 개발 목표입니다.
+서버 작업은 [Backend AGENTS.md](AGENTS.md#3-required-engineering-documents)와 [Backend 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)에서 시작합니다. UI·PWA를 맡는 `overload-pwa`와 연동할 때는 양쪽 진입점과 해당 API·테스트 환경을 확인합니다. 새 ChatGPT 채팅에 제공할 최소 자료는 [Frontend README의 공통 시작 안내](../overload-pwa/README.md#새-채팅에서-시작하기)에 있습니다.
 
 이메일 OTP 실발송은 기본 비활성입니다. [이메일 OTP 설정과 승인 조건](docs/engineering/email-otp.md)
 
@@ -42,34 +42,12 @@
 
 ## ✨ 주요 기능
 
-### 👤 사용자 관리
-- [ ] 회원가입 및 로그인
-- [ ] 사용자 정보 조회 및 수정
-- [ ] 사용자별 운동 데이터 관리
-- [ ] 인증 및 인가
+- 이메일 OTP·Google 로그인, 세션·기기 관리, 운동 데이터 초기화·회원 탈퇴
+- 표준 운동·장비 조회, 루틴 관리·JSON 공유, 주간 프리셋과 순환
+- START·편집권 인계·스냅샷·FINISH, 종료 기록 검색·정정·삭제·승인
+- 운동량·달성·근육 계획·성장 조회, 디로딩 분석·기간·임시 계획과 세션 API
 
-### 🏋️ 운동 기록 관리
-- [ ] 운동 종목 등록 및 조회
-- [ ] 날짜별 운동 세션 생성
-- [ ] 운동 종목별 세트 추가 및 수정
-- [ ] 세트별 중량(kg), 반복 횟수(Reps) 기록
-- [ ] 운동 시간 및 메모 기록
-- [ ] 운동 기록 수정 및 삭제
-
-### 📋 운동 루틴 관리
-- [ ] 사용자별 운동 루틴 생성
-- [ ] 루틴에 운동 종목 추가
-- [ ] 운동 순서 및 목표 세트 설정
-- [ ] 저장된 루틴을 이용한 운동 시작
-- [ ] 루틴 수정 및 삭제
-
-### 📊 운동 통계 및 성장 분석
-- [ ] 일별, 주별, 월별 운동 기록 조회
-- [ ] 운동 종목별 중량 변화 추적
-- [ ] 총 운동 볼륨(Volume) 분석
-- [ ] 운동 빈도 및 수행 횟수 집계
-- [ ] 개인 최고 기록(PR) 관리
-- [ ] 점진적 과부하 추적
+[Backend 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)에서 코드와 검증 범위를 확인합니다.
 
 ---
 
@@ -187,7 +165,8 @@ overload-server/
 ├── AGENTS.md
 ├── docs/
 │   ├── engineering/backend.md
-│   └── reference/bootstrap/backend.gitignore.txt
+│   ├── api/
+│   └── database/
 ├── gradle/wrapper/
 ├── src/
 │   ├── main/
@@ -205,17 +184,7 @@ overload-server/
 └── README.md
 ```
 
-기존 하위 `overload-server/`에는 로컬 캐시·빌드 결과·IDE 설정·`HELP.md`를 보존했습니다. 실행 명령은 하위 폴더가 아닌 저장소 루트에서 사용합니다. 해당 로컬 파일은 별도 정리 대상입니다.
-
-### 향후 도메인 패키지 역할
-
-- `global` : 공통 설정, 예외 처리, 응답 규약
-- `auth` : 사용자 인증 및 인가
-- `user` : 사용자 계정 및 프로필 관리
-- `exercise` : 운동 종목 데이터 관리
-- `workout` : 운동 세션 및 세트 기록 관리
-- `routine` : 운동 루틴 생성 및 관리
-- `statistics` : 운동 기록 집계 및 성장 지표 분석
+Gradle과 로컬 실행 명령은 저장소 루트에서 실행합니다. [기능별 실제 패키지](docs/engineering/backend.md#32-현행-패키지-구조)
 
 ---
 
@@ -348,73 +317,16 @@ Google 클라이언트 준비·정확한 localhost 콜백·활성화·세션 상
 휴식 기본값과 신원/트랜잭션 계약, 개인 운동 seed 중단 상태는
 [계정 프로비저닝 문서](docs/engineering/account-provisioning.md)를 참고합니다.
 
-현재 운동 쓰기·진행 세션·복구 기준은 [Task 009 v1.0](docs/tasks/task-009-redesign-v1.0.md)입니다.
-1차 구조 정리에서 구 명령 Controller·Service·Store·Codec·stamp·영수증/feed 런타임과 전용 테스트를 제거했습니다.
-휴식 설정 변경은 일반 Controller·Service·DTO와 기존 JPA 트랜잭션을 사용합니다. 개인 운동 생성·이름 변경 구현과 GET은 제거됐으며 [온라인 계약](docs/api/workout-online-write.md)의 차단 정책만 유지합니다. 웨이트·유산소 루틴 CRUD·배치 논리 제거/명시 복원·명시적 중량 승인은 [루틴 관리 계약](docs/api/routine-management.md)을 따릅니다. V11 루틴 스키마의 개인 DB 적용은 아래 V15·V17 적용 당시 기록과 구분합니다.
-[세션 API](docs/api/workout-sessions.md)는 START·편집권 인계·스냅샷·FINISH·자동 종료, 종료 기록 검색·정정·삭제·승인을 제공합니다. 봉인된 평가·권고와 현재 수행은 독립적으로 보존합니다. 과거 누락 수행 복구 경로는 폐기됐습니다.
-**V12~V15 격리 검증 후, 2026-11-01 개인 개발 DB의 승인된 V15 신규 구성도 완료했습니다.** [재구성 보고서](docs/tasks/task-009-dev-v15-rebuild-report.md)를 따릅니다. 앱 시작 시 대기 migration이 자동 적용되므로 다른 DB·후속 파괴적 작업에는 별도 승인이 필요합니다.
-V17 표준 UUID·장비 계약과 Frontend/IndexedDB3·설치형 PWA의 초기 연결은 [당시 개발 환경 검증](docs/tasks/standard-exercise-catalog-dev-phase-4-report.md)에 있습니다. 조회·takeover·중복·무변경 snapshot·승인 해결은 운동 동기화 시각을 연장하지 않습니다. 현재 카탈로그와 디로딩 연결 범위는 [표준 운동 인수인계](docs/engineering/standard-exercise-handoff.md)를 따릅니다.
-
-<details>
-<summary>초기 통계·디로딩 및 마이그레이션의 당시 기록</summary>
-
-통계·추적/디로딩의 [0·1단계 보고서](docs/tasks/statistics-deload-phase-0-1-report.md)와 아래 단계별 적용 범위는 당시 기록입니다. 새 앱을 기존 DB에 연결하면 대기 migration이 실행될 수 있으므로 연결 대상과 승인 범위를 먼저 확인합니다.
-
-[통계·추적 2E](docs/tasks/statistics-tracking-phase-2e-report.md)에서 맨몸 운동의 명시적 추가 중량 기록·정정·오프라인 보존과 실제 반복 기반 총중량 계산을 연결했습니다. 기존 숫자 중량이나 체중을 추가 부하로 해석하지 않고, 근거가 없으면 세트·반복만 표시합니다. 승인 평가와 근육 다중 매핑/대분류 중복 제거를 유지합니다. [실제 DB/API 계약](docs/api/bodyweight-additional-load.md)을 따르며 개인 DB V18~V22는 미적용입니다. 운영 분류·디로딩3단계·실기기 검증은 남아 있습니다.
-
-[통계·추적 2D](docs/tasks/statistics-tracking-phase-2d-report.md)에서 실제 유산소 속도·활동 시간, 직접 입력 우선/계산 거리와 출처, 정정·오프라인 기록 및 종류별 누적 거리를 연결했습니다. 목표 속도로 실제값을 만들지 않으며 기존 기록·고정 요청을 보존합니다. V21과 개인 DB V18~V20은 미적용입니다. 실제 계약은 [유산소 측정](docs/api/cardio-actual-measurements.md)을 따르며 디로딩 구분·혼재 연결은3단계입니다.
-
-[통계·추적 2C](docs/tasks/statistics-tracking-phase-2c-report.md)에서 기존 승인 사건의 기간별(1/3/6개월·전체) 검색·루틴 배치 선택·승인 중량 변화 그래프를 연결했습니다. 다른 배치를 하나의 성장선으로 합치지 않으며 기록 없는 기간의 값을 만들지 않습니다. 실제 API·보존/디로딩 한계는 [조회 계약](docs/api/approved-weight-growth.md)을 따릅니다. 개인 DB V18~V20 적용·운영 카탈로그 검증·디로딩3단계 연결은 이번 완료 범위가 아닙니다.
-
-[통계·추적 2A](docs/tasks/statistics-tracking-phase-2a-report.md)에서 기존 기록을 사용하는 [읽기 집계 API](docs/api/statistics.md)와 실제 계정의 주/월 운동량·근육별 상세·기존 이력 연결을 추가했습니다. 2A 당시 미완료였던 주간 전체 계획/달성률은 아래 2B에서 구현했습니다. 승인 중량 성장선은2C에서 구현했으며 유산소 계산 거리 저장은2D에서 구현했고 디로딩 연결은 후속이며 2단계 전체 완료가 아닙니다. 개인 DB V18 미적용·운영 카탈로그 분류 검증 미완료 상태는 유지합니다.
-
-[2B](docs/tasks/statistics-tracking-phase-2b-report.md)는 당시 최초 등록 즉시·기존 변경 다음 월요일 방식의 역사 기록입니다. 현재 일반 일정은 [G2~G3 계약](docs/api/weekly-schedule.md)에 따라 변경도 즉시 적용하며 과거 근거를 보존합니다. 2B에서는 주간 일정·적용 이력과 미수행 예정일을 포함한 주간 달성률을 추가했습니다. 시작 계획과 실제 완료를 비교하며 추가 운동·다른 세션의 부분 기록을 합쳐 계획을 채우지 않습니다. 과거 근거가 없거나 유산소 목표를 확인할 수 없으면 수치를 추정하지 않습니다. V19·V20은 격리 검증용으로만 사용했고 개인 DB V18·V19·V20은 미적용입니다. 첫 주는 등록일~일요일의 예정일만 분모에 포함합니다. 실제 적용은 별도 승인 범위입니다.
-V1~V9 Flyway 이력은 변경하지 않았습니다. 정식 V10은 폐기 stamp·receipt/feed 구조만 제거하며 기존 데이터·version/deleted_at을 보존합니다.
-V10 전체 회귀·실제 V8 백업의 격리 복원/업그레이드·승인된 개인 로컬 DB V8→V9→V10 적용 결과는 [V10 최종 보고서](docs/tasks/task-009-v10-local-application-report.md)를 참고하세요.
-삭제 목록·DB 의존성과 검증 결과는 [1차 구조 정리 보고서](docs/tasks/task-009-phase-1-cleanup-report.md)를 참고하세요.
-
-</details>
-
----
-
-## 🗺 개발 로드맵
-
-초기 계획표입니다. 기능별 현재 제공 범위는 위 API 표와 아래 개발 문서 안내에서 확인합니다.
-
-### Phase 1. 프로젝트 기반 구축
-- [x] Spring Boot 프로젝트 생성
-- [x] Gradle 및 MVC·Validation 의존성 구성
-- [x] 로컬 PostgreSQL·Flyway 연동 (최소 users 스키마)
-- [ ] 공통 예외 처리 및 응답 규약 설계
-- [x] Spring Boot 컨텍스트 로딩 테스트 구성
-
-### Phase 2. 운동 기록 MVP
-- [ ] 운동 종목 도메인 구현
-- [ ] 운동 세션 CRUD
-- [ ] 운동 종목 및 세트 기록 CRUD
-- [ ] 운동 이력 조회
-
-### Phase 3. 사용자 및 루틴 관리
-- [ ] 사용자 인증 및 인가
-- [ ] 사용자별 운동 기록 분리
-- [ ] 운동 루틴 CRUD
-- [ ] 저장된 루틴 기반 운동 기록 생성
-
-### Phase 4. 운동 통계 및 서비스 개선
-- [ ] 운동 볼륨 통계
-- [ ] 운동 빈도 분석
-- [ ] 개인 최고 기록 및 성장 추적
-- [ ] API 문서화
-- [ ] 성능 최적화 및 보안 개선
+진행 운동과 종료 기록 쓰기의 현행 기준은 [세션 API](docs/api/workout-sessions.md)와 [로컬 보호 연동](docs/engineering/backend.md#12-진행-세션-api와-로컬-보호-연동)입니다. 웨이트·유산소 루틴 및 파일, 계정 운동 설정은 각 [API 계약](docs/api/)을 따릅니다. Spring 기동 시 대기 중인 마이그레이션이 실행될 수 있으므로 기존 DB의 마지막 적용과 작업별 승인 범위는 [로컬 PostgreSQL 안내](docs/engineering/local-postgresql.md)에서 확인합니다.
 
 ---
 
 ## 📚 참고 문서
 
 - 개발은 [AGENTS.md 3절](AGENTS.md#3-required-engineering-documents)에서 작업별 정책과 계약을 찾고 [Backend 개발 규칙](docs/engineering/backend.md)을 적용합니다.
-- DB 구조를 조사할 때는 [현행 ERD](docs/database/erd.md)에서 관계를, [DB 설계서](docs/database/schema.md)에서 V31 목표 스키마의 테이블·컬럼·제약조건과 보존 규칙을 확인합니다.
+- DB 구조를 조사할 때는 [현행 ERD](docs/database/erd.md)에서 관계를, [DB 설계서](docs/database/schema.md)에서 현행 테이블·컬럼·제약조건과 보존 규칙을 확인합니다.
 - 현재 구현·후속 단계·마지막 격리 회귀와 실제 DB 확인 범위는 [Backend 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)을 확인합니다.
-- 변경 이유와 과거 검증은 [두 저장소 문서 감사 기록](../overload-pwa/docs/tasks/documentation-audit-2026-11-09.md)에서 찾습니다.
+- 이전 계획과 상세 검증은 각 기능의 구현 커밋과 Git 이력에서 확인합니다.
 
 - [Spring Boot 공식 문서](https://docs.spring.io/spring-boot/index.html)
 - [Spring Framework 공식 문서](https://docs.spring.io/spring-framework/reference/)

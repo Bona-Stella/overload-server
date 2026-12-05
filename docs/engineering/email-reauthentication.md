@@ -92,8 +92,7 @@ Session JDBC의 기본 저장은 REQUIRES_NEW이므로 OTP 트랜잭션에서 �
 `.env`, HMAC/Resend/Google 키와 기존 Docker 개발 DB는 변경하지 않는다. 테스트에서는 fake sender와 루프백 OIDC만 사용한다.
 실제 메일/Google 로그인 재검증은 하지 않고 격리 PostgreSQL 18.6 Testcontainers + HTTP + fake sender로 검사한다.
 전체 명령은 `.\gradlew.bat --no-daemon test integrationTest build`다. 실제 개수·실패 수정·보존 증거는
-[3B-1 당시 보고서](../tasks/task-007-1c-3b-1-validation-report.md)와
-[공통 이메일 보완 보고서](../tasks/task-007-1c-3b-common-email-validation-report.md)를 구분한다.
+OTP 로그인과 대표 이메일 소유 증명, 대표 이메일 최초 등록의 경계는 [공통 이메일 재인증](reauthentication-email.md)을 확인합니다.
 
 채택 버전 동작 근거: [Spring Session 4.1.1 JDBC](https://github.com/spring-projects/spring-session/blob/4.1.1/spring-session-jdbc/src/main/java/org/springframework/session/jdbc/JdbcIndexedSessionRepository.java),
 [SessionRepositoryFilter](https://github.com/spring-projects/spring-session/blob/4.1.1/spring-session-core/src/main/java/org/springframework/session/web/http/SessionRepositoryFilter.java).
