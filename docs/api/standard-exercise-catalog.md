@@ -1,6 +1,6 @@
 # 표준 운동 카탈로그 API
 
-카탈로그는 표준 운동 UUID, 독립 제조사, 유산소 기록 설정을 사용한다. 검색 데이터의 `schemaVersion: 1`은 운동 계획·평가의 스키마와 독립적이다. V16~V18 도입과 2026-11-02 개인 개발 DB V17 적용은 [당시 검증](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 기록했다. 현행 스키마와 계정별 영상 제공은 V55를 기준으로 한다. [루틴](routine-management.md) · [세션](workout-sessions.md) · [카탈로그 인수인계](../engineering/standard-exercise-handoff.md)
+카탈로그는 표준 운동 UUID, 독립 제조사, 유산소 기록 설정을 사용한다. 검색 데이터의 `schemaVersion: 1`은 운동 계획·평가의 스키마와 독립적이다. V16~V18 도입과 2026-11-02 개인 개발 DB V17 적용은 [당시 검증](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 기록했다. 현행 시연은 V53·V54에서 도입된 계정 권한·사용량 계약을 적용한다. 현재 DB 적용 범위는 [검수 환경](../engineering/test-environment.md#공통-4175)에서 확인한다. [루틴](routine-management.md) · [세션](workout-sessions.md) · [카탈로그 인수인계](../engineering/standard-exercise-handoff.md)
 
 ## 인증·HTTP
 

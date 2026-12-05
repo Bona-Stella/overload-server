@@ -49,7 +49,7 @@ IDN·국제화 주소 등 미구현 전달/검증 규칙을 이 단계에서 지
 
 ## V2 스키마 이력과 현재 소유권·세대
 
-다음은 V2가 추가한 구조의 기록이다. 이후 루틴·세션 등 스키마는 후속 migration으로 확장됐다. 개인 운동의 Java 및 HTTP 구현은 제거됐고 V52에서 비어 있는 `exercise_definitions`를 제거했다. 아래 컬럼은 V2 이력이다. [현행 V55](../database/schema.md)
+다음은 V2가 추가한 구조의 기록이다. 이후 루틴·세션 등 스키마는 후속 migration으로 확장됐다. 개인 운동의 Java 및 HTTP 구현은 제거됐고 V52에서 비어 있는 `exercise_definitions`를 제거했다. 아래 컬럼은 V2 이력이다. [현행 DB 설계서](../database/schema.md)
 
 V1은 수정하지 않는다. `V2__create_account_provisioning.sql`은 다음만 추가한다:
 

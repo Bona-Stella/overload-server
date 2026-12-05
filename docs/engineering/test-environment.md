@@ -17,6 +17,8 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 ## 공통 4175
 
+마지막 문서화된 전환은 V62이며 4176 HTTPS는 같은 서버의 신뢰 CA 검수 경로다. 아래 V55·V57~V61 출처는 각 호스트와 시점의 기록이다. 실제 실행 상태와 접속 주소는 검수 직전에 확인한다.
+
 - PC `http://127.0.0.1:4175/`, 현행 LAN `http://192.168.0.9:4175/`. `GET /api/v1/health`의 `200 {"status":"UP"}`와 별도로 실제 DB의 Flyway 이력을 확인한다. Spring과 제어 포트, DB 호스트 매핑은 실행마다 달라질 수 있으므로 실행 상태를 참조한다. LAN에 공개하는 앱 포트는 4175다. 3D 대조 시점의 loopback 포트는 Spring 59708, 제어 59709, PostgreSQL 32835였다.
 - 2026-12-02 전환 작업은 V53 백업을 격리 DB에 복원 검증한 후 기존 컨테이너·볼륨에 V54·V55를 적용했다. 전환 기록상 기존 계정, 운동 기록 40건, 설정, 영상 허용 및 사용량을 보존했다. Chrome PC와 LAN 모바일 뷰포트에서 기존 계정 OTP, 홈·루틴·기록 상세·카탈로그·기기 관리·휴식과 알림을 확인했고, 해당 검수의 외부 영상 API 호출은 0건이다.
 - 3D에서는 Docker와 호스트 리스너를 확인하고 해당 DB의 읽기 전용 카탈로그에서 V1~V55 55건 성공을 재확인했다. 4175를 정상 사용하기 위해 계정·볼륨의 재시드나 초기화가 필요하지 않다. 실행에 관한 단일 절차는 [공통 검수 실행 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md)를 따른다. iPhone Safari와 설치형 PWA는 미검증이며 LAN HTTP와 신뢰된 HTTPS는 검증 조건이 다르다.
@@ -71,7 +73,7 @@ N-05B는 공통 V61 볼륨 백업을 일회용 PostgreSQL 18.6에 복원해 V62 
 
 - 구성은 Windows의 PWA와 Backend 형제 저장소, PowerShell 7, Node.js 24, JDK 25, Docker Desktop Linux 엔진, PostgreSQL named volume 및 Git에서 제외한 로컬 archive다. DB는 전용 loopback 포트를 사용한다. Backend test-classpath의 `HomeReviewResumeEnvironment`는 Spring을 동적 loopback 포트로 실행하고 PWA의 `home-review-server.mjs`는 Vite를 3000에서 제공한다. 시험용 메일 수신함과 제어 포트도 loopback이다.
 - 2026-11-09에 상태 명령으로 보존 컨테이너의 **중지 상태**, named volume 연결과 원본 덤프 해시 일치를 확인했다. 당시 명령은 DB에 접속하지 않았다. 실제 Flyway 버전은 과거 읽기 전용 DB 조회의 **V24**가 마지막 확인 기록이다. T02-A 마감의 V22 복원과 T02-B V23 추가 적용 기록은 그보다 이전 상태다. [V24 직접 확인 기록](../../../overload-pwa/docs/tasks/deload-v17-backend-readiness-analysis.md#9-실제-db서버백업-보존-확인) · [백업·복원 근거](../../../overload-pwa/docs/tasks/ui-v09-t02a-closeout.md)
-- 보존 DB 재개 전용 검토 서버는 `actualMigrations`가 정확히 V1~V24인 실행만 수용한다. 현행 V55 작업 트리와 조합하기 전에 호환 리비전과 API·스키마를 별도로 확인한다. 초기화, 자동 적용, 검사 우회로 버전 차이를 해소하지 않는다. [검토 Vite 버전 검사](../../../overload-pwa/scripts/home-review-server.mjs) · [Backend 수동 재개 진입점](../../src/test/java/com/overload/testfixture/HomeReviewResumeEnvironment.java)
+- 보존 DB 재개 전용 검토 서버는 `actualMigrations`가 정확히 V1~V24인 실행만 수용한다. 현행 작업 트리와 조합하기 전에 호환 리비전과 API·스키마를 별도로 확인한다. 초기화, 자동 적용, 검사 우회로 버전 차이를 해소하지 않는다. [검토 Vite 버전 검사](../../../overload-pwa/scripts/home-review-server.mjs) · [Backend 수동 재개 진입점](../../src/test/java/com/overload/testfixture/HomeReviewResumeEnvironment.java)
 - 실제 연동에 앞서 PWA 루트에서 `pwsh -NoProfile -File scripts/home-review-resume.ps1 -Action Status`를 사용한다. 이 명령은 아카이브·덤프 해시·컨테이너 라벨·볼륨·실행 상태를 읽는다. 상태 확인과 실제 재개는 별개다. 호환성 확인, T02-B 1차 UI 완료, 사용자의 명시적 재개 승인 후에만 같은 스크립트의 `-Action Start -AfterT02BFirstUi`를 수동으로 실행한다. `-JavaHome`에는 설치된 JDK 25, `-LanAddress`에는 필요한 경우 확인한 현재 사설 IPv4를 사용한다. `-MigrateT02BV23`은 당시 V23 전용 승인 옵션이다.
 - 재개한 검토 앱은 PC에서 `http://127.0.0.1:3000/`, 승인된 동일 사설망 실기기에서는 확인한 LAN 주소의 3000으로 접근한다. `/__home_review`에서 실행 ID와 Backend origin을 확인한 뒤 검토 계정으로 로그인한다. LAN HTTP에서 Web Locks를 쓸 수 없으면 새 운동 START는 PC loopback으로 검증한다. 설치형 PWA 및 HTTPS 쿠키 검증은 별도 기록한다. [수동 재개 스크립트](../../../overload-pwa/scripts/home-review-resume.ps1)
 
@@ -79,6 +81,8 @@ N-05B는 공통 V61 볼륨 백업을 일회용 PostgreSQL 18.6에 복원해 V62 
 <a id="v31-자동-테스트와-일회용-브라우저-fixture"></a>
 
 <a id="v35-자동-테스트와-일회용-브라우저-fixture"></a>
+
+<a id="v55-자동-테스트와-일회용-브라우저-fixture"></a>
 
 <a id="v55-자동-테스트와-일회용-브라우저-fixture"></a>
 
@@ -122,7 +126,7 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
 
-실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V60, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
+실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V62, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
 ## 확인한 이전 실행 결과
 
@@ -141,7 +145,7 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 공통 환경과 일회용 검증은 서로 다른 데이터와 실행 ID를 사용한다.
 
 1. 환경·컨테이너 라벨·마운트·loopback 포트·DB명·테스트 계정·데이터 세대를 먼저 확인한다. 이미 실행 중인 승인된 DB의 버전이 필요하면 확인된 대상에 **읽기 전용**으로 접속해 `flyway_schema_history`를 설치 순서대로 조회한다. 중지된 보존 DB의 버전 확인만을 위해 시작하지 않는다. 목표 스키마와 실제 적용 이력은 별개로 기록한다. [목표 스키마](../database/schema.md) · [ERD](../database/erd.md)
-2. 일회용 검증 환경은 성공 이력 V1~V57와 실패 유무를 확인한다. 보존·개발 DB의 변경은 대상·백업·복원 가능성·영향을 확인하고 별도로 승인받는다. V30 적용이나 기존 계정 로그인만으로 프리셋 상태가 생기지 않으며, 기존 미설정 계정의 G4 이행도 별도다. 새 테스트 계정을 정상 인증으로 생성하거나 사용 가능한 기존 전용 계정을 확인한다. [프리셋 전환](../api/weekly-schedule.md#v1-출시-전-전환) · [디로딩 분석 API](../api/deload-analysis.md)
+2. 현행 일회용 검증 환경은 성공 이력 V1~V62와 실패 유무를 확인한다. 보존·개발 DB의 변경은 대상·백업·복원 가능성·영향을 확인하고 별도로 승인받는다. V30 적용이나 기존 계정 로그인만으로 프리셋 상태가 생기지 않으며, 기존 미설정 계정의 G4 이행도 별도다. 새 테스트 계정을 정상 인증으로 생성하거나 사용 가능한 기존 전용 계정을 확인한다. [프리셋 전환](../api/weekly-schedule.md#v1-출시-전-전환) · [디로딩 분석 API](../api/deload-analysis.md)
 3. 화면별 표본은 테스트 전용 계정과 현재 세대에서 API로 준비한다. 기존 fixture가 있으면 필요한 시나리오에 재사용한다. 추가 표본은 실행 ID·고정 요청 식별자 등으로 구분하고 재실행 시 같은 준비가 중복 운동을 만들지 않도록 현재 상태·버전·멱등성 계약을 확인한다. 데이터 보존이 필요한 환경에서는 기존 기록·백업을 그대로 두고 다른 작업의 계정·자료를 삭제하거나 재시드하지 않는다. 개인 브라우저의 IndexedDB·고정 요청·세션도 보호한다. [루틴 API](../api/routine-management.md) · [세션 API](../api/workout-sessions.md)
 
 ```sql
@@ -153,11 +157,11 @@ COMMIT;
 
 ## 실제 브라우저 연동 검증
 
-공통 환경은 [4175](#공통-4175)와 전용 계정을 사용한다. 검증 대상이 별도 쓰기·연결 실패·ACK 유실·계정 경계이면 [일회용 실행](#v55-자동-테스트와-일회용-브라우저-fixture)에서 수행한다. 일반 개발 프록시를 사용하는 경우에는 확인된 loopback Backend만 `OVERLOAD_DEV_API_TARGET`에 지정한다.
+공통 환경은 [4175](#공통-4175)와 전용 계정을 사용한다. 검증 대상이 별도 쓰기·연결 실패·ACK 유실·계정 경계이면 [일회용 실행](#v62-자동-테스트와-일회용-브라우저-fixture)에서 수행한다. 일반 개발 프록시를 사용하는 경우에는 확인된 loopback Backend만 `OVERLOAD_DEV_API_TARGET`에 지정한다.
 
 1. 앱 루트·Health, 승인된 컨테이너의 DB 이력과 계정 범위를 확인한다.
 2. 전용 합성 계정으로 OTP·쿠키·CSRF와 화면·쓰기·재조회·오류·소유권·세대 경계를 검증한다. 쿠키·OTP·키 원문을 실행 증빙에 저장하지 않는다.
-3. 데스크톱 Chrome, LAN HTTP, iPhone Safari와 설치형 PWA의 결과를 명시한다. 공통 4175의 이전 Chrome 탐색 검수와 격리 세 모드의 실제 데이터 쓰기는 각각 해당 실행 기록을 따른다.
+3. 데스크톱 Chrome, LAN HTTP, iPhone Safari와 설치형 PWA의 결과를 명시한다. 공통 4175의 이전 Chrome 탐색 검수와 격리 모드의 실제 데이터 쓰기는 각각 해당 실행 기록을 따른다.
 
 다음 검토 종료 절에 등장하는 V30~V37, 구형 게이트웨이와 Nginx는 당시 이력이다.
 

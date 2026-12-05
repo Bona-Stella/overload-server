@@ -95,13 +95,15 @@ README에 작성된 예정 기능을
 
 DB 구조를 확인해야 하는 작업에서는 [ERD](docs/database/erd.md)와 [DB 설계서](docs/database/schema.md)를 참고합니다. 스키마 변경은 [Flyway migration](src/main/resources/db/migration/), 클라이언트 통신은 [해당 API 계약](docs/api/)을 기준으로 합니다. 실제 DB 적용과 데이터 보호는 4.2절과 15절을 따릅니다.
 
-실제 PWA·Spring 공통 검수는 **4175·Flyway V55**를 기준으로 합니다. Node 게이트웨이와 Spring은 호스트에서 실행하고, PostgreSQL 18.6은 기존 Docker 컨테이너와 named volume을 사용합니다. 일반 개발용 [Compose](compose.yaml), 일회용 테스트 DB, 4173 독립 검수와 4174 V37 복원 환경은 용도가 각각 다릅니다. [공통 4175 검수](docs/engineering/test-environment.md#공통-4175) 및 [공통 실행 안내](../overload-pwa/scripts/review/COMMON-REVIEW.md)에서 실행기 옵션과 기존 데이터·재개 승인 조건을 확인합니다. UI 시연과 승인 순서는 [Frontend 개발 절차](../overload-pwa/docs/engineering/frontend.md#181-기본-ui-개발-절차)를 따릅니다.
+실제 PWA·Spring 공통 검수는 **4175·Flyway V62**를 기준으로 합니다. Node 게이트웨이와 Spring은 호스트에서 실행하고, PostgreSQL 18.6은 기존 Docker 컨테이너와 named volume을 사용합니다. 일반 개발용 [Compose](compose.yaml), 일회용 테스트 DB, 4173 독립 검수와 4174 V37 복원 환경은 용도가 각각 다릅니다. [공통 4175 검수](docs/engineering/test-environment.md#공통-4175) 및 [공통 실행 안내](../overload-pwa/scripts/review/COMMON-REVIEW.md)에서 실행기 옵션과 기존 데이터·재개 승인 조건을 확인합니다. UI 시연과 승인 순서는 [Frontend 개발 절차](../overload-pwa/docs/engineering/frontend.md#181-기본-ui-개발-절차)를 따릅니다.
 
 아래 표에서 작업 영역의 현행 제품 정책과 API 또는 UI 계약을 골라 읽습니다. 상대 링크는 두 저장소가 같은 상위 폴더에 있을 때 해석됩니다. 상대 저장소나 근거 문서가 없으면 확인 범위를 보고합니다.
 
 | 작업 영역 | 현행 기준 |
 |---|---|
-| 최신 기능 정책·구현 경계 | [2026-11-16 확정 정책 10.25절](../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계)의 정책 3-1~3-8을 확인합니다. 달성 판정의 [ST-19](docs/product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준)와 [양쪽 구현 상태·후속 과제](../overload-pwa/docs/engineering/frontend.md#2026-11-16-확정-정책별-구현-점검)를 함께 읽고, 확정 정책과 미완성 구현을 구분합니다. 세부 제품 규칙은 이 문서에 복제하지 않습니다. |
+| 최신 기능 정책·구현 경계 | [Decision Log 10.25절과 후속 결정](../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계), [현재 소스·검증 현황](docs/engineering/backend.md#11-현재-개발-현황)을 함께 확인합니다. 날짜별 승인·검수 결과는 해당 시점의 근거로 읽습니다. |
+| 화면 전환·조회 안정성 | 화면의 첫 표시에 사용되는 API나 응답을 변경하기 전에 [Backend 조회 계약](docs/engineering/backend.md#screen-read-contract)과 [PWA 전환 사례 및 회귀 검증](../overload-pwa/docs/engineering/screen-transitions.md)을 반드시 확인합니다. 기존 목록·요약·상세의 책임, 유효한 빈 응답, 안정된 정렬·페이지 및 계정·세대 경계를 보존합니다. |
+| 루틴 파일·운동 초기화·회원 탈퇴 | [루틴 파일](docs/api/routine-management.md#n03a-routine-file), [운동 데이터 초기화](docs/api/workout-reset.md), [회원 탈퇴](docs/api/account-withdrawal.md)를 적용합니다. 파일의 메모 복원, 운동 세대 변경, 계정과 세션의 영구 삭제에는 각각의 소유권·인증·데이터 보호 계약을 적용합니다. |
 | 화면 구조·조작·알림 | [UI/UX 적용 지점](../overload-pwa/docs/product/ui-ux.md)에서 해당 화면과 확정 결정 절을 확인합니다. 다중 프리셋 UI는 [10.16절](../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1016--다중-주간-루틴-일정과-자동-순환), 휴식 타이머 알림은 [10.17절](../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1017--휴식-타이머-시각효과음-알림)이 기준입니다. |
 | 시각 디자인·자산 | [Visual Theme Spec](../overload-pwa/docs/product/Overload_UI_Visual_Theme_Spec_v0.9.md)이 실제 Onyx 색상과 토큰을 소유합니다. [HTML](../overload-pwa/docs/product/Overload_UI_Baseline_Wireframe_v0.9.html)은 무채색 시연입니다. 검색·선택은 [원본 6종](../overload-pwa/docs/product/assets/exercise-icons/README.md)을 32 CSS px로 표시합니다. |
 | 주간 일정·자동 순환 | [주간 일정 계약](docs/api/weekly-schedule.md)이 적용·순환·복구·G3 날짜 근거와 API의 기준입니다. 현행 계정별 프리셋 API를 적용합니다. V30·V31과 이전 PWA 단일 일정은 도입 이력에서 확인합니다. |
@@ -580,7 +582,7 @@ sh gradlew integrationTest
 sh gradlew build
 ```
 
-`integrationTest`는 로컬 Docker에서 Testcontainers PostgreSQL을 사용합니다. `build`에는 통합 테스트가 포함됩니다. 브라우저 통합 검증이 필요한 때는 [V55 일회용 브라우저 실행기](docs/engineering/test-environment.md#v55-자동-테스트와-일회용-브라우저-fixture)를 사용합니다.
+`integrationTest`는 로컬 Docker에서 Testcontainers PostgreSQL을 사용합니다. `build`에는 통합 테스트가 포함됩니다. 브라우저 통합 검증이 필요한 때는 [일회용 브라우저 실행기](docs/engineering/test-environment.md#v62-자동-테스트와-일회용-브라우저-fixture)를 사용합니다.
 
 ### Frontend Verification
 

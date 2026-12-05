@@ -11,13 +11,13 @@
 
 ### 오프라인 보호와 기기 인계 후속 확정
 
-[오프라인 운동 데이터 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)이 이 문서의 이전 권한 원본 보관·종료 후 선택 복구 규칙을 대체한다. 2026-10-31 승인과 V15의 복구 설명은 당시 설계 및 현재 남아 있는 [폐기 예정 API](../api/workout-sessions.md#누락-완료-수행-복구)의 근거다. 보존 대상은 이미 서버에 확정된 수행·정정과 과거 복구 이력·공식 평가다. FRONT는 진행 중 운동의 자동 복원과 공통 기기 인계를 구현했고, 1-3 선택 복구 경로를 제거했다. [FRONT 구현 현황](../../../overload-pwa/docs/engineering/frontend.md#workout-handoff-front-status)을 확인한다. 실제 서버 정리 및 물리적 데이터 변경은 별도 단계다.
+[오프라인 운동 데이터 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)이 이 문서의 이전 권한 원본 보관·종료 후 선택 복구 규칙을 대체한다. 2026-10-31 승인과 V15의 복구 설명은 당시 이력이다. 이후 [누락 수행 복구 API](../api/workout-sessions.md#누락-완료-수행-복구)는 CD-02에서 제거됐다. 보존 대상은 이미 서버에 확정된 수행·정정과 과거 복구 이력·공식 평가다. FRONT는 진행 중 운동의 자동 복원과 공통 기기 인계를 구현했고, 1-3 선택 복구 경로를 제거했다. [FRONT 구현 현황](../../../overload-pwa/docs/engineering/frontend.md#workout-handoff-front-status)을 확인한다. 현행 서버 처리와 보존 경계는 [Backend 진행 세션 규칙](../engineering/backend.md#12-진행-세션-api와-로컬-보호-연동)을 따른다.
 
 ### 2026-11-13 후속 확정 — 루틴 중심 중량·메모·대체
 
 [UI 결정 10.21절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1021--루틴-중심-중량메모대체-정책--2026-11-13-후속-확정)과 [통계·추적 v1.4](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md)의 후속 정책이 아래 과거 상충 설명보다 우선한다. 배치별 승인 원본·명시 승인·InitialPlan·실제 수행·최초/현재 평가·정정과 유효한 진행 운동 보호는 유지한다. 조합 변경 저장은 기존 제외+NEW와 새 평가 시작이며 첫 운동 유예가 없다. 조합 선택의 최근 실제 중량 조회는 승인값 복원과 별도다. 오늘만 원계획 조합 변경은 세션 공식 증감 평가 전체 제외, 인정된 대체 슬롯은 루틴 완료·유효 운동일에 기여한다. 순수 추가·초과는 정상 정규 수행의 자격을 박탈하지 않는다. 메모는 조합별 최신 서버값이며 기록별 스냅샷은 없다.
 
-구체 전환 범위와 현재 미구현 경계는 [루틴 API](../api/routine-management.md#2026-11-13-후속-확정-정책과-현재-http의-경계)·[세션 API](../api/workout-sessions.md#2026-11-13-후속-확정-정책과-구현-경계)를 따른다. 현재 기능의 데이터 보호와 구형 데이터/API 호환은 구분하며 후자의 이관 비용을 새 설계의 전제로 삼지 않는다. 과거 기록·버전은 보존하고 실제 DB·코드 변경은 이번 문서 반영에 포함하지 않는다.
+현행 범위와 과거 전환 이력은 [루틴 API](../api/routine-management.md#2026-11-13-후속-확정-정책과-현재-http의-경계)·[세션 API](../api/workout-sessions.md#2026-11-13-후속-확정-정책과-구현-경계)를 따른다. 현재 기능의 데이터 보호와 구형 데이터/API 호환은 구분하며 후자의 이관 비용을 새 설계의 전제로 삼지 않는다. 과거 기록·버전은 보존하고 실제 DB·코드 변경은 이번 문서 반영에 포함하지 않는다.
 
 ### 2026-10-31 후속 사용자 승인 — 현행 보완
 

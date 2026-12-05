@@ -2,14 +2,14 @@
 
 > **2026-11-29 제품 정책과 CD-02 적용.** 종료 당시 공식 평가·권고·승인 사건은 보존한다. 사후 정정·삭제는 실제 수행·현재 달성 및 통계를 갱신한다. 종료 평가를 사후 재계산하던 GET assessment는 폐기됐다. [최종 승인](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-record-detail-final)
 
-현행 V55 세션은 START·takeover·전체 snapshot·FINISH, 종료 조회·정정·삭제·공식 승인과 실제 최근 수행 조회를 제공한다. 날짜별 달성은 최초 계획과 인정 가능한 대체 슬롯, 실제 유산소 측정 또는 거리 미입력 시 시간 근거로 계산한다. 공식 중량 평가는 별도 비교 문맥을 사용하며 종료 시 결과와 Benchmark를 봉인한다. [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준) · [제품 오프라인 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)
+현행 세션 API는 START·takeover·전체 snapshot·FINISH, 종료 조회·정정·삭제·공식 승인과 실제 최근 수행 조회를 제공한다. 날짜별 달성은 최초 계획과 인정 가능한 대체 슬롯, 실제 유산소 측정 또는 거리 미입력 시 시간 근거로 계산한다. 공식 중량 평가는 별도 비교 문맥을 사용하며 종료 시 결과와 Benchmark를 봉인한다. [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준) · [제품 오프라인 보호 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#offline-workout-protection)
 
 <a id="2026-11-16-확정-정책과-현행-코드의-차이"></a>
 <a id="2026-11-13-후속-확정-정책과-구현-경계"></a>
 
 ## 이전 정책 점검과 적용
 
-2026-11-13~16에 기록된 달성·평가·복구·목록의 미연결 범위는 CD-02~06으로 전환했다. 실제 확정된 과거 수행·감사·승인에 대해 기존 의미를 보존한다. V12~V15와 V17 개인 개발 적용은 당시 기록이다. [CD 계획과 현행 연결](../tasks/backend-cd-development-plan.md) · [현행 DB와 실제 검수](../database/schema.md)
+2026-11-13~16에 기록된 달성·평가·복구·목록의 미연결 범위는 CD-02~06으로 전환했다. 실제 확정된 과거 수행·감사·승인에 대해 기존 의미를 보존한다. V12~V15와 V17 개인 개발 적용은 당시 기록이다. [현행 서버와 PWA 보호 범위](../engineering/backend.md#12-진행-세션-api와-로컬-보호-연동) · [현행 DB와 실제 검수](../database/schema.md)
 
 ## 최종 중량 검토 UI와 정정·승인의 경계 — 2026-11-14
 

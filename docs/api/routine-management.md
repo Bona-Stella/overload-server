@@ -6,7 +6,7 @@
 
 ## 현행 루틴과 조회 경계
 
-웨이트·유산소 루틴은 표준 운동 UUID를 사용한다. [확정 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#10212-최근-실제-중량과-루틴-저장)상 저장 전 A→B→A는 원래 A 배치를 유지하고 NEW를 만들지 않는다. A→B를 저장하면 A를 논리 제외하고 새 B를 저장한다. 이후 B→A를 저장하면 새 A를 만들고 과거 A의 승인 중량과 평가 이력을 자동 복원하지 않는다. 논리 제외된 배치의 승인·평가 근거는 과거 기록으로 보존한다. 승인 중량을 바꾸는 요청은 기존 배치의 명시적 승인 필드를 사용하며 조회 결과의 최근 중량이 승인을 발생시키지 않는다. 숫자 참고와 메모는 [최근 수행 조회](workout-sessions.md#조합별-최근-수행-조회)와 [기구 조합 메모](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)의 독립 계약이다. 초기 UI와 API 연결은 V17 당시 기록이며 공통 검수는 V55다.
+웨이트·유산소 루틴은 표준 운동 UUID를 사용한다. [확정 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#10212-최근-실제-중량과-루틴-저장)상 저장 전 A→B→A는 원래 A 배치를 유지하고 NEW를 만들지 않는다. A→B를 저장하면 A를 논리 제외하고 새 B를 저장한다. 이후 B→A를 저장하면 새 A를 만들고 과거 A의 승인 중량과 평가 이력을 자동 복원하지 않는다. 논리 제외된 배치의 승인·평가 근거는 과거 기록으로 보존한다. 승인 중량을 바꾸는 요청은 기존 배치의 명시적 승인 필드를 사용하며 조회 결과의 최근 중량이 승인을 발생시키지 않는다. 숫자 참고와 메모는 [최근 수행 조회](workout-sessions.md#조합별-최근-수행-조회)와 [기구 조합 메모](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)의 독립 계약이다. 초기 UI와 API 연결은 V17 당시 기록이다. 최근 공통 적용 범위는 [검수 환경](../engineering/test-environment.md#공통-4175)에서 확인한다.
 
 ## 기록 탭 계획·날짜 표시의 소비 경계
 
@@ -306,6 +306,8 @@ PWA15a0f6b는 GET 목록/상세의 안정 배치ID·표준 운동ID·승인 중�
 
 ### 2026-11-16 조합 왕복 편집의 추가 코드 확인 — 정책 3-4
 
-**2026-12-02 소스 재대조에서도 남은 차이.** RoutineForm의 EquipmentFields.onChange는 장비를 A→B로 변경할 때 NEW ID·승인 문맥으로 전환한다. 저장 전 B→A로 돌려도 최초 배치 ID와 비교해 복원하는 처리가 없고, routine-weights.updatedWeights는 approvedWeightKg=null인 초안을 NEW로 제출한다. 최초 중량을 입력해 저장하면 최종 조합이 원래와 같아도 불필요한 NEW가 될 수 있다. 전체 폼 취소 시 원본을 보존하는 동작은 별개다. 브라우저의 실제 요청·응답과 저장 결과는 CD-3D-Routine-Focused에서 검증한다.
+2026-12-06 소스에서는 저장 전 조합을 되돌리면 PWA가 원배치의 ID·승인 문맥을 복원한다. 다른 조합의 최종 저장은 NEW 배치다. [원조합 복원 코드](../../../overload-pwa/src/features/workout-online/routine-weights.ts) · [후속 검증 기록](../../../overload-pwa/docs/engineering/frontend.md#o03-routine-equipment-status)
+
+**2026-12-02 소스 재대조 당시 차이.** RoutineForm의 EquipmentFields.onChange는 장비를 A→B로 변경할 때 NEW ID·승인 문맥으로 전환한다. 저장 전 B→A로 돌려도 최초 배치 ID와 비교해 복원하는 처리가 없고, routine-weights.updatedWeights는 approvedWeightKg=null인 초안을 NEW로 제출한다. 최초 중량을 입력해 저장하면 최종 조합이 원래와 같아도 불필요한 NEW가 될 수 있다. 전체 폼 취소 시 원본을 보존하는 동작은 별개다. 당시 브라우저 요청·응답 및 저장 검증은 별도 후속이었다.
 
 근거: [RoutineForm](../../../overload-pwa/src/features/workout-online/RoutineForm.tsx), [updatedWeights](../../../overload-pwa/src/features/workout-online/routine-weights.ts).

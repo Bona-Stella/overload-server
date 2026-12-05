@@ -17,10 +17,10 @@
   <img src="https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=flat-square&amp;logo=springboot&amp;logoColor=white" alt="Spring Boot">
   <img src="https://img.shields.io/badge/Gradle-9.8.2-02303A?style=flat-square&amp;logo=gradle&amp;logoColor=white" alt="Gradle">
   <img src="https://img.shields.io/badge/PostgreSQL-18.6-4169E1?style=flat-square&amp;logo=postgresql&amp;logoColor=white" alt="PostgreSQL 18.6">
-  <img src="https://img.shields.io/badge/Status-V55_Common_Review-6B7280?style=flat-square" alt="Status">
+  <img src="https://img.shields.io/badge/Status-V62_Common_Review-6B7280?style=flat-square" alt="Status">
 </div>
 
-> **DB 적용 범위** — 공통 4175의 PostgreSQL 18.6에는 Flyway V1~V55가 적용되어 있습니다. 개인 개발 DB V17·보존 검토 DB V24는 각 환경의 마지막 확인 기록입니다. [스키마](docs/database/schema.md) · [검수 환경](docs/engineering/test-environment.md)
+> **DB 적용 범위** — 공통 4175의 PostgreSQL 18.6은 마지막 문서화된 전환에서 Flyway V62를 적용했습니다. 개인 개발 DB V17·보존 검토 DB V24는 각 환경의 마지막 확인 기록입니다. [스키마](docs/database/schema.md) · [검수 환경](docs/engineering/test-environment.md)
 
 ---
 
@@ -327,7 +327,7 @@ curl.exe -i -X POST http://localhost:8080/api/v1/health
 
 ### 테스트 및 빌드
 
-PWA 브라우저에서 실제 API를 검증할 때는 [테스트 환경 안내](docs/engineering/test-environment.md#v55-자동-테스트와-일회용-브라우저-fixture)에서 보존 검토 환경과 일회용 V55 fixture의 실행 조건을 확인합니다.
+PWA 브라우저에서 실제 API를 검증할 때는 [테스트 환경 안내](docs/engineering/test-environment.md#v62-자동-테스트와-일회용-브라우저-fixture)에서 보존 검토 환경과 일회용 V62 fixture의 실행 조건을 확인합니다.
 
 ```powershell
 .\gradlew.bat --no-daemon test
@@ -340,7 +340,7 @@ PWA 브라우저에서 실제 API를 검증할 때는 [테스트 환경 안내](
 `--offline`은 Gradle 캐시가 준비된 경우에만 사용합니다.
 
 `test`는 DB 없이 컨텍스트 배선·Health MVC 계약, 신원 입력 계약과 운영 초기값·휴식 경계를 검증합니다.
-`integrationTest`는 일회용 PostgreSQL에서 V1~V55 적용과 전환, 계정·세션·기기, 루틴·유산소, 기록·통계·디로딩, 영상 권한·호출 한도를 검증합니다.
+`integrationTest`는 일회용 PostgreSQL에서 V1~V62 적용과 전환, 계정·세션·기기, 루틴과 루틴 파일, 유산소, 기록·통계·디로딩, 운동 데이터 초기화·회원 탈퇴, 영상 권한·호출 한도를 검증합니다.
 V3 세션 테이블·실제 HTTP/HTTPS 쿠키·CSRF·90일 절대 만료·10분 재인증 경계도 검증합니다.
 보안 응답과 프론트의 토큰 조회·갱신 계약은 [보안·세션 문서](docs/engineering/security-session.md)를 참고합니다.
 이메일 OTP 상태·제한·실패 복구·Resend 설정과 실발송 승인 조건은 [이메일 OTP 문서](docs/engineering/email-otp.md)를 따릅니다.

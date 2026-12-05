@@ -55,4 +55,4 @@
 
 진행 문서는 IndexedDB 3·문서 2와 고정 snapshot/FINISH 원문, 계정·세대·편집권, ACK 확인 경계를 유지한다. [오프라인 계약](../../../overload-pwa/docs/engineering/frontend.md#12-진행-운동의-로컬-보호-및-복원)
 
-V22의 신규 컬럼과 개인 개발 적용은 당시 기록이다. 현행 공통 검수의 스키마와 실제 적용 경계는 [V55 검수 환경](../engineering/test-environment.md)을 따른다.
+V22의 신규 컬럼과 개인 개발 적용은 당시 기록이다. 현행 공통 검수의 스키마와 실제 적용 경계는 [공통 검수 환경](../engineering/test-environment.md)을 따른다.

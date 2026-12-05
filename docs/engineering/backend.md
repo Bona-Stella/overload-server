@@ -56,15 +56,25 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-06 소스 대조.** Backend `1f2265d`의 누적 Flyway는 V62입니다. [PWA 현행 진입점](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)의 상대 리비전은 `6d15ad2`입니다. 아래는 소스와 기존 검증 근거입니다. 현재 DB와 서버 상태를 새로 측정한 결과는 포함하지 않습니다.
+
+| 영역 | 현행 계약과 근거 |
+|---|---|
+| 루틴·주간 일정·장비·파일 | 요약과 상세의 분리, 활성 장비의 신규 선택, 조합 변경 NEW 및 기존 조합 복원, 계정별 다중 프리셋·순환을 제공합니다. V60은 JSON 내보내기·가져오기, 계정 서명 메모 보호와 중복 요청 확인을 제공합니다. [루틴·파일](../api/routine-management.md) · [일정](../api/weekly-schedule.md) · [카탈로그](../api/standard-exercise-catalog.md) · [통합 검사](../../src/test/java/com/overload/overload_server/workout/RoutineIntegrationTests.java) |
+| 세션·기록·오프라인 연동 | START·인계·전체 Snapshot·FINISH·자동 종료와 종료 기록 조회·일괄 정정·공식 승인을 제공합니다. 계정·세대·소유권·revision으로 쓰기를 검증하고 종료 시 기준을 봉인합니다. [세션 API](../api/workout-sessions.md) · [서버 보호 규칙](#12-진행-세션-api와-로컬-보호-연동) · [통합 검사](../../src/test/java/com/overload/overload_server/workoutsession/WorkoutSessionIntegrationTests.java) |
+| 통계·성장 | 최초 계획과 인정된 대체 슬롯, 실제 유산소 측정을 사용합니다. 식별자 기반 이력 검색, 독립 분류별 계획·수행, 실제 일별 추이, 승인 사건 기반 성장을 제공합니다. [통계](../api/statistics.md) · [성장](../api/approved-weight-growth.md) · [통합 검사](../../src/test/java/com/overload/overload_server/statistics/StatisticsIntegrationTests.java) |
+| 계정·운동 설정·위험 작업 | V49 조합 메모, V58 휴식 구간·알림, V59 기기 실행 환경, V61 운동 세대 초기화, V62 탈퇴·이전 로그인 보호를 제공합니다. [설정과 메모](../api/workout-online-write.md) · [세션 보안](security-session.md) · [운동 초기화](../api/workout-reset.md) · [탈퇴](../api/account-withdrawal.md) |
+| 환경·디로딩 경계 | 마지막 기록의 공통 검수는 4175·Flyway V62입니다. 서버 G4/G5와 PWA G6 현황, 운영 DB의 적용 및 실기기 확인은 각각의 기록을 따릅니다. [검수 환경](test-environment.md#공통-4175) · [DB 설계서](../database/schema.md) · [G4/G5](#124-ui-v09와-디로딩-v17-연동) |
+
 <a id="n04a-workout-reset-status"></a>
 
 **N-05A 회원 탈퇴 · 2026-12-04.** `DELETE /api/v1/account`는 인증된 계정 UUID·기대 운동 세대와 현재 JDBC 세션의 대표 이메일 소유 증명을 검증한다. N-04A 물리 삭제를 재사용하고 계정별 OTP·연결 신원·대표 이메일·모든 JDBC 세션·기기 멤버십·시연 권한과 사용량을 함께 삭제한다. V62는 이전 익명 로그인 시도가 탈퇴 후 새 계정을 만들지 않도록 로그인 세대를 도입한다. N-05A-R부터 현재 신원의 연결 세대가 시도 세대 이하이면 다른 회원 탈퇴 후에도 로그인한다. 공용 세대 일치는 신규 계정 생성 경로에서 검사하고, 이전 시도는 더 늦은 세대에 연결된 신원에도 접근할 수 없다. N-05B에서 화면과 브라우저 폐기를 연결했고 공통 4175에 V62와 함께 적용했다. [API](../api/account-withdrawal.md) · [DB](../database/schema.md#account-withdrawal-data) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#n05b-account-withdrawal-handoff)
 
-- 검증 기준은 BACKEND `eecf566`에 N-05A 작업 트리 변경을 포함한 코드다. 집중 단위 12건, 일회용 PostgreSQL 18.6·실제 Spring 통합 196건과 별도 응답 유실 1건, BACKEND 빌드, 양쪽 `git diff --check`를 통과했다. 이메일 발송은 테스트 sender, Google은 서명된 토큰의 루프백 제공자를 사용했다. 공통 4175 적용과 N-05B 브라우저 로컬 삭제 및 실기기 검증은 후속 범위다.
+- 검증 기준은 BACKEND `eecf566`에 N-05A 작업 트리 변경을 포함한 코드다. 집중 단위 12건, 일회용 PostgreSQL 18.6·실제 Spring 통합 196건과 별도 응답 유실 1건, BACKEND 빌드, 양쪽 `git diff --check`를 통과했다. 이메일 발송은 테스트 sender, Google은 서명된 토큰의 루프백 제공자를 사용했다. 이 N-05A 실행에는 공통 적용과 N-05B 브라우저 로컬 삭제가 포함되지 않았다. 후속 공통 전환은 [4175 환경](test-environment.md#공통-4175)에 기록했다.
 
 - **N-05A-R 검증 · 2026-12-04.** BACKEND `eecf566`과 N-05A·N-05A-R 작업 트리 기준 단위 4건, 격리 PostgreSQL 18.6·실제 Spring HTTP 집중 통합 87건, BACKEND 빌드와 양쪽 diff 검사를 통과했다. 다른 기존 회원의 OTP 발송·Google 콜백과 탈퇴 경합, 이전 요청의 재가입·새 연결 신원 접근 차단, 미귀속 가입의 재시작과 기존 로그인 세션 보존을 확인했다. PostgreSQL에서 V61의 신원과 Flyway 체크섬을 보존하고 V62 초기 세대를 검증했다. Google 및 이메일은 테스트 제공자와 발송 대역을 사용했다. [로그인·오류 인계](../api/account-withdrawal.md#재가입)
 
-**N-04A 전체 운동 데이터 초기화 · 2026-12-04.** `POST /api/v1/account/workout-reset`은 현재 세션의 최근 대표 이메일 증명과 계정의 기대 데이터 세대를 검증한다. PostgreSQL 사용자 행 잠금 아래 승인 요청↔사건 참조를 해소하고, 이전 세대의 운동 데이터를 물리 삭제한 뒤 세대 증가와 신규 가입 기본값 생성을 한 번에 커밋한다. 재사용 가능한 `WorkoutDataDeletion`에는 운동 데이터 삭제 책임만 있다. V61은 휴식 기본값과 디로딩 세대 초기화 트리거를 갱신한다. 공통 4175 적용은 N-04B 연동과 통합 검증 이후에 진행한다. [API](../api/workout-reset.md) · [테이블 순서](../database/schema.md#workout-reset-data)
+**N-04A 전체 운동 데이터 초기화 · 2026-12-04.** `POST /api/v1/account/workout-reset`은 현재 세션의 최근 대표 이메일 증명과 계정의 기대 데이터 세대를 검증한다. PostgreSQL 사용자 행 잠금 아래 승인 요청↔사건 참조를 해소하고, 이전 세대의 운동 데이터를 물리 삭제한 뒤 세대 증가와 신규 가입 기본값 생성을 한 번에 커밋한다. 재사용 가능한 `WorkoutDataDeletion`에는 운동 데이터 삭제 책임만 있다. V61은 휴식 기본값과 디로딩 세대 초기화 트리거를 갱신한다. 공통 4175 적용은 [N-04B 통합 이후 전환](test-environment.md#공통-4175)에 기록했다. [API](../api/workout-reset.md) · [테이블 순서](../database/schema.md#workout-reset-data)
 
 - PostgreSQL 18.6과 실제 Spring HTTP의 집중 통합 검사 247건, 단위 검사 5건과 백엔드 빌드를 통과했다. V61 격리 실행기의 기동과 정상·실패 종료를 확인했다. 활성 세션·논리 삭제 행·V60 가져오기 정보·승인 참조 순환을 포함해 이전 세대 24개 테이블의 물리 삭제를 확인했다. 가입과 동일한 기본값, 기존 휴식값 및 계정·다른 기기·다른 계정 보존을 검증했다. 기본값 생성 실패의 롤백, 연결 취소 후 재조회, 같은 기대 세대 중복 방지와 Snapshot 경합 두 방향도 확인했다. [초기화 통합 검사](../../src/test/java/com/overload/overload_server/workoutsession/WorkoutSessionIntegrationTests.java) · [마이그레이션 검사](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java)
 
@@ -73,7 +83,7 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 **N-03A 루틴 파일 · 2026-12-04.** BACKEND `1e71c4c` 기준 작업 트리에 인증 계정·현재 세대의 루틴 파일 내보내기/가져오기를 구현했다. PostgreSQL 읽기 스냅샷과 기존 루틴 생성·표준 참조 검증·계획 이력 경로를 재사용한다. 메모는 환경별 고정 `ROUTINE_SHARE_HMAC_KEY`로 같은 계정의 파일을 검증한 경우에만 V49 유일 키의 조건부 INSERT로 새 행을 만든다. V60은 기존 `routines`에 선택 열 세 개와 부분 유일 인덱스를 추가한다. 첫 신규 루틴 행에 재시도 확인 정보와 최초 응답을 저장한다. 기존 행을 백필하지 않는다. [파일과 API](../api/routine-management.md#n03a-routine-file) · [DB 구조](../database/schema.md#routines)
 
 - 루틴 입력·메모 단위 71건과 격리 PostgreSQL 18.6·Spring 통합 78건(루틴 파일 신규 8건 포함)이 통과했다. V59→V60 전환 시 기존 루틴·계획 이력 보존, 실제 HTTP 왕복과 계정·세대·동시성·롤백·재시도 보호를 확인했다. 집중 검사 이후 BACKEND 패키징과 양쪽 `git diff --check`도 통과했고 일회용 테스트 환경은 종료했다. [루틴 파일 통합 검사](../../src/test/java/com/overload/overload_server/workout/RoutineIntegrationTests.java) · [Flyway 검사](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java)
-- N-02·N-03B FRONT와 공통 4175의 BACKEND를 함께 갱신해 V60 전환 및 기존 데이터 보존을 확인했다. [공통 V60 검수](test-environment.md#n03-common-v60) 전체 초기화·회원 탈퇴는 제품 정책 확정 상태로 유지한다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#n03a-routine-sharing) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#n03a-routine-file-handoff)
+- N-02·N-03B FRONT와 공통 4175의 BACKEND를 함께 갱신해 V60 전환 및 기존 데이터 보존을 확인했다. [공통 V60 검수](test-environment.md#n03-common-v60) 당시 전체 초기화·회원 탈퇴는 제품 정책 확정 상태였고 후속 N-04·N-05에서 구현·연동했다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#n03a-routine-sharing) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#n03a-routine-file-handoff)
 
 
 **M-02·M-03 / F-37·F-40·F-41·F-43 · 2026-12-04.** BACKEND `b1861fe` 기준 작업 트리에 V59 기기 실행 환경과 인증된 현재 기기 갱신을 추가했다. 현재 세션의 대표 이메일 소유 증명은 기존 연락처 조회에 표시용으로 제공한다. 계정 변경·재인증·세션 회전·원격 종료·운동 편집권 정책은 기존 조건을 사용한다. PostgreSQL 통합 검사와 393px Chromium 격리 검사로 기기 소유권, 세션별 증명, OAuth 복귀와 인계를 확인했다. 실기기·실제 인증 검수는 남아 있다. [세션 계약](security-session.md#로그인-기기와-원격-종료) · [공통 환경](test-environment.md#m02-m03-common)
@@ -94,7 +104,7 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 **B-05 · 2026-12-03.** 현행 코드의 일회용 V57에서 트레드밀 Snapshot·FINISH, 종료 기록 조회, 정정·원복과 화면·DB 값 일치를 확인했다. 이 PC의 공통 4175는 중지 상태이고 기존 포인터의 DB는 V40이다. 실제 공통 검수 기동과 iPhone 검수는 대기 중이다. [격리 검증 결과](../../../overload-pwa/docs/engineering/frontend.md#b05-cardio-integration-status) · [공통 환경과 전환 조건](test-environment.md#b05-common-review)
 
-**CD 통합 안정화 3D · 2026-12-02.** BACKEND `81e3237`과 공통 PostgreSQL 18.6의 Flyway V55를 확인했다. 아래 최신 표 다음의 초기 구현·단계별 수치는 당시 기록이다.
+**CD 통합 안정화 3D · 2026-12-02.** BACKEND `81e3237`과 공통 PostgreSQL 18.6의 Flyway V55를 확인했다. 아래 표에는 당시 연결과 날짜가 명시된 후속 적용 기록이 함께 있다. 현재 기준은 1.1절 상단이다.
 
 | 영역 | 기준 계약 |
 | --- | --- |
@@ -107,7 +117,7 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 **이전 코드 조사** 2026-11-16 (KST). Backend `732e0c3`, PWA `56993a0`의 기능·호출·저장 경로와 테스트 소스를 조사했다. 이번 문서 작업에서는 테스트·빌드·실제 DB 적용을 실행하지 않았다. V36 종료 검토 봉인·명시 전체/선택 승인과 V37 웨이트 구간 보존이 구현된 당시 스키마는 V37이었다. [세션 계약](../api/workout-sessions.md#종료-후-중량-검토와-명시-승인--v36) · [DB 구조](../database/schema.md#1차-개발의-저장-모델--v36v37)
 
-**2026-11-16 정책 점검:** 사용자 정책 3-1~3-8은 [Decision Log 10.25절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계)에 기록했다. Benchmark 최신 종료 동점 처리와 웨이트 시간 A안은 현행 유지다. InitialPlanCompletion의 거리null unknown, 종료 요약의 다른 판정, 서버 NEW 강제·공식 전체 제외/원슬롯, FINISHED 최근 실제/blur LWW 메모·전체 과거 서버 검색·독립 분류/선택 일별 조회는 미완성이다. [양쪽 구현 상태·우선순위](../../../overload-pwa/docs/engineering/frontend.md#2026-11-16-확정-정책별-구현-점검)를 따르며 기존 단계의 ‘완료’는 당시 범위다. 이번 작업은 Markdown만 수정하며 테스트·서버·DB 실행을 하지 않았다.
+**2026-11-16 당시 정책 점검:** 사용자 정책 3-1~3-8은 [Decision Log 10.25절](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#1025--2026-11-16-최신-정책-확정과-구현-경계)에 기록했다. Benchmark 최신 종료 동점 처리와 웨이트 시간 A안은 현행 유지다. InitialPlanCompletion의 거리null unknown, 종료 요약의 다른 판정, 서버 NEW 강제·공식 전체 제외/원슬롯, FINISHED 최근 실제/blur LWW 메모·전체 과거 서버 검색·독립 분류/선택 일별 조회는 미완성이다. [양쪽 구현 상태·우선순위](../../../overload-pwa/docs/engineering/frontend.md#2026-11-16-확정-정책별-구현-점검)를 따르며 기존 단계의 ‘완료’는 당시 범위다. 이번 작업은 Markdown만 수정하며 테스트·서버·DB 실행을 하지 않았다.
 
 **이전 검증 기록(2026-11-13):** 일반 운동 코드 `a56103e39e9821657da3ef98b047f3ce136116c8`, PWA `15a0f6bee4421f799cd691fa435bc8103c1e28e2`. 표준 운동 DB 확장 1~4-C의 2026-11-11 통합 검증 이후 V35 격리 DB에서 실제 계정의 카탈로그·설정 UI와 하이 로우 보호 GIF 검토를 완료했다. 당시 스키마는 V35다. [표준 운동 인수인계](standard-exercise-handoff.md)
 
@@ -835,6 +845,17 @@ HTTP Method의 멱등성 특성을 고려합니다.
 - OpenAPI 도입 이후 문서와 구현을 일치시킵니다.
 - 실제로 존재하지 않는 Endpoint를 구현 완료로 표시하지 않습니다.
 
+<a id="screen-read-contract"></a>
+
+### 9.8 화면 준비에 필요한 조회 계약
+
+화면 첫 표시에 쓰이는 API를 변경할 때는 [PWA 전환 규칙과 Git 사례](../../../overload-pwa/docs/engineering/screen-transitions.md)를 함께 확인합니다.
+
+- 첫 표시의 요약과 선택 후 필요한 상세를 기존 계약에 맞게 제공한다. 홈은 [루틴 목록의 요약](../api/routine-management.md#응답)과 선택 루틴의 상세, 기록은 [주간 Overview](../api/statistics.md#get-apiv1statisticsoverview)와 범위별 [종료 목록](../api/workout-sessions.md#종료-운동-목록)을 사용한다. 동일한 기간 사실이나 개별 목록 항목을 반복해서 읽는 쿼리가 생기는지 확인한다.
+- 후보 목록과 선택 결과에는 안정된 식별자·정렬·페이지 경계를 유지한다. 조회 성공 0건, 권한 거부·삭제·세대 불일치와 일시적인 오류에는 각 계약의 응답을 반환한다. 읽기 중 일정 활성화나 세션 저장이 필요해지는 흐름을 만들지 않는다.
+- 서버의 소유권·데이터 세대와 버전 원본, no-store 및 쓰기 전 재검증을 보존한다. PWA 메모리의 유효 데이터 재사용과 HTTP·Service Worker 캐시 정책은 각각의 계약을 적용한다.
+- API·DB 회귀에서는 빈 결과, 다른 계정·세대, 수정·삭제 사이의 목록과 상세, 연속 페이지의 정렬과 중복을 확인한다. PWA가 관련 첫 화면을 표시하는 시점과 네트워크 요청 수는 해당 화면 검사로 검증한다.
+
 ---
 
 ## 10. 입력 검증 및 예외 처리
@@ -1007,7 +1028,7 @@ CD 후 현재 정정은 웨이트·유산소 복수 수정과 삭제를 단일 P
 - [G5 기간과 임시 계획](../api/deload-periods.md) 및 [디로딩 세션](../api/workout-sessions.md#g5-2-디로딩-세션)은 시작·기간 내 실행·완료·취소·자동 완료와 일반 쓰기 보호를 구현했습니다. 원본 프리셋·순환과 복귀는 12.5절을 확인합니다. [일반 통계](../api/statistics.md)는 전체 실제 수행량과 일반 예정 루틴 달성을 구분합니다.
 - [1차 격리 검증 기록](../../../overload-pwa/docs/tasks/deload-v17-backend-readiness-analysis.md#0-2026-11-08-1차-개발-최종-현황)은 V24→V29 전환에서 계획·수행·평가·고정 요청·승인 사건·정정·검사 근거의 보존을 확인했습니다. 프리셋까지 포함한 후속 회귀 검증은 12.5절에 있습니다.
 
-**기존 DB 적용 경계.** 공통 검수 DB는 V55입니다. 개인 개발·보존·운영 DB 적용과 G6 통합은 별도입니다. V25는 기존 계정을 자동 등록하지 않으며, 미설정 계정의 신규 일반 START와 일정 저장에는 설정 부재 오류를 적용합니다. 기존 검토·개인 DB에 V25나 `T_adopt` 이행을 실행하지 않았습니다. 적용 전 대상과 비소급 경계, 승인된 실행 방법, 쓰기 중단과 영구 백업의 격리 복원, 재개 전 검증을 확인합니다. V30의 [기존 계정 전환](../api/weekly-schedule.md#v1-출시-전-전환)도 별도입니다. G6 이전 PWA는 디로딩 세션의 null `InitialPlan.routineId`를 받아들이지 않으므로 혼재 기록을 노출하는 배포는 별도로 검증합니다. [분석 설정 이행 계약](../api/deload-analysis.md#v25v26와-명시적-기존-계정-이행)
+**기존 DB 적용 경계.** 공통 검수는 [4175의 최신 전환 기록](test-environment.md#공통-4175)을 따릅니다. 개인 개발·보존·운영 DB 적용과 G6 통합은 별도입니다. V25는 기존 계정을 자동 등록하지 않으며, 미설정 계정의 신규 일반 START와 일정 저장에는 설정 부재 오류를 적용합니다. 기존 검토·개인 DB에 V25나 `T_adopt` 이행을 실행하지 않았습니다. 적용 전 대상과 비소급 경계, 승인된 실행 방법, 쓰기 중단과 영구 백업의 격리 복원, 재개 전 검증을 확인합니다. V30의 [기존 계정 전환](../api/weekly-schedule.md#v1-출시-전-전환)도 별도입니다. G6 이전 PWA는 디로딩 세션의 null `InitialPlan.routineId`를 받아들이지 않으므로 혼재 기록을 노출하는 배포는 별도로 검증합니다. [분석 설정 이행 계약](../api/deload-analysis.md#v25v26와-명시적-기존-계정-이행)
 
 **남은 제품·연동 검토.** 운영 카탈로그 분류 검증, 제조사별 추가 시계열 및 디로딩 전용 종목 노출, 0회 초안과 양의 정수 완료 검증의 경계를 구분합니다. G6는 계정·세션 시간대 차이, 타 기기 미전송, 10일차 활성 세션 경합, 8일차 안내 범위와 혼재 세션의 동기화 보호를 검증합니다.
 
@@ -1173,7 +1194,7 @@ Windows:
 
 ### 14.2 검증 규칙
 
-현행 개발용 Spring 기본 포트는 8080이고 Vite 개발 프록시는 loopback의 해당 포트를 사용한다. 공통 검수는 4175 게이트웨이와 별도 Spring loopback을 사용한다. 실제 기동·종료와 Gradle 및 V55 브라우저 검증은 [테스트 환경](test-environment.md)을 따른다.
+현행 개발용 Spring 기본 포트는 8080이고 Vite 개발 프록시는 loopback의 해당 포트를 사용한다. 공통 검수는 4175 게이트웨이와 별도 Spring loopback을 사용한다. 실제 기동·종료와 Gradle 및 격리 브라우저 검증은 [테스트 환경](test-environment.md)을 따른다.
 
 코드 변경 후 다음 항목을 확인합니다.
 
