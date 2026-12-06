@@ -2230,6 +2230,62 @@ class WorkoutSessionIntegrationTests {
         assertThat(count("record_change_events")).isEqualTo(5);assertThat(eventCount()).isZero();
         assertThat(jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session)).isEqualTo(sealed);
     }
+    @Test void stairsRoutineAndResultsKeepDistinctExercisesWithTimeAndHeartRateOnly() throws Exception {
+        var plans = new ArrayList<Map<String, Object>>();
+        for (String name : List.of("계단 오르기", "스텝밀")) {
+            var plan = cardioPlan();
+            plan.put("kind", "STAIRS");
+            plan.put("name", name);
+            plan.put("activityId", CatalogFixtures.STAIRS);
+            plan.put("standardExerciseId", CatalogFixtures.reviewedCardio(jdbc, name, CatalogFixtures.STAIRS));
+            plan.put("targetSeconds", 60);
+            plan.put("heartRateBpm", Map.of("min", 120, "max", 155));
+            plans.add(plan);
+        }
+        routine = UUID.randomUUID();
+        var create = routineBody();
+        create.put("weightPlacements", List.of());
+        var added = plans.stream().map(plan -> Map.of("id", (Object) UUID.randomUUID(), "plan", plan)).toList();
+        create.put("cardioPlacements", added);
+        var saved = node(browser.send("POST", "/api/v1/routines", json(create), csrf));
+        assertThat(saved.get("cardioPlacements")).hasSize(2);
+        var editedPlan = new LinkedHashMap<>(plans.getFirst());
+        editedPlan.put("targetSeconds", 90);
+        var existing = List.of(
+                Map.of("mode","EXISTING","id",added.get(0).get("id"),"plan",editedPlan),
+                Map.of("mode","EXISTING","id",added.get(1).get("id"),"plan",plans.get(1)));
+        var edit = updateRoutine();
+        edit.put("weightPlacements", List.of());
+        edit.put("cardioPlacements", existing);
+        assertThat(node(browser.send("PUT", routinePath(), json(edit), csrf))
+                .at("/cardioPlacements/0/plan/targetSeconds").asInt()).isEqualTo(90);
+
+        var base = initialState();
+        var start = Instant.parse("2026-10-31T16:01:00Z");
+        var facts = base.appliedPlan().cardioActivities().stream().map(a -> new Cardio(UUID.randomUUID(),
+                a.sessionActivityId(), "COMPLETED", start, start.plusSeconds(60),
+                new CardioValue(60000L, 60000L, false, null, 140))).toList();
+        var invalid = new Cardio(facts.getFirst().id(), facts.getFirst().sessionActivityId(), "COMPLETED", start,
+                start.plusSeconds(60), new CardioValue(60000L, 60000L, false, "0.25", 140));
+        error(save(1, state(base,List.of(),List.of(invalid),List.of(),List.of(),List.of())), 400, "INVALID_REQUEST");
+        var completed = state(base,List.of(),facts,List.of(),List.of(),List.of());
+        node(save(1, completed));
+        node(finish(1, completed));
+        var correction = Map.of("id", facts.getFirst().id(), "averageBpm", 145, "activeMs", 65000, "corrected", true);
+        node(patchRecords(List.of(),List.of(correction),List.of(),List.of()));
+        var detail = node(browser.get(path()));
+        assertThat(detail.at("/initialPlan/cardioActivities")).extracting(row -> row.at("/plan/name").asString())
+                .containsExactly("계단 오르기","스텝밀");
+        assertThat(detail.at("/snapshot/state/cardioResults")).allSatisfy(row -> assertThat(row.at("/result/distanceKm").isNull()).isTrue());
+        assertThat(detail.at("/snapshot/state/cardioResults")).extracting(row -> row.at("/result/averageBpm").asInt())
+                .containsExactlyInAnyOrder(140, 145);
+        var overview = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
+        assertThat(overview.at("/cardioByKind/0/kind").asString()).isEqualTo("STAIRS");
+        assertThat(overview.at("/cardioByCategory/0/category").asString()).isEqualTo("WALKING");
+        assertThat(overview.at("/cardioByCategory/0/activeMs").asString()).isEqualTo("125000");
+        assertThat(overview.at("/cardioByKind/0/distanceKm").isNull()).isTrue();
+    }
+
     @Test void savedCardioIdentitySurvivesRenameAndUnpublicationAndAggregatesByActivityCategory() throws Exception {
         var outdoor = CatalogFixtures.reviewedCardio(jdbc, "야외 러닝", CatalogFixtures.OUTDOOR);
         var addedId = UUID.randomUUID();

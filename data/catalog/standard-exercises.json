@@ -1,7 +1,7 @@
 {
   "format": "overload-standard-exercises",
   "schemaVersion": 2,
-  "catalogVersion": 2,
+  "catalogVersion": 3,
   "exercises": [
     {
       "id": "000a5302-e52f-4b42-93e8-447b31592c7f",
@@ -1010,7 +1010,8 @@
       "isActive": true,
       "muscleTargetsReviewed": true,
       "splitsReviewed": true,
-      "loadSemantics": null
+      "loadSemantics": null,
+      "cardioActivityId": "ca000000-0000-4000-8000-000000000009"
     },
     {
       "id": "49ff3408-4415-41d4-bb5c-bbd1d82b72f0",
@@ -3395,7 +3396,8 @@
       "isActive": true,
       "muscleTargetsReviewed": true,
       "splitsReviewed": true,
-      "loadSemantics": null
+      "loadSemantics": null,
+      "cardioActivityId": "ca000000-0000-4000-8000-000000000009"
     },
     {
       "id": "e788a560-4ea6-44cd-a498-606521d8c7b5",

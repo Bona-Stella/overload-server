@@ -56,6 +56,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+PHASE 1-03-A는 V64에 WALKING/STAIRS 공통 활동을 추가하고 카탈로그 3판에서 계단 오르기와 스텝밀을 연결했다. 신규 선택에 기존 표준 유산소 검증을 적용하며 세션 저장·정정은 기존 STAIRS 기록 계약을 사용한다. 실제 DB에는 적용 전이다. [원본 및 검증](standard-exercise-handoff.md#catalog-source-phase-1-03-a)
+
 PHASE 1-03-B-02 어시스트 운동은 기존 웨이트 계약에 연결했다. 부하 방식과 별도로 표준 UUID의 불변 부하 의미를 읽고, 권고·성장·총중량과 디로딩 계산마다 그 의미를 확인한다. 종료 권고는 서버에서 봉인한다. V63은 실제 서비스·검수 DB에 적용 전이다. PHASE 2의 디로딩 변경에서도 ASSISTANCE의 적용 중량은 승인 중량 또는 최초 중량의 원값을 유지한다. [DB 설계](../database/schema.md#v63-표준-운동의-부하-의미) · [변경과 검증](standard-exercise-handoff.md#catalog-source-phase-1-03-b-02)
 
 <a id="n04a-workout-reset-status"></a>

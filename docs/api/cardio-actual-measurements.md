@@ -27,7 +27,7 @@ Snapshot/FINISH의 COMPLETED 유산소 `result`, PATCH records의 유산소 corr
 - 거리 없이 CALCULATED를 지정하고 실제 속도와 유효 activeMs가 있으면 `speed × activeMs / 3,600,000`으로 계산한다. 분/시간 전환과 같은 공식이다. DB numeric20,6에 맞춰 소수6자리 HALF_UP, 서버 BigDecimal/클라이언트 BigInt를 사용한다. CALCULATED가 이미 전송된 경우 동일 공식과 일치해야 한다. 미입력 상태로 전송하면 서버가 정규화한 뒤 원래의 동일 요청을 반복 수용한다.
 - 계산 거리0은 알려진 계산 결과이며 미입력null과 다르다. 계산 결과는 0~500 km이며 초과는 입력 오류다. 실제 속도도 기존 decimal 문자열 정밀도/저장 범위를 따른다. 생리적 추정 속도·실제 속도 기본값은 추가하지 않는다.
 - COMPLETED의 실제 시간은 1초~24시간의 정수 초이다. 부족한 속도/시간으로 거리를 만들지 않는다. 타이머 일시정지는 제외하고 직접 정정한 activeMs를 사용한다. 원본 timerMs·startedAt·occurredAt은 불변이다.
-- 거리/속도를 받는 종목은 기존 거리·SPEED/PACE 계약의 TREADMILL/BIKE/OUTDOOR다. STAIRS/OTHER의 시간 기록은 계속 지원하며 거리·속도 입력 범위를 임의 확장하지 않는다.
+- 거리/속도를 받는 종목은 기존 거리·SPEED/PACE 계약의 TREADMILL/BIKE/OUTDOOR다. STAIRS와 OTHER는 실제 시간과 선택 평균 심박수를 기록한다. V64에서 계단 오르기와 스텝밀에 공통 STAIRS 설정을 연결했으며 완료 확인·기록 정정에 같은 계약을 적용한다. [카탈로그](standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)
 
 기존 JSON의 measurement 생략/null은 계속 수용한다. CardioValue의 null measurement는 JSON에서 **필드 자체를 생략**하여 과거5필드 직렬화/lastSnapshotHash를 유지한다. 기존 고정 snapshot/finish 바이트·schemaVersion2·최초/봉인 계획을 재작성하지 않는다. 동일 요청 재전송/낮은 revision/충돌 계약은 그대로다.
 

@@ -198,6 +198,8 @@ CardioPlan의 모든 필드:
 Range = {min:Integer|null, max:Integer|null}
 ```
 
+STAIRS의 계단 오르기와 스텝밀은 각 표준 운동 UUID·이름과 동일한 WALKING 활동 UUID를 사용한다. 목표 시간은 필수이며 목표 심박수 범위는 선택이다. 다른 목표값은 기존 STAIRS 제약을 적용한다. 루틴 JSON은 현행 v1을 사용한다. [카탈로그 선택 계약](standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)
+
 ## 장비 선택과 보존
 
 루틴 상세의 웨이트 배치는 비활성 운동을 포함하여 표준 UUID의 `loadSemantics`를 반환한다. 새 배치, 수정, 조합 변경과 JSON 가져오기는 ASSISTANCE에서 STACK만 허용한다. 조합 키와 루틴 JSON v1은 유지하며 파일에 부하 의미를 추가하지 않는다. 서버가 파일의 표준 UUID를 조회해 검증하며 ASSISTANCE의 `startingWeightKg`는 보조 중량이다. 0kg과 양수 kg에 기존 입력 범위와 정밀도를 적용한다.

@@ -16,7 +16,8 @@ public final class CatalogResponses {
                               StandardExercise.ExerciseType exerciseType, StandardExercise.RecordMethod recordMethod,
                               String instructionsKo, String equipmentDescription,
                               StandardExercise.PplSplit pplSplit, StandardExercise.FrontBackSplit frontBackSplit,
-                              Muscle.Group reviewedRegionCode, UUID firstPrimaryMuscleId, StandardExercise.LoadSemantics loadSemantics) { }
+                              Muscle.Group reviewedRegionCode, UUID firstPrimaryMuscleId, StandardExercise.LoadSemantics loadSemantics,
+                              String cardioKind) { }
     public record Detail(UUID id, String name, List<String> aliases, StandardExercise.ExerciseType exerciseType,
                          StandardExercise.RecordMethod recordMethod, String equipmentDescription,
                          StandardExercise.JointType jointType, List<PrimaryMuscle> primaryMuscles,

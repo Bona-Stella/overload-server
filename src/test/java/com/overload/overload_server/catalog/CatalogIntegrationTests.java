@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("63");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("64");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -384,6 +384,33 @@ class CatalogIntegrationTests {
         assertThat(choices).extracting(e -> UUID.fromString(e.get("id").asString())).containsExactlyInAnyOrder(running, outdoors, shared);
         assertThat(choices).allMatch(e -> e.get("category").asString().equals("RUNNING"));
         assertThat(choices).extracting(e -> e.get("kind").asString()).containsExactlyInAnyOrder("TREADMILL", "TREADMILL", "OUTDOOR");
+    }
+
+    @Test void stairsSourceExercisesShareOneSelectableWalkingConfiguration() throws Exception {
+        var source = JSON.readTree(Files.readString(Path.of("data/catalog/standard-exercises.json")));
+        var targets = source.get("exercises").valueStream().filter(row ->
+                List.of("계단 오르기", "스텝밀").contains(row.get("name").asString())).toList();
+        assertThat(targets).hasSize(2);
+        for (var row : targets) {
+            assertThat(row.get("cardioActivityId").asString()).isEqualTo(CatalogFixtures.STAIRS.toString());
+            var id = UUID.fromString(row.get("id").asString());
+            jdbc.update("""
+                    INSERT INTO standard_exercise(id,name,exercise_type,record_method,load_semantics,cardio_activity_id,
+                        is_active,muscle_targets_reviewed,splits_reviewed)
+                    VALUES (?, ?, 'CARDIO', 'CARDIO', NULL, ?, ?, ?, ?)
+                    """, id, row.get("name").asString(), CatalogFixtures.STAIRS, row.get("isActive").asBoolean(),
+                    row.get("muscleTargetsReviewed").asBoolean(), row.get("splitsReviewed").asBoolean());
+            assertThat(success(browser.get(detailPath(id))).get("selectableForRoutine").asBoolean()).isTrue();
+        }
+        var choices = success(browser.get("/api/v1/standard-exercises/cardio-choices")).get("activities");
+        assertThat(choices).extracting(row -> row.get("name").asString()).containsExactlyInAnyOrder("계단 오르기", "스텝밀");
+        assertThat(choices).allSatisfy(row -> {
+            assertThat(row.get("category").asString()).isEqualTo("WALKING");
+            assertThat(row.get("kind").asString()).isEqualTo("STAIRS");
+            assertThat(row.get("activityId").asString()).isEqualTo(CatalogFixtures.STAIRS.toString());
+        });
+        var catalog = success(browser.get("/api/v1/standard-exercises/catalog")).get("exercises");
+        assertThat(catalog).hasSize(2).allSatisfy(row -> assertThat(row.get("cardioKind").asString()).isEqualTo("STAIRS"));
     }
 
     @Test void publicDetailContainsOrderedTargetsAndInstructionsButNeverSourceMetadata() throws Exception {

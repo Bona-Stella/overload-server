@@ -27,6 +27,7 @@ public final class CatalogFixtures {
 
     public static final UUID TREADMILL = UUID.fromString("ca000000-0000-4000-8000-000000000001");
     public static final UUID OUTDOOR = UUID.fromString("ca000000-0000-4000-8000-000000000002");
+    public static final UUID STAIRS = UUID.fromString("ca000000-0000-4000-8000-000000000009");
 
     public static UUID reviewedCardio(JdbcTemplate jdbc, String name, UUID activityId) {
         return reviewedCardio(jdbc, UUID.randomUUID(), name, activityId);

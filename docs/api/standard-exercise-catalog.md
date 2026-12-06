@@ -42,9 +42,10 @@
 ## 일반 카탈로그와 유산소 선택
 
 - 공개에는 활성 상태와 근육 타겟·분할 검수 완료가 필요하다. `SETS_REPS`는 추가로 PPL·전후면·검수된 대표 부위가 모두 입력되어 있고 순서상 첫 PRIMARY가 활성 근육이어야 한다. 신규 운동 행의 DB 기본값은 미검수다. 다른 기록 방식은 분할·근육 정보가 비어 있어도 검수를 완료할 수 있다.
-- `GET /api/v1/standard-exercises/catalog`는 공개 조건을 충족한 운동을 `{exercises:[...]}`로 반환한다. 각 항목은 기존 이름·별칭·근육과 함께 `exerciseType`, `recordMethod`, nullable `instructionsKo`, `equipmentDescription`과 검색 데이터와 동일한 분류 필드를 제공한다. 미연결 유산소와 조회 전용 운동도 공개 조건을 충족하면 포함한다.
+- `GET /api/v1/standard-exercises/catalog`는 공개 조건을 충족한 운동을 `{exercises:[...]}`로 반환한다. 각 항목은 기존 이름·별칭·근육과 함께 `exerciseType`, `recordMethod`, nullable `instructionsKo`, `equipmentDescription`과 검색 데이터와 동일한 분류 필드를 제공한다. 신규 선택이 가능한 유산소에는 `cardioKind`를 반환하며 나머지 목록 항목에는 null을 반환한다. 미연결 유산소와 조회 전용 운동도 공개 조건을 충족하면 포함한다.
 - `GET /api/v1/standard-exercises/cardio-choices`는 공개된 `CARDIO` 표준 운동 중 활성 유산소 기록 설정에 연결되고 표준명이 100자 이하인 항목을 `{activities:[{id,activityId,category,name,kind,aliases}]}`로 반환한다. `id`는 표준 운동 UUID이고 `activityId`는 기존 기록 설정 UUID다. 여러 운동이 한 기록 설정을 공유할 수 있다. 신규 배치 저장 시 서버는 이 두 ID 및 선택 당시의 이름·`kind` 일치를 검증한다.
 - `search-data`는 기존 세트·반복 선택 전용 계약이다. 설정의 일반 검색과 루틴·세션의 유산소 선택에는 서로 다른 응답을 사용한다. 검색은 한국어명과 별칭을 기존 NFKC·공백·대소문자 규칙으로 정규화하며 UUID별로 결과를 유지한다.
+- V64의 계단 오르기와 스텝밀은 각각 별도의 표준 UUID로 응답하고 활성 WALKING/STAIRS 활동 UUID를 공유한다. 상세의 `selectableForRoutine`에도 같은 신규 선택 판정을 사용한다. [원본과 판본](../engineering/standard-exercise-handoff.md#catalog-source-phase-1-03-a)
 - 세 경로 모두 인증 세션과 `no-store` 응답을 사용한다. 일반 카탈로그에는 원본 ID와 GIF 참조를 포함하지 않는다.
 
 ## GET /api/v1/standard-exercises/{exerciseId}

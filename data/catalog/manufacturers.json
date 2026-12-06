@@ -1,7 +1,7 @@
 {
   "format": "overload-manufacturers",
   "schemaVersion": 1,
-  "catalogVersion": 2,
+  "catalogVersion": 3,
   "manufacturers": [
     {
       "id": "033df4cd-8d17-490d-80d6-ec46416ea4ea",

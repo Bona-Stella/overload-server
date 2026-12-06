@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V63](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V64](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1942,3 +1942,7 @@ V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `sin
 ## V63 표준 운동의 부하 의미
 
 V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL로 유지한다. standard_exercise_load_semantics_check는 기록 방식과 부하 의미를 검증하며 standard_exercise_immutable_load_semantics 트리거는 같은 UUID의 부하 의미 변경을 거부한다. 배치·수행·승인 사건은 기존 표준 운동 참조로 이 값을 해석한다. ASSISTANCE의 STACK 제한은 루틴·가져오기·세션·임시 계획의 서버 쓰기 경계에서 검증한다. [V63](../../src/main/resources/db/migration/V63__add_exercise_load_semantics.sql)
+
+## V64 계단 공통 유산소 기록 설정
+
+기존 `cardio_activity_catalog`에 활성 행 하나를 추가한다. UUID는 `ca000000-0000-4000-8000-000000000009`, 분류는 WALKING, 이름은 계단, 기록 방식은 STAIRS다. 카탈로그 3판의 계단 오르기와 스텝밀은 각 표준 UUID에서 이 행을 공통 참조한다. 기존 테이블·제약·활동 8개는 유지한다. [V64](../../src/main/resources/db/migration/V64__add_stairs_cardio_activity.sql) · [원본](../engineering/standard-exercise-handoff.md#catalog-source-phase-1-03-a)

@@ -37,7 +37,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 
 ## PHASE 1-02 표준 운동 원본과 적재 규격
 
-서비스용 카탈로그의 분류·제조사 범위·영상 정책은 [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#phase-1-02-catalog-policy)을 적용한다. 이 절은 작성 형식과 재현 절차의 기준이다. 최초 원본의 검증 결과는 [PHASE 1-03](#catalog-source-phase-1-03), 현행 판본과 해시는 [PHASE 1-03-B-02](#catalog-source-phase-1-03-b-02)에 기록한다.
+서비스용 카탈로그의 분류·제조사 범위·영상 정책은 [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#phase-1-02-catalog-policy)을 적용한다. 이 절은 작성 형식과 재현 절차의 기준이다. 최초 원본의 검증 결과는 [PHASE 1-03](#catalog-source-phase-1-03), 어시스트 지원 이력은 [PHASE 1-03-B-02](#catalog-source-phase-1-03-b-02), 현행 판본과 해시는 [PHASE 1-03-A](#catalog-source-phase-1-03-a)에 기록한다.
 
 ### 파일 위치와 판본
 
@@ -48,7 +48,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 | 근육·기본 유산소 기록 설정 | V45 표준 근육 32종과 V23 유산소 설정 8종의 누적 Flyway 결과. 원본은 기준 UUID를 참조 |
 | 루틴과 테스트 데이터 | 루틴은 공식 파일 v1을 사용. 테스트 계정의 일정·이력·시나리오는 별도 자료로 관리하며 동일 목적의 기존 fixture와 원본을 먼저 확인 |
 
-두 파일은 UTF-8 JSON 객체다. 현행 `schemaVersion`은 운동 2, 제조사 1이다. `catalogVersion`은 두 파일이 공유하는 양의 정수이며 현행은 2다. 내용 변경 시 두 파일에 같은 새 판본을 올리고 한 Git 변경으로 검토한다. 형식 변경 시에만 `schemaVersion`을 올린다. Git 리비전과 파일별 SHA-256으로 입력을 식별한다. 루트와 행에서 중복 키·미지원 필드를 거부하고, 행 배열은 UUID 오름차순으로 저장한다. PRIMARY 배열의 순서는 검수 순서를 보존한다. 실행 환경의 접속 정보·비밀값·계정·세션 및 PC별 절대 경로는 원본에서 제외한다.
+두 파일은 UTF-8 JSON 객체다. 현행 `schemaVersion`은 운동 2, 제조사 1이다. `catalogVersion`은 두 파일이 공유하는 양의 정수이며 현행은 3이다. 내용 변경 시 두 파일에 같은 새 판본을 올리고 한 Git 변경으로 검토한다. 형식 변경 시에만 `schemaVersion`을 올린다. Git 리비전과 파일별 SHA-256으로 입력을 식별한다. 루트와 행에서 중복 키·미지원 필드를 거부하고, 행 배열은 UUID 오름차순으로 저장한다. PRIMARY 배열의 순서는 검수 순서를 보존한다. 실행 환경의 접속 정보·비밀값·계정·세션 및 PC별 절대 경로는 원본에서 제외한다.
 
 운동·제조사 UUID는 최초 작성 시 각각 UUIDv4로 한 번 발급해 Git 원본에 고정한다. 환경 구성 또는 이름·별칭 변경으로 재발급하지 않는다. 운동 또는 브랜드의 의미가 달라지면 신규 UUID를 배정하고 기존 항목의 상태를 명시적으로 관리한다. 기존 개발용 더미 UUID는 신규 원본의 재사용·변환 대상에서 제외한다. 근육과 유산소의 고정 UUID는 [V45](../../src/main/resources/db/migration/V45__rebuild_standard_muscle_catalog.sql)와 [V23](../../src/main/resources/db/migration/V23__routine_tag_and_cardio_catalog.sql)을 사용한다.
 
@@ -63,7 +63,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 | `primaryMuscleIds`, `secondaryMuscleIds` | 필수 UUID 배열. V45 근육만 참조. 두 배열을 통틀어 같은 근육은 한 번만 등장한다. PRIMARY 배열 위치에 1을 더해 `primary_order`를 입력한다. SECONDARY 순서는 DB에서 NULL이다. 없으면 빈 배열을 사용한다. |
 | `pplSplit`, `frontBackSplit`, `reviewedRegionCode` | 선택. 각각 `PUSH/PULL/LEGS`, `FRONT/BACK`, `CHEST/BACK/SHOULDERS/ARMS/LEGS/CORE`. 운동 자체의 검수값을 쓰며 근육의 소속이나 이름으로 추정하지 않는다. 부위를 입력하면 `splitsReviewed=true`가 필요하다. |
 | `jointType`, `instructionsKo`, `equipmentDescription` | 선택. 관절은 `COMPOUND/ISOLATION/OTHER`. `OTHER`는 해당 없음, NULL은 미확정. 방법은 간결한 한국어 단계별 문장을 줄바꿈으로 구분하고, 장비 설명은 동작을 이해하는 데 필요한 수준으로 작성한다. |
-| `cardioActivityId` | 선택 UUID. `CARDIO` 기록 방식에만 설정하며 V23 기준 행을 참조한다. 신규 선택할 종목에는 필수다. 기준 8종에 없는 신규 기록 설정이 필요하면 별도 계약 검토를 거친다. |
+| `cardioActivityId` | 선택 UUID. `CARDIO` 기록 방식에만 설정하며 V23의 8개 기준 행 또는 V64의 공통 STAIRS 행을 참조한다. 신규 선택할 종목에는 필수다. 공통 설정에 없는 기록 방식은 별도 계약 검토를 거친다. |
 | `isActive`, `muscleTargetsReviewed`, `splitsReviewed` | 필수 boolean. 검수자는 미검수 상태를 명시하고 실제 완료 후 해당 값을 true로 설정한다. `SETS_REPS` 근육 검수 완료에는 활성 첫 PRIMARY, 두 검수 완료에는 PPL·전후면·대표 부위도 필요하다. |
 
 선택 필드의 생략과 명시적 JSON null은 모두 DB NULL로 해석한다. 필수 배열은 null을 받지 않으며 텍스트는 공백뿐인 값, NUL, 비정상 Unicode를 거부한다. 운동·제조사 스칼라 필드는 각 테이블의 같은 이름에 대응하며 camelCase는 snake_case로 변환한다. 배열은 `exercise_alias`와 `exercise_muscle` 행으로 펼친다. DB 시각과 정규화 키는 적재 시 생성한다. 제조사·부하 선택, 공급자·시연 매핑과 계정별 영상 접근 상태는 운동 원본 필드에서 제외한다. 공개·신규 선택은 [카탈로그 API](../api/standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)의 판정을 사용한다. 유산소 표준명은 선택할 때 Java UTF-16 길이도 100 이하로 맞추며, 루틴은 표준 UUID·활동 UUID·종류·표준명을 함께 검증한다.
@@ -78,7 +78,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 {
   "format": "overload-standard-exercises",
   "schemaVersion": 2,
-  "catalogVersion": 2,
+  "catalogVersion": 3,
   "exercises": [
     {
       "id": "11702618-4855-4e08-9f66-a3b24dbca10e",
@@ -121,7 +121,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 {
   "format": "overload-manufacturers",
   "schemaVersion": 1,
-  "catalogVersion": 2,
+  "catalogVersion": 3,
   "manufacturers": [
     {
       "id": "f264594c-4422-4972-8bec-e44257c0843f",
@@ -135,7 +135,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 ### 깨끗한 환경과 재현 절차
 
 1. 후속 실행에서 초기화 대상 호스트·컨테이너·볼륨과 교체 승인을 확인한다. 승인된 기존 개발 데이터의 범위는 더미 운동·제조사·루틴·일정·운동 기록·계정·인증을 포함한다. 기존 DB를 변환하지 않고 **새 빈 전용 DB와 볼륨**으로 교체한다. 잘못된 대상에 적용했을 때 복구할 수 있도록 기존 볼륨의 폐기 또는 임시 보관은 대상 전환과 별도로 확인한다. 합성 시나리오 자동 시드는 끈다. 새 DB에서는 새 브라우저 프로필을 사용하거나 승인된 이전 검수 프로필의 사이트 데이터를 정리한다.
-2. 기존 [로컬 PostgreSQL 구성](local-postgresql.md) 또는 격리 검수 환경에서 새 볼륨을 준비하고, 선택한 Git 리비전의 현행 Flyway를 빈 DB에 적용한다. 문서 작성 기준은 V1~V63이며 해당 버전의 성공 이력과 실패 없음, V45 근육 32종·V23 기본 활동 8종의 UUID와 코드값을 확인한다. 첫 적재 전 표준 운동·제조사와 계정이 비어 있어야 한다. 기존 migration 파일을 그대로 사용한다.
+2. 기존 [로컬 PostgreSQL 구성](local-postgresql.md) 또는 격리 검수 환경에서 새 볼륨을 준비하고, 선택한 Git 리비전의 현행 Flyway를 빈 DB에 적용한다. 문서 작성 기준은 V1~V64이며 해당 버전의 성공 이력과 실패 없음, V45 근육 32종·V23 및 V64 기본 활동 9종의 UUID와 코드값을 확인한다. 첫 적재 전 표준 운동·제조사와 계정이 비어 있어야 한다. 기존 migration 파일을 그대로 사용한다.
 3. 같은 판본의 두 JSON을 읽어 형식·해시·UUID·부하 의미 조합과 불변성·정규화 별칭·근육/활동 참조·검수 조건을 검증한다. DB 대상·적용 이력·입력 판본·추가/변경/동일 건수와 충돌을 실행 전 확인한다. 한 트랜잭션에서 제조사, 운동, 별칭·근육 매핑 순서로 쓰고 공개/선택 예정 집합과 실제 행이 일치해야 커밋한다. 적재 중에는 다른 카탈로그 쓰기를 배제한다.
 4. 같은 판본을 다시 적용할 때는 DB의 관리 필드와 별칭·근육 집합을 정규화해 비교한다. 일치 행은 SQL 갱신과 `updated_at` 변경을 생략한다. 같은 UUID의 내용이 다르면 재실행에서 덮어쓰지 않고 충돌로 보고한다. 새 판본 적용은 이전 Git 원본을 기대 상태로 삼아 기존 DB와 대조한 후 리뷰된 변경만 적용한다. 누락된 행을 자동 삭제하지 않으며 신규 선택에서 내릴 항목은 `isActive: false`로 명시한다. 트랜잭션 실패 시 전부 롤백한다. 적용한 리비전·판본·두 해시·Flyway 버전·행 수를 실행 기록에 남긴다.
 5. 새 DB에서 동일 원본을 다시 적용해 무변경을 확인하고 카탈로그 목록·상세·제조사 및 웨이트/유산소 선택을 확인한다. 테스트 계정과 기준 루틴·일정·이력은 이 판본에 맞는 기존 자료를 우선 재사용해 이후에 구성한다. [루틴 파일](../api/routine-management.md#n03a-routine-file) · [테스트 환경](test-environment.md)
@@ -186,6 +186,19 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 | [제조사](../../data/catalog/manufacturers.json) | 1 / 2 | 41 | `7b476ae28e4931fdd0e3d9e8d636c458abaa35a732500a8b61da9dc3faaf685d` |
 
 격리 PostgreSQL에서 V63과 카탈로그 검수, 루틴 JSON v1 왕복, 세션 STACK 검증·권고 봉인·정정·기기 인계, 단독 및 혼합 통계를 확인했다. PWA는 타입 검사·빌드와 집중 테스트 276건을 통과했다. 격리 Chromium은 공통 부하 방식 드롭다운과 카탈로그가 없는 로컬 IndexedDB의 복원을 검증했다. 실제 개발·공통 검수·운영 DB에 대한 V63 적용과 카탈로그 적재는 수행 전이다. [V63](../../src/main/resources/db/migration/V63__add_exercise_load_semantics.sql) · [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#assisted-weight-policy)
+
+<a id="catalog-source-phase-1-03-a"></a>
+
+## PHASE 1-03-A 계단 기록 설정과 카탈로그 3판
+
+V64의 단일 WALKING/STAIRS 활동 `ca000000-0000-4000-8000-000000000009`를 계단 오르기와 스텝밀이 공유한다. 표준 UUID, 기존 운동 내용과 제조사 41개 목록을 유지했다. 제조사 원본은 공통 카탈로그 판본만 올렸다. 최신 원본 기준 전체 136종, 신규 선택 134종, 공개 조회 전용 2종, 비공개 보류 0종이다. 플랭크와 사이드 플랭크는 공개 조회 전용이다. [V64](../../src/main/resources/db/migration/V64__add_stairs_cardio_activity.sql)
+
+| 원본 | 스키마 / 카탈로그 판본 | SHA-256 |
+| --- | --- | --- |
+| [표준 운동](../../data/catalog/standard-exercises.json) | 2 / 3 | `ca89d38c82de275c51da01e8daf6de0d8a82612ffb8ae150ff956454c5ae63f6` |
+| [제조사](../../data/catalog/manufacturers.json) | 1 / 3 | `1040644be1b13bbd12a0d5a69d6921b79371153ca2e4a654e9c53b5acdf2bab8` |
+
+일반 카탈로그와 유산소 선택에는 같은 기록 방식이 쓰인다. 표준 UUID와 이름은 루틴·세션에 개별 저장되며 실제 시간과 선택 평균 심박수를 기존 계약으로 처리한다. 격리 PostgreSQL에서 V64, 두 원본의 선택·상세, 루틴 생성·수정, 세션 시작·완료·정정과 시간 통계를 검증했다. PWA 집중 테스트 177건은 격리 Chromium의 두 운동 아이콘·목표·완료 표시를 포함해 통과했다. 타입 검사와 프로덕션 빌드도 통과했다. 범용 워크스페이스 브라우저 테스트는 초기 화면 대기에서 종료됐다. 카탈로그 3판과 V64는 실제 개발·공통 검수·운영 DB에 적용 전이다. [STAIRS 제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#stairs-cardio-choice) · [원본 아이콘 규격](../../../overload-pwa/docs/product/assets/exercise-icons/README.md)
 
 <a id="로컬-gif-제공"></a>
 <a id="후속-순서와-배포-경계"></a>

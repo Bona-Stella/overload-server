@@ -35,6 +35,8 @@ public class CatalogReadService {
     public CatalogResponses.Catalog catalog() {
         var byExercise = aliasesByExercise();
         var muscles = musclesByExercise();
+        var cardioKinds = new HashMap<UUID, String>();
+        for (var choice : cardio.choices()) cardioKinds.put(choice.id(), choice.kind());
         return new CatalogResponses.Catalog(exercises.findAllByActiveTrueOrderByIdAsc().stream()
                 .filter(StandardExercise::isPublished)
                 .map(exercise -> {
@@ -42,7 +44,8 @@ public class CatalogReadService {
                     return new CatalogResponses.CatalogItem(exercise.getId(), exercise.getName(),
                             byExercise.getOrDefault(exercise.getId(), List.of()), targets, exercise.getExerciseType(),
                             exercise.getRecordMethod(), exercise.getInstructionsKo(), exercise.getEquipmentDescription(),
-                            exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(), firstPrimary(targets), exercise.getLoadSemantics());
+                            exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(), firstPrimary(targets), exercise.getLoadSemantics(),
+                            cardioKinds.get(exercise.getId()));
                 })
                 .toList());
     }
