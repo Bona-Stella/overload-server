@@ -28,7 +28,7 @@ public class CatalogReadService {
             var targets = muscles.getOrDefault(exercise.getId(), List.of());
             return new CatalogResponses.Exercise(exercise.getId(), exercise.getName(), byExercise.getOrDefault(exercise.getId(), List.of()),
                     targets, exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(),
-                    firstPrimary(targets));
+                    firstPrimary(targets), exercise.getLoadSemantics());
         }).toList());
     }
 
@@ -42,7 +42,7 @@ public class CatalogReadService {
                     return new CatalogResponses.CatalogItem(exercise.getId(), exercise.getName(),
                             byExercise.getOrDefault(exercise.getId(), List.of()), targets, exercise.getExerciseType(),
                             exercise.getRecordMethod(), exercise.getInstructionsKo(), exercise.getEquipmentDescription(),
-                            exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(), firstPrimary(targets));
+                            exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(), firstPrimary(targets), exercise.getLoadSemantics());
                 })
                 .toList());
     }
@@ -75,7 +75,7 @@ public class CatalogReadService {
             return new CatalogResponses.Detail(exerciseId, exercise.getName(), exerciseAliases, exercise.getExerciseType(),
                     exercise.getRecordMethod(), exercise.getEquipmentDescription(), exercise.getJointType(),
                     List.copyOf(primary), List.copyOf(secondary), exercise.getPplSplit(), exercise.getFrontBackSplit(),
-                    exercise.getReviewedRegionCode(), primary.isEmpty() ? null : primary.getFirst().id(), steps, selectable);
+                    exercise.getReviewedRegionCode(), primary.isEmpty() ? null : primary.getFirst().id(), steps, selectable, exercise.getLoadSemantics());
         });
     }
 

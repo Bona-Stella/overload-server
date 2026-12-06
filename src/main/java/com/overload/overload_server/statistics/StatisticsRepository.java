@@ -158,10 +158,6 @@ public class StatisticsRepository {
             case EXERCISE, MUSCLE -> args.add(query.targetId());
             default -> args.add(query.target());
         }
-        String catalog = switch (query.dimension()) {
-            case FRONT_BACK, PPL, REGION -> " JOIN standard_exercise e ON e.id=se.standard_exercise_id ";
-            default -> "";
-        };
         if (query.dimension() == ActivityQuery.Dimension.MUSCLE
                 && !Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM muscle WHERE id=? AND is_active)", Boolean.class, query.targetId())))
             throw StatisticsQuery.invalid();
@@ -174,10 +170,11 @@ public class StatisticsRepository {
                 """ + SCOPE + """
                 )
                 SELECT ws.workout_date, count(*),
-                    sum(ps.reps * CASE WHEN ps.load_type='BODYWEIGHT'
+                    sum(ps.reps * CASE WHEN e.load_semantics='ASSISTANCE' THEN 0
+                        WHEN ps.load_type='BODYWEIGHT'
                         THEN nullif((ps.bodyweight_load->>'additionalWeightKg')::numeric, 0) ELSE ps.weight END)
                 FROM scoped ws
-                """ + SET_ROWS + catalog + " WHERE " + PerformedFacts.WEIGHT + "\n" + dimension
+                """ + SET_ROWS + " JOIN standard_exercise e ON e.id=se.standard_exercise_id WHERE " + PerformedFacts.WEIGHT + "\n" + dimension
                 + " GROUP BY ws.workout_date ORDER BY ws.workout_date",
                 (row, index) -> new DayVolume(row.getObject(1, LocalDate.class), row.getLong(2), row.getBigDecimal(3)),
                 args.toArray());
@@ -254,9 +251,9 @@ public class StatisticsRepository {
     }
     private List<SetFact> sets(String scope,Object[] args) {
         return jdbc.query("""
-                SELECT ps.id,ps.session_id,ps.session_exercise_id,se.standard_exercise_id,coalesce(se.name_at_addition,e.name),ps.weight,ps.reps,ps.load_type,(ps.bodyweight_load->>'additionalWeightKg')::numeric
+                SELECT ps.id,ps.session_id,ps.session_exercise_id,se.standard_exercise_id,coalesce(se.name_at_addition,e.name),ps.weight,ps.reps,ps.load_type,(ps.bodyweight_load->>'additionalWeightKg')::numeric,e.load_semantics='ASSISTANCE'
                 """ + SET_SOURCE + " JOIN standard_exercise e ON e.id=se.standard_exercise_id "
-                + WEIGHT_SET + scope + " ORDER BY ps.id", (r, i) -> new SetFact(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5), r.getBigDecimal(6), r.getInt(7), r.getString(8),r.getBigDecimal(9)), args);
+                + WEIGHT_SET + scope + " ORDER BY ps.id", (r, i) -> new SetFact(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5), r.getBigDecimal(6), r.getInt(7), r.getString(8),r.getBigDecimal(9),r.getBoolean(10)), args);
     }
     private List<CardioFact> cardio(String scope,Object[] args) {
         return jdbc.query("SELECT c.session_id,c.session_activity_id,c.active_ms,c.distance,(c.measurement->>'actualSpeedKmh')::numeric,c.measurement->>'distanceSource' FROM workout_sessions ws JOIN cardio_results c ON c.session_id=ws.id WHERE c.deleted_at IS NULL AND c.status='COMPLETED' AND " + scope + " ORDER BY c.id",

@@ -1,6 +1,7 @@
 package com.overload.overload_server.deload;
 
 import com.overload.overload_server.routine.RoutineResponses;
+import com.overload.overload_server.catalog.StandardExercise.LoadSemantics;
 import org.junit.jupiter.api.Test;
 import java.time.*;
 import java.util.*;
@@ -39,6 +40,16 @@ class DeloadPlanGeneratorTests {
         assertThat(keep(weight(null,"9",null,4,6,10)).weightKg()).isEqualTo("7");
         assertThat(keep(weight("PLATE","2.5",null,4,6,10)).weightKg()).isEqualTo("2.5");
         assertThat(keep(weight("BODYWEIGHT","0",null,4,6,10)).weightKg()).isEqualTo("0");
+    }
+    @Test void assistanceKeepsApprovedOrInitialKgAndStillAdjustsSetsAndReps() {
+        for (String approved : Arrays.asList(null, "40", "0")) {
+            var source = new RoutineResponses.Weight(UUID.randomUUID(), UUID.randomUUID(), "assist", null,
+                    "STACK", 3, 6, 10, "55", approved, null, LoadSemantics.ASSISTANCE);
+            var plan = keep(source);
+            assertThat(plan.weightKg()).isEqualTo(approved == null ? "55" : approved);
+            assertThat(plan.setCount()).isEqualTo(2);
+            assertThat(plan.minReps()).isEqualTo(5);
+        }
     }
     @Test void oddSetsAdjustEachRepBoundaryHalfUpAndEvenSetsPreserveRanges() {
         var odd=keep(weight(null,"50",null,3,6,10));assertThat(odd.setCount()).isEqualTo(2);assertThat(odd.minReps()).isEqualTo(5);assertThat(odd.maxReps()).isEqualTo(8);

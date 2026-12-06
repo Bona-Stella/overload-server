@@ -64,8 +64,13 @@ class StatisticsIntegrationTests {
     }
 
     Seed seed(UUID user,String status,boolean deleted,String start,String date, UUID periodId, UUID planId, String load) {
+        return seed(user, status, deleted, start, date, periodId, planId, load, false);
+    }
+
+    Seed seed(UUID user,String status,boolean deleted,String start,String date, UUID periodId, UUID planId, String load, boolean assisted) {
         UUID routine=UUID.randomUUID(),session=UUID.randomUUID(),standard=UUID.randomUUID(),item=UUID.randomUUID();
-        jdbc.update("INSERT INTO standard_exercise(id,name,is_active) VALUES (?,'historical standard',false)",standard);
+        jdbc.update("INSERT INTO standard_exercise(id,name,is_active,load_semantics) VALUES (?,'historical standard',false,?)",standard,
+                assisted ? "ASSISTANCE" : "RESISTANCE");
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'routine',now(),now())",routine,user);
         var initial=new InitialPlan(2,routine,"original routine","0",List.of(new InitialPlan.Weight(item,UUID.randomUUID(),standard,"historical standard",null,null,3,6,10,"80","80")),List.of());
         var applied=new WorkoutSnapshotData.Plan(2,List.of(new WorkoutSnapshotData.WeightPlan(item,1,6,10,null,null)),List.of());
@@ -96,6 +101,25 @@ class StatisticsIntegrationTests {
         else if(status.equals("AUTO_CLOSED")) jdbc.update("UPDATE workout_sessions SET status='AUTO_CLOSED',closed_at=now() WHERE id=?",session);
         if(deleted)jdbc.update("UPDATE workout_sessions SET deleted_at=now() WHERE id=?",session);
         return new Seed(session,ids);
+    }
+
+    @Test void assistanceContributesZeroWithoutLosingRepsMusclesOrMixedVolume() throws Exception {
+        var assisted = seed(owner, "AUTO_CLOSED", false, "2026-11-01T14:30:00Z", "2026-11-01", null, null, "STACK", true);
+        jdbc.update("UPDATE performed_sets SET weight=0 WHERE id=?", assisted.sets().getFirst());
+        var overviewPath = "/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02";
+        var trendPath = "/api/v1/statistics/trend?fromDate=2026-11-01&toDateExclusive=2026-11-02&dimension=";
+        var pure = success(browser.get(overviewPath)).at("/statistics/summary");
+        assertThat(pure.get("volumeLoadKg").asString()).isEqualTo("0");
+        assertThat(pure.get("completedSets").asString()).isEqualTo("3");
+        assertThat(pure.get("reps").asString()).isEqualTo("28");
+        assertThat(pure.get("setsWithoutVolume").asString()).isEqualTo("0");
+        assertThat(success(browser.get(trendPath+"ALL")).at("/days/0/volumeKg").asString()).isEqualTo("0");
+        seed(owner, "AUTO_CLOSED", false, "2026-11-01T14:30:00Z", "2026-11-01");
+        var mixed = success(browser.get(overviewPath)).at("/statistics/summary");
+        assertThat(mixed.get("volumeLoadKg").asString()).isEqualTo("2140");
+        assertThat(mixed.get("completedSets").asString()).isEqualTo("6");
+        assertThat(success(browser.get(trendPath+"ALL")).at("/totals/volumeKg").asString()).isEqualTo("2140");
+        assertThat(success(browser.get(trendPath+"EXERCISE&target="+standard(assisted))).at("/totals/volumeKg").asString()).isEqualTo("0");
     }
 
     @Test void activityCandidatesUsePerformedFactsAndBoundOrderBeforePaging() throws Exception {

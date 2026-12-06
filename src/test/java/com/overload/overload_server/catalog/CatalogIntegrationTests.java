@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("62");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("63");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -162,7 +162,8 @@ class CatalogIntegrationTests {
         var values = data.get("exercises"); assertThat(values.size()).isEqualTo(3);
         for (int i = 0; i < 3; i++) {
             assertThat(values.get(i).get("id").asString()).isEqualTo(id(i + 1).toString());
-            assertThat(values.get(i).size()).isEqualTo(8);
+            assertThat(values.get(i).size()).isEqualTo(9);
+            assertThat(values.get(i).get("loadSemantics").asString()).isEqualTo("RESISTANCE");
             assertThat(values.get(i).get("muscles").isArray()).isTrue();
         }
         assertThat(values.get(0).get("aliases")).isEqualTo(JSON.readTree("[\"barbell bench press\",\"벤치\"]"));
@@ -244,9 +245,8 @@ class CatalogIntegrationTests {
     @Test void reviewsAreIndependentAndSearchRequiresBothAndSupportedRecording() throws Exception {
         var repository = app.getBean(StandardExerciseRepository.class);
         var candidate = repository.saveAndFlush(StandardExercise.create(id(1), "검수 중", true, NOW));
-        var cardio = StandardExercise.create(id(2), "실내 자전거", true, NOW);
-        cardio.updateDetails("실내 자전거", null, StandardExercise.ExerciseType.CARDIO,
-                StandardExercise.RecordMethod.CARDIO, null, null, null, NOW);
+        var cardio = StandardExercise.create(id(2), "실내 자전거", null, StandardExercise.ExerciseType.CARDIO,
+                StandardExercise.RecordMethod.CARDIO, null, true, NOW);
         cardio.reviewMuscleTargets(true, NOW);
         cardio.updateClassification(null, null, null, true, NOW);
         repository.saveAndFlush(cardio);
@@ -267,30 +267,25 @@ class CatalogIntegrationTests {
         repository.saveAndFlush(candidate);
         assertThat(success(browser.get(SEARCH)).get("exercises").isEmpty()).isTrue();
 
+        assertThatThrownBy(() -> candidate.updateDetails("플랭크", null, StandardExercise.ExerciseType.STATIC_HOLD,
+                StandardExercise.RecordMethod.HOLD_DURATION, null, null, null, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        dbError("23514", () -> jdbc.update("UPDATE standard_exercise SET load_semantics='ASSISTANCE' WHERE id=?", id(1)));
+        dbError("23514", () -> jdbc.update("UPDATE standard_exercise SET load_semantics=NULL, record_method='HOLD_DURATION' WHERE id=?", id(1)));
+        var hold = StandardExercise.create(id(3), "플랭크", StandardExercise.JointType.OTHER,
+                StandardExercise.ExerciseType.STATIC_HOLD, StandardExercise.RecordMethod.HOLD_DURATION, null, true, NOW);
+        hold.reviewMuscleTargets(true, NOW);
+        hold.updateClassification(null, null, Muscle.Group.CORE, true, NOW);
+        repository.saveAndFlush(hold);
+        var detail = success(browser.get("/api/v1/standard-exercises/" + id(3)));
+        assertThat(detail.get("loadSemantics").isNull()).isTrue();
+        assertThat(detail.get("selectableForRoutine").asBoolean()).isFalse();
         candidate.reviewMuscleTargets(true, NOW);
-        candidate.updateDetails("플랭크", StandardExercise.JointType.OTHER, StandardExercise.ExerciseType.STATIC_HOLD,
-                StandardExercise.RecordMethod.HOLD_DURATION, "자세를 유지한다.", "매트", "private-plank", NOW);
-        candidate.updateClassification(StandardExercise.PplSplit.PUSH, StandardExercise.FrontBackSplit.FRONT, Muscle.Group.CHEST, true, NOW);
-        repository.saveAndFlush(candidate);
-        var stored = repository.findById(id(1)).orElseThrow();
-        assertThat(stored.getRecordMethod()).isEqualTo(StandardExercise.RecordMethod.HOLD_DURATION);
-        assertThat(stored.getExerciseType()).isEqualTo(StandardExercise.ExerciseType.STATIC_HOLD);
-        assertThat(stored.getInstructionsKo()).isEqualTo("자세를 유지한다.");
-        assertThat(stored.getEquipmentDescription()).isEqualTo("매트");
-        assertThat(stored.getRepresentativeGifKey()).isEqualTo("private-plank");
-        assertThat(stored.getPplSplit()).isEqualTo(StandardExercise.PplSplit.PUSH);
-        assertThat(stored.getFrontBackSplit()).isEqualTo(StandardExercise.FrontBackSplit.FRONT);
-        assertThat(stored.getReviewedRegionCode()).isEqualTo(Muscle.Group.CHEST);
-        assertThat(success(browser.get("/api/v1/standard-exercises/" + id(1))).get("reviewedRegionCode").asString()).isEqualTo("CHEST");
-        dbError("23514", () -> jdbc.update("UPDATE standard_exercise SET reviewed_region_code='OTHER' WHERE id=?", id(1)));
-        dbError("23514", () -> jdbc.update("UPDATE standard_exercise SET splits_reviewed=false WHERE id=?", id(1)));
-        assertThat(success(browser.get(SEARCH)).get("exercises").isEmpty()).isTrue();
-
         candidate.updateDetails("벤치", null, StandardExercise.ExerciseType.WEIGHT,
                 StandardExercise.RecordMethod.SETS_REPS, null, null, "private-bench", NOW);
         candidate.updateClassification(null, null, null, true, NOW);
         repository.saveAndFlush(candidate);
-        stored = repository.findById(id(1)).orElseThrow();
+        var stored = repository.findById(id(1)).orElseThrow();
         assertThat(stored.getPplSplit()).isNull();
         assertThat(stored.getFrontBackSplit()).isNull();
         assertThat(stored.isMuscleTargetsReviewed()).isTrue();
@@ -374,10 +369,10 @@ class CatalogIntegrationTests {
         jdbc.update("UPDATE standard_exercise SET is_active=false WHERE id=?", inactive);
         app.getBean(ExerciseAliasRepository.class).saveAndFlush(ExerciseAlias.create(running, "treadmill run"));
         jdbc.update("""
-                INSERT INTO standard_exercise(id,name,exercise_type,record_method,muscle_targets_reviewed,splits_reviewed)
-                VALUES (?,'플랭크','STATIC_HOLD','HOLD_DURATION',true,true),
-                       (?,'스트레칭','STRETCH','UNSPECIFIED',true,true),
-                       (?,'미연결 유산소','CARDIO','CARDIO',true,true)
+                INSERT INTO standard_exercise(id,name,exercise_type,record_method,load_semantics,muscle_targets_reviewed,splits_reviewed)
+                VALUES (?,'플랭크','STATIC_HOLD','HOLD_DURATION',NULL,true,true),
+                       (?,'스트레칭','STRETCH','UNSPECIFIED',NULL,true,true),
+                       (?,'미연결 유산소','CARDIO','CARDIO',NULL,true,true)
                 """, id(2), id(3), id(4));
         var general = success(browser.get("/api/v1/standard-exercises/catalog")).get("exercises");
         assertThat(general).extracting(e -> e.get("name").asString())
@@ -445,10 +440,10 @@ class CatalogIntegrationTests {
 
     @Test void detailShowsUnsupportedAndUnlinkedCardioWithoutMakingThemSelectable() throws Exception {
         jdbc.update("""
-                INSERT INTO standard_exercise(id,name,exercise_type,record_method,muscle_targets_reviewed,splits_reviewed)
-                VALUES (?,'플랭크','STATIC_HOLD','HOLD_DURATION',true,true),
-                       (?,'스트레칭','STRETCH','UNSPECIFIED',true,true),
-                       (?,'미연결 유산소','CARDIO','CARDIO',true,true)
+                INSERT INTO standard_exercise(id,name,exercise_type,record_method,load_semantics,muscle_targets_reviewed,splits_reviewed)
+                VALUES (?,'플랭크','STATIC_HOLD','HOLD_DURATION',NULL,true,true),
+                       (?,'스트레칭','STRETCH','UNSPECIFIED',NULL,true,true),
+                       (?,'미연결 유산소','CARDIO','CARDIO',NULL,true,true)
                 """, id(1), id(2), id(3));
         var linked = CatalogFixtures.reviewedCardio(jdbc, "트레드밀 러닝", CatalogFixtures.TREADMILL);
         for (var exerciseId : List.of(id(1), id(2), id(3))) {

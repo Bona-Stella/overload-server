@@ -82,6 +82,8 @@ Backend `732e0c3`·Frontend `56993a0` 코드 기준이다. 아래 2026-11-13~14 
 
 ## GET /api/v1/statistics/overview
 
+ASSISTANCE의 유효 수행은 총중량에 0kg을 기여한다. Overview·일별 추이·운동별 및 근육별 합계에 같은 규칙을 적용하며 ASSISTANCE만 수행한 총중량은 0이다. 수행 원시 kg, 세트·반복·수행 횟수, 근육과 분류, 계획 대비 달성 판정은 기존 계약을 사용한다. [제품 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#assisted-weight-policy)
+
 필수 query는 `fromDate=YYYY-MM-DD&toDateExclusive=YYYY-MM-DD` 두 개뿐이다. 종료일 배타 범위, 1~366일을 허용한다. 이는 조회량을 제한하는 기술 계약이며 주/월 보정 정책이 아니다. 기간 전체 성장은 별도 후속 계약이며 이 API의 366일 제한을 전체 성장 이력의 제품 제한으로 사용하지 않는다.
 
 실제 달력 날짜를 검사하고 중복 query·미지정 query·다른 query·GET body는 400 INVALID_REQUEST다. 익명/만료는 기존 인증 경계의 401이다. 기존 읽기 오류 규약 `{code}`, Cache-Control no-store·X-Request-ID·보안 헤더를 재사용한다. DB 연결/timeout은 503 WORKOUT_DATA_UNAVAILABLE, 예상 밖 조회 오류는 500 WORKOUT_DATA_READ_FAILED이며 내부 SQL·예외를 응답에 노출하지 않는다.

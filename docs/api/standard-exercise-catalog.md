@@ -1,6 +1,8 @@
 # 표준 운동 카탈로그 API
 
-카탈로그는 표준 운동 UUID, 독립 제조사, 유산소 기록 설정을 사용한다. 검색 데이터의 `schemaVersion: 1`은 운동 계획·평가의 스키마와 독립적이다. V16~V18 도입과 2026-11-02 개인 개발 DB V17 적용은 [당시 검증](../tasks/standard-exercise-catalog-dev-phase-4-report.md)에 기록했다. 현행 스키마와 계정별 영상 제공은 V55를 기준으로 한다. [루틴](routine-management.md) · [세션](workout-sessions.md) · [카탈로그 인수인계](../engineering/standard-exercise-handoff.md)
+카탈로그는 표준 운동 UUID, 독립 제조사, 유산소 기록 설정을 사용한다. 검색 응답의 `schemaVersion: 1`은 운동 계획·평가와 등록 원본의 스키마 버전과 독립적이다. [현행 DB 설계](../database/schema.md) · [작성·적재 규격](../engineering/standard-exercise-handoff.md#catalog-source-v1) · [루틴](routine-management.md) · [세션](workout-sessions.md)
+
+검색·일반 카탈로그·상세 및 서버 내부 검수는 표준 UUID의 불변 속성인 `loadSemantics`를 제공한다. SETS_REPS는 RESISTANCE 또는 ASSISTANCE이며 다른 기록 방식은 null이다. ASSISTANCE는 루틴과 세션에서 STACK만 저장할 수 있다. 카탈로그의 조회·선택 조건과 API schemaVersion은 유지한다. 기존 참조에서 비활성 운동의 의미를 읽을 때는 루틴·세션·성장 조회를 사용한다. [제품 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#assisted-weight-policy)
 
 ## 인증·HTTP
 
@@ -18,18 +20,20 @@
       "id": "11111111-1111-4111-8111-111111111111",
       "name": "불가리안 스플릿 스쿼트",
       "aliases": ["bulgarian split squat", "불스스"],
-      "muscles": [],
-      "pplSplit": null,
-      "frontBackSplit": null,
-      "reviewedRegionCode": null,
-      "firstPrimaryMuscleId": null
+      "loadSemantics": "RESISTANCE",
+      "muscles": [
+        {"id": "d3200000-0000-4000-8000-000000000028", "groupCode": "LEGS", "name": "대퇴사두근", "role": "PRIMARY"}
+      ],
+      "pplSplit": "LEGS",
+      "frontBackSplit": "FRONT",
+      "reviewedRegionCode": "LEGS",
+      "firstPrimaryMuscleId": "d3200000-0000-4000-8000-000000000028"
     }
   ]
 }
 ```
 
-- 활성 상태이고 근육 타겟과 분할 검수를 모두 마친 `SETS_REPS` 운동을 UUID 오름차순으로 반환한다. 이름이 같은 서로 다른 UUID는 별도 운동이다.
-- 신규 운동은 근육 타겟·분할 검수가 모두 미완료다. 두 검수 상태는 독립적이며 분할값이 `null`이어도 분할 검수를 완료할 수 있다. 내부 검수 서비스에서 `SETS_REPS`의 근육 검수를 완료하려면 활성 PRIMARY가 하나 이상 필요하다. 다른 기록 방식은 근육 연결 없이도 근육 검수를 완료할 수 있다. 읽기 API는 활성 상태, 저장된 검수 상태와 각 경로의 기록 방식·선택 조건을 기준으로 판정한다.
+- 아래 공개 조건을 만족한 `SETS_REPS` 운동을 UUID 오름차순으로 반환한다. 이름이 같은 서로 다른 UUID는 별도 운동이다.
 - 각 항목은 id/name/aliases/muscles와 선택적인 분류값 pplSplit/frontBackSplit/reviewedRegionCode/firstPrimaryMuscleId를 반환한다. 제조사, ExerciseDB 원본 ID, GIF 주소·참조 키, 개인 운동은 포함하지 않는다.
 - 별칭은 해당 운동의 normalized_alias 오름차순이며 표시는 원래 alias 문자열이다. 서로 다른 운동의 같은 별칭은 허용한다.
 - 별칭이 없는 운동의 aliases는 빈 배열이다. 카탈로그가 비면 `{"schemaVersion":1,"exercises":[]}`다.
@@ -37,14 +41,15 @@
 
 ## 일반 카탈로그와 유산소 선택
 
-- `GET /api/v1/standard-exercises/catalog`는 활성 상태와 두 검수를 충족한 운동을 기록 방식과 관계없이 `{exercises:[...]}`로 반환한다. 각 항목은 기존 이름·별칭·근육과 함께 `exerciseType`, `recordMethod`, nullable `instructionsKo`, `equipmentDescription`과 검색 데이터와 동일한 분류 필드를 제공한다. 미연결 유산소와 조회 전용 운동도 공개 조건을 충족하면 포함한다.
+- 공개에는 활성 상태와 근육 타겟·분할 검수 완료가 필요하다. `SETS_REPS`는 추가로 PPL·전후면·검수된 대표 부위가 모두 입력되어 있고 순서상 첫 PRIMARY가 활성 근육이어야 한다. 신규 운동 행의 DB 기본값은 미검수다. 다른 기록 방식은 분할·근육 정보가 비어 있어도 검수를 완료할 수 있다.
+- `GET /api/v1/standard-exercises/catalog`는 공개 조건을 충족한 운동을 `{exercises:[...]}`로 반환한다. 각 항목은 기존 이름·별칭·근육과 함께 `exerciseType`, `recordMethod`, nullable `instructionsKo`, `equipmentDescription`과 검색 데이터와 동일한 분류 필드를 제공한다. 미연결 유산소와 조회 전용 운동도 공개 조건을 충족하면 포함한다.
 - `GET /api/v1/standard-exercises/cardio-choices`는 공개된 `CARDIO` 표준 운동 중 활성 유산소 기록 설정에 연결되고 표준명이 100자 이하인 항목을 `{activities:[{id,activityId,category,name,kind,aliases}]}`로 반환한다. `id`는 표준 운동 UUID이고 `activityId`는 기존 기록 설정 UUID다. 여러 운동이 한 기록 설정을 공유할 수 있다. 신규 배치 저장 시 서버는 이 두 ID 및 선택 당시의 이름·`kind` 일치를 검증한다.
 - `search-data`는 기존 세트·반복 선택 전용 계약이다. 설정의 일반 검색과 루틴·세션의 유산소 선택에는 서로 다른 응답을 사용한다. 검색은 한국어명과 별칭을 기존 NFKC·공백·대소문자 규칙으로 정규화하며 UUID별로 결과를 유지한다.
 - 세 경로 모두 인증 세션과 `no-store` 응답을 사용한다. 일반 카탈로그에는 원본 ID와 GIF 참조를 포함하지 않는다.
 
 ## GET /api/v1/standard-exercises/{exerciseId}
 
-활성 상태이고 두 검수를 마친 표준 운동을 인증 세션에서 UUID로 조회한다. 미검수·비활성·존재하지 않는 UUID는 같은 `404 EXERCISE_NOT_FOUND`를 반환한다. 잘못된 UUID는 `400 INVALID_REQUEST`다. 응답에 출처, 원본 운동 ID, GIF 주소·저장 키를 포함하지 않는다.
+카탈로그와 동일한 공개 조건을 충족한 운동을 인증 세션에서 UUID로 조회한다. 비공개·존재하지 않는 UUID는 같은 `404 EXERCISE_NOT_FOUND`를 반환한다. 잘못된 UUID는 `400 INVALID_REQUEST`다. 응답에 출처, 원본 운동 ID, GIF 주소·저장 키를 포함하지 않는다.
 
 ```json
 {
@@ -53,16 +58,17 @@
   "aliases": ["bench press", "벤치"],
   "exerciseType": "WEIGHT",
   "recordMethod": "SETS_REPS",
+  "loadSemantics": "RESISTANCE",
   "equipmentDescription": "바벨",
   "jointType": "COMPOUND",
   "primaryMuscles": [
     {"id": "d3200000-0000-4000-8000-000000000002", "groupCode": "CHEST", "name": "대흉근 중부", "primaryOrder": 1}
   ],
   "secondaryMuscles": [
-    {"id": "d3200000-0000-4000-8000-000000000023", "groupCode": "ARMS", "name": "상완삼두근 장두"}
+    {"id": "d3200000-0000-4000-8000-000000000023", "groupCode": "ARMS", "name": "삼두근"}
   ],
   "pplSplit": "PUSH",
-  "frontBackSplit": null,
+  "frontBackSplit": "FRONT",
   "reviewedRegionCode": "CHEST",
   "firstPrimaryMuscleId": "d3200000-0000-4000-8000-000000000002",
   "instructionSteps": ["바를 잡는다.", "바를 민다."],
@@ -78,9 +84,9 @@
 
 `CatalogReviewService.get`은 비공개 운동을 포함해 UUID, 현재 내용, 검수 상태, 활성 상태, V33 기록 설정 ID와 연결 출처를 조회한다. 여러 ExerciseDB 출처가 한 UUID에 연결될 수 있다. 각 출처의 원본 ID·영문명·GIF 참조와 대표 GIF 키는 서버 내부에서만 반환한다.
 
-`replace`는 읽어 온 `updatedAt`과 전체 수정 내용을 받는다. 수정 가능한 내용은 이름·별칭, 운동 유형과 기록 방식, 기구 설명·관절 분류·한국어 운동 방법, 순서 있는 PRIMARY UUID 목록과 SECONDARY UUID 목록, 두 분할값과 두 검수 상태다. 운동 UUID, 활성 상태, 기존 유산소 기록 설정 ID와 원본 출처 메타데이터는 읽기 전용이다.
+`replace`는 읽어 온 `updatedAt`과 전체 수정 내용을 받는다. 수정 가능한 내용은 이름·별칭, 운동 유형과 기록 방식, 기구 설명·관절 분류·한국어 운동 방법, 순서 있는 PRIMARY UUID 목록과 SECONDARY UUID 목록, 두 분할값·대표 부위와 두 검수 상태다. 운동 UUID, 활성 상태, 기존 유산소 기록 설정 ID와 원본 출처 메타데이터는 읽기 전용이다.
 
-- `SETS_REPS`의 근육 검수 완료는 활성 PRIMARY가 하나 이상 있어야 한다. 유산소 등 다른 기록 방식은 연결이 없어도 완료할 수 있다. 두 검수는 독립적이고 분할값은 NULL인 상태로 승인할 수 있다.
+- `SETS_REPS`의 근육 검수 완료에는 활성 첫 PRIMARY가 필요하다. 두 검수를 완료하려면 PPL·전후면·검수된 대표 부위를 함께 입력한다. 유산소 등 다른 기록 방식은 근육·분할 없이도 두 검수를 완료할 수 있다.
 - 대표 GIF 선택은 해당 운동에 연결된 원본 출처의 ID로만 지정한다. GIF 참조가 있어야 하며 검증한 참조를 V32 대표 GIF 키에 저장한다. 선택에 NULL을 주면 기존 대표 키를 해제한다.
 - 동일 운동의 동시 편집은 행 잠금과 `updatedAt` 비교로 처리하며 이미 바뀐 판본은 내부 `WRITE_CONFLICT`로 거절한다. 운동 상세·별칭·근육 연결·검수 상태는 한 트랜잭션에서 저장한다.
 - 검수 취소는 신규 공개·선택에 즉시 반영한다. 저장된 루틴·세션 참조와 수행 기록은 계속 사용할 수 있다.
@@ -120,7 +126,7 @@ SQL·예외 원문을 응답에 포함하지 않는다. Security 예외와 MVC�
 
 백엔드 저장소에서 `gradlew.bat exerciseDbIntake --args='"<exercises.json 경로>"'`로 미리보기를 실행한다. 명시적인 저장 검증은 같은 인자에 `--sha256=<기대 SHA-256> --store-isolated`를 추가한다. 저장 검증은 새 일회용 PostgreSQL에만 쓰며 종료 시 정리된다. 파일 불일치나 중복 원본 ID는 거절한다. 저장 트랜잭션은 저장 행 수와 누락·불일치 ID를 비교한다. 같은 입력을 다시 실행하면 기존 원본·초안·연결은 보존하고 누락된 원본만 저장한다.
 
-정확한 이름, 정규화 이름, 동일 단계, 제한된 변형명, 근육 태그 불일치와 동작·기록 단서 충돌은 검수 근거다. 40개 기준에 대한 직접 후보·세부 판정 필요·미대응은 원본 역할과 별도로 확인한다. 이름, 안내, 자동 후보에 의해 연결·병합·공개 상태가 바뀌지 않는다.
+정확한 이름, 정규화 이름, 동일 단계, 제한된 변형명, 근육 태그 불일치와 동작·기록 단서 충돌은 검수 근거다. V1 원본 후보 판정은 수집 당시 분류를 사용한다. 신규 등록은 V45의 현행 32종 근육 UUID를 확인한다. 이름, 안내, 자동 후보에 의해 연결·병합·공개 상태가 바뀌지 않는다.
 
 내부 연결은 기존 표준 UUID를 선택하거나 저장한 초안을 명시적으로 새 UUID로 생성한다. 기존 UUID 연결은 해당 표준 운동의 이름·별칭·매핑·기록 설정을 유지하며, 이미 다른 운동에 연결된 원본 ID는 거절한다. 새 표준 운동은 두 검수가 미완료다. 출처의 GIF URL은 내부 대표 참조 메타데이터로 보존하며 사용자 응답에 포함되지 않는다.
 
@@ -144,7 +150,7 @@ V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장
 
 [ST-24~31](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#4-근육별-세트-집계)은 기존 표준 UUID와 관리자 근육 매핑을 재사용한다. 세부 근육에 계획/실제 원본별 PRIMARY 1.0 / SECONDARY 0.5 기여를 적용하며 복수 PRIMARY를 유지한다. 고정 기여 계수용 운동별 입력·저장 컬럼은 요구하지 않는다. 같은 운동·근육의 역할 중복 방지와 PRIMARY 저장 순서는 기존 계약을 따른다.
 
-상위 세 수준은 검수된 운동 분류를 원본 세트에 직접 적용하며 근육 기여 합·근육 기본 분할·이름으로 역산하지 않는다. 현재 `StandardExercise`에는 nullable `front_back_split`·`ppl_split`과 독립 검수 상태가 있으나, `muscle.group_code`는 근육의 소속 부위다. 현재 근육 매핑 그룹 집계만으로 운동의 직접 부위 분류가 검수됐다고 간주하지 않는다. 운동별 부위 분류의 데이터/조회 근거와 네 수준 집계 입력 연결은 **구현 확인·구현 필요**다. 첫 PRIMARY를 자동 부위 분류로 채택하거나 새 스키마·API를 여기서 확정하지 않는다. NULL인 채 검수가 끝날 수도 있으므로 누락/미확정은 임의로 채우지 않는다. 이는 이전 대체 슬롯의 네 분류·첫 PRIMARY 일치 조건을 변경하는 결정이 아니다.
+상위 세 수준은 운동 자체의 `front_back_split`·`ppl_split`·`reviewed_region_code`를 원본 세트에 직접 적용한다. `muscle.group_code`는 근육의 소속 부위이며, 첫 PRIMARY·근육 기여 합·근육 기본 분할·이름으로 운동 부위를 추정하지 않는다. 분류 누락과 저장된 대체 근거의 처리는 [현행 통계 계약](statistics.md) 및 [세션 계약](workout-sessions.md)을 따른다.
 
 <a id="보호-gif-전송과-ui-계약"></a>
 

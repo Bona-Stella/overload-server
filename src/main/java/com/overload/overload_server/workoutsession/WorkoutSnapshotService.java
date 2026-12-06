@@ -1,5 +1,6 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.catalog.StandardExercise;
 import com.overload.overload_server.persistence.TransactionExecution;
 import com.overload.overload_server.routine.RoutineRepository;
 import org.springframework.beans.factory.ObjectProvider;
@@ -78,7 +79,7 @@ public class WorkoutSnapshotService {
             Instant now=clock.instant().truncatedTo(ChronoUnit.MICROS);session.updatedAt=now;
             var assessment=assessments.assess(session,now,locked.scope());
             session.completionAssessment=json(assessment);
-            session.completionWeightReview=json(WorkoutReviewService.freeze(session,assessments.weightReview(session,now),locked.scope()));
+            session.completionWeightReview=json(WorkoutReviewService.freeze(session,assessments.weightReview(session,now),locked.scope(),locked.definitions()));
             session.endedAt=input.endedAt();session.closedAt=now;session.status="FINISHED";
             data.flush();
             benchmarks.publish(session,assessment);
@@ -97,15 +98,21 @@ public class WorkoutSnapshotService {
     }
 
     private record Locked(WorkoutSession session, RoutineRepository.ApprovalScope scope,
-            Map<UUID,com.overload.overload_server.catalog.StandardExercise> definitions) { }
+            Map<UUID, StandardExercise> definitions) { }
 
     private Locked lock(UUID owner,UUID id,Save input,boolean finish) {
         owner(owner,input.dataGeneration());
         UUID source=data.source(owner,input.dataGeneration(),id);
         if(source==null&&!input.snapshot().approvalRequests().isEmpty())throw failure(DELOAD_APPROVAL_FORBIDDEN);
         var scope=source==null || !finish && input.snapshot().approvalRequests().isEmpty()?null:routines.lockForWorkoutApproval(owner,input.dataGeneration(),source);
-        var definitions=data.definitions(owner,input.dataGeneration(),input.snapshot().sessionExercises().stream()
-                .filter(e->e.kind().equals("WEIGHT")).map(Exercise::standardExerciseId).distinct().toList());
+        var ids = new HashSet<UUID>();
+        for (var exercise : data.exercises(id)) {
+            if ("WEIGHT".equals(exercise.kind)) ids.add(exercise.standardExerciseId);
+        }
+        for (var exercise : input.snapshot().sessionExercises()) {
+            if ("WEIGHT".equals(exercise.kind())) ids.add(exercise.standardExerciseId());
+        }
+        var definitions = data.definitions(owner, input.dataGeneration(), ids);
         return new Locked(find(owner,input.dataGeneration(),id),scope,definitions);
     }
 
@@ -116,7 +123,7 @@ public class WorkoutSnapshotService {
     }
 
     private boolean applySnapshot(WorkoutSession session,Save input,
-            Map<UUID,com.overload.overload_server.catalog.StandardExercise> definitions,RoutineRepository.ApprovalScope scope) {
+            Map<UUID, StandardExercise> definitions,RoutineRepository.ApprovalScope scope) {
         UUID id=session.id;
         String hash = hash(input);
         if (input.localRevision()<session.localRevision)throw failure(REVISION_STALE);
@@ -174,7 +181,14 @@ public class WorkoutSnapshotService {
                 items.put(added.id, added);
             }
         }
-        validatePlan(input.snapshot().appliedPlan(), items);
+        var plan = input.snapshot().appliedPlan();
+        for (var weight : plan.weightExercises()) {
+            validateLoadType(items, definitions, weight.sessionExerciseId(), weight.loadType());
+        }
+        for (var set : input.snapshot().performedSets()) {
+            validateLoadType(items, definitions, set.sessionExerciseId(), set.loadType());
+        }
+        for (var cardio : plan.cardioActivities()) item(items, cardio.sessionActivityId(), "CARDIO");
         var activeReplacements = new HashSet<UUID>();
         for (var weight : input.snapshot().appliedPlan().weightExercises()) {
             var original = items.get(weight.sessionExerciseId()).replacesInitialExerciseId;
@@ -527,9 +541,12 @@ public class WorkoutSnapshotService {
         }
     }
 
-    private static void validatePlan(Plan plan, Map<UUID, SessionExercise> items) {
-        for (var p:plan.weightExercises())item(items, p.sessionExerciseId(), "WEIGHT");
-        for (var p:plan.cardioActivities())item(items, p.sessionActivityId(), "CARDIO");
+    private static void validateLoadType(Map<UUID, SessionExercise> items,
+            Map<UUID, StandardExercise> definitions, UUID id, String loadType) {
+        var exercise = definitions.get(item(items, id, "WEIGHT").standardExerciseId);
+        if (exercise == null || exercise.getLoadSemantics() == null || !exercise.getLoadSemantics().allows(loadType)) {
+            throw failure(INVALID_SNAPSHOT);
+        }
     }
 
     private static SessionExercise item(Map<UUID, SessionExercise> items, UUID id, String kind) {

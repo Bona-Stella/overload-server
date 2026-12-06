@@ -56,6 +56,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+PHASE 1-03-B-02 어시스트 운동은 기존 웨이트 계약에 연결했다. 부하 방식과 별도로 표준 UUID의 불변 부하 의미를 읽고, 권고·성장·총중량과 디로딩 계산마다 그 의미를 확인한다. 종료 권고는 서버에서 봉인한다. V63은 실제 서비스·검수 DB에 적용 전이다. PHASE 2의 디로딩 변경에서도 ASSISTANCE의 적용 중량은 승인 중량 또는 최초 중량의 원값을 유지한다. [DB 설계](../database/schema.md#v63-표준-운동의-부하-의미) · [변경과 검증](standard-exercise-handoff.md#catalog-source-phase-1-03-b-02)
+
 <a id="n04a-workout-reset-status"></a>
 
 **N-05A 회원 탈퇴 · 2026-12-04.** `DELETE /api/v1/account`는 인증된 계정 UUID·기대 운동 세대와 현재 JDBC 세션의 대표 이메일 소유 증명을 검증한다. N-04A 물리 삭제를 재사용하고 계정별 OTP·연결 신원·대표 이메일·모든 JDBC 세션·기기 멤버십·시연 권한과 사용량을 함께 삭제한다. V62는 이전 익명 로그인 시도가 탈퇴 후 새 계정을 만들지 않도록 로그인 세대를 도입한다. N-05A-R부터 현재 신원의 연결 세대가 시도 세대 이하이면 다른 회원 탈퇴 후에도 로그인한다. 공용 세대 일치는 신규 계정 생성 경로에서 검사하고, 이전 시도는 더 늦은 세대에 연결된 신원에도 접근할 수 없다. N-05B에서 화면과 브라우저 폐기를 연결했고 공통 4175에 V62와 함께 적용했다. [API](../api/account-withdrawal.md) · [DB](../database/schema.md#account-withdrawal-data) · [FRONT 인계](../../../overload-pwa/docs/engineering/frontend.md#n05b-account-withdrawal-handoff)
@@ -102,7 +104,7 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 | 루틴·일정·운동 세션 | 표준 운동, 계정의 주간 프리셋, START·스냅샷·FINISH·인계, 종료 검색·배치 정정·감사·승인. [루틴](../api/routine-management.md) · [주간 일정](../api/weekly-schedule.md) · [세션](../api/workout-sessions.md) |
 | 평가·통계 | 최초 계획 대조와 봉인 Benchmark, 종료 기록의 Overview·기간별 운동 추이·성장, 선택 프리셋 근육 계획. [통계](../api/statistics.md) · [성장](../api/approved-weight-growth.md) |
 | 계정 운동 설정 | V49 기구 조합 메모. 현행 V58 가변 휴식 구간과 계정 알림은 같은 버전으로 관리한다. 공통 4175는 L-02 FRONT와 함께 V58에 연결했다. [설정과 메모 API](../api/workout-online-write.md) |
-| 카탈로그·시연 | 표준 정보와 신규 선택 경로, ExerciseDB V2 MP4 PoC, V54 계정 허용과 일 20회·월 200회 기본 한도. [카탈로그 API](../api/standard-exercise-catalog.md) |
+| 카탈로그·시연 | 표준 정보와 신규 선택 경로, ExerciseDB V2 MP4 PoC, V54 계정 허용과 일 20회·월 200회 기본 한도. PHASE 1-03에서 운동 136종·제조사 41개의 원본과 정적 검증을 완료했다. DB 적재와 PPL 대표 영상 연동은 후속이다. [카탈로그 API](../api/standard-exercise-catalog.md) · [원본·검증 결과](standard-exercise-handoff.md#catalog-source-phase-1-03) |
 | DB·검증 | V55에서 폐기 함수 제거. 공통 4175는 Node·Java 호스트, PostgreSQL은 기존 Docker 볼륨. 별도 격리 단위 426건·통합 915건과 V55 집중 32건의 이전 통과 기록이 있다. [스키마](../database/schema.md) · [검수·검증](test-environment.md) |
 
 **이전 코드 조사** 2026-11-16 (KST). Backend `732e0c3`, PWA `56993a0`의 기능·호출·저장 경로와 테스트 소스를 조사했다. 이번 문서 작업에서는 테스트·빌드·실제 DB 적용을 실행하지 않았다. V36 종료 검토 봉인·명시 전체/선택 승인과 V37 웨이트 구간 보존이 구현된 당시 스키마는 V37이었다. [세션 계약](../api/workout-sessions.md#종료-후-중량-검토와-명시-승인--v36) · [DB 구조](../database/schema.md#1차-개발의-저장-모델--v36v37)

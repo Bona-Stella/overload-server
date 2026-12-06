@@ -2317,6 +2317,98 @@ class WorkoutSessionIntegrationTests {
         var result=node(browser.get(path())).get("snapshot").get("state").get("cardioResults").get(0).get("result");assertThat(result.get("distanceKm").isNull()).isTrue();assertThat(result.has("measurement")).isFalse();
         node(finish(1,value));var stats=node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));assertThat(stats.get("cardioByKind").get(0).get("distanceKm").isNull()).isTrue();assertThat(stats.get("cardioByKind").get(0).get("recordsWithoutDistance").asString()).isEqualTo("1");
     }
+    private UUID assistanceExercise() {
+        var assisted = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO standard_exercise (id,name,load_semantics,muscle_targets_reviewed,splits_reviewed,
+                        ppl_split,front_back_split,reviewed_region_code)
+                SELECT ?, '어시스트 풀업', 'ASSISTANCE', true, true, ppl_split,front_back_split,reviewed_region_code
+                FROM standard_exercise WHERE id=?
+                """, assisted, exercise);
+        jdbc.update("""
+                INSERT INTO exercise_muscle (standard_exercise_id,muscle_id,role,primary_order)
+                SELECT ?,muscle_id,role,primary_order FROM exercise_muscle WHERE standard_exercise_id=?
+                """, assisted, exercise);
+        return assisted;
+    }
+
+    @Test void takeoverCarriesAssistanceMetadataForAnAddedExercise() throws Exception {
+        var assisted = assistanceExercise();
+        var base = initialState();
+        var item = UUID.randomUUID();
+        var registry = new ArrayList<>(base.sessionExercises());
+        registry.add(new Exercise(item,"WEIGHT",assisted));
+        var weights = new ArrayList<>(base.appliedPlan().weightExercises());
+        weights.add(new WeightPlan(item,3,6,10,null,"STACK"));
+        var snapshot = new State(registry,new Plan(2,weights,base.appliedPlan().cardioActivities()),
+                List.of(),List.of(),List.of(),List.of(),List.of());
+        node(save(1,snapshot));
+        try (var other = new Browser()) {
+            EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+            other.login(email);
+            var takeover = node(other.send("POST",path()+"/takeover",json(takeoverBody(UUID.randomUUID(),"0")),other.csrf()));
+            assertThat(takeover.get("writerEpoch").asString()).isEqualTo("1");
+            assertThat(takeover.get("localRevision").asString()).isEqualTo("0");
+            assertThat(takeover.get("loadSemanticsByExercise").get(item.toString()).asString()).isEqualTo("ASSISTANCE");
+            assertThat(takeover.at("/snapshot/state/appliedPlan/weightExercises/1/loadType").asString()).isEqualTo("STACK");
+        }
+    }
+
+    @Test void assistedWeightsAreStackOnlyAndSealReversedAdviceWithoutAddingVolume() throws Exception {
+        var assisted = assistanceExercise();
+        var next = UUID.randomUUID();
+        var weight = equipment(Map.of("mode","NEW","id",next,"standardExerciseId",assisted,
+                "setCount",3,"minReps",6,"maxReps",10,"initialWeightKg","50"));
+        var edit = updateRoutine();
+        edit.put("weightPlacements", List.of(weight));
+        error(browser.send("PUT",routinePath(),json(edit),csrf),400,"INVALID_REQUEST");
+        weight.put("loadType","STACK");
+        var edited = node(browser.send("PUT",routinePath(),json(edit),csrf));
+        assertThat(edited.at("/weightPlacements/0/loadSemantics").asString()).isEqualTo("ASSISTANCE");
+
+        var start = node(start(startBody()));
+        var base = JSON.treeToValue(start.at("/snapshot/state"), State.class);
+        var item = base.appliedPlan().weightExercises().getFirst().sessionExerciseId();
+        assertThat(start.get("loadSemanticsByExercise").get(item.toString()).asString()).isEqualTo("ASSISTANCE");
+        var badPlan = new State(base.sessionExercises(),
+                new Plan(2, List.of(new WeightPlan(item,3,6,10,null,"PLATE")),base.appliedPlan().cardioActivities()),
+                List.of(),List.of(),List.of(),List.of(),List.of());
+        error(save(1,badPlan),422,"INVALID_SNAPSHOT");
+        error(save(1,state(base,List.of(set(base,UUID.randomUUID(),1,"50",10,new Context("TODAY_ONLY",null))),
+                List.of(),List.of(),List.of(),List.of())),422,"INVALID_SNAPSHOT");
+
+        var sets = java.util.stream.IntStream.rangeClosed(1,3).mapToObj(i ->
+                new SetValue(UUID.randomUUID(),item,i,"50",10,Instant.parse("2026-10-31T16:02:00Z").plusSeconds(i),
+                        new Context("INITIAL_APPROVED",null),null,"STACK")).toList();
+        var value = state(base,sets,List.of(),List.of(),List.of(),List.of());
+        node(save(1,value));
+        assertThat(node(save(1,value)).get("duplicate").asBoolean()).isTrue();
+        assertThat(node(browser.get(path()+"/progress-assessment")).at("/evaluation/exercises/0/advice").asString()).isEqualTo("INCREASE");
+        node(finish(1,value));
+        var review = node(browser.get(path()+"/weight-review"));
+        assertThat(review.at("/frozen/exercises/0/recommendedWeightKg").asString()).isEqualTo("45");
+        assertThat(review.get("loadSemanticsByExercise").get(item.toString()).asString()).isEqualTo("ASSISTANCE");
+        var approved = node(browser.send("POST",path()+"/weight-review-approvals",
+                json(finalReviewBody(review,item,"50","45",UUID.randomUUID())),csrf));
+        assertThat(approved.at("/approvals/0/nextWeightKg").asString()).isEqualTo("45");
+        jdbc.update("UPDATE standard_exercise SET is_active=false WHERE id=?",assisted);
+        assertThat(node(browser.get(path())).get("loadSemanticsByExercise").get(item.toString()).asString()).isEqualTo("ASSISTANCE");
+        var growth = node(browser.get("/api/v1/statistics/growth/exercises/"+assisted+"?period=all&timeZone=Asia%2FSeoul"));
+        assertThat(growth.get("loadSemantics").asString()).isEqualTo("ASSISTANCE");
+        assertThat(growth.at("/points/0/approvedWeightKg").asString()).isEqualTo("45");
+        var totals = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02")).at("/statistics/summary");
+        assertThat(totals.get("completedSets").asString()).isEqualTo("3");
+        assertThat(totals.get("volumeLoadKg").asString()).isEqualTo("0");
+        var trend = node(browser.get("/api/v1/statistics/trend?fromDate=2026-11-01&toDateExclusive=2026-11-02&dimension=EXERCISE&target="+assisted));
+        assertThat(trend.at("/totals/volumeKg").asString()).isEqualTo("0");
+        assertThat(trend.at("/totals/completedSets").asString()).isEqualTo("3");
+        var seal = closureFacts();
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(sets.getFirst().id(),"0",9)),List.of(),List.of(),List.of()));
+        assertThat(closureFacts()).isEqualTo(seal);
+        assertThat(node(browser.get(path())).at("/snapshot/state/performedSets").valueStream().toList())
+                .anyMatch(set -> set.get("weightKg").asString().equals("0"));
+    }
+
     @Test void snapshotBoundsCountCompletedSetsAndAllowGapsInSetOrdinals() throws Exception {
         var base = initialState();
         var sets = new ArrayList<SetValue>();

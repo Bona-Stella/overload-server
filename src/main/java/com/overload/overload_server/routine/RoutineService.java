@@ -209,8 +209,10 @@ public class RoutineService {
 		var exercises = repository.exercises(routine.userId, routine.dataGeneration, definitions, true);
 		if (definitions.stream().anyMatch(id -> !exercises.containsKey(id))) throw new RoutineFailure(EXERCISE_NOT_FOUND);
 		for (var input : weights) {
-			if (input.mode() == RoutineRequests.Mode.NEW && !exercises.get(input.standardExerciseId()).isSelectableForSetsReps()) throw new RoutineFailure(EXERCISE_NOT_FOUND);
 			var old = weightById.get(input.id());
+			var exercise = exercises.get(input.mode() == RoutineRequests.Mode.NEW ? input.standardExerciseId() : old.standardExerciseId);
+			if (input.mode() == RoutineRequests.Mode.NEW && !exercise.isSelectableForSetsReps()) throw new RoutineFailure(EXERCISE_NOT_FOUND);
+			if (!exercise.getLoadSemantics().allows(input.loadType())) throw new RoutineFailure(INVALID_REQUEST);
 			if (input.manufacturerId() != null && !repository.manufacturerAvailable(input.manufacturerId(), old != null)) throw new RoutineFailure(INVALID_REQUEST);
 		}
 		var weightIds = weights.stream().map(RoutineRequests.Weight::id).collect(Collectors.toSet());
@@ -282,7 +284,7 @@ public class RoutineService {
 		Map<UUID, StandardExercise> definitions = repository.exercises(routine.userId, routine.dataGeneration, ids, false);
 		var weightResponses = weights.stream().map(value -> new RoutineResponses.Weight(value.id, value.standardExerciseId,
 				definitions.get(value.standardExerciseId).getName(), value.manufacturerId, value.loadType, value.setCount, value.minReps, value.maxReps,
-				RoutineResponses.decimal(value.initialWeight), RoutineResponses.decimal(value.approvedWeight), value.deletedAt)).toList();
+				RoutineResponses.decimal(value.initialWeight), RoutineResponses.decimal(value.approvedWeight), value.deletedAt, definitions.get(value.standardExerciseId).getLoadSemantics())).toList();
 		return new RoutineResponses.Detail(routine.userId, Long.toString(routine.dataGeneration), routine.id, Long.toString(routine.version),
 				routine.name, weightResponses, cardio.stream().map(RoutineResponses::cardio).toList(),routine.tag,routine.createdAt);
 	}

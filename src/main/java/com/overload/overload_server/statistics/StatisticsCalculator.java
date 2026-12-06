@@ -14,9 +14,14 @@ final class StatisticsCalculator {
         Session(UUID id,LocalDate date,InitialPlan initial,WorkoutSnapshotData.Plan applied){this(id,date,initial,applied,true);}
     }
     record SetFact(UUID id, UUID sessionId, UUID exerciseId, UUID standardId, String name,
-                   BigDecimal weight, int reps, String loadType,BigDecimal additionalWeight) {
-        SetFact(UUID id,UUID sessionId,UUID exerciseId,UUID standardId,String name,BigDecimal weight,int reps,String loadType){this(id,sessionId,exerciseId,standardId,name,weight,reps,loadType,null);}
+                   BigDecimal weight, int reps, String loadType, BigDecimal additionalWeight, boolean assisted) {
+        SetFact(UUID id,UUID sessionId,UUID exerciseId,UUID standardId,String name,BigDecimal weight,int reps,String loadType){this(id,sessionId,exerciseId,standardId,name,weight,reps,loadType,null,false);}
+        SetFact(UUID id, UUID sessionId, UUID exerciseId, UUID standardId, String name,
+                BigDecimal weight, int reps, String loadType, BigDecimal additionalWeight) {
+            this(id, sessionId, exerciseId, standardId, name, weight, reps, loadType, additionalWeight, false);
+        }
         BigDecimal volume() {
+            if (assisted) return BigDecimal.ZERO;
             var load = "BODYWEIGHT".equals(loadType) ? additionalWeight : weight;
             return load == null ? null : load.multiply(BigDecimal.valueOf(reps));
         }

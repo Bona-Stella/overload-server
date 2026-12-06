@@ -24,6 +24,15 @@ class WorkoutAssessmentTests {
         var result=WorkoutAssessment.evaluate(initial(),plan(3),List.of(set(1,a),set(2,b),set(3,c)),true,false).exercises().getFirst();
         assertThat(result.eligible()).isTrue();assertThat(result.advice()).isEqualTo(advice);
     }
+    @ParameterizedTest
+    @CsvSource({"50,INCREASE,45", "50,MAINTAIN,", "50,DECREASE,55", "3,INCREASE,0",
+            "0,INCREASE,", "0,DECREASE,5", "995,DECREASE,1000", "998,DECREASE,", "1000,DECREASE,",
+            "50.125,INCREASE,45.125"})
+    void assistanceReversesOnlyTheWeightProposal(String current, String advice, String expected) {
+        assertThat(WorkoutReviewService.recommendedWeight(current, advice, "STACK",
+                com.overload.overload_server.catalog.StandardExercise.LoadSemantics.ASSISTANCE)).isEqualTo(expected);
+    }
+
     @Test void firstNChoosesOrdinalBeforeApprovalFilterAndIgnoresExtraPerformance() {
         var a=set(1,10);var b=set(2,10);var c=set(3,10);var extra=set(4,1);
         extra.contextKind="TODAY_ONLY";extra.approvalState="TODAY_ONLY";extra.approvedWeight=null;

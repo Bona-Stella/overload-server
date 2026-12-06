@@ -204,7 +204,7 @@ public class WorkoutSessionService {
                 && sessions.correctedSessions(value.userId,value.dataGeneration,java.util.List.of(value.id)).contains(value.id);
         var view = snapshots.view(value);
         return WorkoutSessionResponses.detail(value, view, corrected,
-                value.deletedAt == null ? snapshots.achievement(value, view) : null);
+                value.deletedAt == null ? snapshots.achievement(value, view) : null, snapshots.loadSemantics(value.id));
     }
     private void owner(UUID owner, long expected) {
         if (sessions.generation(owner, true) != expected) throw new WorkoutSessionFailure(DATA_GENERATION_MISMATCH);

@@ -40,6 +40,6 @@ public class GrowthService {
             var last = page.getLast();
             next = query.bookmark(owner, generation, standard, range, new GrowthQuery.Position(last.occurredAt(), last.id()));
         }
-        return new GrowthResponse.History(owner, Long.toString(generation), query.period(), range, standard, page, next);
+        return new GrowthResponse.History(owner, Long.toString(generation), query.period(), range, standard, page, next, repository.loadSemantics(standard));
     }
 }

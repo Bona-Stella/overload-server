@@ -13,7 +13,14 @@ public final class RoutineResponses {
                                   List<String> representativeExerciseNames) { }
 	public record Listing(UUID userId, String dataGeneration, List<Summary> routines) { }
 	public record Weight(UUID id, UUID standardExerciseId, String exerciseName, UUID manufacturerId, String loadType, int setCount, int minReps,
-			int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt) { }
+			int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt,
+            com.overload.overload_server.catalog.StandardExercise.LoadSemantics loadSemantics) {
+        public Weight(UUID id, UUID standardExerciseId, String exerciseName, UUID manufacturerId, String loadType,
+                      int setCount, int minReps, int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt) {
+            this(id, standardExerciseId, exerciseName, manufacturerId, loadType, setCount, minReps, maxReps,
+                    initialWeightKg, approvedWeightKg, deletedAt, null);
+        }
+    }
 	public record Intensity(String mode, String value) { }
 	public record GoalRange(Integer min, Integer max) { }
 	public record Plan(String kind, String name, int targetSeconds, String targetDistanceKm, Intensity intensity,

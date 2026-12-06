@@ -1,8 +1,8 @@
 # Overload 표준 운동 카탈로그 인수인계
 
-2026-11-11의 V35 통합 검증과 2026-11-12의 실제 계정 UI 마감을 보존한다. 현행 V55에서는 [카탈로그와 ExerciseDB V2 MP4 PoC](../api/standard-exercise-catalog.md)를 사용한다. 아래 단계별 검수는 당시 적용 기록이다.
+현행 조회·선택 계약과 머신 하이 로우 시연은 [카탈로그 API](../api/standard-exercise-catalog.md)를 따른다. 신규 표준 데이터는 [PHASE 1-02 작성·적재 규격](#catalog-source-v1)을 적용한다. 아래 날짜별 적용·검수는 해당 시점의 기록이다.
 
-**2026-11-13 근육 집계 후속 정책:** [ST-24~31·선택 프리셋 계획 분석](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#4-근육별-세트-집계)이 현행 기준이다. 아래 3단계는 실제 참여 정수·실제 기여(1.0/0.5)·근육 그룹별 실제 중복 제거의 구현 기록이다. 계획 기여, 운동의 검수된 분류를 직접 사용하는 전면/후면·PPL·부위 독립 집계와 선택 프리셋 현재 계획 분석까지 완료한 기록은 아니다. [카탈로그 데이터 경계](../api/standard-exercise-catalog.md#세트-분석용-분류와-근육-매핑--2026-11-13)와 [통계 후속 계약](../api/statistics.md#분류별-독립-집계와-선택-프리셋-계획--2026-11-13)을 구현 단계에서 확인한다. 기존 디로딩 편성·실제 기록·공식 승인 정책은 유지하며 이번 갱신은 문서만 반영했다.
+근육 집계는 [ST-24~31](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#4-근육별-세트-집계)과 [현행 통계 계약](../api/statistics.md)을 적용한다. 아래 3단계는 실제 참여 정수와 실제 기여(1.0/0.5), 당시의 근육 그룹별 중복 제거를 다룬 초기 구현 기록이다.
 
 ## 단계별 상태
 
@@ -17,7 +17,7 @@
 
 [V32 표준 근육과 출처](../../src/main/resources/db/migration/V32__expand_standard_exercise_catalog.sql) · [V33 유산소](../../src/main/resources/db/migration/V33__link_standard_cardio_exercises.sql) · [V34 검수 대기](../../src/main/resources/db/migration/V34__stage_exercisedb_v1_candidates.sql) · [V35 GIF 열람 권한](../../src/main/resources/db/migration/V35__add_exercise_gif_access.sql)
 
-40개 표준 타겟은 가슴 4, 등 7, 어깨 8, 팔 8, 하체 10, 코어 3이다. 한 운동의 여러 PRIMARY에는 1부터 순서를 지정한다. SECONDARY에는 순서를 지정하지 않으며 같은 운동·근육에 두 역할을 중복 지정하지 않는다. 공개 조건은 활성 상태와 근육·분할 검수 완료다. 분할을 의도적으로 미지정할 수 있다. 기록 미지원 운동도 공개 상세 조회가 가능하며, 신규 선택과 저장된 루틴·세션의 수행 경계는 독립적이다. [카탈로그 계약](../api/standard-exercise-catalog.md) · [통계 계약](../api/statistics.md)
+V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 근육 UUID와 권장량은 V45, 공개·신규 선택 조건은 카탈로그 API를 적용한다. [V45 표준 근육](../../src/main/resources/db/migration/V45__rebuild_standard_muscle_catalog.sql) · [카탈로그 계약](../api/standard-exercise-catalog.md)
 
 디로딩 v1.7은 운동별 분할과 전체 PRIMARY를 사용하며 중복 없음, 부분 중복, 완전 중복 순으로 후보를 비교한다. 감량, 일일 상한, 일정, 종료, 승인 중량 보호를 유지한다. 분할·매핑을 수정해도 이미 시작한 기간의 확정 계획과 수행 기록은 보존한다. [디로딩 계약](../api/deload-periods.md)
 
@@ -26,12 +26,166 @@
 - 개발자가 코드·내부 서비스·검증된 SQL로 표준 운동, 분류, 연결 및 검수 상태를 관리한다. 관리자 계정·권한 체계·HTTP API·UI는 당분간 범위에서 제외한다.
 - 원본 1,500건은 ExerciseDB V1 검수 대기 자료다. 가져오기 미리보기와 일회용 DB 저장 검증은 `exerciseDbIntake`를 사용한다. 원본과 가공 초안을 분리하고, 같은 원본의 재실행은 기존 초안과 연결을 보존한다. 개발자가 검수한 연결만 기존 표준 UUID에 추가하거나 새 표준 운동을 만든다. 새 운동은 두 검수가 미완료다. [원본 가져오기와 내부 검수](../api/standard-exercise-catalog.md#데이터-등록-경계)
 - 내부 서비스로 검수할 때는 현재 판본으로 저장하고, 근력 운동을 근육 검수 완료로 바꾸기 전에 활성 PRIMARY와 순서를 확인한다. 승인된 직접 SQL을 사용할 때도 같은 공개·검수·참조 규칙을 적용한다.
-- 일반 공개 목록과 상세는 활성 상태 및 두 검수 완료를 요구한다. `SETS_REPS`는 웨이트 선택, `CARDIO`는 활성 기록 설정과 선택 조건을 만족할 때 유산소 선택에 들어간다. `HOLD_DURATION`과 `UNSPECIFIED`는 공개 상태이면 정보 조회가 가능하다. 검수 취소는 신규 선택을 막으며, 저장된 루틴·세션의 참조는 보존한다. 유산소의 표준 운동 UUID와 기존 `activityId`는 역할이 서로 다르므로 모두 유지한다. [공개·선택 계약](../api/standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)
+- 일반 공개와 신규 선택에는 카탈로그 API의 기록 방식별 조건을 적용한다. 저장된 루틴·세션의 참조는 각각의 API 계약에 따른다. [공개·선택 계약](../api/standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)
 - 영상 권한은 운동 정보 조회와 독립적인 회원 UUID 허용 목록이다. 시연은 기본 비활성이며 정식 배포 범위는 별도 확정 대상이다.
 
 ## 실제 DB 적용 상태
 
-공통 4175는 2026-12-02에 V55를 적용했다. V32~V35와 ExerciseDB 원본 가져오기는 당시 일회용 PostgreSQL에서 검증했다. 개인 개발 DB의 마지막 승인 적용 기록은 2026-11-02의 V17이다. 보존 검토 DB의 마지막 직접 확인은 V24다. 개인 개발·보존·운영 DB의 현재 적용 여부는 별도로 확인한다. 실제 적용 전 대상 DB·현재 Flyway 이력·백업과 복원 가능성·승인 범위를 확인한다. 앱 시작 시 대기 migration이 자동 실행될 수 있으며, 기존 표준 운동은 V32 검수 상태를 확인하기 전까지 신규 선택에서 제외될 수 있다. [테스트 환경과 보존 경계](test-environment.md)
+공통 4175의 2026-12-02 V55와 N-05B V62 적용은 각 전환 시점의 기록이다. PHASE 1-01에서 직접 조회한 별도 로컬 검수 DB는 V59였다. 소스의 최신 버전과 대상 DB의 실제 이력은 적용 전 각각 확인한다. [테스트 환경과 적용 이력](test-environment.md#공통-4175)
+
+<a id="catalog-source-v1"></a>
+
+## PHASE 1-02 표준 운동 원본과 적재 규격
+
+서비스용 카탈로그의 분류·제조사 범위·영상 정책은 [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#phase-1-02-catalog-policy)을 적용한다. 이 절은 작성 형식과 재현 절차의 기준이다. 최초 원본의 검증 결과는 [PHASE 1-03](#catalog-source-phase-1-03), 현행 판본과 해시는 [PHASE 1-03-B-02](#catalog-source-phase-1-03-b-02)에 기록한다.
+
+### 파일 위치와 판본
+
+| 대상 | 저장 위치와 기준 |
+|---|---|
+| 운동 원본 | BACKEND `data/catalog/standard-exercises.json`. 최상위 키는 `format`(`overload-standard-exercises`), `schemaVersion`, `catalogVersion`, `exercises` |
+| 제조사 원본 | BACKEND `data/catalog/manufacturers.json`. 최상위 키는 `format`(`overload-manufacturers`), `schemaVersion`, `catalogVersion`, `manufacturers` |
+| 근육·기본 유산소 기록 설정 | V45 표준 근육 32종과 V23 유산소 설정 8종의 누적 Flyway 결과. 원본은 기준 UUID를 참조 |
+| 루틴과 테스트 데이터 | 루틴은 공식 파일 v1을 사용. 테스트 계정의 일정·이력·시나리오는 별도 자료로 관리하며 동일 목적의 기존 fixture와 원본을 먼저 확인 |
+
+두 파일은 UTF-8 JSON 객체다. 현행 `schemaVersion`은 운동 2, 제조사 1이다. `catalogVersion`은 두 파일이 공유하는 양의 정수이며 현행은 2다. 내용 변경 시 두 파일에 같은 새 판본을 올리고 한 Git 변경으로 검토한다. 형식 변경 시에만 `schemaVersion`을 올린다. Git 리비전과 파일별 SHA-256으로 입력을 식별한다. 루트와 행에서 중복 키·미지원 필드를 거부하고, 행 배열은 UUID 오름차순으로 저장한다. PRIMARY 배열의 순서는 검수 순서를 보존한다. 실행 환경의 접속 정보·비밀값·계정·세션 및 PC별 절대 경로는 원본에서 제외한다.
+
+운동·제조사 UUID는 최초 작성 시 각각 UUIDv4로 한 번 발급해 Git 원본에 고정한다. 환경 구성 또는 이름·별칭 변경으로 재발급하지 않는다. 운동 또는 브랜드의 의미가 달라지면 신규 UUID를 배정하고 기존 항목의 상태를 명시적으로 관리한다. 기존 개발용 더미 UUID는 신규 원본의 재사용·변환 대상에서 제외한다. 근육과 유산소의 고정 UUID는 [V45](../../src/main/resources/db/migration/V45__rebuild_standard_muscle_catalog.sql)와 [V23](../../src/main/resources/db/migration/V23__routine_tag_and_cardio_catalog.sql)을 사용한다.
+
+### 운동·제조사 행의 작성 규칙
+
+| 운동 필드 | 형식과 작성 조건 |
+|---|---|
+| `id`, `name` | 필수. 표준 운동 UUID와 비공백 한글 표준명. 이름이나 별칭 일치로 기존 UUID를 병합하지 않는다. |
+| `exerciseType`, `recordMethod` | 필수. 유형은 `WEIGHT/CARDIO/STATIC_HOLD/STRETCH/OTHER`, 기록 방식은 `SETS_REPS/CARDIO/HOLD_DURATION/UNSPECIFIED`. 각 동작에 해당하는 코드로 명시한다. |
+| `loadSemantics` | 필수 키. SETS_REPS는 RESISTANCE 또는 ASSISTANCE, 다른 기록 방식은 명시적 null. ASSISTANCE의 저장 부하 방식은 STACK으로 제한한다. 같은 UUID의 부하 의미 변경은 충돌로 중단한다. |
+| `aliases` | 필수 배열. 영문명·한국어 검색어를 원문으로 작성하고 없으면 빈 배열. 적재 시 서버와 동일한 NFKC → Unicode 공백열 한 칸 → 양끝 공백 제거 → `Locale.ROOT` 소문자 변환으로 `normalized_alias`를 계산한다. 정규화 후 빈 값과 같은 운동 안의 중복을 거부한다. 운동 간 같은 별칭은 허용한다. |
+| `primaryMuscleIds`, `secondaryMuscleIds` | 필수 UUID 배열. V45 근육만 참조. 두 배열을 통틀어 같은 근육은 한 번만 등장한다. PRIMARY 배열 위치에 1을 더해 `primary_order`를 입력한다. SECONDARY 순서는 DB에서 NULL이다. 없으면 빈 배열을 사용한다. |
+| `pplSplit`, `frontBackSplit`, `reviewedRegionCode` | 선택. 각각 `PUSH/PULL/LEGS`, `FRONT/BACK`, `CHEST/BACK/SHOULDERS/ARMS/LEGS/CORE`. 운동 자체의 검수값을 쓰며 근육의 소속이나 이름으로 추정하지 않는다. 부위를 입력하면 `splitsReviewed=true`가 필요하다. |
+| `jointType`, `instructionsKo`, `equipmentDescription` | 선택. 관절은 `COMPOUND/ISOLATION/OTHER`. `OTHER`는 해당 없음, NULL은 미확정. 방법은 간결한 한국어 단계별 문장을 줄바꿈으로 구분하고, 장비 설명은 동작을 이해하는 데 필요한 수준으로 작성한다. |
+| `cardioActivityId` | 선택 UUID. `CARDIO` 기록 방식에만 설정하며 V23 기준 행을 참조한다. 신규 선택할 종목에는 필수다. 기준 8종에 없는 신규 기록 설정이 필요하면 별도 계약 검토를 거친다. |
+| `isActive`, `muscleTargetsReviewed`, `splitsReviewed` | 필수 boolean. 검수자는 미검수 상태를 명시하고 실제 완료 후 해당 값을 true로 설정한다. `SETS_REPS` 근육 검수 완료에는 활성 첫 PRIMARY, 두 검수 완료에는 PPL·전후면·대표 부위도 필요하다. |
+
+선택 필드의 생략과 명시적 JSON null은 모두 DB NULL로 해석한다. 필수 배열은 null을 받지 않으며 텍스트는 공백뿐인 값, NUL, 비정상 Unicode를 거부한다. 운동·제조사 스칼라 필드는 각 테이블의 같은 이름에 대응하며 camelCase는 snake_case로 변환한다. 배열은 `exercise_alias`와 `exercise_muscle` 행으로 펼친다. DB 시각과 정규화 키는 적재 시 생성한다. 제조사·부하 선택, 공급자·시연 매핑과 계정별 영상 접근 상태는 운동 원본 필드에서 제외한다. 공개·신규 선택은 [카탈로그 API](../api/standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)의 판정을 사용한다. 유산소 표준명은 선택할 때 Java UTF-16 길이도 100 이하로 맞추며, 루틴은 표준 UUID·활동 UUID·종류·표준명을 함께 검증한다.
+
+제조사 행의 필수 필드는 `id`(독립 제조사 UUID), `name`(사용자에게 표시할 비공백 브랜드명), `isActive`(boolean)다. 같은 브랜드의 표기 변형은 작성 검수에서 중복을 찾는다. 독립 브랜드는 같은 기업 소속이어도 별도 UUID를 쓴다. 사용자 미지정은 배치의 NULL로 표현한다. 브랜드 수와 모델 목록은 제품 정책에 따른다.
+
+#### 작성 예시
+
+아래 신규 UUID는 형식 설명용이다. 근육과 유산소 참조에는 실제 Flyway 기준 UUID를 사용했다. 어시스트 운동은 WEIGHT/SETS_REPS에 ASSISTANCE를 기록한다. STACK은 이 표준 운동을 사용하는 루틴·세션 조합에 적용된다.
+
+```json
+{
+  "format": "overload-standard-exercises",
+  "schemaVersion": 2,
+  "catalogVersion": 2,
+  "exercises": [
+    {
+      "id": "11702618-4855-4e08-9f66-a3b24dbca10e",
+      "name": "벤치 프레스",
+      "exerciseType": "WEIGHT",
+      "recordMethod": "SETS_REPS",
+      "loadSemantics": "RESISTANCE",
+      "aliases": ["벤치프레스", "바벨 벤치 프레스", "덤벨 벤치 프레스", "플랫 벤치 프레스", "Bench Press", "Barbell Bench Press", "Dumbbell Bench Press", "Flat Bench Press"],
+      "primaryMuscleIds": ["d3200000-0000-4000-8000-000000000002"],
+      "secondaryMuscleIds": ["d3200000-0000-4000-8000-000000000012", "d3200000-0000-4000-8000-000000000023"],
+      "pplSplit": "PUSH",
+      "frontBackSplit": "FRONT",
+      "reviewedRegionCode": "CHEST",
+      "jointType": "COMPOUND",
+      "instructionsKo": "벤치에 누워 발을 바닥에 고정한다.\n중량을 가슴 쪽으로 내린 뒤 밀어 올린다.",
+      "equipmentDescription": "플랫 벤치, 바벨 또는 덤벨",
+      "isActive": true,
+      "muscleTargetsReviewed": true,
+      "splitsReviewed": true
+    },
+    {
+      "id": "2966a088-5851-4a0a-981d-8f39d8bd7b4c",
+      "name": "러닝머신",
+      "exerciseType": "CARDIO",
+      "recordMethod": "CARDIO",
+      "loadSemantics": null,
+      "aliases": ["트레드밀", "Treadmill"],
+      "primaryMuscleIds": [],
+      "secondaryMuscleIds": [],
+      "cardioActivityId": "ca000000-0000-4000-8000-000000000001",
+      "isActive": true,
+      "muscleTargetsReviewed": true,
+      "splitsReviewed": true
+    }
+  ]
+}
+```
+
+```json
+{
+  "format": "overload-manufacturers",
+  "schemaVersion": 1,
+  "catalogVersion": 2,
+  "manufacturers": [
+    {
+      "id": "f264594c-4422-4972-8bec-e44257c0843f",
+      "name": "해머 스트렝스",
+      "isActive": true
+    }
+  ]
+}
+```
+
+### 깨끗한 환경과 재현 절차
+
+1. 후속 실행에서 초기화 대상 호스트·컨테이너·볼륨과 교체 승인을 확인한다. 승인된 기존 개발 데이터의 범위는 더미 운동·제조사·루틴·일정·운동 기록·계정·인증을 포함한다. 기존 DB를 변환하지 않고 **새 빈 전용 DB와 볼륨**으로 교체한다. 잘못된 대상에 적용했을 때 복구할 수 있도록 기존 볼륨의 폐기 또는 임시 보관은 대상 전환과 별도로 확인한다. 합성 시나리오 자동 시드는 끈다. 새 DB에서는 새 브라우저 프로필을 사용하거나 승인된 이전 검수 프로필의 사이트 데이터를 정리한다.
+2. 기존 [로컬 PostgreSQL 구성](local-postgresql.md) 또는 격리 검수 환경에서 새 볼륨을 준비하고, 선택한 Git 리비전의 현행 Flyway를 빈 DB에 적용한다. 문서 작성 기준은 V1~V63이며 해당 버전의 성공 이력과 실패 없음, V45 근육 32종·V23 기본 활동 8종의 UUID와 코드값을 확인한다. 첫 적재 전 표준 운동·제조사와 계정이 비어 있어야 한다. 기존 migration 파일을 그대로 사용한다.
+3. 같은 판본의 두 JSON을 읽어 형식·해시·UUID·부하 의미 조합과 불변성·정규화 별칭·근육/활동 참조·검수 조건을 검증한다. DB 대상·적용 이력·입력 판본·추가/변경/동일 건수와 충돌을 실행 전 확인한다. 한 트랜잭션에서 제조사, 운동, 별칭·근육 매핑 순서로 쓰고 공개/선택 예정 집합과 실제 행이 일치해야 커밋한다. 적재 중에는 다른 카탈로그 쓰기를 배제한다.
+4. 같은 판본을 다시 적용할 때는 DB의 관리 필드와 별칭·근육 집합을 정규화해 비교한다. 일치 행은 SQL 갱신과 `updated_at` 변경을 생략한다. 같은 UUID의 내용이 다르면 재실행에서 덮어쓰지 않고 충돌로 보고한다. 새 판본 적용은 이전 Git 원본을 기대 상태로 삼아 기존 DB와 대조한 후 리뷰된 변경만 적용한다. 누락된 행을 자동 삭제하지 않으며 신규 선택에서 내릴 항목은 `isActive: false`로 명시한다. 트랜잭션 실패 시 전부 롤백한다. 적용한 리비전·판본·두 해시·Flyway 버전·행 수를 실행 기록에 남긴다.
+5. 새 DB에서 동일 원본을 다시 적용해 무변경을 확인하고 카탈로그 목록·상세·제조사 및 웨이트/유산소 선택을 확인한다. 테스트 계정과 기준 루틴·일정·이력은 이 판본에 맞는 기존 자료를 우선 재사용해 이후에 구성한다. [루틴 파일](../api/routine-management.md#n03a-routine-file) · [테스트 환경](test-environment.md)
+
+기존 30종 SQL의 입력 검증·의존 순서·트랜잭션 구조를 참고한다. 기존 승인 Fixture는 검토 전용 운동·루틴과 실행 환경을 전제로 하므로 공통 JSON 쌍의 범용 적재에 바로 사용할 수 없다. 내부 `CatalogReviewService`는 기존 운동의 검수 편집에, V1 intake는 공급자 원본 후보에 사용한다. 후속 실행에서 필요한 최소 구현은 **두 파일을 검증하고 정규화한 뒤 대상·변경 계획을 출력하고 승인된 DB에 트랜잭션 SQL을 적용하는 단일 적재 진입점**이다. 기존 SQL과 검증 코드를 재사용하고 새 서비스·HTTP·관리 테이블은 두지 않는다. 기존 Flyway를 축약하면 빈 DB 부트스트랩은 짧아질 수 있지만 적용 이력·체크섬과 누적 제약의 검증 비용이 생긴다. 통합 여부는 별도 결정이다. [기존 적재 SQL](../dev-data/overload-31-catalog/catalog-plan.sql) · [검수 서비스](../../src/main/java/com/overload/overload_server/catalog/CatalogReviewService.java)
+
+### 대표 영상 시험 적용안
+
+현행 시연은 서버 설정의 고정 공급자 ID 하나를 쓰는 머신 하이 로우 PoC다. 후속 검증에서는 서버 전용 검수 설정으로 대표 운동의 **표준 UUID → 승인된 공급자 ID** 목록만 관리하는 방식을 우선한다. 선택된 운동의 대표 매핑이 있으면 그 영상을 쓰고, 없으면 검수된 동일 PPL 그룹의 대표 후보 중 하나를 서버에서 조회당 선택한다. PPL이 없거나 같은 그룹에 허용 후보가 없으면 미제공 상태를 사용한다. 대체 영상은 응답에서 시험용 여부와 실제 대표 운동명을 구분해 화면에 표시하는 방식이 적합하다.
+
+기존 계정 허용·일/월 한도·HTTPS CDN 검증·`no-store`를 재사용한다. 현행 고정 대상 API에는 선택 UUID 및 대체 표시 정보가 없으므로 후속 연동에서는 이에 맞는 요청·응답 계약 변경이 필요하다. 영상용 DB 테이블, 공급자 ID를 담은 카탈로그 원본 또는 관리 UI는 현 단계에서 필요하지 않다. 외부 공개 범위와 이용 권한은 실제 확보 후 검토한다. [현재 PoC API](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesdemo-video) · [대표 영상 제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#phase-1-02-catalog-policy)
+
+<a id="catalog-source-phase-1-03"></a>
+
+## PHASE 1-03 초기 카탈로그 1판 원본
+
+확정 목록대로 가슴 16·등 22·어깨 12·팔 24·하체 36·코어 16·유산소 10종과 제조사 41개를 작성했다. 아래 해시는 `schemaVersion=1`, `catalogVersion=1` 시점의 기록이다. 링크는 저장소의 현행 원본 위치를 가리킨다. 원본 작성과 정적 검증을 완료했으며 DB 적용은 후속이다.
+
+| 원본 | 수량 | SHA-256 |
+| --- | ---: | --- |
+| [표준 운동](../../data/catalog/standard-exercises.json) | 136 | `b29e4fa896c1b819b95bf4101ea46f1eaf8f4cb5e11b83c3c86b115db9aff819` |
+| [제조사](../../data/catalog/manufacturers.json) | 41 | `b5c099946bf1a2abd646352911e44e31b9f7e24c79d5e16054c3cd8de6f2cee0` |
+
+일회성 검사에서 두 파일의 UTF-8 JSON, 확정 목록·부위 수량, UUIDv4 177개와 오름차순, 이름·필드·타입·허용값, 별칭 433개의 정규화와 충돌, V45 근육과 V23 유산소 참조, PRIMARY 순서 및 역할 중복을 확인했다. 기준 근육 32종 중 31종이 쓰였다. 운동별 3줄 설명과 장비, 통합 별칭과 구분이 필요한 종목, 근육 역할·분할을 검토했다. PPL이 여러 방식으로 편성될 수 있는 코어는 반복 동작에 맞춰 하체 거상·데드 버그를 LEGS, 롤아웃을 PULL, 몸통 굴곡·측굴·회전 및 팔로프 프레스를 PUSH 보조로 분류했다. 이 분류는 현행 계획 집계와 대체 판정에 사용하는 카탈로그 값이다.
+
+| 현행 조건을 원본에 대입한 결과 | 수량 | 근거와 예외 |
+| --- | ---: | --- |
+| 공개 가능 | 134 | 신규 선택 130종과 조회 전용 4종 |
+| 신규 선택 가능 | 130 | `SETS_REPS` 122종, `CARDIO` 8종. 팔로프 프레스는 반복 프레스, 데드 버그는 좌우 반복 동작을 기록 |
+| 공개 조회 전용 | 4 | 플랭크·사이드 플랭크는 `STATIC_HOLD/HOLD_DURATION`. 계단 오르기·스텝밀은 별도 표준 운동이며 V23에 `STAIRS` 설정 행이 없어 활동 UUID를 비움 |
+| 비공개 보류 | 2 | 어시스트 딥스·어시스트 풀업은 분류 검수를 마친 `WEIGHT/SETS_REPS`로 남기고 `isActive=false`로 설정. 보조량이 높을수록 실제 부하는 낮아지므로 양의 중량 증감 권고나 맨몸 추가 부하 계약을 그대로 적용할 수 없음 |
+
+러닝머신 걷기와 마이마운틴은 `WALKING/TREADMILL`의 실내 걷기 설정을 공유하고 기존 경사 입력을 사용한다. 등산은 V23의 `WALKING/OUTDOOR` 등산 설정을 사용하며 경사 입력은 지원하지 않는다. 실내 자전거는 저항 입력을 사용할 수 있고 야외 자전거는 현행 예외를 적용한다. 계단 오르기와 스텝밀의 기록 지원은 기존 `STAIRS` 계약에 맞는 활동 행을 마련할지 후속 판단한다. [유산소 기록 설정](../../src/main/resources/db/migration/V23__routine_tag_and_cardio_catalog.sql) · [신규 유산소 선택](../../src/main/java/com/overload/overload_server/catalog/StandardCardioCatalog.java) · [계획 입력 계약](../api/routine-management.md#수치-계약--이번-사용자-승인으로-확정) · [종료 중량 검토 구현](../../src/main/java/com/overload/overload_server/workoutsession/WorkoutReviewService.java) · [맨몸 추가 부하 계약](../api/bodyweight-additional-load.md)
+
+특화 머신의 궤도와 장비 설명은 제조사 자료를 대조했다. 프론트 풀다운은 독립 레버형, 하이 로우는 위쪽에서 사선으로 당기는 동작, DY 로우는 언더핸드 레버형으로 작성했다. 서큘러 로우·멀티 로우·힙 프레스는 각각 독립 행이다. [Hammer Strength 프론트 풀다운](https://www.lifefitness.com/en-hk/catalog/strength-training/plate-loaded/plate-loaded-iso-lateral-front-lat-pulldown) · [하이 로우](https://www.lifefitness.com/en-us/catalog/strength-training/plate-loaded/plate-loaded-iso-lateral-high-row) · [DY 로우](https://www.lifefitness.com/en-us/catalog/strength-training/plate-loaded/plate-loaded-iso-lateral-d-y-row) · [Panatta 서큘러 로우](https://www.panattasport.com/en/fit-evo/rowing-machine-circular/) · [Arsenal Strength 멀티 로우](https://www.myarsenalstrength.com/strength-equipment/reloaded/upper-body-reloaded/reloaded-multi-row) · [Rogers 힙 프레스](https://rogersathletic.com/products/hip-press/) · [Technogym 풀오버](https://www.technogym.com/en-SG/product/pure-strength-pullover_MG90.html) · [DRAX 마이마운틴](https://drax.co.jp/product/my-mountain/)
+
+제조사 표시명은 확정 목록을 유지했다. 이카리안·매그넘은 각각 Precor·Matrix의 기구 시리즈 표기가 확인된다. 몬스터 스트렝스는 공개 기구 유통 활동을 확인했으나 독립 제조 브랜드의 공식 제품 목록은 확인하지 못했다. 모두 확정 목록에 따라 별도 표시 항목으로 원본에 남겼다. [Precor 이카리안 카탈로그](https://static.precor.com/catalog/Precor-2018-Spec-Tables_US%20Version_Final.pdf#page=51) · [Matrix 매그넘 카탈로그](https://johnsonjapan.com/pdf/2023-2024_Matrix_Catalog_Magnum.pdf#page=1) · [몬스터 스트렝스 공개 채널](https://www.youtube.com/channel/UCCOpcyyBX57zkdMC8hmZ95w) · [기구 유통 영상](https://www.youtube.com/watch?v=xbI0aC2Zgd0)
+
+<a id="catalog-source-phase-1-03-b-02"></a>
+
+## PHASE 1-03-B-02 어시스트 지원과 카탈로그 2판
+
+어시스트 풀업과 어시스트 딥스에 ASSISTANCE를 지정하고 기존 UUID로 활성화했다. 일반 SETS_REPS는 RESISTANCE, 다른 기록 방식은 NULL이다. 이름·별칭·설명·근육·유산소 참조와 제조사 41개는 1판과 동일하다. 원본의 활성·검수·참조 상태를 현행 선택 조건과 대조한 결과 신규 선택 132종, 공개 조회 전용 4종, 비공개 보류 0종이다. 플랭크·사이드 플랭크·계단 오르기·스텝밀은 조회 전용이다.
+
+| 원본 | 스키마 / 카탈로그 판본 | 수량 | 파일 SHA-256 |
+| --- | --- | ---: | --- |
+| [표준 운동](../../data/catalog/standard-exercises.json) | 2 / 2 | 136 | `6e71bdc618f14f2080eeaced2daae925d9afb43e479fbae6fb775403d538e1d9` |
+| [제조사](../../data/catalog/manufacturers.json) | 1 / 2 | 41 | `7b476ae28e4931fdd0e3d9e8d636c458abaa35a732500a8b61da9dc3faaf685d` |
+
+격리 PostgreSQL에서 V63과 카탈로그 검수, 루틴 JSON v1 왕복, 세션 STACK 검증·권고 봉인·정정·기기 인계, 단독 및 혼합 통계를 확인했다. PWA는 타입 검사·빌드와 집중 테스트 276건을 통과했다. 격리 Chromium은 공통 부하 방식 드롭다운과 카탈로그가 없는 로컬 IndexedDB의 복원을 검증했다. 실제 개발·공통 검수·운영 DB에 대한 V63 적용과 카탈로그 적재는 수행 전이다. [V63](../../src/main/resources/db/migration/V63__add_exercise_load_semantics.sql) · [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#assisted-weight-policy)
 
 <a id="로컬-gif-제공"></a>
 <a id="후속-순서와-배포-경계"></a>

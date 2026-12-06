@@ -392,13 +392,13 @@ class PostgresMigrationTests {
 					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("62");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("63");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(62);
+			assertThat(history).hasSize(63);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
@@ -407,8 +407,10 @@ class PostgresMigrationTests {
 					.containsEntry("script", "V60__record_routine_import_requests.sql").containsEntry("success", true);
 			assertThat(history.get(60)).containsEntry("version", "61")
 					.containsEntry("script", "V61__initialize_workout_generations.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "62")
+			assertThat(history.get(61)).containsEntry("version", "62")
 					.containsEntry("script", "V62__fence_pending_logins_on_account_withdrawal.sql").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "63")
+					.containsEntry("script", "V63__add_exercise_load_semantics.sql").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -737,7 +739,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("62");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("63");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();
@@ -876,8 +878,13 @@ class PostgresMigrationTests {
 				.containsAllEntriesOf(oldPlacement).containsEntry("standard_exercise_id", null);
 		assertThat(jdbc.queryForMap("SELECT standard_exercise_id,cardio_activity_id,cardio_kind FROM session_exercises WHERE id=?",exercise))
 				.containsEntry("standard_exercise_id",null).containsEntry("cardio_activity_id",null).containsEntry("cardio_kind",null);
-		var standard = com.overload.testfixture.CatalogFixtures.reviewedCardio(jdbc,"treadmill",com.overload.testfixture.CatalogFixtures.TREADMILL);
-		var second = com.overload.testfixture.CatalogFixtures.reviewedCardio(jdbc,"interval",com.overload.testfixture.CatalogFixtures.TREADMILL);
+		var standard = UUID.randomUUID();
+		var second = UUID.randomUUID();
+		jdbc.update("""
+				INSERT INTO standard_exercise(id,name,exercise_type,record_method,cardio_activity_id)
+				VALUES (?,'treadmill','CARDIO','CARDIO',?), (?,'interval','CARDIO','CARDIO',?)
+				""", standard, com.overload.testfixture.CatalogFixtures.TREADMILL,
+				second, com.overload.testfixture.CatalogFixtures.TREADMILL);
 		assertThat(jdbc.queryForList("SELECT id FROM standard_exercise WHERE cardio_activity_id=?",UUID.class,
 				com.overload.testfixture.CatalogFixtures.TREADMILL)).containsExactlyInAnyOrder(standard,second);
 		assertThatThrownBy(() -> jdbc.update("UPDATE session_exercises SET standard_exercise_id=? WHERE id=?", standard, exercise))

@@ -321,7 +321,9 @@ class RoutineIntegrationTests {
 		error(put(input), 404, "EXERCISE_NOT_FOUND");
 		assertThat(snapshot()).isEqualTo(before);
 
-		jdbc.update("UPDATE standard_exercise SET splits_reviewed=true,record_method='HOLD_DURATION' WHERE id=?", exercise);
+		var hold = UUID.randomUUID();
+		jdbc.update("INSERT INTO standard_exercise (id,name,exercise_type,record_method,load_semantics) VALUES (?,'hold','STATIC_HOLD','HOLD_DURATION',NULL)", hold);
+		added.put("standardExerciseId", hold);
 		error(put(input), 404, "EXERCISE_NOT_FOUND");
 		assertThat(snapshot()).isEqualTo(before);
 		assertThat(node(browser.get(path())).get("weightPlacements").get(0).get("standardExerciseId").asString())
@@ -597,6 +599,49 @@ class RoutineIntegrationTests {
 		assertThat(jdbc.queryForList("SELECT routine_version FROM routine_plan_history WHERE routine_id=?", Long.class, importedId))
 				.containsExactly(0L);
 		assertThat(fileProtectedFacts()).isEqualTo(beforeFacts);
+	}
+
+	@Test void routineFileKeepsAssistanceKgAndRejectsAnyOtherLoadType() throws Exception {
+		createAssistanceRoutine();
+		var file = exportFile(false, List.of(routine));
+		assertThat(file.get("version").intValue()).isEqualTo(1);
+		assertThat(file.toString()).doesNotContain("loadSemantics");
+		for (var weight : file.at("/routines/0/weightPlacements")) {
+			assertThat(weight.get("loadType").asString()).isEqualTo("STACK");
+		}
+		var result = node(importFile(browser, csrf, file, UUID.randomUUID(), "0"));
+		var importedId = UUID.fromString(result.at("/routineIds/0").asString());
+		assertThat(exportFile(false, List.of(importedId))).isEqualTo(file);
+		var imported = node(browser.get("/api/v1/routines/" + importedId));
+		assertThat(imported.at("/weightPlacements/0/approvedWeightKg").asString()).isEqualTo("0");
+		assertThat(imported.at("/weightPlacements/1/approvedWeightKg").asString()).isEqualTo("53.125");
+		assertThat(imported.at("/weightPlacements/0/loadSemantics").asString()).isEqualTo("ASSISTANCE");
+		var invalid = file.deepCopy();
+		((ObjectNode) invalid.at("/routines/0/weightPlacements/0")).put("loadType", "PLATE");
+		error(importFile(browser, csrf, invalid, UUID.randomUUID(), "0"), 400, "INVALID_REQUEST");
+	}
+
+	private void createAssistanceRoutine() throws Exception {
+		var standard = UUID.randomUUID();
+		jdbc.update("""
+				INSERT INTO standard_exercise(id,name,load_semantics,muscle_targets_reviewed,splits_reviewed,
+				ppl_split,front_back_split,reviewed_region_code)
+				SELECT ?, 'assist fixture','ASSISTANCE',true,true,ppl_split,front_back_split,reviewed_region_code
+				FROM standard_exercise WHERE id=?
+				""", standard, exercise);
+		jdbc.update("""
+				INSERT INTO exercise_muscle(standard_exercise_id,muscle_id,role,primary_order)
+				SELECT ?,muscle_id,role,primary_order FROM exercise_muscle WHERE standard_exercise_id=?
+				""", standard, exercise);
+		var zero = newWeight(first, "0");
+		var positive = newWeight(second, "53.125");
+		for (var placement : List.of(zero, positive)) {
+			placement.put("standardExerciseId", standard);
+			placement.put("loadType", "STACK");
+		}
+		var request = createBody();
+		request.put("weightPlacements", List.of(zero, positive));
+		node(browser.send("POST", "/api/v1/routines", json(request), csrf));
 	}
 
 	@Test void routineFileVerifiesSameOwnerAndPreservesExistingAndDeletedMemoRows() throws Exception {

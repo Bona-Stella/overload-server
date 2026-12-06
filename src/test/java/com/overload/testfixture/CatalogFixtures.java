@@ -33,8 +33,8 @@ public final class CatalogFixtures {
     }
     static UUID reviewedCardio(JdbcTemplate jdbc, UUID id, String name, UUID activityId) {
         jdbc.update("""
-                INSERT INTO standard_exercise(id,name,exercise_type,record_method,cardio_activity_id,muscle_targets_reviewed,splits_reviewed)
-                VALUES (?,?,'CARDIO','CARDIO',?,true,true)
+                INSERT INTO standard_exercise(id,name,exercise_type,record_method,load_semantics,cardio_activity_id,muscle_targets_reviewed,splits_reviewed)
+                VALUES (?,?,'CARDIO','CARDIO',NULL,?,true,true)
                 ON CONFLICT (id) DO NOTHING
                 """, id, name, activityId);
         return id;

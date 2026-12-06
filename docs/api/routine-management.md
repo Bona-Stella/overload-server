@@ -200,7 +200,9 @@ Range = {min:Integer|null, max:Integer|null}
 
 ## 장비 선택과 보존
 
-LoadType은 PLATE/STACK/DUMBBELL/BODYWEIGHT 또는 JSON null만 허용한다. manufacturerId/loadType은 NEW·EXISTING·RESTORE 모두 필수 nullable 키다. 표준 UUID는 공용 카탈로그를 참조하며 개인 정의 UUID를 받지 않는다. NEW는 활성 상태이며 근육 타겟·분할 검수를 모두 완료한 SETS_REPS 표준 운동을 선택할 수 있다. 이미 저장된 배치는 표준 운동의 활성·검수 상태가 이후 바뀌어도 편집·RESTORE·START할 수 있다.
+루틴 상세의 웨이트 배치는 비활성 운동을 포함하여 표준 UUID의 `loadSemantics`를 반환한다. 새 배치, 수정, 조합 변경과 JSON 가져오기는 ASSISTANCE에서 STACK만 허용한다. 조합 키와 루틴 JSON v1은 유지하며 파일에 부하 의미를 추가하지 않는다. 서버가 파일의 표준 UUID를 조회해 검증하며 ASSISTANCE의 `startingWeightKg`는 보조 중량이다. 0kg과 양수 kg에 기존 입력 범위와 정밀도를 적용한다.
+
+LoadType은 PLATE/STACK/DUMBBELL/BODYWEIGHT 또는 JSON null만 허용한다. manufacturerId/loadType은 NEW·EXISTING·RESTORE 모두 필수 nullable 키다. 표준 UUID는 공용 카탈로그를 참조하며 개인 정의 UUID를 받지 않는다. NEW는 [신규 웨이트 선택 조건](standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)을 충족한 SETS_REPS 표준 운동을 사용한다. 이미 저장된 배치는 표준 운동의 활성·검수 상태가 이후 바뀌어도 편집·RESTORE·START할 수 있다.
 
 제조사 신규 선택은 활성 카탈로그 ID를 사용한다. 현재 배치에 보존된 제조사 ID는 비활성화 후에도 동일 값의 저장·복원을 허용한다. EXISTING·RESTORE에서 별도 제조사나 부하 방식으로 변경하면 400 `INVALID_REQUEST`다. 최종 조합이 원본과 다르면 원배치를 제외하고 새 UUID의 NEW 배치를 보낸다. 서버는 제출된 최종 배치 ID와 모드를 검증한다. 저장 전 선택 이력은 받지 않으므로 원복 시 기존 ID 유지 여부는 PWA에서 결정한다. 오늘만 변경은 세션의 적용 계획과 별도 평가 계약을 따른다.
 
