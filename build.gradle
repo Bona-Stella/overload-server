@@ -61,3 +61,11 @@ tasks.register('exerciseDbIntake', JavaExec) {
 	mainClass = 'com.overload.overload_server.catalog.ExerciseDbIntakeCommand'
 	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 }
+
+tasks.register('catalogLoad', JavaExec) {
+	description = 'Validate, plan or apply the canonical standard exercise catalog.'
+	group = 'application'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.overload.overload_server.catalog.CatalogLoadCommand'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}

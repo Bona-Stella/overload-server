@@ -56,6 +56,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+PHASE 1-04에서 공통 `catalogLoad` 작업으로 Windows 개인 개발 전용 DB에 V64와 카탈로그 3판을 적용했다. 같은 원본을 다시 적용해 변경 0건을 확인했다. 격리 통합 테스트는 검증 실패, 계획 확인, 중간 롤백, 판본과 부하 의미 충돌을 검사한다. 원본 검증, 읽기 전용 계획과 명시적 적용은 [로컬 PostgreSQL 안내](local-postgresql.md#phase-1-04-카탈로그-전용-개발-db)를 사용한다.
+
 **2026-12-07 소스 대조.** Backend `1de2e57`의 누적 Flyway는 V64이며, 대응 PWA는 `c86dcc2`다. 문서에 기록된 마지막 공통 검수 전환은 HTTP 4175·HTTPS 4176의 Flyway V62다. [PWA 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태) · [공통 검수 적용 이력](test-environment.md#공통-4175)
 
 PHASE 1-03-A는 V64에 WALKING/STAIRS 공통 활동을 추가하고 카탈로그 3판에서 계단 오르기와 스텝밀을 연결했다. 신규 선택에 기존 표준 유산소 검증을 적용하며 세션 저장·정정은 기존 STAIRS 기록 계약을 사용한다. 카탈로그 원본은 운동 136종과 제조사 41개다. 실제 DB의 V64 적용과 카탈로그 적재, PPL 대표 영상 연동은 남아 있다. [원본 및 검증](standard-exercise-handoff.md#catalog-source-phase-1-03-a)

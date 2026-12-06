@@ -2,12 +2,50 @@
 
 PWA 실제 API 연동에 사용할 격리 환경의 선택, 검토 서버 재개, 전용 테스트 데이터 준비는 [테스트 환경 안내](test-environment.md)를 따릅니다. 이 문서는 로컬 개발용 Compose와 자동 통합 테스트 명령을 설명합니다.
 
-> **개인 개발 DB의 마지막 확인 기록:** 2026-11-01 승인된 V15 재구성 뒤 2026-11-02 승인된 V16·V17 적용과 소량의 검증 데이터 등록이 있었습니다. 이후 문서의 V18~V22 미적용 표기는 당시 기록입니다. 6A에서는 개인 DB에 접속하지 않았으며 현재 실행·데이터·Flyway 상태를 재확인하지 않았습니다. 아래 실행 예시를 개인 DB에 적용하면 대기 migration이 실행될 수 있으므로 대상·영향과 별도 승인을 먼저 확인합니다.
+> **개인 개발 DB의 마지막 확인 기록:** 2026-11-01 승인된 V15 재구성 뒤 2026-11-02 승인된 V16·V17 적용과 소량의 검증 데이터 등록이 있었습니다. PHASE 1-04의 신규 전용 DB는 아래 절에서 확인합니다. 이후 문서의 V18~V22 미적용 표기는 당시 기록입니다. 6A에서는 개인 DB에 접속하지 않았으며 현재 실행·데이터·Flyway 상태를 재확인하지 않았습니다. 아래 실행 예시를 개인 DB에 적용하면 대기 migration이 실행될 수 있으므로 대상·영향과 별도 승인을 먼저 확인합니다.
 
 Task 007의 개발 환경이다. Windows/WSL에 PostgreSQL을 직접 설치하지 않는다.
 내부 계정·휴식 기본값은 [프로비저닝 문서](account-provisioning.md)를 따른다. 개인 운동 seed는 중단됐다.
 운영 서버 연결·배포 설정이 아니다. 이메일 OTP와 선택적 Google OIDC 서버 인증은 구현했으며,
 공개 임의 계정 생성 API는 없으며, 운동 루틴·세션·기록·통계는 현재 각 [API 계약](../api/workout-sessions.md)에 구현돼 있다. 아래 환경 안내와 과거 검증 기록을 새 검증 결과로 간주하지 않는다.
+
+## PHASE 1-04 카탈로그 전용 개발 DB
+
+Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와 Git에서 제외된 `.env.catalog-dev`로 실행한다. 신규 컨테이너는 `overload-catalog-dev-postgres-1`, named volume은 `overload-catalog-dev_postgres_data`다. PostgreSQL 18.6은 `127.0.0.1:16484`에서 `overload_catalog_dev`를 제공한다. Backend는 `127.0.0.1:18184`, PWA는 `127.0.0.1:15184`를 사용한다. 공통 검수의 실행 설정은 별도다.
+
+기존 개인 개발 리소스 `overload-local-postgres-1`과 `overload-local_postgres_data`는 보존한다. 전환 전 기존 컨테이너는 정지 상태였고 설정상 호스트 포트는 `127.0.0.1:5433`이었다. 기존 DB의 Flyway 현행 버전은 재조회하지 않았다. 상단 V17은 당시 확인 기록이다.
+
+2026-12-07 04:49:19 KST에 Windows 전용 DB에 V1~V64와 카탈로그 3판을 확인했다. 원본 기준은 BACKEND `7acc7ca7ab3852d456d129e4e9f4416f5b6bd12a`의 변경 없는 카탈로그 디렉터리다. 표준 운동 136종, 제조사 41개, 별칭 433개, 근육 매핑 342개, 기준 근육 32종, 유산소 활동 9종이었다. 신규 선택 134종과 공개 조회 전용 2종을 확인했다. 동일 원본 재적용은 변경 0건이며 카탈로그 행과 생성·수정 시각의 재적용 전후 지문이 같았다. [3판 해시](standard-exercise-handoff.md#catalog-source-phase-1-03-a)
+
+인증된 Backend API에서 운동 목록과 136종의 상세, 웨이트 선택 124종, 유산소 선택 10종 및 제조사 41개를 확인했다. Windows 격리 Chromium에서 실제 PWA 설정 카탈로그를 열어 `천국의 계단` 별칭으로 스텝밀과 계단 아이콘·상세가 표시됨을 확인했다. 테스트용 이메일 발송기만 사용했고 인증은 기존 OTP와 세션 경로를 사용했다. 임시 계정은 대표 이메일 재인증 후 회원 탈퇴 API로 정리했다. 사용자·인증 신원·세션·루틴·일정·수행·승인 이력은 모두 0건이다. 공유 OTP 제한 기록은 탈퇴 계약에 따라 유지됐다. 검증을 마친 뒤 이번에 실행한 로컬 Backend·PWA와 신규 PostgreSQL을 정지했다. 신규·기존 컨테이너와 두 볼륨은 보존했다. [계정 탈퇴 API](../api/account-withdrawal.md)
+
+### 새 PC에서 재현
+
+1. 두 Git 저장소에서 이 구성과 카탈로그를 포함한 리비전을 확보한다. 카탈로그 JSON은 LF로 고정되어 두 OS에서 바이트 해시가 동일하다. Docker Desktop과 JDK 25가 필요하다.
+2. 기존 `.env`를 보존하고 `.env.example`을 별도 `.env.catalog-dev`로 복사한다. `POSTGRES_DB`와 `POSTGRES_USER`는 `overload_catalog_dev`, `POSTGRES_PORT`는 사용 가능한 별도 루프백 포트를 지정한다. `POSTGRES_PASSWORD`, `OTP_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`는 개발 PC에서 각각 새로 생성해 그 파일에 저장한다. 셸의 기존 `POSTGRES_*`나 `SPRING_DATASOURCE_*`, `SPRING_FLYWAY_*` 재정의가 섞이지 않도록 확인한다.
+3. BACKEND 루트에서 `docker compose -p overload-catalog-dev --env-file .env.catalog-dev up -d --wait postgres`를 실행한다. `docker compose -p overload-catalog-dev --env-file .env.catalog-dev ps`로 대상과 포트를 확인한다. 첫 사용에서는 새 별도 볼륨이어야 한다.
+4. PowerShell에서 `$env:OVERLOAD_LOCAL_ENV_FILE = ".env.catalog-dev"`를 설정하고 `./gradlew.bat --no-daemon bootRun '--args=--spring.profiles.active=local --server.address=127.0.0.1 --server.port=18184'`를 실행한다. macOS에서는 `OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev ./gradlew --no-daemon bootRun '--args=--spring.profiles.active=local --server.address=127.0.0.1 --server.port=18184'`를 사용한다. 새 DB의 Flyway와 Health를 확인한다.
+5. BACKEND 루트의 다른 터미널에서 아래 도구를 실행한다. macOS는 `./gradlew.bat`를 `./gradlew`로 바꾼다. `--offline`은 로컬 캐시가 준비됐을 때 붙일 수 있다. 계획 출력의 URL, 수량, 해시, 충돌 유무를 확인한 뒤 같은 계획의 `confirmation` 값을 `apply`에 전달한다.
+
+```powershell
+./gradlew.bat catalogLoad '--args=validate --env-file=.env.catalog-dev'
+./gradlew.bat catalogLoad '--args=plan --env-file=.env.catalog-dev'
+./gradlew.bat catalogLoad '--args=apply --env-file=.env.catalog-dev --expect=<confirmation>'
+```
+
+6. FRONT 루트에서 `OVERLOAD_DEV_API_TARGET`을 `http://127.0.0.1:18184`로 설정하고 `npm run dev -- --host 127.0.0.1 --port 15184 --strictPort`를 실행한다. 앱과 카탈로그를 확인한다. macOS에서는 이 절차를 재현할 수 있으며 실제 실행은 이번 단계에서 수행하지 않았다. OS 간 DB 파일이나 볼륨을 복사하지 않는다.
+
+중지할 때는 두 앱 터미널을 `Ctrl+C`로 종료하고 `docker compose -p overload-catalog-dev --env-file .env.catalog-dev stop postgres`를 실행한다. 같은 프로젝트를 다시 시작하면 전용 볼륨을 재사용한다.
+
+### 적재 도구와 적용 영수증
+
+단일 Gradle 작업 `catalogLoad`는 `CatalogLoadCommand`를 실행한다. `validate` 단독 실행은 원본 구조를 검사하며 `--env-file`을 주면 Flyway와 실제 근육·활동 참조, 공개·선택 결과를 검사한다. `plan`은 읽기 전용 트랜잭션으로 신규·동일·갱신·검토·충돌을 산출한다. `apply`는 전용 로컬 DB로 한정하고 대상 DB 식별자, 현재 관리 행, Flyway·참조 상태, 원본 해시와 실행 기록에 묶인 계획을 잠금 안에서 재확인한다. 쓰기와 최종 정합성 검사에는 하나의 DB 트랜잭션을 사용한다.
+
+동일 판본과 동일 데이터는 SQL 갱신을 생략한다. 기록된 기존 판본보다 높은 판본은 `--prior=<직전에 적용한 두 Git JSON이 있는 폴더>`를 `plan`과 `apply`에 함께 제공한다. 직전 해시와 DB 관리 필드를 대조하고 변경 항목·필드를 계획에 표시한다. 원본에 없는 행은 검토 항목으로 표시하고 보존하며 부하 의미 변경과 관리 원본 불일치는 충돌로 중단한다.
+
+성공·실패 영수증은 환경 파일 옆 Git 제외 경로 `.env.catalog-dev.receipts.jsonl`에 저장한다. 별도 DB 이력 테이블은 사용하지 않는다. 영수증에는 실제 파일 해시, 기준 Git 리비전과 원본 작업 트리 상태, 판본, 대상, UTC 시각과 수량을 남긴다. DB 커밋 후 영수증 쓰기 실패가 출력되면 DB 상태와 보존된 실행 기록을 확인한다. 영수증이 없는 비어 있지 않은 카탈로그는 다음 쓰기를 중단한다.
+
+[표준 운동 원본 규격](standard-exercise-handoff.md#catalog-source-v1) · [카탈로그 API](../api/standard-exercise-catalog.md) · [카탈로그 적재 도구](../../src/main/java/com/overload/overload_server/catalog/CatalogLoadCommand.java)
 
 ## 준비 및 충돌 확인
 
@@ -102,7 +140,7 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V55](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
+일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V64](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
 - Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
 - 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.

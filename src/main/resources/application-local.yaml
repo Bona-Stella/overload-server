@@ -1,6 +1,6 @@
 spring:
   config:
-    import: "file:.env[.properties]"
+    import: "file:${OVERLOAD_LOCAL_ENV_FILE:.env}[.properties]"
   datasource:
     url: jdbc:postgresql://127.0.0.1:${POSTGRES_PORT:5433}/${POSTGRES_DB:overload_dev}
     username: ${POSTGRES_USER:overload_dev}

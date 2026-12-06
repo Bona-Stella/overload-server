@@ -140,7 +140,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 4. 같은 판본을 다시 적용할 때는 DB의 관리 필드와 별칭·근육 집합을 정규화해 비교한다. 일치 행은 SQL 갱신과 `updated_at` 변경을 생략한다. 같은 UUID의 내용이 다르면 재실행에서 덮어쓰지 않고 충돌로 보고한다. 새 판본 적용은 이전 Git 원본을 기대 상태로 삼아 기존 DB와 대조한 후 리뷰된 변경만 적용한다. 누락된 행을 자동 삭제하지 않으며 신규 선택에서 내릴 항목은 `isActive: false`로 명시한다. 트랜잭션 실패 시 전부 롤백한다. 적용한 리비전·판본·두 해시·Flyway 버전·행 수를 실행 기록에 남긴다.
 5. 새 DB에서 동일 원본을 다시 적용해 무변경을 확인하고 카탈로그 목록·상세·제조사 및 웨이트/유산소 선택을 확인한다. 테스트 계정과 기준 루틴·일정·이력은 이 판본에 맞는 기존 자료를 우선 재사용해 이후에 구성한다. [루틴 파일](../api/routine-management.md#n03a-routine-file) · [테스트 환경](test-environment.md)
 
-기존 30종 SQL의 입력 검증·의존 순서·트랜잭션 구조를 참고한다. 기존 승인 Fixture는 검토 전용 운동·루틴과 실행 환경을 전제로 하므로 공통 JSON 쌍의 범용 적재에 바로 사용할 수 없다. 내부 `CatalogReviewService`는 기존 운동의 검수 편집에, V1 intake는 공급자 원본 후보에 사용한다. 후속 실행에서 필요한 최소 구현은 **두 파일을 검증하고 정규화한 뒤 대상·변경 계획을 출력하고 승인된 DB에 트랜잭션 SQL을 적용하는 단일 적재 진입점**이다. 기존 SQL과 검증 코드를 재사용하고 새 서비스·HTTP·관리 테이블은 두지 않는다. 기존 Flyway를 축약하면 빈 DB 부트스트랩은 짧아질 수 있지만 적용 이력·체크섬과 누적 제약의 검증 비용이 생긴다. 통합 여부는 별도 결정이다. [기존 적재 SQL](../dev-data/overload-31-catalog/catalog-plan.sql) · [검수 서비스](../../src/main/java/com/overload/overload_server/catalog/CatalogReviewService.java)
+기존 30종 SQL의 입력 검증·의존 순서·트랜잭션 구조를 참고한다. 기존 승인 Fixture는 검토 전용 운동·루틴과 실행 환경을 전제로 하므로 공통 JSON 쌍의 범용 적재에 바로 사용할 수 없다. 내부 `CatalogReviewService`는 기존 운동의 검수 편집에, V1 intake는 공급자 원본 후보에 사용한다. PHASE 1-04의 공통 `catalogLoad` 작업은 두 원본을 검증하고, 읽기 전용 계획 확인 뒤 승인한 전용 로컬 DB에 트랜잭션으로 반영한다. 실행·적용 영수증·플랫폼별 재현은 [로컬 PostgreSQL 안내](local-postgresql.md#phase-1-04-카탈로그-전용-개발-db)를 사용한다. 기존 SQL과 검증 코드를 재사용하고 새 서비스·HTTP·관리 테이블은 두지 않는다. 기존 Flyway를 축약하면 빈 DB 부트스트랩은 짧아질 수 있지만 적용 이력·체크섬과 누적 제약의 검증 비용이 생긴다. 통합 여부는 별도 결정이다. [기존 적재 SQL](../dev-data/overload-31-catalog/catalog-plan.sql) · [검수 서비스](../../src/main/java/com/overload/overload_server/catalog/CatalogReviewService.java)
 
 ### 대표 영상 시험 적용안
 
@@ -198,7 +198,7 @@ V64의 단일 WALKING/STAIRS 활동 `ca000000-0000-4000-8000-000000000009`를 �
 | [표준 운동](../../data/catalog/standard-exercises.json) | 2 / 3 | `ca89d38c82de275c51da01e8daf6de0d8a82612ffb8ae150ff956454c5ae63f6` |
 | [제조사](../../data/catalog/manufacturers.json) | 1 / 3 | `1040644be1b13bbd12a0d5a69d6921b79371153ca2e4a654e9c53b5acdf2bab8` |
 
-일반 카탈로그와 유산소 선택에는 같은 기록 방식이 쓰인다. 표준 UUID와 이름은 루틴·세션에 개별 저장되며 실제 시간과 선택 평균 심박수를 기존 계약으로 처리한다. 격리 PostgreSQL에서 V64, 두 원본의 선택·상세, 루틴 생성·수정, 세션 시작·완료·정정과 시간 통계를 검증했다. PWA 집중 테스트 177건은 격리 Chromium의 두 운동 아이콘·목표·완료 표시를 포함해 통과했다. 타입 검사와 프로덕션 빌드도 통과했다. 범용 워크스페이스 브라우저 테스트는 초기 화면 대기에서 종료됐다. 카탈로그 3판과 V64는 실제 개발·공통 검수·운영 DB에 적용 전이다. [STAIRS 제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#stairs-cardio-choice) · [원본 아이콘 규격](../../../overload-pwa/docs/product/assets/exercise-icons/README.md)
+일반 카탈로그와 유산소 선택에는 같은 기록 방식이 쓰인다. 표준 UUID와 이름은 루틴·세션에 개별 저장되며 실제 시간과 선택 평균 심박수를 기존 계약으로 처리한다. 격리 PostgreSQL에서 V64, 두 원본의 선택·상세, 루틴 생성·수정, 세션 시작·완료·정정과 시간 통계를 검증했다. PWA 집중 테스트 177건은 격리 Chromium의 두 운동 아이콘·목표·완료 표시를 포함해 통과했다. 타입 검사와 프로덕션 빌드도 통과했다. 범용 워크스페이스 브라우저 테스트는 초기 화면 대기에서 종료됐다. PHASE 1-03-A 완료 당시 카탈로그 3판과 V64는 실제 DB 적용 전이었다. Windows 개인 개발 DB의 PHASE 1-04 적용 결과는 [로컬 PostgreSQL 안내](local-postgresql.md#phase-1-04-카탈로그-전용-개발-db)에 기록한다. [STAIRS 제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#stairs-cardio-choice) · [원본 아이콘 규격](../../../overload-pwa/docs/product/assets/exercise-icons/README.md)
 
 <a id="로컬-gif-제공"></a>
 <a id="후속-순서와-배포-경계"></a>
