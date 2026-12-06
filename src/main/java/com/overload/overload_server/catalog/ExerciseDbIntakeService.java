@@ -131,13 +131,17 @@ public class ExerciseDbIntakeService {
         if (draft == null || !ExerciseDbV1.validText(draft.koreanName())) {
             throw new Rejected(Reason.INVALID_DRAFT, "A candidate name is required");
         }
-        int inserted = jdbc.update("INSERT INTO standard_exercise(id,name) VALUES (?,?) ON CONFLICT (id) DO NOTHING",
-                newStandardId, draft.koreanName());
+        var method = draft.recordMethod() == null ? StandardExercise.RecordMethod.UNSPECIFIED : draft.recordMethod();
+        int inserted = jdbc.update("""
+                INSERT INTO standard_exercise(id, name, record_method, load_semantics)
+                VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
+                """, newStandardId, draft.koreanName(), method.name(),
+                method == StandardExercise.RecordMethod.SETS_REPS ? "RESISTANCE" : null);
         if (inserted != 1) throw new Rejected(Reason.EXERCISE_ID_CONFLICT, newStandardId.toString());
         var exercise = catalog.get(newStandardId);
         var content = new CatalogReviewService.Content(draft.koreanName(), draft.aliases(),
                 draft.exerciseType() == null ? StandardExercise.ExerciseType.OTHER : draft.exerciseType(),
-                draft.recordMethod() == null ? StandardExercise.RecordMethod.UNSPECIFIED : draft.recordMethod(),
+                method,
                 draft.equipmentDescription(), draft.jointType(), draft.instructionsKo(), draft.primary(), draft.secondary(),
                 null, null, null, false, false);
         catalog.replace(newStandardId, new CatalogReviewService.Change(exercise.updatedAt(), content, null));

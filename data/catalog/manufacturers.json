@@ -1,0 +1,212 @@
+{
+  "format": "overload-manufacturers",
+  "schemaVersion": 1,
+  "catalogVersion": 3,
+  "manufacturers": [
+    {
+      "id": "033df4cd-8d17-490d-80d6-ec46416ea4ea",
+      "name": "메덱스",
+      "isActive": true
+    },
+    {
+      "id": "0a6282d1-2560-48b4-9336-4e2c1e44c896",
+      "name": "너틸러스",
+      "isActive": true
+    },
+    {
+      "id": "11b0d289-eebf-4003-b503-3847895bb136",
+      "name": "개선스포츠",
+      "isActive": true
+    },
+    {
+      "id": "287e00e3-e02c-4e25-b601-5b127652ff49",
+      "name": "DHZ",
+      "isActive": true
+    },
+    {
+      "id": "2c00dbc0-bc64-4b49-9723-dac8b7698e74",
+      "name": "매트릭스",
+      "isActive": true
+    },
+    {
+      "id": "2d035e2b-f1db-466d-a524-9482adb5ee59",
+      "name": "몬스터 스트렝스",
+      "isActive": true
+    },
+    {
+      "id": "417ba023-a0e2-44b8-a163-0f98b3fba351",
+      "name": "짐레코",
+      "isActive": true
+    },
+    {
+      "id": "45e0c977-03d6-4535-9e8c-daec4935abd4",
+      "name": "아틀란티스",
+      "isActive": true
+    },
+    {
+      "id": "48c38978-137e-4c0c-82a2-c794176a8cfe",
+      "name": "파라마운트",
+      "isActive": true
+    },
+    {
+      "id": "4ca3067b-27fb-420f-8d66-9b44eafe6242",
+      "name": "프라임 피트니스",
+      "isActive": true
+    },
+    {
+      "id": "53dec2b6-7c7a-4706-94d7-5e8c2f4b0ff6",
+      "name": "바디솔리드",
+      "isActive": true
+    },
+    {
+      "id": "569d196d-adf8-4151-8c27-5292e14b13c0",
+      "name": "테크노짐",
+      "isActive": true
+    },
+    {
+      "id": "6b36ee29-070a-4d24-9509-4c92029f3494",
+      "name": "플렉스",
+      "isActive": true
+    },
+    {
+      "id": "70fe2999-e9e6-43bb-9e0d-f3a89a0749ad",
+      "name": "왓슨",
+      "isActive": true
+    },
+    {
+      "id": "7f7d043b-40b0-4263-aea6-a19d9f635d2e",
+      "name": "스트렝스라이프",
+      "isActive": true
+    },
+    {
+      "id": "7fc77664-4010-4821-afc2-9c8b20afb294",
+      "name": "라이프 피트니스",
+      "isActive": true
+    },
+    {
+      "id": "8178fad4-d42d-42ed-be86-17ce5411dc22",
+      "name": "렉스코",
+      "isActive": true
+    },
+    {
+      "id": "88713b39-6d67-4f7f-b01b-779f049113ee",
+      "name": "짐80",
+      "isActive": true
+    },
+    {
+      "id": "935f61f8-a671-40be-b62e-41bf1518c38f",
+      "name": "블랙벳",
+      "isActive": true
+    },
+    {
+      "id": "9afec144-cafb-4fea-a161-7929ef661fd3",
+      "name": "부티빌더",
+      "isActive": true
+    },
+    {
+      "id": "9b43f47e-43c9-4734-b86b-70e0127f7b2e",
+      "name": "이고진",
+      "isActive": true
+    },
+    {
+      "id": "9b7ad616-b7fd-48f5-aab8-e3cc9218efae",
+      "name": "스타트랙",
+      "isActive": true
+    },
+    {
+      "id": "9c688230-a6ba-45ca-b667-64f45a462bb1",
+      "name": "레전드 피트니스",
+      "isActive": true
+    },
+    {
+      "id": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+      "name": "아스날 스트렝스",
+      "isActive": true
+    },
+    {
+      "id": "b7a27e04-a798-44b1-978b-88ecc45f87a8",
+      "name": "MG 스포츠",
+      "isActive": true
+    },
+    {
+      "id": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+      "name": "해머 스트렝스",
+      "isActive": true
+    },
+    {
+      "id": "cea54fc3-254e-4f94-a957-109c38d3a541",
+      "name": "엘리코",
+      "isActive": true
+    },
+    {
+      "id": "d2be2a1c-94d8-4681-b967-e7cb722c79aa",
+      "name": "프리코",
+      "isActive": true
+    },
+    {
+      "id": "d524dab5-3a48-4bf8-a90e-98d55a879118",
+      "name": "프리모션",
+      "isActive": true
+    },
+    {
+      "id": "d5d4cf10-c14b-498c-be4c-aa14265921b9",
+      "name": "싸이벡스",
+      "isActive": true
+    },
+    {
+      "id": "d6d4faed-7a9f-4c2d-9b02-250825915e90",
+      "name": "디랙스",
+      "isActive": true
+    },
+    {
+      "id": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+      "name": "파나타",
+      "isActive": true
+    },
+    {
+      "id": "dd4ce04b-3b30-4991-874d-be1552047acc",
+      "name": "호이스트",
+      "isActive": true
+    },
+    {
+      "id": "dda79e42-ccd9-48bc-a822-4d9b7d98c968",
+      "name": "로그 피트니스",
+      "isActive": true
+    },
+    {
+      "id": "e346fa63-5af5-4fe6-b5cb-f93503cdfe23",
+      "name": "바디마스터",
+      "isActive": true
+    },
+    {
+      "id": "ea5ca0de-6b4d-4118-9955-4e8007a8e7f8",
+      "name": "임펄스",
+      "isActive": true
+    },
+    {
+      "id": "f73e41c4-4db7-4c0e-a22f-1abacbc245be",
+      "name": "이카리안",
+      "isActive": true
+    },
+    {
+      "id": "fae5c91e-a3ef-4b94-98fe-763b1061b3c5",
+      "name": "IKK 스포츠",
+      "isActive": true
+    },
+    {
+      "id": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+      "name": "뉴텍",
+      "isActive": true
+    },
+    {
+      "id": "fc34cccf-b887-459d-9be5-e3832b199588",
+      "name": "매그넘",
+      "isActive": true
+    },
+    {
+      "id": "fc726f62-6af1-491b-9ad3-f1e69d1b9153",
+      "name": "로저스",
+      "isActive": true
+    }
+  ]
+}

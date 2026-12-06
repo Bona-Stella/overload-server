@@ -44,7 +44,7 @@ public class CatalogReviewService {
     public record Source(SourceId id, String originalName, String originalGifReference) { }
     public record Change(Instant expectedUpdatedAt, Content content, SourceId representativeSource) { }
     public record Review(UUID id, Instant updatedAt, boolean active, UUID cardioActivityId, Content content,
-                         List<Source> sources, String representativeGifKey) { }
+                         List<Source> sources, String representativeGifKey, StandardExercise.LoadSemantics loadSemantics) { }
 
     public enum Reason { EXERCISE_NOT_FOUND, WRITE_CONFLICT, INVALID_DETAILS, INVALID_TARGETS, PRIMARY_REQUIRED, CLASSIFICATION_REQUIRED, INVALID_GIF_SOURCE }
 
@@ -72,6 +72,7 @@ public class CatalogReviewService {
 
         var content = change.content();
         if (content == null || !validText(content.name()) || content.exerciseType() == null || content.recordMethod() == null
+                || !exercise.supportsRecordMethod(content.recordMethod())
                 || content.reviewedRegionCode() != null && !content.splitsReviewed()
                 || content.equipmentDescription() != null && !validText(content.equipmentDescription())
                 || content.instructionsKo() != null && !validText(content.instructionsKo())
@@ -153,7 +154,7 @@ public class CatalogReviewService {
                 List.copyOf(secondary), exercise.getPplSplit(), exercise.getFrontBackSplit(), exercise.getReviewedRegionCode(), exercise.isMuscleTargetsReviewed(),
                 exercise.isSplitsReviewed());
         return new Review(id, exercise.getUpdatedAt(), exercise.isActive(), exercise.getCardioActivityId(),
-                content, exerciseSources, exercise.getRepresentativeGifKey());
+                content, exerciseSources, exercise.getRepresentativeGifKey(), exercise.getLoadSemantics());
     }
 
     private static boolean validText(String value) {

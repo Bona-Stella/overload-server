@@ -56,9 +56,15 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
-**2026-12-06 소스 대조.** Backend `1f2265d`의 누적 Flyway는 V62입니다. [PWA 현행 진입점](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)의 상대 리비전은 `6d15ad2`입니다. 아래는 소스와 기존 검증 근거입니다. 현재 DB와 서버 상태를 새로 측정한 결과는 포함하지 않습니다.
+**2026-12-07 소스 대조.** Backend `1de2e57`의 누적 Flyway는 V64이며, 대응 PWA는 `c86dcc2`다. 문서에 기록된 마지막 공통 검수 전환은 HTTP 4175·HTTPS 4176의 Flyway V62다. [PWA 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태) · [공통 검수 적용 이력](test-environment.md#공통-4175)
 
-| 영역 | 현행 계약과 근거 |
+PHASE 1-03-A는 V64에 WALKING/STAIRS 공통 활동을 추가하고 카탈로그 3판에서 계단 오르기와 스텝밀을 연결했다. 신규 선택에 기존 표준 유산소 검증을 적용하며 세션 저장·정정은 기존 STAIRS 기록 계약을 사용한다. 카탈로그 원본은 운동 136종과 제조사 41개다. 실제 DB의 V64 적용과 카탈로그 적재, PPL 대표 영상 연동은 남아 있다. [원본 및 검증](standard-exercise-handoff.md#catalog-source-phase-1-03-a)
+
+PHASE 1-03-B-02 어시스트 운동은 기존 웨이트 계약에 연결했다. 부하 방식과 별도로 표준 UUID의 불변 부하 의미를 읽고, 권고·성장·총중량과 디로딩 계산마다 그 의미를 확인한다. 종료 권고는 서버에서 봉인한다. V63은 실제 서비스·검수 DB에 적용 전이다. PHASE 2의 디로딩 변경에서도 ASSISTANCE의 적용 중량은 승인 중량 또는 최초 중량의 원값을 유지한다. [DB 설계](../database/schema.md#v63-표준-운동의-부하-의미) · [변경과 검증](standard-exercise-handoff.md#catalog-source-phase-1-03-b-02)
+
+**2026-12-06 V62 기준 소스 대조.** 아래 표의 대조 기준은 Backend `1f2265d`와 PWA `6d15ad2`다. 계약 링크는 최신 문서로 이어진다.
+
+| 영역 | V62 기준과 계약 |
 |---|---|
 | 루틴·주간 일정·장비·파일 | 요약과 상세의 분리, 활성 장비의 신규 선택, 조합 변경 NEW 및 기존 조합 복원, 계정별 다중 프리셋·순환을 제공합니다. V60은 JSON 내보내기·가져오기, 계정 서명 메모 보호와 중복 요청 확인을 제공합니다. [루틴·파일](../api/routine-management.md) · [일정](../api/weekly-schedule.md) · [카탈로그](../api/standard-exercise-catalog.md) · [통합 검사](../../src/test/java/com/overload/overload_server/workout/RoutineIntegrationTests.java) |
 | 세션·기록·오프라인 연동 | START·인계·전체 Snapshot·FINISH·자동 종료와 종료 기록 조회·일괄 정정·공식 승인을 제공합니다. 계정·세대·소유권·revision으로 쓰기를 검증하고 종료 시 기준을 봉인합니다. [세션 API](../api/workout-sessions.md) · [서버 보호 규칙](#12-진행-세션-api와-로컬-보호-연동) · [통합 검사](../../src/test/java/com/overload/overload_server/workoutsession/WorkoutSessionIntegrationTests.java) |

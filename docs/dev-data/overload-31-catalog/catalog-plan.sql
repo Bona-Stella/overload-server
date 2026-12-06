@@ -131,6 +131,12 @@ BEGIN
        ));
     IF conflict IS NOT NULL THEN RAISE EXCEPTION 'Standard exercise UUID conflict: %', conflict; END IF;
 
+    IF EXISTS (
+        SELECT 1 FROM handoff_exercise h JOIN standard_exercise e ON e.id = h.resolved_id
+        WHERE e.load_semantics IS DISTINCT FROM (CASE WHEN h.method='SETS_REPS' THEN 'RESISTANCE' END)
+    ) THEN
+        RAISE EXCEPTION 'A reused exercise has a different load meaning';
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM handoff_exercise h CROSS JOIN handoff_payload p
         WHERE h.key = 'pull_machine_high_row' AND h."sourceId" = 'nZZZy9m'
@@ -169,9 +175,9 @@ INSERT INTO manufacturer(id, name)
 SELECT b.resolved_id, b.name FROM handoff_brand b WHERE b.matches = 0;
 
 INSERT INTO standard_exercise(
-    id, name, exercise_type, record_method, joint_type, ppl_split, front_back_split, instructions_ko,
+    id, name, exercise_type, record_method, load_semantics, joint_type, ppl_split, front_back_split, instructions_ko,
     equipment_description, cardio_activity_id, muscle_targets_reviewed, splits_reviewed)
-SELECT h.resolved_id, h.name, h.type, h.method, h."jointType", h.ppl, h."frontBack",
+SELECT h.resolved_id, h.name, h.type, h.method, CASE WHEN h.method='SETS_REPS' THEN 'RESISTANCE' END, h."jointType", h.ppl, h."frontBack",
     (SELECT string_agg(step, E'\n' ORDER BY ordinal)
      FROM jsonb_array_elements_text(h.steps) WITH ORDINALITY AS t(step, ordinal)),
     h.equipment, c.id, false, false

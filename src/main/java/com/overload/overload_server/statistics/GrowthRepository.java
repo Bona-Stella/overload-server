@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.sql.*;
+import com.overload.overload_server.catalog.StandardExercise.LoadSemantics;
 import java.util.*;
 
 @Repository
@@ -71,6 +72,11 @@ class GrowthRepository {
                 (r,i) -> new GrowthResponse.Point(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getString(3),
                     decimal(r, 4), decimal(r, 5), r.getTimestamp(6).toInstant(), r.getTimestamp(7).toInstant(),
                     r.getString(8), r.getObject(9, UUID.class)), args.toArray());
+    }
+
+    LoadSemantics loadSemantics(UUID standardExerciseId) {
+        return jdbc.queryForObject("SELECT load_semantics FROM standard_exercise WHERE id=?",
+                (row, index) -> LoadSemantics.valueOf(row.getString(1)), standardExerciseId);
     }
 
     private static String decimal(ResultSet r, int column) throws SQLException {

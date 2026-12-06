@@ -1,6 +1,8 @@
 package com.overload.overload_server.workoutsession;
 
 import com.overload.overload_server.routine.RoutineRepository;
+import com.overload.overload_server.catalog.StandardExercise;
+import com.overload.overload_server.catalog.StandardExercise.LoadSemantics;
 import com.overload.overload_server.workout.WorkoutInputLimits;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -27,7 +29,8 @@ public class WorkoutReviewService {
     private record CurrentPlacement(BigDecimal weight,int sets,int min,int max) { }
     public record Current(UUID sessionExerciseId,String approvedWeightKg,UUID approvalEventId,boolean available) { }
     public record View(UUID userId,String dataGeneration,UUID sessionId,String version,Frozen frozen,
-                       String routineVersion,List<Current> current,List<Applied> approvals) { }
+                       String routineVersion,List<Current> current,List<Applied> approvals,
+                       Map<UUID, LoadSemantics> loadSemanticsByExercise) { }
     record Choice(UUID id,UUID sessionExerciseId,String previousWeightKg,String nextWeightKg,UUID expectedApprovalEventId) { }
     record Approve(long generation,long expectedVersion,long expectedRoutineVersion,List<Choice> approvals) { }
     private final WorkoutSessionRepository sessions;
@@ -50,24 +53,31 @@ public class WorkoutReviewService {
         return new Approve(counter(b,"dataGeneration"),counter(b,"expectedVersion"),counter(b,"expectedRoutineVersion"),List.copyOf(choices));
     }
     private static tools.jackson.databind.JsonNode parseBody(String raw){return WorkoutSnapshotRequests.parse(raw);}
-    static Frozen freeze(WorkoutSession session,WorkoutAssessment.WeightReview review,RoutineRepository.ApprovalScope scope){
+    static Frozen freeze(WorkoutSession session,WorkoutAssessment.WeightReview review,RoutineRepository.ApprovalScope scope,
+                         Map<UUID, StandardExercise> definitions){
         var initial=InitialPlan.read(session.initialPlan);
         var rows=new ArrayList<Item>();
         for(var original:review.exercises()){
             var g=original;var exerciseId=g.sessionExerciseId();
             var p=initial.weightExercises().stream().filter(v->v.sessionExerciseId().equals(exerciseId)).findFirst().orElseThrow();
             if(session.deload()||session.originalCombinationChanged)g=new WorkoutAssessment.ReviewExercise(g.sessionExerciseId(),"UNAVAILABLE",List.of(session.deload()?"DELOAD_SESSION":"SESSION_COMBINATION_CHANGED"),null,g.plannedSetCount(),g.completedSetCount(),g.minReps(),g.maxReps(),g.incomplete(),g.sets());
-            String next=null;
-            if(g.referenceWeightKg()!=null&&(g.advice().equals("INCREASE")||g.advice().equals("DECREASE"))){
-                var step=Set.of("PLATE","STACK").contains(Objects.toString(p.loadType(),""))?new BigDecimal("5"):new BigDecimal("2");
-                var value = new BigDecimal(g.referenceWeightKg());
-                var recommended = (g.advice().equals("INCREASE") ? value.add(step) : value.subtract(step)).max(BigDecimal.ZERO);
-                if (recommended.compareTo(WorkoutInputLimits.MAX_WEIGHT_KG) <= 0) next = WorkoutSnapshotData.decimal(recommended);
-            }
-            rows.add(new Item(p.sessionExerciseId(),p.sourcePlacementId(),p.standardExerciseId(),p.exerciseName(),p.loadType(),next,scope==null?null:scope.approvalEventId(p.sourcePlacementId()),g));
+            var semantics = definitions.get(p.standardExerciseId()).getLoadSemantics();
+            String next = recommendedWeight(g.referenceWeightKg(), g.advice(), p.loadType(), semantics);
+            rows.add(new Item(p.sessionExerciseId(), p.sourcePlacementId(), p.standardExerciseId(), p.exerciseName(),
+                    p.loadType(), next, scope == null ? null : scope.approvalEventId(p.sourcePlacementId()), g));
         }
         return new Frozen(1,review.sessionVersion(),review.assessedAt(),List.copyOf(rows));
     }
+    static String recommendedWeight(String reference, String advice, String loadType, LoadSemantics semantics) {
+        if (reference == null || !Set.of("INCREASE", "DECREASE").contains(advice)) return null;
+        var step = new BigDecimal("PLATE".equals(loadType) || "STACK".equals(loadType) ? "5" : "2");
+        var current = new BigDecimal(reference);
+        boolean add = "INCREASE".equals(advice) != (semantics == LoadSemantics.ASSISTANCE);
+        var next = (add ? current.add(step) : current.subtract(step)).max(BigDecimal.ZERO);
+        return next.compareTo(current) == 0 || next.compareTo(WorkoutInputLimits.MAX_WEIGHT_KG) > 0
+                ? null : WorkoutSnapshotData.decimal(next);
+    }
+
     View get(UUID owner,UUID id){return reads.execute(tx->{long generation=sessions.generation(owner,false);return view(find(owner,generation,id,false));});}
     View approve(UUID owner,UUID id,Approve input){return writes.execute(tx->{
         long generation=sessions.lockOwnerForStart(owner);if(generation!=input.generation())throw fail(DATA_GENERATION_MISMATCH);
@@ -129,7 +139,7 @@ public class WorkoutReviewService {
                     && saved!=null && Objects.equals(saved.approvalEventId(),eventId)));
         }
         var approvals=jdbc.query("SELECT a.id,a.session_exercise_id,e.id,e.placement_id,e.previous_weight,e.next_weight,e.occurred_at,e.recorded_at,a.final_review,a.created_after_closure FROM session_weight_approval_requests a JOIN progress_change_events e ON e.approval_request_id=a.id AND e.session_id=a.session_id AND e.session_exercise_id=a.session_exercise_id WHERE a.session_id=? AND a.status='APPLIED' AND e.user_id=? AND e.data_generation=? ORDER BY e.recorded_at,e.id",(r,i)->new Applied(r.getObject(1,UUID.class),r.getObject(3,UUID.class),r.getObject(2,UUID.class),r.getObject(4,UUID.class),WorkoutSnapshotData.decimal(r.getBigDecimal(5)),WorkoutSnapshotData.decimal(r.getBigDecimal(6)),r.getTimestamp(7).toInstant(),r.getTimestamp(8).toInstant(),r.getBoolean(9)?"WORKOUT_REVIEW":r.getBoolean(10)?"CLOSED_PENDING_RESOLUTION":"WORKOUT"),session.id,session.userId,session.dataGeneration);
-        return new View(session.userId,Long.toString(session.dataGeneration),session.id,Long.toString(session.version),frozen,versions.isEmpty()?null:Long.toString(versions.getFirst()),List.copyOf(current),approvals);
+        return new View(session.userId,Long.toString(session.dataGeneration),session.id,Long.toString(session.version),frozen,versions.isEmpty()?null:Long.toString(versions.getFirst()),List.copyOf(current),approvals,data.loadSemantics(session.id));
     }
     private static WorkoutSessionFailure fail(WorkoutSessionFailure.Reason reason){return new WorkoutSessionFailure(reason);}
 }

@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V62](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V64](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -473,7 +473,7 @@ ExerciseDB V1의 비공개 원본, 검수 근거와 편집 초안이다. 원본�
 
 표준 운동 카탈로그. 루틴 배치와 세션 운동이 참조하며 한국어 이름, 운동 유형, 기록 방식과 검수 상태를 저장한다.
 
-근거 [V16](../../src/main/resources/db/migration/V16__create_standard_exercise_catalog.sql) · [V18](../../src/main/resources/db/migration/V18__add_standard_exercise_joint_type.sql) · [V32](../../src/main/resources/db/migration/V32__expand_standard_exercise_catalog.sql)
+근거 [V16](../../src/main/resources/db/migration/V16__create_standard_exercise_catalog.sql) · [V18](../../src/main/resources/db/migration/V18__add_standard_exercise_joint_type.sql) · [V32](../../src/main/resources/db/migration/V32__expand_standard_exercise_catalog.sql) · [V63](../../src/main/resources/db/migration/V63__add_exercise_load_semantics.sql)
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
@@ -485,6 +485,7 @@ ExerciseDB V1의 비공개 원본, 검수 근거와 편집 초안이다. 원본�
 | `joint_type` | `text` | YES | — | — | 표준 운동의 관절 분류. |
 | `exercise_type` | `text` | NO | `'WEIGHT'::text` | — | WEIGHT, CARDIO, STATIC_HOLD, STRETCH, OTHER. |
 | `record_method` | `text` | NO | `'SETS_REPS'::text` | — | SETS_REPS, CARDIO, HOLD_DURATION, UNSPECIFIED. |
+| `load_semantics` | `text` | YES | 'RESISTANCE' | — | SETS_REPS는 RESISTANCE 또는 ASSISTANCE. 다른 기록 방식은 명시적 NULL. |
 | `ppl_split` | `text` | YES | — | — | 검수된 PPL 분류. |
 | `front_back_split` | `text` | YES | — | — | 검수된 전면·후면 분류. |
 | `instructions_ko` | `text` | YES | — | — | 한국어 운동 방법. |
@@ -505,6 +506,7 @@ ExerciseDB V1의 비공개 원본, 검수 근거와 편집 초안이다. 원본�
 | CHECK | `standard_exercise_front_back_split_check` | `CHECK ((front_back_split = ANY (ARRAY['FRONT'::text, 'BACK'::text])))` |
 | CHECK | `standard_exercise_instructions_ko_check` | `CHECK ((instructions_ko !~ '^[[:space:]]*$'::text))` |
 | CHECK | `standard_exercise_joint_type_check` | `CHECK (((joint_type IS NULL) OR (joint_type = ANY (ARRAY['COMPOUND'::text, 'ISOLATION'::text, 'OTHER'::text]))))` |
+| CHECK | `standard_exercise_load_semantics_check` | SETS_REPS에는 RESISTANCE 또는 ASSISTANCE가 필수이며 다른 기록 방식은 NULL. |
 | CHECK | `standard_exercise_name_check` | `CHECK ((name !~ '^[[:space:]]*$'::text))` |
 | CHECK | `standard_exercise_ppl_split_check` | `CHECK ((ppl_split = ANY (ARRAY['PUSH'::text, 'PULL'::text, 'LEGS'::text])))` |
 | CHECK | `standard_exercise_record_method_check` | `CHECK ((record_method = ANY (ARRAY['SETS_REPS'::text, 'CARDIO'::text, 'HOLD_DURATION'::text, 'UNSPECIFIED'::text])))` |
@@ -1936,3 +1938,11 @@ V61은 `user_workout_settings.rest_intervals`의 삽입 기본값을 변경하�
 V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `singleton=TRUE`와 음이 아닌 BIGINT `generation`으로 구성되며 초기값은 0이다. 사용자 UUID, 신원 및 탈퇴 시각을 저장하는 열은 없다. `email_otp_challenges.login_generation`과 `auth_identities.login_generation`은 기본값 0의 non-null BIGINT다. V61에서 이어지는 신원은 세대 0에 속한다. Google 익명 시작은 같은 세대를 기존 JDBC Pending에 저장한다.
 
 현재 존재하는 인증 신원은 사용자 및 신원 행을 잠근 뒤 연결 세대가 시도 세대 이하인지 확인한다. 신원이 없으면 새 트랜잭션에서 공용 세대 행의 공유 잠금 아래 현재 소유권을 재확인하고, 여전히 미귀속이면 시도 세대가 현재 세대와 일치할 때 신규 가입한다. 신규 가입·신원 연결·LOGIN OTP 발급은 공용 세대를 공유 잠금으로 읽어 저장하고, 탈퇴는 그 행을 먼저 배타 갱신한다. 로그인과 신원 연결은 이 순서를 따라 트랜잭션 간 소유권이 바뀌어도 이전 요청을 통과시키지 않는다. 탈퇴 트랜잭션이 롤백되면 공용 세대도 보존된다. 로그인 세대는 DB 잠금으로 순서를 보장하므로 애플리케이션과 DB 시계의 차이 또는 같은 시각의 이벤트에 의존하지 않는다. 신규 가입과 연결 시 기록한 세대는 현존하는 신원에만 귀속된다. V62는 계정별 챌린지 조회와 LOGIN 수신 주소 조회에 부분 인덱스를 추가한다. [마이그레이션](../../src/main/resources/db/migration/V62__fence_pending_logins_on_account_withdrawal.sql) · [탈퇴 API](../api/account-withdrawal.md)
+
+## V63 표준 운동의 부하 의미
+
+V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL로 유지한다. standard_exercise_load_semantics_check는 기록 방식과 부하 의미를 검증하며 standard_exercise_immutable_load_semantics 트리거는 같은 UUID의 부하 의미 변경을 거부한다. 배치·수행·승인 사건은 기존 표준 운동 참조로 이 값을 해석한다. ASSISTANCE의 STACK 제한은 루틴·가져오기·세션·임시 계획의 서버 쓰기 경계에서 검증한다. [V63](../../src/main/resources/db/migration/V63__add_exercise_load_semantics.sql)
+
+## V64 계단 공통 유산소 기록 설정
+
+기존 `cardio_activity_catalog`에 활성 행 하나를 추가한다. UUID는 `ca000000-0000-4000-8000-000000000009`, 분류는 WALKING, 이름은 계단, 기록 방식은 STAIRS다. 카탈로그 3판의 계단 오르기와 스텝밀은 각 표준 UUID에서 이 행을 공통 참조한다. 기존 테이블·제약·활동 8개는 유지한다. [V64](../../src/main/resources/db/migration/V64__add_stairs_cardio_activity.sql) · [원본](../engineering/standard-exercise-handoff.md#catalog-source-phase-1-03-a)

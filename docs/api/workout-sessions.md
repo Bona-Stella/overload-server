@@ -29,7 +29,7 @@
 
 ```text
 View = {userId,dataGeneration,sessionId,version,frozen:Frozen|null,
-        routineVersion:Counter|null,current:[Current],approvals:[Applied]}
+        routineVersion:Counter|null,current:[Current],approvals:[Applied],loadSemanticsByExercise}
 Frozen = {schemaVersion:1,sessionVersion,assessedAt,exercises:[Item]}
 Item = {sessionExerciseId,sourcePlacementId,standardExerciseId,name,loadType,
         recommendedWeightKg:Decimal|null,guidance:ReviewExercise}
@@ -155,7 +155,7 @@ takeover의 모든 필드:
 
 ```text
 {userId,dataGeneration,id,status:"ACTIVE"|"FINISHED"|"AUTO_CLOSED",version,startedAt,workoutDate,startedTimeZone,
- editorDeviceId,writerEpoch,localRevision,lastWorkoutSyncedAt,initialPlan,lastSnapshotSavedAt,snapshot,
+ editorDeviceId,writerEpoch,localRevision,lastWorkoutSyncedAt,initialPlan,lastSnapshotSavedAt,snapshot,loadSemanticsByExercise,
  endedAt:Instant|null,closedAt:Instant|null,completionAssessment:CompletionAssessment|null,deletedAt:Instant|null}
 initialPlan = {schemaVersion:2,routineId,routineName,routineVersion,
  weightExercises:[{sessionExerciseId,sourcePlacementId,standardExerciseId,exerciseName,
@@ -166,7 +166,7 @@ initialPlan = {schemaVersion:2,routineId,routineName,routineVersion,
 Counter는 문자열, 계획 수는 JSON 정수, decimal은 기존 루틴 정규 문자열이다. 두 배열은 원래 배치 순서이며 루틴 version은 출처 정보일 뿐 비교 계보 key가 아니다.
 세션 종목/활동에는 새 UUID를 부여하고 배치 UUID와 구별한다. 수행 슬롯이나 세트 UUID는 생성하지 않는다.
 ACTIVE 응답은 `{userId,dataGeneration,session:상세|null}`이다. 호출 기기는 응답 editorDeviceId와 자신의 ID를 비교해 읽기 전용 여부를 표시한다. 인계 화면은 같은 계정의 [로그인 기기 목록](../engineering/security-session.md#로그인-기기와-원격-종료)에서 이 ID의 OS·브라우저·유형·실행 환경을 선택적으로 표시한다. 로그인 기기 목록에 편집 기기가 없거나 조회에 실패해도 기존 인계의 인증·편집권 검증은 적용한다.
-snapshot 구조는 아래를 따른다. START·상세·takeover 및 ACTIVE 내부 상세는 같은 확장 DTO를 사용한다.
+snapshot 구조는 아래를 따른다. START·상세·takeover 및 ACTIVE 내부 상세는 같은 확장 DTO를 사용한다. `loadSemanticsByExercise`는 세션 종목 UUID를 키로 삼아 최초·추가·대체 웨이트와 기록이 남은 웨이트의 부하 의미를 전달한다. 비활성 표준 운동도 조회한다. PWA는 이를 로컬 세션에 보관한다. SNAPSHOT·FINISH의 본문·해시·ACK와 기기 인계의 writerEpoch 계약은 유지한다. 서버는 직접 조회한 의미로 ASSISTANCE의 적용 계획과 실제 수행이 STACK인지 검증한다.
 
 START는 고정 UUID와 원래 요청을 사용한다. 이미 본인 현재 세대의 동일 ID가 있으면 루틴·최초 기기·시각·날짜·시간대 일치 확인 후 현재 세션을 반환한다.
 이 재확인은 루틴 삭제 이후에도 가능하며 InitialPlan 재복사·편집권 재부여·시각 갱신을 하지 않는다. 다른 내용·타 소유자 ID 점유는409다.
@@ -484,6 +484,8 @@ InitialPlan 대상 종목의 삭제되지 않은 완료 수행을 ordinal ASC→
 PWA는 CLEAN 및 localRevision=serverRevision인 사본에서만 요청한다. 응답의 사용자·세대·세션·writerEpoch·revision·version을 확인하고, 오래된 응답을 취소/배제한다. 세트 취소·목표·중량 변경 등 미전송 변경 동안 이전 권고를 숨긴다. 조회 실패는 수행 기록을 보존하며 명시적 재시도를 제공한다.
 
 ## 종료 화면의 중량 검토 권고 — 공식 평가와 분리
+
+진행 잠정 평가와 종료 공식 평가의 INCREASE·MAINTAIN·DECREASE는 난이도 방향을 뜻한다. ASSISTANCE는 INCREASE에서 보조 중량을 5kg 낮추고 DECREASE에서 5kg 높인다. 감소 결과는 0kg까지 적용하며 현재와 같은 값 또는 1,000kg 초과는 변경 승인 후보에서 제외한다. FINISH의 검토 응답은 봉인된 kg와 표준 UUID에서 실시간 조회한 `loadSemanticsByExercise`를 함께 제공한다. 정정은 실제 수행과 그 통계를 갱신하며 봉인 평가·권고·승인 사건을 보존한다.
 
 미완료 세트 감량 권고는 사용자가 확인하는 종료 검토에만 적용한다. FINISH는 최초 공식 평가와 종료 권고를 각각 봉인한다. 표시와 명시 승인은 [weight-review 계약](#종료-후-중량-검토와-명시-승인--v36)을 사용한다. 최초 공식 비교 자격과 이후 수행 정정은 별개다.
 

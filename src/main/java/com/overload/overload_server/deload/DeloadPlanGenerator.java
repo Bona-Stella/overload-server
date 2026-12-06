@@ -117,7 +117,8 @@ final class DeloadPlanGenerator {
     private static Weight reduce(int day,RoutineResponses.Detail r,RoutineResponses.Weight w){return reduce(day,r.id(),r.version(),w);}
     private static Weight reduce(int day,UUID routine,String version,RoutineResponses.Weight w) {
         var original=new BigDecimal(w.approvedWeightKg()==null?w.initialWeightKg():w.approvedWeightKg());var target=original;
-        if(!"BODYWEIGHT".equals(w.loadType())) {
+        if(w.loadSemantics() != com.overload.overload_server.catalog.StandardExercise.LoadSemantics.ASSISTANCE
+                && !"BODYWEIGHT".equals(w.loadType())) {
             int step=w.loadType()==null?1:switch(w.loadType()){case "PLATE","STACK"->5;case "DUMBBELL"->2;default->1;};
             target=original.multiply(new BigDecimal("0.85")).divide(BigDecimal.valueOf(step),0,RoundingMode.FLOOR).multiply(BigDecimal.valueOf(step));if(target.signum()==0)target=original;
         }

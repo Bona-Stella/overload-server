@@ -1,6 +1,7 @@
 package com.overload.overload_server.deload;
 
 import com.overload.overload_server.routine.*;
+import com.overload.overload_server.catalog.StandardExercise.LoadSemantics;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -104,7 +105,7 @@ public class DeloadTemporaryPlans {
     private void finish(Period p,UUID request,String hash){jdbc.update("UPDATE deload_periods SET version=version+1,last_change_id=?,last_change_hash=?,updated_at=greatest(updated_at,?) WHERE id=?",request,hash,Timestamp.from(clock.instant()),p.id());}
     private Object view(UUID owner,long generation){return new DeloadPeriodService.Current(owner,Long.toString(generation),periods.active(owner,generation).orElseThrow());}
     private static String decimal(java.math.BigDecimal n){return n==null?null:n.stripTrailingZeros().toPlainString();}
-    private record CatalogWeight(String name, boolean selectable) { }
+    private record CatalogWeight(String name, boolean selectable, LoadSemantics loadSemantics) { }
 
     private Content validateWeights(Content value, List<RoutineResponses.Weight> existingWeights) {
         var existing = new HashMap<UUID, UUID>();
@@ -115,10 +116,10 @@ public class DeloadTemporaryPlans {
             jdbc.query("""
                     SELECT id, name, is_active AND muscle_targets_reviewed AND splits_reviewed AND record_method='SETS_REPS'
                         AND front_back_split IS NOT NULL AND ppl_split IS NOT NULL AND reviewed_region_code IS NOT NULL
-                        AND catalog_has_first_primary(id)
+                        AND catalog_has_first_primary(id), load_semantics
                     FROM standard_exercise WHERE id IN (%s) ORDER BY id FOR SHARE
                     """.formatted(marks(ids.size())), (org.springframework.jdbc.core.RowCallbackHandler) row ->
-                    catalogWeights.put(row.getObject(1, UUID.class), new CatalogWeight(row.getString(2), row.getBoolean(3))), ids.toArray());
+                    catalogWeights.put(row.getObject(1, UUID.class), new CatalogWeight(row.getString(2), row.getBoolean(3), row.getString(4) == null ? null : LoadSemantics.valueOf(row.getString(4)))), ids.toArray());
         }
         var manufacturers=value.weights().stream().map(RoutineResponses.Weight::manufacturerId).filter(Objects::nonNull).distinct().toList();
         if(!manufacturers.isEmpty()&&jdbc.queryForList("SELECT id FROM manufacturer WHERE id IN("+marks(manufacturers.size())+")",UUID.class,manufacturers.toArray()).size()!=manufacturers.size())throw DeloadPeriodFailure.invalid();
@@ -129,7 +130,10 @@ public class DeloadTemporaryPlans {
             if (definition == null || (!preserved && !definition.selectable())) {
                 throw DeloadPeriodFailure.conflict("DELOAD_EXERCISE_UNAVAILABLE");
             }
-            weights.add(new RoutineResponses.Weight(w.id(),w.standardExerciseId(),definition.name(),w.manufacturerId(),w.loadType(),w.setCount(),w.minReps(),w.maxReps(),w.initialWeightKg(),null,null));
+            if (definition.loadSemantics() == null || !definition.loadSemantics().allows(w.loadType())) {
+                throw DeloadPeriodFailure.invalid();
+            }
+            weights.add(new RoutineResponses.Weight(w.id(),w.standardExerciseId(),definition.name(),w.manufacturerId(),w.loadType(),w.setCount(),w.minReps(),w.maxReps(),w.initialWeightKg(),null,null,definition.loadSemantics()));
         }
         return new Content(value.label(),List.copyOf(weights),value.cardio());
     }

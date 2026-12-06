@@ -11,6 +11,13 @@ public class StandardExercise {
     public enum JointType { COMPOUND, ISOLATION, OTHER }
     public enum ExerciseType { WEIGHT, CARDIO, STATIC_HOLD, STRETCH, OTHER }
     public enum RecordMethod { SETS_REPS, CARDIO, HOLD_DURATION, UNSPECIFIED }
+    public enum LoadSemantics {
+        RESISTANCE, ASSISTANCE;
+
+        public boolean allows(String loadType) {
+            return this != ASSISTANCE || "STACK".equals(loadType);
+        }
+    }
     public enum PplSplit { PUSH, PULL, LEGS }
     public enum FrontBackSplit { FRONT, BACK }
 
@@ -21,6 +28,8 @@ public class StandardExercise {
     private ExerciseType exerciseType;
     @Enumerated(EnumType.STRING) @Column(name = "record_method", nullable = false, columnDefinition = "text")
     private RecordMethod recordMethod;
+    @Enumerated(EnumType.STRING) @Column(name = "load_semantics", columnDefinition = "text", updatable = false)
+    private LoadSemantics loadSemantics;
     @Enumerated(EnumType.STRING) @Column(name = "ppl_split", columnDefinition = "text") private PplSplit pplSplit;
     @Enumerated(EnumType.STRING) @Column(name = "front_back_split", columnDefinition = "text") private FrontBackSplit frontBackSplit;
     @Enumerated(EnumType.STRING) @Column(name = "reviewed_region_code", columnDefinition = "text") private Muscle.Group reviewedRegionCode;
@@ -42,9 +51,17 @@ public class StandardExercise {
     }
 
     public static StandardExercise create(UUID id, String name, JointType jointType, boolean active, Instant now) {
+        return create(id, name, jointType, ExerciseType.WEIGHT, RecordMethod.SETS_REPS,
+                LoadSemantics.RESISTANCE, active, now);
+    }
+
+    public static StandardExercise create(UUID id, String name, JointType jointType, ExerciseType exerciseType,
+                                          RecordMethod recordMethod, LoadSemantics loadSemantics, boolean active, Instant now) {
         var value = new StandardExercise();
-        value.id = id; value.active = active;
-        value.updateDetails(name, jointType, ExerciseType.WEIGHT, RecordMethod.SETS_REPS, null, null, null, now);
+        value.id = id;
+        value.active = active;
+        value.loadSemantics = loadSemantics;
+        value.updateDetails(name, jointType, exerciseType, recordMethod, null, null, null, now);
         value.createdAt = now; value.updatedAt = now;
         return value;
     }
@@ -55,8 +72,10 @@ public class StandardExercise {
         requireNonBlank(instructionsKo);
         requireNonBlank(equipmentDescription);
         requireNonBlank(representativeGifKey);
+        if (!supportsRecordMethod(Objects.requireNonNull(recordMethod))) {
+            throw new IllegalArgumentException("Record method cannot change the exercise load semantics");
+        }
         this.exerciseType = Objects.requireNonNull(exerciseType);
-        Objects.requireNonNull(recordMethod);
         if (cardioActivityId != null && recordMethod != RecordMethod.CARDIO) {
             throw new IllegalArgumentException("Remove the cardio activity link before changing record method");
         }
@@ -113,6 +132,11 @@ public class StandardExercise {
 
     public ExerciseType getExerciseType() { return exerciseType; }
     public RecordMethod getRecordMethod() { return recordMethod; }
+    public LoadSemantics getLoadSemantics() { return loadSemantics; }
+
+    public boolean supportsRecordMethod(RecordMethod method) {
+        return (method == RecordMethod.SETS_REPS) == (loadSemantics != null);
+    }
     public PplSplit getPplSplit() { return pplSplit; }
     public FrontBackSplit getFrontBackSplit() { return frontBackSplit; }
     public Muscle.Group getReviewedRegionCode() { return reviewedRegionCode; }

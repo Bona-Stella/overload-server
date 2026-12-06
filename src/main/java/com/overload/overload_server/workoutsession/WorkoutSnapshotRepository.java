@@ -26,6 +26,16 @@ public class WorkoutSnapshotRepository {
     List<SessionExercise> exercises(UUID session) {
         return em.createQuery("select e from SessionExercise e where e.sessionId=:id order by e.id", SessionExercise.class).setParameter("id", session).getResultList();
     }
+    Map<UUID, StandardExercise.LoadSemantics> loadSemantics(UUID session) {
+        var result = new HashMap<UUID, StandardExercise.LoadSemantics>();
+        em.createQuery("""
+                select se.id, exercise.loadSemantics from SessionExercise se, StandardExercise exercise
+                where se.sessionId = :session and se.kind = 'WEIGHT' and exercise.id = se.standardExerciseId
+                """, Object[].class).setParameter("session", session).getResultList().forEach(row ->
+                result.put((UUID) row[0], (StandardExercise.LoadSemantics) row[1]));
+        return result;
+    }
+
     List<PerformedSet> sets(UUID session) {
         return em.createQuery("select e from PerformedSet e where e.sessionId=:id order by e.id", PerformedSet.class).setParameter("id", session).getResultList();
     }

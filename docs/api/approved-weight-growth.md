@@ -18,7 +18,9 @@ C-02/F-01부터 표준 운동 한 종목의 모든 공식 승인 사건을 조�
 
 ## GET /api/v1/statistics/growth/exercises/{standardId}
 
-선택 query는 `cursor`다. `{...공통,standardExerciseId,points,nextCursor}`를 반환한다. `points`는 `occurred_at DESC, id DESC` 순으로 최대 100건이다. 다음 페이지는 마지막 사건의 발생 시각과 ID를 경계로 읽는다. 커서는 계정·세대·종목·기간·시간대와 실제 날짜 범위에 묶인다. 범위가 바뀌거나 커서가 유효하지 않으면 400이며 첫 페이지부터 다시 조회한다. 동일 시각과 중량을 가진 별개의 사건은 각각 반환한다. UUID는 동률의 정렬 기준이다.
+선택 query는 `cursor`다. `{...공통,standardExerciseId,loadSemantics,points,nextCursor}`를 반환한다. `points`는 `occurred_at DESC, id DESC` 순으로 최대 100건이다. 다음 페이지는 마지막 사건의 발생 시각과 ID를 경계로 읽는다. 커서는 계정·세대·종목·기간·시간대와 실제 날짜 범위에 묶인다. 범위가 바뀌거나 커서가 유효하지 않으면 400이며 첫 페이지부터 다시 조회한다. 동일 시각과 중량을 가진 별개의 사건은 각각 반환한다. UUID는 동률의 정렬 기준이다.
+
+부하 의미는 비활성 운동을 포함해 표준 UUID에서 조회한다. 그래프 좌표와 표시 변화량은 저장된 승인 kg와 그 부호를 사용한다. ASSISTANCE는 보조 중량 감소를 향상, 증가를 난이도 완화로 표현한다.
 
 한 사건은 `{id,placementId,routineName,previousWeightKg,approvedWeightKg,occurredAt,recordedAt,source,sessionId}`다. 루틴명은 승인 당시의 이름이며 중량은 정확한 십진 문자열이다. `source`는 `ROUTINE_EDITOR` 또는 `WORKOUT`이다. 연결할 세션이 없거나 논리 삭제되었으면 `sessionId`는 null이다. 승인 사건 자체는 유효하게 남는다.
 

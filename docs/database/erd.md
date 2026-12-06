@@ -146,6 +146,7 @@ erDiagram
     standard_exercise {
         uuid id PK
         uuid cardio_activity_id FK
+        text load_semantics "V63, UUID별 불변"
     }
     exercise_alias {
         uuid standard_exercise_id PK, FK
