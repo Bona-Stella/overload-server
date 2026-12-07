@@ -42,7 +42,7 @@ public class DailyTrainingReviewService {
         catch(RuntimeException failure){org.slf4j.LoggerFactory.getLogger(getClass()).warn("Daily training review rolled back type={}",failure.getClass().getSimpleName());}
         return reviewed;
     }
-    private int review(UUID owner,long generation,Instant now){
+    int review(UUID owner,long generation,Instant now){
         if(jdbc.query("SELECT id FROM users WHERE id=? AND data_generation=? FOR UPDATE SKIP LOCKED",(r,i)->r.getObject(1,UUID.class),owner,generation).isEmpty())return 0;
         var optional=calendars.control(owner,generation);if(optional.isEmpty())return 0;var c=optional.get();
         var due=dueDate(now,c.timeZone());

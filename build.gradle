@@ -69,3 +69,11 @@ tasks.register('catalogLoad', JavaExec) {
 	mainClass = 'com.overload.overload_server.catalog.CatalogLoadCommand'
 	javaLauncher = javaToolchains.launcherFor(java.toolchain)
 }
+
+tasks.register('baselineTraining', JavaExec) {
+    description = 'Validate, plan or replay baseline training in a disposable PostgreSQL fixture.'
+    group = 'verification'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.overload.overload_server.workoutsession.BaselineTrainingCommand'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}

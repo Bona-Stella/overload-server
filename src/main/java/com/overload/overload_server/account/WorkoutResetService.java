@@ -11,7 +11,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.overload.overload_server.workout.WorkoutWriteFailure.Reason.DATA_GENERATION_MISMATCH;
-import static com.overload.overload_server.workout.WorkoutWriteFailure.Reason.WRITE_CONFLICT;
 
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -38,12 +37,7 @@ class WorkoutResetService {
 			if (generation != expectedGeneration) throw new WorkoutWriteFailure(DATA_GENERATION_MISMATCH);
 
 			authorization.requireRecentEmailOwnership(session);
-			if (generation == Long.MAX_VALUE) throw new WorkoutWriteFailure(WRITE_CONFLICT);
-
-			deletion.delete(owner, generation);
-			long next = accounts.advanceWorkoutGeneration(owner, generation);
-			accounts.insertInitialWorkoutData(owner, next);
-			return next;
+			return deletion.resetLockedGeneration(accounts, owner, generation);
 		});
 	}
 }

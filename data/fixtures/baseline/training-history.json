@@ -1,0 +1,8 @@
+{
+  "datasetVersion": 1,
+  "referenceDate": "2026-12-07",
+  "timeZone": "Asia/Seoul",
+  "windowDays": 91,
+  "rebaseDays": 28,
+  "variationSeed": 10902
+}
