@@ -1034,6 +1034,8 @@ class StatisticsIntegrationTests {
         var update=Map.of("dataGeneration","0","expectedVersion","0","name","updated","weightPlacements",weights,"cardioPlacements",List.of(),"weightApprovals",List.of());
         success(browser.send("PUT","/api/v1/routines/"+r.get("id").asString(),JSON.writeValueAsString(update),csrf()));
         var result=overview(monday);assertThat(result.get("statistics").get("summary").get("plannedSets").asString()).isEqualTo("24");
+        assertThat(result.at("/plannedDays/0/plan/weightPlacements/0").has("loadSemantics")).isFalse();
+        assertThat(result.at("/plannedDays/0/plan/weightPlacements/0/setCount").asInt()).isEqualTo(1);
         assertThat(result.get("statistics").get("routineAchievementPercent").asString()).isEqualTo("25");
         assertThat(result.get("plannedDays").get(1).get("plan").get("weightPlacements").get(0).get("setCount").asInt()).isEqualTo(1);
         assertThat(jdbc.queryForList("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text FROM workout_sessions WHERE user_id=?",owner)).isEqualTo(before);

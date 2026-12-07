@@ -125,6 +125,40 @@ PWA에서 최초 v1 JSON을 가져와 웨이트 6종과 유산소 4종을 확인
 
 2026-12-07, Flyway V67의 전용 DB에 카탈로그 6판을 적용했다. 5판 원본과 V67 백업을 `.local-backups/phase-1-07-feedback-2/`에 보존했다. 적재 계획과 적용 영수증에서 메덱스와 몬스터 스트렝스의 영문명 두 건만 갱신된 것을 확인했다. 제조사 41개 모두 영문명이 있으며 표준 운동 136종과 제조사 UUID·한글명·구분, 기존 계정·루틴·수행 데이터의 지문은 적용 전후 일치했다. PC·iPhone HTTPS 경로에서 동일한 최신 PWA와 서비스 워커 및 Spring 상태 응답을 확인했다. [카탈로그 원본과 근거](standard-exercise-handoff.md#phase-1-07-추가-검수--카탈로그-6판)
 
+### PHASE 1-08-A 전용 앱 제공과 연결 추적
+
+PC `http://127.0.0.1:15184/`는 Vite preview가 `dist`를 직접 제공한다. iPhone `https://192.168.0.3:4176/`은 기존 신뢰 CA의 TLS 릴레이를 통해 루프백 `4175`의 Vite preview에 연결한다. 양쪽 API 프록시는 `127.0.0.1:18184`의 Spring으로 전달하고 Spring은 `127.0.0.1:16484`의 `overload_catalog_dev`를 사용한다. PostgreSQL 18.6, Flyway V67, 카탈로그 6판을 유지한다. 동일 인증·CSRF·Origin 정책과 기존 LAN 제한을 적용한다.
+
+재기동이 필요할 때는 리스너와 명령을 확인한 뒤 해당 프로세스만 종료한다. 현재 Spring은 JDK 25에서 `bootJar` 산출물로 실행하며 BACKEND 루트에서 다음 설정을 사용한다. PowerShell 창과 분리해서 실행할 때는 같은 작업 디렉터리와 인자를 `Start-Process -WindowStyle Hidden`에 넘긴다.
+
+```powershell
+$env:OVERLOAD_LOCAL_ENV_FILE = '.env.catalog-dev'
+New-Item -Force -ItemType Directory logs/catalog-review | Out-Null
+$env:SERVER_TOMCAT_ACCESSLOG_ENABLED = 'true'
+$env:SERVER_TOMCAT_ACCESSLOG_DIRECTORY = (Resolve-Path 'logs/catalog-review').Path
+$env:SERVER_TOMCAT_ACCESSLOG_PREFIX = 'spring-access'
+$env:SERVER_TOMCAT_ACCESSLOG_MAX_DAYS = '3'
+$env:SERVER_TOMCAT_ACCESSLOG_PATTERN = '%t %{x-overload-review-request}i %m %U %s %D'
+java -jar build/libs/overload-server-0.0.1-SNAPSHOT.jar --spring.profiles.active=local --server.address=127.0.0.1 --server.port=18184 --logging.file.name=logs/catalog-review/spring.log --logging.logback.rollingpolicy.max-file-size=5MB --logging.logback.rollingpolicy.max-history=3 --logging.logback.rollingpolicy.total-size-cap=20MB
+```
+
+FRONT 루트에서 `npm run build` 후 `logs` 디렉터리를 준비한다. `OVERLOAD_DEV_API_TARGET=http://127.0.0.1:18184`를 설정하고 포트별로 `OVERLOAD_CATALOG_REVIEW_LOG=logs/catalog-review-<포트>.jsonl`을 지정하여 `node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port <포트> --strictPort`를 `15184`, `4175` 각각에 실행한다. 같은 루트에서 `node scripts/catalog-review-tls.mjs 192.168.0.3`으로 4176을 실행한다. 기존 비공개 인증서 경로는 `.local-backups/common-review/lan-tls/`다. 포트 소유는 `netstat -ano -p tcp`와 `Get-CimInstance Win32_Process -Filter "ProcessId=<PID>"`로 확인한다. 종료할 때는 확인된 PID만 `Stop-Process -Id <PID>`로 종료하고 PostgreSQL은 기존 Compose의 `stop postgres`를 사용해 볼륨을 보존한다.
+
+```powershell
+# FRONT에서 PC, 4175 또는 TLS 파일을 선택한다.
+Get-Content logs/catalog-review-tls.jsonl -Tail 40 -Wait
+Get-Content logs/catalog-review-4175.jsonl -Tail 40
+Get-Content logs/catalog-review-15184.jsonl -Tail 40
+# BACKEND에서 실행한다.
+Get-Content logs/catalog-review/spring.log -Tail 60
+Get-ChildItem logs/catalog-review/spring-access.*.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 40
+docker logs --since 15m --tail 60 overload-catalog-dev-postgres-1
+```
+
+오류가 나면 발생 시각·경로와 릴레이의 `requestId`를 해당 프록시와 Spring 접근 로그에서 대조한다. Spring 응답을 받은 경우 브라우저 `X-Request-ID`와 JSONL `springRequestId`로 서버 dispatch 및 예외를 찾는다. `downstream_close`는 응답 완료 전 하위 연결 종료이므로 브라우저 취소 여부를 함께 확인한다. `pwa_connect_error`·`pwa_response_error`는 TLS와 PWA 사이, `spring_connect_error`·`spring_response_error`는 PWA와 Spring 사이의 오류다. 프로세스 시작 및 정상 종료는 해당 JSONL에서 보고 Windows 강제 종료는 리스너와 PID를 비교한다. JSONL은 서비스별 최대 약 2MiB 파일 두 개를 유지하며 요청 본문·인증 헤더·쿼리는 기록하지 않는다. Spring 접근 로그는 3일 보관하고 애플리케이션 로그 보관 용량은 20MB로 제한한다.
+
+검수에서는 이전 프로세스들이 실행 중이었고 PostgreSQL 재시작 횟수는 0이었다. 두 경로의 실제 브라우저 검수에서 기능을 중단시킨 연결 장애는 재현되지 않았다. PC의 `GET /api/v1/auth/session` 한 건은 Spring 200과 브라우저 취소 뒤 같은 ID로 `downstream_close`, `ECONNRESET: aborted`가 기록됐다. 과거 리셋 시각에 대응하는 계층별 로그가 없어 반복 보고의 원인은 미확정이다. 격리 포트에서 유도한 upstream 리셋은 `ECONNRESET`·502가 같은 요청 ID로 남고 쿼리가 기록되지 않음을 확인했다. 홈·기록의 실제 오류는 별도로 HTTP 200 응답의 과거 계획 `loadSemantics: null` 검증 실패로 재현했다. 브라우저에 Overview 503을 한 번 주입했을 때 기존 일정 일곱 칸이 유지됐으며 다음 정상 갱신에서 안내가 해제됐다. [통계 계약](../api/statistics.md#날짜별-계획과-달성률)
+
 ## 준비 및 충돌 확인
 
 - JDK 25, 저장소의 Gradle Wrapper, 실행 중인 Docker Desktop Linux 엔진과 Docker Compose가 필요하다.

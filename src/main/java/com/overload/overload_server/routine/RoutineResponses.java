@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 public final class RoutineResponses {
 	private RoutineResponses() { }
@@ -14,6 +15,7 @@ public final class RoutineResponses {
 	public record Listing(UUID userId, String dataGeneration, List<Summary> routines) { }
 	public record Weight(UUID id, UUID standardExerciseId, String exerciseName, UUID manufacturerId, String loadType, int setCount, int minReps,
 			int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
             com.overload.overload_server.catalog.StandardExercise.LoadSemantics loadSemantics) {
         public Weight(UUID id, UUID standardExerciseId, String exerciseName, UUID manufacturerId, String loadType,
                       int setCount, int minReps, int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt) {
