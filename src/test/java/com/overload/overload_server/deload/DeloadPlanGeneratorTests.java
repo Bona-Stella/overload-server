@@ -25,13 +25,29 @@ class DeloadPlanGeneratorTests {
     Generated generate(Source s,Method m,Split split) {return DeloadPlanGenerator.generate(s,new Choice(m,split,List.of()));}
     Weight keep(RoutineResponses.Weight w) {return generate(source(List.of(day(1,List.of(w),List.of())),List.of()),Method.KEEP,Split.ORIGINAL).plans().getFirst().weights().getFirst();}
     @Test void supportedMethodsFollowOriginalFrequencyWithoutMinimumTrainingGate() {
-        for(int n=0;n<=6;n++) {
+        for(int n=0;n<=7;n++) {
             var days=new ArrayList<Day>();for(int d=1;d<=n;d++)days.add(day(d,List.of(),List.of()));
             var methods=DeloadPlanGenerator.options(source(days,List.of())).stream().map(Option::method).distinct().toList();
             assertThat(methods).contains(Method.REST);assertThat(methods.contains(Method.KEEP)).isEqualTo(n>0);
             assertThat(methods.contains(Method.THREE)).isEqualTo(n>=4);assertThat(methods.contains(Method.TWO)).isEqualTo(n>=3);
         }
         assertThat(generate(source(List.of(),List.of()),Method.REST,Split.REST).plans()).isEmpty();
+    }
+    @Test void sevenDaySourceUsesTheSameKeepAndCompressedPlanning() {
+        var weights = List.of(weight("PLATE","50",null,4,6,10), weight("STACK","50",null,4,6,10),
+                weight("DUMBBELL","50",null,4,6,10));
+        var classes = List.of(classification(weights.get(0),"COMPOUND","CHEST","push","PUSH","FRONT"),
+                classification(weights.get(1),"COMPOUND","BACK","pull","PULL","BACK"),
+                classification(weights.get(2),"COMPOUND","LEGS","legs","LEGS","FRONT"));
+        var days = new ArrayList<Day>();
+        for (int i = 0; i < 7; i++) days.add(day(i + 1, List.of(weights.get(i % 3)), List.of()));
+        var source = source(days, classes);
+        var keep = generate(source, Method.KEEP, Split.ORIGINAL);
+        assertThat(keep.plans()).extracting(Plan::date).containsExactlyInAnyOrder(
+                today, today.plusDays(1), today.plusDays(2), today.plusDays(3), today.plusDays(4), today.plusDays(5), today.plusDays(6));
+        assertThat(generate(source, Method.THREE, Split.PPL).plans()).extracting(Plan::label).containsExactly("PUSH", "PULL", "LEGS");
+        assertThat(generate(source, Method.TWO, Split.FRONT_BACK).plans()).extracting(Plan::label).containsExactly("FRONT", "BACK");
+        assertThat(generate(source, Method.REST, Split.REST).plans()).isEmpty();
     }
     @Test void equipmentStepsApprovedPrioritySmallWeightsAndBodyweight() {
         assertThat(keep(weight("PLATE","100","80",4,6,10)).weightKg()).isEqualTo("65");
@@ -40,6 +56,8 @@ class DeloadPlanGeneratorTests {
         assertThat(keep(weight(null,"9",null,4,6,10)).weightKg()).isEqualTo("7");
         assertThat(keep(weight("PLATE","2.5",null,4,6,10)).weightKg()).isEqualTo("2.5");
         assertThat(keep(weight("BODYWEIGHT","0",null,4,6,10)).weightKg()).isEqualTo("0");
+        assertThat(keep(weight("BODYWEIGHT","12.25","10",4,6,10)).weightKg()).isEqualTo("8");
+        assertThat(keep(weight("BODYWEIGHT","1",null,4,6,10)).weightKg()).isEqualTo("1");
     }
     @Test void assistanceKeepsApprovedOrInitialKgAndStillAdjustsSetsAndReps() {
         for (String approved : Arrays.asList(null, "40", "0")) {
@@ -170,9 +188,31 @@ class DeloadPlanGeneratorTests {
         var many=weight(null,"50",null,9,10,10);s=four(List.of(many),List.of(classification(many,"COMPOUND","CHEST","대흉근")),0);
         assertThat(generate(s,Method.TWO,Split.EQUAL).plans().getFirst().weights().getFirst().setCount()).isLessThanOrEqualTo(6);
     }
-    @Test void undefinedCardioTargetsAndRoundedZeroAreExplicitlyHeld() {
-        var c=new RoutineResponses.Cardio(UUID.randomUUID(),new RoutineResponses.Plan("TREADMILL","run",1200,"3",null,null,null),null);
-        assertThat(generate(source(List.of(day(1,List.of(),List.of(c))),List.of()),Method.KEEP,Split.ORIGINAL).issues()).extracting(Issue::code).contains("CARDIO_TARGET_POLICY_REQUIRED");
+    @Test void cardioReducesSupportedTargetsAndPreservesOptionalGoalsWithoutAddingFields() {
+        var heart = new RoutineResponses.GoalRange(120, null);
+        var cadence = new RoutineResponses.GoalRange(null, 90);
+        var originals = List.of(
+                new RoutineResponses.Plan("TREADMILL","run",2100,"5",new RoutineResponses.Intensity("SPEED","7.5"),"0",null,null,null,heart,cadence),
+                new RoutineResponses.Plan("OUTDOOR","pace",2400,"5",new RoutineResponses.Intensity("PACE","7.5"),null,null,null,null,heart,null),
+                new RoutineResponses.Plan("BIKE","cycle",1200,"3",null,null,"5",null,null,null,cadence),
+                new RoutineResponses.Plan("STAIRS","stairs",600,null,null,null,null,null,null,heart,null));
+        var placements = originals.stream().map(plan -> new RoutineResponses.Cardio(UUID.randomUUID(), plan, null)).toList();
+        var result = generate(source(List.of(day(1,List.of(),placements)),List.of()),Method.KEEP,Split.ORIGINAL);
+        assertThat(result.issues()).isEmpty();
+        var targets = result.plans().getFirst().cardio().stream().map(Cardio::target).toList();
+        assertThat(targets).containsExactly(
+                new RoutineResponses.Plan("TREADMILL","run",1080,"2.194286",new RoutineResponses.Intensity("SPEED","6.4"),"0",null,null,null,heart,cadence),
+                new RoutineResponses.Plan("OUTDOOR","pace",1200,"2.125",new RoutineResponses.Intensity("PACE","8.823529"),null,null,null,null,heart,null),
+                new RoutineResponses.Plan("BIKE","cycle",600,"1.5",null,null,"5",null,null,null,cadence),
+                new RoutineResponses.Plan("STAIRS","stairs",300,null,null,null,null,null,null,heart,null));
+        assertThat(placements).extracting(RoutineResponses.Cardio::plan).containsExactlyElementsOf(originals);
+    }
+    @Test void roundedZeroAndTargetsOutsideTheExistingBoundsAreExplicitlyHeld() {
+        var minDistance = new RoutineResponses.Cardio(UUID.randomUUID(), new RoutineResponses.Plan("TREADMILL","run",1200,"0.001",null,null,null), null);
+        var maxPace = new RoutineResponses.Cardio(UUID.randomUUID(), new RoutineResponses.Plan("OUTDOOR","walk",1200,null,new RoutineResponses.Intensity("PACE","60"),null,null), null);
+        var input = source(List.of(day(1,List.of(),List.of(minDistance,maxPace))),List.of());
+        assertThat(generate(input,Method.KEEP,Split.ORIGINAL).issues()).containsExactly(
+                new Issue("CARDIO_TARGET_OUT_OF_RANGE", minDistance.id()), new Issue("CARDIO_TARGET_OUT_OF_RANGE", maxPace.id()));
         assertThat(generate(source(List.of(day(1,List.of(),List.of(cardio(30,null)))),List.of()),Method.KEEP,Split.ORIGINAL).issues()).extracting(Issue::code).contains("CARDIO_TIME_ROUNDS_TO_ZERO");
     }
     @Test void customDatesAreBoundedDistinctAndRestCannotHideDates() {

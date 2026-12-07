@@ -122,11 +122,6 @@ class DeloadPeriodRepository {
             SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE deload_period_id=? AND first_deload_activity_at IS NOT NULL)
             """,Boolean.class,period));
     }
-    boolean hasUnabandonedWorkout(UUID period) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-            SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE deload_period_id=? AND abandoned_at IS NULL)
-            """,Boolean.class,period));
-    }
     record DuePeriod(UUID owner, long generation, UUID period) {}
     List<DuePeriod> due(Instant now) {
         return jdbc.query("""

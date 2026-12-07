@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +39,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Explicitly imported only in tests, outside the application's component-scan package. */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(SecurityFixtures.Login.class)
 public class SecurityFixtures {
 
 	public static final UUID USER_ID = UUID.randomUUID();
@@ -49,15 +51,19 @@ public class SecurityFixtures {
 		return CLOCK;
 	}
 
-	@Bean
-	@Order(0)
-	SecurityFilterChain fixtureLoginChain(HttpSecurity http, SecurityConfiguration configuration,
-			SessionPolicy policy, HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices)
-			throws Exception {
-		http.securityMatcher("/__test__/login")
-				.authorizeHttpRequests(authorize -> authorize.requestMatchers("/__test__/login").permitAll());
-		// Same production CSRF, expiry, session and exception filters; only this test URL permits anonymous login.
-		return configuration.securityFilterChain(http, policy, csrf, contexts, devices);
+	/** Test login with the production session filters and whichever clock the test uses. */
+	@TestConfiguration(proxyBeanMethods = false)
+	@Import(FixtureController.class)
+	public static class Login {
+		@Bean
+		@Order(0)
+		SecurityFilterChain fixtureLoginChain(HttpSecurity http, SecurityConfiguration configuration,
+				SessionPolicy policy, HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts,
+				AuthDeviceSessions devices) throws Exception {
+			http.securityMatcher("/__test__/login")
+					.authorizeHttpRequests(authorize -> authorize.requestMatchers("/__test__/login").permitAll());
+			return configuration.securityFilterChain(http, policy, csrf, contexts, devices);
+		}
 	}
 
 	@RestController

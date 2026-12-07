@@ -45,7 +45,7 @@ public class RecentWorkoutPerformance {
                 SELECT s.id, s.user_id, s.data_generation, s.ended_at, s.initial_plan_snapshot
                 FROM workout_sessions s
                 WHERE s.user_id = ? AND s.data_generation = ? AND s.status = 'FINISHED'
-                    AND s.deleted_at IS NULL AND s.ended_at IS NOT NULL
+                    AND s.deleted_at IS NULL AND s.deload_period_id IS NULL AND s.ended_at IS NOT NULL
                     AND EXISTS (SELECT 1
             """ + WEIGHT_FACTS + """
                     )
@@ -124,7 +124,8 @@ public class RecentWorkoutPerformance {
                     JOIN cardio_results c ON c.session_id = s.id AND c.deleted_at IS NULL AND c.status = 'COMPLETED'
                     JOIN session_exercises e ON e.session_id = s.id AND e.id = c.session_activity_id AND e.kind = 'CARDIO'
                         AND e.user_id = s.user_id AND e.data_generation = s.data_generation
-                    WHERE s.user_id = ? AND s.data_generation = ? AND s.status = 'FINISHED' AND s.deleted_at IS NULL
+                    WHERE s.user_id = ? AND s.data_generation = ? AND s.status = 'FINISHED'
+                        AND s.deleted_at IS NULL AND s.deload_period_id IS NULL
                         AND e.standard_exercise_id = k."standardExerciseId" AND e.cardio_activity_id = k."activityId"
                         AND e.cardio_kind = k.kind
                         AND s.applied_plan_snapshot->'cardioActivities' @>

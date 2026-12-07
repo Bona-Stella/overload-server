@@ -1,6 +1,8 @@
 package com.overload.overload_server.deload;
 
 import com.overload.overload_server.OverloadServerApplication;
+import com.overload.overload_server.account.BaselineAccountFixture;
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.routine.RoutineResponses;
 import com.overload.overload_server.workoutsession.*;
 import org.junit.jupiter.api.*;
@@ -43,7 +45,7 @@ class DeloadSessionIntegrationTests {
     }
     static void boot() {
         var key=new byte[32];new java.security.SecureRandom().nextBytes(key);
-        app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,WorkoutReadFixtures.class).web(WebApplicationType.SERVLET).run(
+        app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,WorkoutReadFixtures.class,SecurityFixtures.Login.class).web(WebApplicationType.SERVLET).run(
             "--spring.profiles.active=local,integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
             "--server.address=127.0.0.1","--server.port=0","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
             "--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
@@ -143,7 +145,15 @@ class DeloadSessionIntegrationTests {
     WorkoutSnapshotData.State withSets(JsonNode session,int count){var base=state(session);var initial=JSON.treeToValue(session.get("initialPlan"),InitialPlan.class);var w=initial.weightExercises().getFirst();var sets=new ArrayList<WorkoutSnapshotData.SetValue>();for(int i=1;i<=count;i++)sets.add(new WorkoutSnapshotData.SetValue(UUID.randomUUID(),w.sessionExerciseId(),i,w.initialWeightKg(),8,Instant.parse(session.get("startedAt").asString()).plusSeconds(60),new WorkoutSnapshotData.Context("TODAY_ONLY",null),w.manufacturerId(),w.loadType()));return new WorkoutSnapshotData.State(base.sessionExercises(),base.appliedPlan(),sets,List.of(),List.of(),List.of(),List.of());}
     Map<String,Object> saveBody(JsonNode session,long revision,WorkoutSnapshotData.State state){return new LinkedHashMap<>(Map.of("dataGeneration","0","editorDeviceId",session.get("editorDeviceId").asString(),"writerEpoch",session.get("writerEpoch").asString(),"localRevision",Long.toString(revision),"snapshot",state));}
     HttpResponse<String> save(JsonNode session,long revision,WorkoutSnapshotData.State state)throws Exception {return browser.send("PUT","/api/v1/workout-sessions/"+session.get("id").asString()+"/snapshot",JSON.writeValueAsString(saveBody(session,revision,state)),browser.csrf());}
-    JsonNode finish(JsonNode session,long revision,WorkoutSnapshotData.State state)throws Exception {clock("2026-11-08T03:03:00Z");var body=saveBody(session,revision,state);body.put("endedAt",EmailOtpFixtures.CLOCK.instant());return ok(browser.send("POST","/api/v1/workout-sessions/"+session.get("id").asString()+"/finish",JSON.writeValueAsString(body),browser.csrf()));}
+    JsonNode finish(JsonNode session,long revision,WorkoutSnapshotData.State state)throws Exception {
+        return ok(finishAt(session, revision, state, "2026-11-08T03:03:00Z"));
+    }
+    HttpResponse<String> finishAt(JsonNode session, long revision, WorkoutSnapshotData.State state, String endedAt) throws Exception {
+        clock(endedAt);
+        var body = saveBody(session, revision, state);
+        body.put("endedAt", EmailOtpFixtures.CLOCK.instant());
+        return browser.send("POST", "/api/v1/workout-sessions/" + session.get("id").asString() + "/finish", JSON.writeValueAsString(body), browser.csrf());
+    }
     JsonNode detail(JsonNode s)throws Exception{return ok(browser.get("/api/v1/workout-sessions/"+s.get("id").asString()));}
     Map<String,Object> command(){return new LinkedHashMap<>(Map.of("dataGeneration","0","expectedVersion",current().version(),"requestId",UUID.randomUUID()));}
     JsonNode move(DeloadPeriodRepository.SavedPlan plan,LocalDate date,UUID swap)throws Exception {var body=command();body.put("date",date);body.put("swapPlanId",swap);return ok(browser.send("PUT",PATH+"/"+current().id()+"/plans/"+plan.id()+"/date",JSON.writeValueAsString(body),browser.csrf()));}
@@ -261,6 +271,48 @@ class DeloadSessionIntegrationTests {
         var facts=app.getBean(com.overload.overload_server.statistics.StatisticsRepository.class).completionFacts(owner,0,monday,monday.plusDays(7),from,null);assertThat(facts).noneMatch(f->f.id().toString().equals(s.get("id").asString()));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND first_session_id=?",Integer.class,owner,UUID.fromString(s.get("id").asString()))).isZero();
     }
+    @Test void recentWeightRepetitionsAndCardioUseTheLastGeneralSessionWhenDeloadIsNewer() throws Exception {
+        var routine = planRoutine();
+        schedule(routine, 7, 1);
+        var start = Map.of("id", UUID.randomUUID(), "dataGeneration", "0", "routineId", routine,
+                "editorDeviceId", UUID.randomUUID(), "startedAt", EmailOtpFixtures.CLOCK.instant(),
+                "workoutDate", "2026-11-08", "startedTimeZone", "Asia/Seoul");
+        var response = browser.send("POST", "/api/v1/workout-sessions", JSON.writeValueAsString(start), browser.csrf());
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+        var normal = JSON.readTree(response.body());
+        finish(normal, 1, withCardioAndWeights(normal, "2"));
+
+        clock("2026-11-09T03:00:00Z");
+        var period = start(new Choice(Method.KEEP, Split.ORIGINAL, List.of())).period();
+        var plan = period.plans().stream().filter(p -> p.plannedDate().equals(LocalDate.of(2026, 11, 9))).findFirst().orElseThrow();
+        var deload = session(plan);
+        ok(finishAt(deload, 1, withCardioAndWeights(deload, "1"), "2026-11-09T03:03:00Z"));
+        var initial = JSON.treeToValue(normal.get("initialPlan"), InitialPlan.class);
+        var weight = initial.weightExercises().getFirst();
+        var lookup = new LinkedHashMap<String, Object>(Map.of("key", "weight", "standardExerciseId", weight.standardExerciseId(),
+                "loadType", weight.loadType(), "sourcePlacementId", weight.sourcePlacementId()));
+        lookup.put("manufacturerId", weight.manufacturerId());
+        var recentWeight = ok(browser.send("POST", "/api/v1/workout-sessions/recent-performance/lookup",
+                JSON.writeValueAsString(Map.of("items", List.of(lookup))), browser.csrf()));
+        assertThat(recentWeight.at("/items/0/latestWeight/sessionId")).isEqualTo(normal.get("id"));
+        assertThat(recentWeight.at("/items/0/previousRepetitions/sessionId")).isEqualTo(normal.get("id"));
+        var cardio = initial.cardioActivities().getFirst().plan();
+        var recentCardio = ok(browser.send("POST", "/api/v1/workout-sessions/recent-cardio/lookup",
+                JSON.writeValueAsString(Map.of("items", List.of(Map.of("key", "cardio", "standardExerciseId", cardio.standardExerciseId(),
+                        "activityId", cardio.activityId(), "kind", cardio.kind())))), browser.csrf()));
+        assertThat(recentCardio.at("/items/0/previous/distanceKm").asString()).isEqualTo("2");
+        assertThat(ok(browser.get("/api/v1/workout-sessions/deload/" + period.id())).at("/sessions/0/id")).isEqualTo(deload.get("id"));
+    }
+
+    private WorkoutSnapshotData.State withCardioAndWeights(JsonNode workout, String distance) {
+        var base = withSets(workout, 1);
+        var startedAt = Instant.parse(workout.get("startedAt").asString());
+        var cardio = new WorkoutSnapshotData.Cardio(UUID.randomUUID(), base.appliedPlan().cardioActivities().getFirst().sessionActivityId(),
+                "COMPLETED", startedAt.plusSeconds(60), startedAt.plusSeconds(120),
+                new WorkoutSnapshotData.CardioValue(60000L, 60000L, false, distance, 120));
+        return new WorkoutSnapshotData.State(base.sessionExercises(), base.appliedPlan(), base.performedSets(),
+                List.of(cardio), List.of(), List.of(), List.of());
+    }
     @Test void snapshotFailureRollsBackBothActualMarkerAndPartialWrites()throws Exception {
         begin(7);var s=session(todayPlan());var valid=withSets(s,1);var invalid=saveBody(s,1,valid);invalid.put("endedAt",Instant.parse(s.get("startedAt").asString()).plusSeconds(30));
         assertThat(browser.send("POST","/api/v1/workout-sessions/"+s.get("id").asString()+"/finish",JSON.writeValueAsString(invalid),browser.csrf()).statusCode()).isEqualTo(422);assertThat(current().hasActivity()).isFalse();assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=?",Integer.class,UUID.fromString(s.get("id").asString()))).isZero();assertThat(detail(s).get("localRevision").asString()).isEqualTo("0");
@@ -325,22 +377,98 @@ class DeloadSessionIntegrationTests {
         assertThat(JSON.readTree(response.body()).get("code").asString()).isEqualTo(code);
     }
 
-    @Test void noActivityCancellationRequiresExplicitAbandonAndImmediatelyAllowsNormalStart() throws Exception {
+    @Test void noActivityCancellationCleansClosedSessionsAndPreservesSealedFinishAndRetry() throws Exception {
         begin(7);
         var period=current();
         var workout=session(todayPlan());
         rejected(end(period,"cancel"),"ACTIVE_SESSION_EXISTS");
         rejected(end(period,"complete"),"ACTIVE_SESSION_EXISTS");
         finish(workout,1,state(workout));
-        rejected(end(period,"cancel"),"DELOAD_SESSION_ABANDON_REQUIRED");
-        abandon(workout);
-        assertThat(ok(end(period,"cancel")).get("period").get("status").asString()).isEqualTo("CANCELLED");
-        assertThat(detail(workout).get("initialPlan")).isEqualTo(workout.get("initialPlan"));
+        var sealed = detail(workout);
+        var cancelPath = PATH + "/" + period.id() + "/cancel";
+        var cancel = JSON.writeValueAsString(Map.of("dataGeneration", "0", "expectedVersion", period.version(), "requestId", UUID.randomUUID()));
+        var cancelled = ok(browser.send("POST", cancelPath, cancel, browser.csrf()));
+        assertThat(cancelled.at("/period/status").asString()).isEqualTo("CANCELLED");
+        assertThat(ok(browser.send("POST", cancelPath, cancel, browser.csrf()))).isEqualTo(cancelled);
+        var cleaned = detail(workout);
+        for (String field : List.of("initialPlan", "status", "endedAt", "closedAt", "completionAssessment")) {
+            assertThat(cleaned.get(field)).as(field).isEqualTo(sealed.get(field));
+        }
+        assertThat(cleaned.get("deletedAt").isNull()).isFalse();
+        assertThat(ok(finishAt(workout, 1, state(workout), "2026-11-08T03:03:00Z")).get("duplicate").asBoolean()).isTrue();
+        assertThat(ok(browser.get("/api/v1/workout-sessions/deload/" + period.id())).get("sessions").size()).isZero();
         var routine=period.source().days().getFirst().routine().id();
         var body=Map.of("id",UUID.randomUUID(),"dataGeneration","0","routineId",routine,"editorDeviceId",UUID.randomUUID(),
             "startedAt",EmailOtpFixtures.CLOCK.instant().toString(),"workoutDate","2026-11-08","startedTimeZone","Asia/Seoul");
         var normal=browser.send("POST","/api/v1/workout-sessions",JSON.writeValueAsString(body),browser.csrf());
         assertThat(normal.statusCode()).as(normal.body()).isEqualTo(201);
+    }
+
+    @Test void publicSessionsCanManageDeloadWithoutOtherLoginControlAndRestoreRejectsOldWrites() throws Exception {
+        var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
+        owner = transaction.execute(tx -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
+        assertThat(owner).isEqualTo(PublicDemoAccount.ID);
+        DeloadScenarioClock.bindNewAccount(app.getBean(DeloadAnalysisRepository.class), owner);
+        try (var writer = new Browser(); var other = new Browser()) {
+            var device = writer.loginAsPublicDemo();
+            assertThat(other.loginAsPublicDemo()).isNotEqualTo(device);
+            var analysis = ok(writer.get("/api/v1/deload-analysis"));
+            var toggle = Map.of("dataGeneration","0","expectedVersion",analysis.get("version").asString(),"enabled",false,"timeZone","Asia/Seoul");
+            assertThat(ok(writer.send("PUT", "/api/v1/deload-analysis/settings", JSON.writeValueAsString(toggle), writer.csrf()))
+                    .get("enabled").asBoolean()).isFalse();
+            var period = begin(7, 1);
+            var today = todayPlan();
+            var tomorrow = period.plans().stream().filter(p -> !p.id().equals(today.id())).findFirst().orElseThrow();
+            var remove = JSON.writeValueAsString(command());
+            var planPath = PATH + "/" + period.id() + "/plans/" + tomorrow.id();
+            var removed = ok(other.send("DELETE", planPath, remove, other.csrf()));
+            assertThat(removed.at("/period/plans").size()).isEqualTo(1);
+            assertThat(ok(other.send("DELETE", planPath, remove, other.csrf()))).isEqualTo(removed);
+
+            var start = startBody(today, UUID.randomUUID(), device);
+            var started = writer.send("POST", "/api/v1/workout-sessions/deload", JSON.writeValueAsString(start), writer.csrf());
+            assertThat(started.statusCode()).as(started.body()).isEqualTo(201);
+            var session = JSON.readTree(started.body());
+            var sessionPath = "/api/v1/workout-sessions/" + session.get("id").asString();
+            var abandon = JSON.writeValueAsString(Map.of("dataGeneration", "0", "expectedVersion", session.get("version").asString(),
+                    "editorDeviceId", device, "writerEpoch", "0", "localRevision", "0", "confirm", true));
+            assertThat(other.send("DELETE", sessionPath, "{}", other.csrf()).statusCode()).isEqualTo(403);
+            assertThat(other.send("POST", sessionPath + "/takeover", "{}", other.csrf()).statusCode()).isEqualTo(403);
+            assertThat(writer.send("POST", "/api/v1/account/workout-reset", "{}", writer.csrf()).statusCode()).isEqualTo(403);
+            assertThat(writer.send("DELETE", "/api/v1/account", "{}", writer.csrf()).statusCode()).isEqualTo(403);
+            rejected(other.send("POST", sessionPath + "/abandon", abandon, other.csrf()), "EDITOR_OWNERSHIP_LOST");
+            var cancelPath = PATH + "/" + period.id() + "/cancel";
+            var cancel = JSON.writeValueAsString(command());
+            rejected(other.send("POST", cancelPath, cancel, other.csrf()), "ACTIVE_SESSION_EXISTS");
+            assertThat(ok(writer.send("POST", sessionPath + "/abandon", abandon, writer.csrf())).get("status").asString()).isEqualTo("AUTO_CLOSED");
+
+            var again = startBody(today, UUID.randomUUID(), device);
+            var second = writer.send("POST", "/api/v1/workout-sessions/deload", JSON.writeValueAsString(again), writer.csrf());
+            assertThat(second.statusCode()).as(second.body()).isEqualTo(201);
+            clock("2026-11-08T03:09:59Z");
+            rejected(other.send("POST", cancelPath, cancel, other.csrf()), "ACTIVE_SESSION_EXISTS");
+            clock("2026-11-08T03:10:00Z");
+            var expiredPath = "/api/v1/workout-sessions/" + again.get("id");
+            assertThat(ok(other.get(expiredPath)).get("status").asString()).isEqualTo("AUTO_CLOSED");
+            assertThat(ok(other.send("POST", cancelPath, cancel, other.csrf())).at("/period/status").asString()).isEqualTo("CANCELLED");
+            assertThat(ok(other.get(expiredPath)).get("deletedAt").isNull()).isFalse();
+
+            var activeBeforeReset = start(rest()).period();
+            var restored = transaction.execute(tx -> BaselineAccountFixture.reset(app, BaselineAccountFixture.lockPublicDemo(app, 0)));
+            assertThat(restored.dataGeneration()).isEqualTo(1);
+            for (String table : List.of("deload_periods", "deload_temporary_plans", "workout_sessions", "deload_analysis_versions")) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=? AND data_generation=0",
+                        Integer.class, owner)).as(table).isZero();
+            }
+            assertThat(ok(writer.get(PATH + "/current")).get("period").isNull()).isTrue();
+            var resetAnalysis = ok(writer.get("/api/v1/deload-analysis"));
+            assertThat(resetAnalysis.get("enabled").asBoolean()).isTrue();
+            assertThat(resetAnalysis.get("dataGeneration").asString()).isEqualTo("1");
+            assertThat(resetAnalysis.get("epoch").asString()).isEqualTo("0");
+            rejected(writer.send("POST", sessionPath + "/abandon", abandon, writer.csrf()), "DATA_GENERATION_MISMATCH");
+            var stale = JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",activeBeforeReset.version(),"requestId",UUID.randomUUID()));
+            rejected(other.send("POST", PATH + "/" + activeBeforeReset.id() + "/cancel", stale, other.csrf()), "DATA_GENERATION_MISMATCH");
+        }
     }
 
     @Test void cancellationRejectsWeightEvenAfterLogicalDeletionAndCompletionRetainsSealedOrigin() throws Exception {
@@ -463,6 +591,12 @@ class DeloadSessionIntegrationTests {
             var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
+        }
+        UUID loginAsPublicDemo() throws Exception {
+            assertThat(send("POST", "/__test__/login?userId=" + PublicDemoAccount.ID, null, csrf()).statusCode()).isEqualTo(204);
+            var session = JSON.readTree(get("/api/v1/auth/session").body());
+            assertThat(session.get("publicDemo").asBoolean()).isTrue();
+            return UUID.fromString(session.get("deviceId").asString());
         }
         String csrf()throws Exception{return JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString();}
         HttpResponse<String> get(String path)throws Exception{return send("GET",path,null,null);}

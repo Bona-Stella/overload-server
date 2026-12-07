@@ -2,7 +2,7 @@
 
 > **2026-11-13 정책 정합성 확인:** G5 임시 계획은 원본 정규 루틴 배치의 공식 승인 중량을 기준으로 편성한다. [조합 선택 시 최근 실제 중량 조회](routine-management.md#후속-조회메모-api-설계-범위)는 G5 기준값을 대체하지 않는다. 디로딩 수행은 일반 승인 중량을 변경하거나 일반 공식 증감 평가·성장 사건을 만들지 않는다. 대체 수행의 일반 유효 운동일 인정은 [DL-08/G4 후속 연결](deload-analysis.md)의 범위이며 이 문서의 기간·편성 계산식은 유지한다.
 
-G4/G5 도입 계약은 2026-11-08 기준이며, [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md)의 달라진 요청 처리 범위는 아래의 **PHASE 2-03 구현 예정** 항목에 표시한다. 디로딩 운동은 [공통 세션 계약](workout-sessions.md#g5-2-디로딩-세션)을 사용한다.
+G4/G5 도입 계약과 2026-12-08 PHASE 2-03의 [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) 보완을 반영한다. 디로딩 운동은 [공통 세션 계약](workout-sessions.md#g5-2-디로딩-세션)을 사용한다. PWA 연결은 PHASE 2-04 범위다.
 
 ## 인증·읽기·쓰기
 
@@ -43,7 +43,7 @@ reasons: RECENT_GENERAL_ACTIVITY_REQUIRED / POST_COMPLETION_ACTIVITY_REQUIRED / 
 
 method: KEEP/THREE/TWO/REST, split: ORIGINAL/PPL/FRONT_BACK/EQUAL/REST. dates=[]면 추천 날짜를 사용한다. KEEP은 원본 요일을 시작일부터 첫7일에 대응시키며 THREE는 +0/+2/+4, TWO는 +0/+3이다. 사용자 날짜는 해당 방식의 슬롯 개수와 일치해야 하고, 서로 달라야 하며 시작일~+6 안에 있어야 한다. 배열 순서가 각 분할의 날짜 대응이다. REST의 날짜는 빈 배열이다.
 
-**PHASE 2-03 구현 예정:** [DL-23](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#4-선택-가능한-디로딩-방식)을 적용한다. 현재 생성기는 7일 원본에 REST만 제공한다. 보완 후에는 4일 이상에 KEEP/THREE/TWO/REST를 동일하게 적용하며 7일 KEEP은 일곱 원본 요일의 날짜와 배치를 유지한다. 다른 원본 일수와 요청·토큰 형식은 기존 계약을 따른다.
+[DL-23](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#4-선택-가능한-디로딩-방식)에 따라 4일 이상에 KEEP/THREE/TWO/REST를 제공한다. 7일 KEEP은 일곱 요일의 원본 배치를 최초 7일에 대응시키고, 2일형과 3일형은 기존 분할·평균·상한 규칙을 사용한다. 3일은 KEEP/TWO/REST, 1~2일은 KEEP/REST, 0일은 REST다.
 
 preview 응답에는 source(프리셋 ID·내용 버전·배정 요일·루틴 Detail·승인 중량·표준 운동 PRIMARY/jointType), choice(정규화 날짜), generated(plans/issues), previewToken이 있다. plans의 weights/cardio는 original과 감량 target을 함께 담는다. 자격이 없어도 미리보기는 가능하며 시작 가능 여부를 성공한 것처럼 표시하지 않는다. issues가 있으면 해당 선택은 시작 불가다. options.available은 편성 가능 여부이며 네 자격/ACTIVE 기간 부재와는 별개다. 빈 운동일은 임시 계획으로 만들지 않으므로 선택 슬롯 수보다 실제 생성 계획이 적을 수 있고, 부족분을 새 운동으로 채우지 않는다.
 
@@ -51,7 +51,7 @@ preview 응답에는 source(프리셋 ID·내용 버전·배정 요일·루틴 D
 {"dataGeneration":"0","requestId":"00000000-0000-0000-0000-000000000001","presetId":"11111111-1111-4111-8111-111111111111","previewToken":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","method":"THREE","split":"EQUAL","dates":["2026-11-08","2026-11-10","2026-11-12"]}
 ```
 
-옵션·미리보기·시작의 `presetId`는 선택 필드이며 생략하면 현재 활성 프리셋을 읽는다. 토큰은 서버 원본·자격 revision·오늘·정규화 선택을 토큰 형식 버전 2와 함께 SHA-256으로 결합한다. 토큰은 권한을 부여하지 않으며 최종 시작 시 동일 소유자의 출처/자격을 다시 읽는다. 날짜·프리셋 배정·루틴 개정과 승인 중량·분류·자격 증거가 바뀌면 재미리보기가 필요하다. 명시 선택한 원본의 표시 순번이나 포함 여부만 바뀌면 토큰은 유지된다. 원래 미리보기 요청과 같은 dates 표현 또는 정규화된 dates를 첫 시작에 사용할 수 있지만, 멱등 재시도는 첫 시작의 정확한 요청 표현을 유지한다.
+옵션·미리보기·시작의 `presetId`는 선택 필드이며 생략하면 현재 활성 프리셋을 읽는다. 토큰은 서버 원본·자격 revision·오늘·정규화 선택을 토큰 형식 버전 3과 함께 SHA-256으로 결합한다. 토큰은 권한을 부여하지 않으며 최종 시작 시 동일 소유자의 출처/자격을 다시 읽는다. 날짜·프리셋 배정·루틴 개정과 승인 중량·분류·자격 증거가 바뀌면 재미리보기가 필요하다. 이전 편성 규칙으로 발급된 버전 2 토큰은 새 시작에서 `DELOAD_PREVIEW_STALE`을 반환한다. 이미 성공한 동일 시작 요청은 요청 키를 통해 기존 기간을 반환한다. 명시 선택한 원본의 표시 순번이나 포함 여부만 바뀌면 토큰은 유지된다. 원래 미리보기 요청과 같은 dates 표현 또는 정규화된 dates를 첫 시작에 사용할 수 있지만, 멱등 재시도는 첫 시작의 정확한 요청 표현을 유지한다.
 
 시작은 사용자 FOR UPDATE로 일반 START·일정/원본 쓰기와 직렬화한다. 배정 원본/표준 분류는 공유 잠금으로 검증한다. requestId는 사용자/세대 내 유일하고 같은 ID+같은 요청은 기존 기간을 반환하며 새 기간을 만들지 않는다. G5-2 계획 변경이 적용된 뒤라면 같은 기간의 현재 표현을 반환한다. 다른 요청 내용의 재사용은 충돌이다. ACTIVE 유일 인덱스가 최종 중복을 차단한다. 자격·출처를 재확인한 뒤 기간과 모든 자식 계획을 한 트랜잭션에서 저장하며 일부 생성 실패는 전체 rollback한다.
 
@@ -69,13 +69,13 @@ PPL과 전후면은 운동별 `ppl_split`과 `front_back_split`을 사용한다.
 
 - 압축 하루 종목 상한: 3일형 min(floor(원본 평균 종목수+1),6), 2일형 min(floor(평균+2),7). 세트 상한 floor(원본 평균 세트×0.7), 1 미만일 때만 최소1 예외. 우선순위 낮은 종목의 세트를 최소1까지 줄인 후에도 넘으면 해당 종목을 제외하며 반복 수를 다시 늘리지 않는다.
 - 웨이트 세트 ceil(원본/2), 최소1. 홀수 세트의 반복 범위 각 경계는 roundHalfUp(원본 세트×반복/(2×새 세트)), 최소1. 3×6~10→2×5~8, 3×10→2×8, 5×10→3×8.
-- 웨이트 장비 단위와 0kg 방지, 어시스트 보조 중량은 [DL-40~41](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#6-웨이트-운동량-감량)을 적용한다. PHASE 2-03에서 BODYWEIGHT의 양의 추가 부하를 기존 공통 감량에 연결한다. 현재 자동 생성은 BODYWEIGHT 중량을 유지한다.
+- 웨이트 장비 단위와 0kg 방지, 어시스트 보조 중량은 [DL-40~41](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#6-웨이트-운동량-감량)을 적용한다. 양의 BODYWEIGHT 추가 부하는 일반 웨이트의 85%·1kg 내림과 소중량 보호를 공유하고 0kg은 유지한다.
 - 유산소 배치 슬롯은 DL-47~53을 따른다. 압축형은 원본 최초 유산소를 하루 최대 1개 사용한다. 원본 유산소 1일이면 첫 허용 슬롯, 2일 이상이면 두 슬롯이며 PPL의 LEGS는 제외한다. KEEP은 원본 배정을 따른다.
 - PRIMARY/jointType 부재는 `CLASSIFICATION_REQUIRED`, 필수 분할 부재는 `SPLIT_UNAVAILABLE`, PPL 메인 순서 불명은 `SPLIT_ORDER_UNRESOLVED`다. 감량 시간이 0분으로 반올림되는 경우는 `CARDIO_TIME_ROUNDS_TO_ZERO`로 해당 편성을 보류하며 REST는 유지한다.
 
-**PHASE 2-03 구현 예정 · 유산소 목표.** [DL-48](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#7-유산소-자동-편성과-감량)을 기존 계획 DTO로 반환한다. 분 단위로 반올림한 시간을 정수 초로 보내고, SPEED는 소수 1자리 HALF_UP을 사용한다. PACE(min/km)와 거리(km)는 십진수 최대 6자리 HALF_UP과 정규형을 적용한다. 거리 연계에는 앞서 정규화한 새 시간·속도 또는 페이스와 원본 값을 사용한다. 예를 들어 원본 거리 5km, 40분, 8km/h는 `5 × (20/40) × (6.8/8) = 2.125km`다. 유형별 수치 범위와 선택 필드 형식은 [공통 루틴 계약](routine-management.md#수치-계약--이번-사용자-승인으로-확정)을 따른다.
+**유산소 목표.** [DL-48](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#7-유산소-자동-편성과-감량)을 기존 계획 DTO로 반환한다. 분 단위로 반올림한 시간을 정수 초로 보내고, SPEED는 소수 1자리 HALF_UP을 사용한다. PACE(min/km)와 거리(km)는 십진수 최대 6자리 HALF_UP과 정규형을 적용한다. 거리 연계에는 앞서 정규화한 새 시간·속도 또는 페이스와 원본 값을 사용한다. 예를 들어 원본 거리 5km, 40분, 8km/h는 `5 × (20/40) × (6.8/8) = 2.125km`다. 유형별 수치 범위와 선택 필드 형식은 [공통 루틴 계약](routine-management.md#수치-계약--이번-사용자-승인으로-확정)을 따른다.
 
-현재 생성기의 `CARDIO_TARGET_POLICY_REQUIRED`는 PACE·거리·경사·저항이 있는 편성을 보류하고, 축약 DTO는 심박·케이던스를 누락시킨다. 보완은 이 목표의 종류만으로 편성을 차단하는 경로를 제거하고 원본 선택 목표를 보존한다. 계산 결과가 현행 수치 범위를 벗어나면 미리보기의 편성 사유로 반환한다. 범위를 넓히거나 값의 임의 보정·필드 삭제를 적용하지 않는다.
+경사·저항·심박·케이던스는 저장된 원본을 보존한다. 생성 결과가 공통 루틴 범위를 벗어나면 기존 `generated.issues` 배열의 `CARDIO_TARGET_OUT_OF_RANGE`로 해당 선택을 보류한다. 예를 들어 변경 후 60분/km를 넘는 페이스나 0.001km 미만으로 줄어든 거리다. 값이나 목표를 임의 보정하거나 삭제하지 않는다.
 
 ## 기간 중 기존 기능 보호
 
@@ -87,7 +87,7 @@ G3는 기간 날짜에 새 MISS를 만들거나 기존 최초 MISS를 수정하�
 
 ### 공개 체험 계정의 기간 관리
 
-**PHASE 2-03/04 구현 예정.** [DL-91](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#106-공개-체험-계정)에 따라 동일 계정·세대의 기간 조회·설정·미리보기·시작·임시 계획·종료 경로를 사용한다. 공개 DELETE 필터의 예외는 `DELETE /api/v1/deload-periods/{period}/plans/{plan}`에 한정한다. 기존 기간·계획 소속, 세대·버전, 미수행/편집 가능 검증 뒤 논리 삭제만 허용한다. 세션 편집권, 타 로그인 강제 종료 금지와 일반 삭제 차단은 [공개 체험 세션 계약](workout-sessions.md#공개-체험-계정의-운동-세션)을 적용한다.
+[DL-91](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#106-공개-체험-계정)에 따라 같은 계정·세대의 기간 조회·설정·미리보기·시작·임시 계획·종료 경로를 공유한다. 공개 DELETE 필터의 예외는 `DELETE /api/v1/deload-periods/{period}/plans/{plan}`에 한정한다. 기간·계획 소속, 세대·버전, 미수행/편집 가능 검증 뒤 해당 계획만 논리 삭제한다. 세션 편집권, 타 로그인 강제 종료 금지와 일반 삭제 차단은 [공개 체험 세션 계약](workout-sessions.md#공개-체험-계정의-운동-세션)을 적용한다.
 
 ## 임시 계획 관리 — G5-2
 
@@ -129,14 +129,14 @@ V27 기간·임시 계획·소속 FK 위에 V28이 가변 `current_plan`, 논리
 ```
 
 - **직접 완료.** 시작 직후나 7일 전이라도 수행 유무와 무관하게 완료를 요청할 수 있다. ACTIVE 운동이 남아 있으면 `409 ACTIVE_SESSION_EXISTS`다. 마감 전 직접 완료의 상태는 COMPLETED, `endReason=MANUAL_COMPLETION`이다. 완료 당일은 고정 시간대 기준 디로딩 날짜로 유지한다. 다음 로컬 날짜부터 일반 루틴·일정·기록 쓰기와 START가 열린다. 새 START는 서버 현재 시각과 요청의 실제 시작 시각을 기간의 고정 시간대로 검사한다. 여행 중의 저장 수행일은 세션 계약을 따른다.
-- **무수행 취소.** ACTIVE 운동이 없고 어느 연결 세션에도 영속 활동 표식이 없어야 한다. 논리 삭제로 표식은 지워지지 않는다. 취소는 CANCELLED 및 `endReason=USER_CANCELLED`로 즉시 일반 기능을 연다. 취소 전에 시작된 일반 요청으로 보호 기간의 기록을 만들 수 없다. 현행 코드에서 START만 한 세션은 [명시적 무수행 정리](workout-sessions.md#무수행-세션-정리)가 필요하다. **PHASE 2-03 구현 예정:** 남은 연결 세션이 이미 FINISHED/AUTO_CLOSED이고 전부 무수행이면 명시적 기간 취소와 같은 트랜잭션에서 기존 무수행 정리를 적용한다. 종료 상태·시각·봉인 출처·기존 ACK를 보존하며 다른 로그인 세션의 ACTIVE를 종료하지 않는다.
+- **무수행 취소.** ACTIVE 운동이 없고 어느 연결 세션에도 영속 활동 표식이 없어야 한다. 취소는 CANCELLED 및 `endReason=USER_CANCELLED`로 즉시 일반 기능을 연다. 취소 전에 시작된 일반 요청으로 보호 기간의 기록을 만들 수 없다. 남은 연결 회차가 FINISHED/AUTO_CLOSED이고 모두 무수행이면 기간 취소 트랜잭션에서 기존 무수행 정리 표식을 남긴다. 종료 상태·시각·봉인 출처·기존 FINISH ACK를 보존한다. 진행 중 무수행 세션은 현재 편집 로그인에서 [명시적으로 정리](workout-sessions.md#무수행-세션-정리)해야 한다.
 - **자동 완료.** 7일은 권장 기간이다. 10일차 종료는 저장된 IANA 시간대의 11일차 첫 순간으로 계산한다. 기존 일별 검사 tick이 기간 종료 → 자동 순환 → G3 → G4 순으로 처리한다. `closedDate`는 10일차이고 `closedAt`은 그 날짜의 마지막 마이크로초다. `processedAt`은 실제 처리 시각이다. 마감 이후에도 ACTIVE 세션이 있으면 일반 START를 잠근 채 재시도한다. 기존 FINISH 또는 계정별 공통 AUTO_CLOSED(일반 24시간, 공개 10분) 이후에 종료할 수 있다. 지연으로 일반 접근이 잠겼던 11일차 이후의 온전한 날짜에도 소급 MISS를 만들지 않는다. 마감 이후 취소는 `DELOAD_AUTO_COMPLETION_DUE`다. 마감 이후 완료 요청으로 종료가 성립하는 경우도 서버는 자동 완료로 기록한다.
 
 성공은 current와 같은 형식으로 해당 기간을 반환한다. 상세의 `closedAt`, `closedDate`, `endReason`, `processedAt`은 ACTIVE에서 null이다. 이전 스키마에서 이미 종료된 기간은 근거 없는 종료 사유를 채우지 않는다. 종료된 상세는 삭제한 임시 계획의 `deletedAt`과 원본도 제공한다. 종료 상태에서는 임시 계획의 편집 및 새 디로딩 START가 차단된다. 기존 세션의 고정 FINISH ACK는 기존 세션 계약을 따른다. 명시적 기록 복구 경로는 공통 폐기 대상이다.
 
 사용자 잠금 아래에서 세대, 기간 버전, 세션 상태, 영속 수행을 검증한다. 성공한 `requestId`와 동일한 명령 및 버전은 재실행 없이 같은 기간의 현재 표현을 반환한다. 동일 ID의 다른 종료 명령·버전·기간은 `DELOAD_REQUEST_CONFLICT`다. 자동 작업이 먼저 완료했으면 직전 버전의 직접 완료 요청은 해당 자동 완료를 확인할 수 있다. 직접 완료와 작업의 경쟁에서도 종료 및 분석 경계는 각각 최대 한 번 기록된다.
 
-추가 오류는 `ACTIVE_SESSION_EXISTS`, `DELOAD_ACTIVITY_RECORDED`, `DELOAD_SESSION_ABANDON_REQUIRED`, `DELOAD_PERIOD_VERSION_CONFLICT`, `DELOAD_PERIOD_NOT_ACTIVE`다. 종료, 영향 주간 재검사 표시, 필요한 새 epoch 생성과 순환 기준 복원은 원자적이다. [분석 재개 계약](deload-analysis.md#g5-3-완료와-취소-후-분석-재개)이 누적과 날짜 범위를 정의한다.
+추가 오류는 `ACTIVE_SESSION_EXISTS`, `DELOAD_ACTIVITY_RECORDED`, `WRITE_CONFLICT`, `DELOAD_PERIOD_VERSION_CONFLICT`, `DELOAD_PERIOD_NOT_ACTIVE`다. 종료, 영향 주간 재검사 표시, 필요한 새 epoch 생성과 순환 기준 복원은 원자적이다. [분석 재개 계약](deload-analysis.md#g5-3-완료와-취소-후-분석-재개)이 누적과 날짜 범위를 정의한다.
 
 <a id="주간-일정-프리셋-연동-검토--미구현"></a>
 

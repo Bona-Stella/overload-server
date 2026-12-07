@@ -14,6 +14,8 @@ import static com.overload.overload_server.deload.DeloadPlan.*;
 @Service
 @Transactional(transactionManager="workoutTransactionManager",readOnly=true,isolation=Isolation.REPEATABLE_READ)
 class DeloadPeriodService {
+    private static final int PREVIEW_TOKEN_VERSION = 3;
+
     record EligibilityView(UUID userId,String dataGeneration,DeloadPeriodRepository.Eligibility eligibility,boolean activePeriod){}
     record Preview(UUID userId,String dataGeneration,DeloadPeriodRepository.Eligibility eligibility,Source source,Choice choice,Generated generated,String previewToken){}
     record Options(UUID userId,String dataGeneration,UUID sourcePresetId,String sourcePresetVersion,List<Option> options){}
@@ -45,7 +47,7 @@ class DeloadPeriodService {
     private Preview preview(UUID owner,long generation,UUID presetId,Choice choice,boolean lock,Instant at) {
         var e=data.eligibility(owner,generation,at);var source=data.source(owner,generation,e,presetId,lock);var generated=DeloadPlanGenerator.generate(source,choice);
         var normalized=new Choice(choice.method(),choice.split(),DeloadPlanGenerator.dates(source,choice));
-        String token=hash(List.of(2,source,e.revision(),normalized));
+        String token=hash(List.of(PREVIEW_TOKEN_VERSION,source,e.revision(),normalized));
         return new Preview(owner,Long.toString(generation),e,source,normalized,generated,token);
     }
     @Transactional(transactionManager="workoutTransactionManager",isolation=Isolation.READ_COMMITTED,readOnly=false)

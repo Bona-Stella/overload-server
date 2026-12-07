@@ -66,8 +66,9 @@ public class WorkoutSessionService {
             if(sessions.hadActivity(id))throw new WorkoutSessionFailure(DELOAD_ACTIVITY_RECORDED);
             if(session.version==Long.MAX_VALUE)throw new WorkoutSessionFailure(WRITE_CONFLICT);
             var at=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);if(at.isBefore(session.startedAt))throw new WorkoutSessionFailure(CLOCK_CONTEXT_INVALID);
-            if(session.status.equals("ACTIVE")){session.status="AUTO_CLOSED";session.closedAt=at;}
-            session.abandonedAt=at;if(session.deletedAt==null)session.deletedAt=at;session.updatedAt=at;session.version++;sessions.flush();return response(session);
+            session.markDeloadAbandoned(at);
+            sessions.flush();
+            return response(session);
         });
     }
 

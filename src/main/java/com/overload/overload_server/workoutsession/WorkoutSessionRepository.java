@@ -3,6 +3,8 @@ package com.overload.overload_server.workoutsession;
 import jakarta.persistence.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import java.time.Instant;
 
@@ -24,6 +26,27 @@ public class WorkoutSessionRepository {
     List<WorkoutSession> period(UUID owner,long generation,UUID period) {
         if(!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM deload_periods WHERE user_id=? AND data_generation=? AND id=?)",Boolean.class,owner,generation,period)))throw new WorkoutSessionFailure(WorkoutSessionFailure.Reason.SESSION_NOT_FOUND);
         return entityManager.createQuery("select s from WorkoutSession s where s.userId=:u and s.dataGeneration=:g and s.deloadPeriodId=:p and s.abandonedAt is null order by s.startedAt,s.id",WorkoutSession.class).setParameter("u",owner).setParameter("g",generation).setParameter("p",period).getResultList();
+    }
+
+    /** Only the period cancellation transaction calls this, after locking the owner and verifying no active session. */
+    @Transactional(transactionManager = "workoutTransactionManager", propagation = Propagation.MANDATORY)
+    public boolean abandonClosedDeloadSessions(UUID owner, long generation, UUID period, Instant at) {
+        var closed = entityManager.createQuery("""
+                select s from WorkoutSession s
+                where s.userId = :owner and s.dataGeneration = :generation and s.deloadPeriodId = :period
+                  and s.status in ('FINISHED', 'AUTO_CLOSED') and s.abandonedAt is null
+                order by s.id
+                """, WorkoutSession.class)
+                .setParameter("owner", owner).setParameter("generation", generation).setParameter("period", period)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
+        for (var session : closed) {
+            if (session.firstDeloadActivityAt != null || session.version == Long.MAX_VALUE || at.isBefore(session.startedAt)) {
+                return false;
+            }
+        }
+        for (var session : closed) session.markDeloadAbandoned(at);
+        entityManager.flush();
+        return true;
     }
 
     record ExpiryCandidate(UUID owner, long generation, UUID session) { }

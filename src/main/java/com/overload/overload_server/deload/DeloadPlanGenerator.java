@@ -1,5 +1,7 @@
 package com.overload.overload_server.deload;
 
+import com.overload.overload_server.catalog.StandardExercise.LoadSemantics;
+import com.overload.overload_server.routine.RoutineRequests;
 import com.overload.overload_server.routine.RoutineResponses;
 import java.math.*;
 import java.time.*;
@@ -8,14 +10,19 @@ import static com.overload.overload_server.deload.DeloadPlan.*;
 
 /** Pure initial generation. Never writes source routines or infers joint mechanics from exercise names. */
 final class DeloadPlanGenerator {
+    private static final BigDecimal WEIGHT_AND_SPEED_FACTOR = new BigDecimal("0.85");
+    private static final int CARDIO_DECIMAL_SCALE = 6;
+
     private DeloadPlanGenerator(){}
     private record Candidate(int day,UUID routine,String version,RoutineResponses.Weight weight,Classification classification,int priority){}
     static List<Option> options(Source source) {
-        var choices=new ArrayList<Choice>();choices.add(new Choice(Method.REST,Split.REST,List.of()));int n=source.days().size();
-        if(n>=1&&n<=6)choices.add(new Choice(Method.KEEP,Split.ORIGINAL,List.of()));
-        if(n>=4&&n<=6){choices.add(new Choice(Method.THREE,Split.PPL,List.of()));choices.add(new Choice(Method.THREE,Split.EQUAL,List.of()));}
-        if(n>=3&&n<=6){choices.add(new Choice(Method.TWO,Split.FRONT_BACK,List.of()));choices.add(new Choice(Method.TWO,Split.EQUAL,List.of()));}
-        return choices.stream().map(c->{var g=generate(source,c);return new Option(c.method(),c.split(),dates(source,c),g.ready(),g.issues());}).toList();
+        var choices = List.of(new Choice(Method.REST, Split.REST, List.of()), new Choice(Method.KEEP, Split.ORIGINAL, List.of()),
+                new Choice(Method.THREE, Split.PPL, List.of()), new Choice(Method.THREE, Split.EQUAL, List.of()),
+                new Choice(Method.TWO, Split.FRONT_BACK, List.of()), new Choice(Method.TWO, Split.EQUAL, List.of()));
+        return choices.stream().filter(choice -> allowed(source.days().size(), choice)).map(choice -> {
+            var generated = generate(source, choice);
+            return new Option(choice.method(), choice.split(), dates(source, choice), generated.ready(), generated.issues());
+        }).toList();
     }
     static Generated generate(Source source,Choice choice) {
         if(!allowed(source.days().size(),choice))throw DeloadPeriodFailure.invalid();
@@ -98,9 +105,12 @@ final class DeloadPlanGenerator {
         return new Generated(List.copyOf(plans),List.copyOf(issues));
     }
     static boolean allowed(int n,Choice c) {
-        return c.method()==Method.REST&&c.split()==Split.REST||n>=1&&n<=6&&c.method()==Method.KEEP&&c.split()==Split.ORIGINAL
-            ||n>=4&&n<=6&&c.method()==Method.THREE&&Set.of(Split.PPL,Split.EQUAL).contains(c.split())
-            ||n>=3&&n<=6&&c.method()==Method.TWO&&Set.of(Split.FRONT_BACK,Split.EQUAL).contains(c.split());
+        return switch (c.method()) {
+            case REST -> c.split() == Split.REST;
+            case KEEP -> n >= 1 && n <= 7 && c.split() == Split.ORIGINAL;
+            case THREE -> n >= 4 && n <= 7 && Set.of(Split.PPL, Split.EQUAL).contains(c.split());
+            case TWO -> n >= 3 && n <= 7 && Set.of(Split.FRONT_BACK, Split.EQUAL).contains(c.split());
+        };
     }
     static List<LocalDate> dates(Source source,Choice choice) {
         var proposed=new ArrayList<LocalDate>();
@@ -117,24 +127,55 @@ final class DeloadPlanGenerator {
     private static Weight reduce(int day,RoutineResponses.Detail r,RoutineResponses.Weight w){return reduce(day,r.id(),r.version(),w);}
     private static Weight reduce(int day,UUID routine,String version,RoutineResponses.Weight w) {
         var original=new BigDecimal(w.approvedWeightKg()==null?w.initialWeightKg():w.approvedWeightKg());var target=original;
-        if(w.loadSemantics() != com.overload.overload_server.catalog.StandardExercise.LoadSemantics.ASSISTANCE
-                && !"BODYWEIGHT".equals(w.loadType())) {
+        if(w.loadSemantics() != LoadSemantics.ASSISTANCE) {
             int step=w.loadType()==null?1:switch(w.loadType()){case "PLATE","STACK"->5;case "DUMBBELL"->2;default->1;};
-            target=original.multiply(new BigDecimal("0.85")).divide(BigDecimal.valueOf(step),0,RoundingMode.FLOOR).multiply(BigDecimal.valueOf(step));if(target.signum()==0)target=original;
+            target=original.multiply(WEIGHT_AND_SPEED_FACTOR).divide(BigDecimal.valueOf(step),0,RoundingMode.FLOOR).multiply(BigDecimal.valueOf(step));if(target.signum()==0)target=original;
         }
         int sets=w.setCount()/2+w.setCount()%2;int min=w.minReps(),max=w.maxReps();
         if(w.setCount()%2!=0){min=reps(w.setCount(),min,sets);max=reps(w.setCount(),max,sets);}
         return new Weight(day,routine,version,w,target.stripTrailingZeros().toPlainString(),sets,min,max);
     }
     private static int reps(int sets,int reps,int reduced){return Math.max(1,BigDecimal.valueOf((long)sets*reps).divide(BigDecimal.valueOf(2L*reduced),0,RoundingMode.HALF_UP).intValueExact());}
-    private static Cardio reduceCardio(int day,RoutineResponses.Detail r,RoutineResponses.Cardio c,List<Issue> issues) {
-        var p=c.plan();if(p.targetDistanceKm()!=null||p.inclinePercent()!=null||p.resistance()!=null||p.intensity()!=null&&!p.intensity().mode().equals("SPEED")) {
-            issues.add(new Issue("CARDIO_TARGET_POLICY_REQUIRED",c.id()));return null;
+    private static Cardio reduceCardio(int day, RoutineResponses.Detail routine, RoutineResponses.Cardio cardio, List<Issue> issues) {
+        var plan = cardio.plan();
+        int seconds = BigDecimal.valueOf(plan.targetSeconds()).divide(BigDecimal.valueOf(120), 0, RoundingMode.HALF_UP).intValueExact() * 60;
+        if (seconds == 0) {
+            issues.add(new Issue("CARDIO_TIME_ROUNDS_TO_ZERO", cardio.id()));
+            return null;
         }
-        int seconds=BigDecimal.valueOf(p.targetSeconds()).divide(BigDecimal.valueOf(120),0,RoundingMode.HALF_UP).intValueExact()*60;
-        if(seconds==0){issues.add(new Issue("CARDIO_TIME_ROUNDS_TO_ZERO",c.id()));return null;}
-        var intensity=p.intensity()==null?null:new RoutineResponses.Intensity("SPEED",new BigDecimal(p.intensity().value()).multiply(new BigDecimal("0.85")).setScale(1,RoundingMode.HALF_UP).toPlainString());
-        return new Cardio(day,r.id(),r.version(),c,new RoutineResponses.Plan(p.kind(),p.name(),seconds,null,intensity,null,null,p.activityId(),p.standardExerciseId()));
+        var intensity = reducedIntensity(plan.intensity());
+        var target = new RoutineResponses.Plan(plan.kind(), plan.name(), seconds, reducedDistance(plan, seconds, intensity),
+                intensity, plan.inclinePercent(), plan.resistance(), plan.activityId(), plan.standardExerciseId(),
+                plan.heartRateBpm(), plan.cadence());
+        // Apply the same range and exercise-type rules as manual routine and session plans.
+        if (RoutineRequests.canonicalCardioPlan(DeloadPeriodRepository.JSON.valueToTree(target)).isEmpty()) {
+            issues.add(new Issue("CARDIO_TARGET_OUT_OF_RANGE", cardio.id()));
+            return null;
+        }
+        return new Cardio(day, routine.id(), routine.version(), cardio, target);
+    }
+
+    private static RoutineResponses.Intensity reducedIntensity(RoutineResponses.Intensity intensity) {
+        if (intensity == null) return null;
+        var original = new BigDecimal(intensity.value());
+        var reduced = intensity.mode().equals("PACE")
+                ? original.divide(WEIGHT_AND_SPEED_FACTOR, CARDIO_DECIMAL_SCALE, RoundingMode.HALF_UP)
+                : original.multiply(WEIGHT_AND_SPEED_FACTOR).setScale(1, RoundingMode.HALF_UP);
+        return new RoutineResponses.Intensity(intensity.mode(), reduced.stripTrailingZeros().toPlainString());
+    }
+
+    private static String reducedDistance(RoutineResponses.Plan plan, int seconds, RoutineResponses.Intensity intensity) {
+        if (plan.targetDistanceKm() == null) return null;
+        var distance = new BigDecimal(plan.targetDistanceKm());
+        if (intensity == null) {
+            return distance.divide(BigDecimal.TWO, CARDIO_DECIMAL_SCALE, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+        }
+        var original = new BigDecimal(plan.intensity().value());
+        var reduced = new BigDecimal(intensity.value());
+        boolean pace = intensity.mode().equals("PACE");
+        var numerator = distance.multiply(BigDecimal.valueOf(seconds)).multiply(pace ? original : reduced);
+        var denominator = BigDecimal.valueOf(plan.targetSeconds()).multiply(pace ? reduced : original);
+        return numerator.divide(denominator, CARDIO_DECIMAL_SCALE, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
     private static int jointOrder(String joint){return switch(joint){case "COMPOUND"->0;case "ISOLATION"->1;default->2;};}
     private static List<List<Candidate>> select(List<Candidate> candidates, List<String> labels,

@@ -174,6 +174,9 @@ class DeloadPeriodIntegrationTests {
     @Test void oneDayKeepPreservesSourcesAndPersistsReducedImmutablePlan() {
         weight(2,4,1);UUID id=planRoutine();schedule(id,1);var before=originals();var choice=new Choice(Method.KEEP,Split.ORIGINAL,List.of());var p=preview(choice);
         assertThat(originals()).isEqualTo(before);assertThat(service().current(owner).period()).isNull();
+        var oldToken = DeloadPeriodService.hash(List.of(2, p.source(), p.eligibility().revision(), p.choice()));
+        var stale = new DeloadPeriodRequests.Start(0, UUID.randomUUID(), oldToken, null, p.choice());
+        conflict(() -> service().start(owner, stale), "DELOAD_PREVIEW_STALE");
         var period=service().start(owner,request(p)).period();assertThat(period.plans()).hasSize(1);var target=period.plans().getFirst().plan().weights().getFirst();
         assertThat(target.weightKg()).isEqualTo("50");assertThat(target.setCount()).isEqualTo(2);assertThat(target.minReps()).isEqualTo(5);assertThat(target.maxReps()).isEqualTo(8);
         assertThat(target.original().initialWeightKg()).isEqualTo("60");assertThat(period.source().days().getFirst().routine().id()).isEqualTo(id);assertThat(originals()).isEqualTo(before);

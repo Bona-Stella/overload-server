@@ -60,6 +60,17 @@ public class WorkoutSession {
         return true;
     }
 
+    void markDeloadAbandoned(Instant at) {
+        if (status.equals("ACTIVE")) {
+            status = "AUTO_CLOSED";
+            closedAt = at;
+        }
+        abandonedAt = at;
+        if (deletedAt == null) deletedAt = at;
+        updatedAt = at.isBefore(updatedAt) ? updatedAt : at;
+        version++;
+    }
+
     static WorkoutSession start(UUID owner, WorkoutSessionRequests.Start input, InitialPlan plan, Instant now) {
         // Server metadata must survive PostgreSQL's microsecond round trip unchanged.
         now=now.truncatedTo(ChronoUnit.MICROS);

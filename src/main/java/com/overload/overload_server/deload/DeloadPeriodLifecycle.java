@@ -1,6 +1,7 @@
 package com.overload.overload_server.deload;
 
 import com.overload.overload_server.routine.WeeklyScheduleRotation;
+import com.overload.overload_server.workoutsession.WorkoutSessionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -28,15 +29,18 @@ public class DeloadPeriodLifecycle {
     private final DeloadPeriodRepository periods;
     private final DeloadAnalysisRepository analysis;
     private final DeloadWeeklyRepository weekly;
+    private final WorkoutSessionRepository sessions;
     private final Clock clock;
     private final WeeklyScheduleRotation rotation;
     private final TransactionTemplate writes;
 
     DeloadPeriodLifecycle(DeloadPeriodRepository periods, DeloadAnalysisRepository analysis, DeloadWeeklyRepository weekly,
+                          WorkoutSessionRepository sessions,
                           WeeklyScheduleRotation rotation, ObjectProvider<Clock> clocks, @Qualifier("workoutTransactionManager") PlatformTransactionManager manager) {
         this.periods=periods;
         this.analysis=analysis;
         this.weekly=weekly;
+        this.sessions=sessions;
         this.rotation=rotation;
         clock=clocks.getIfAvailable(Clock::systemUTC);
         writes=new TransactionTemplate(manager);
@@ -60,7 +64,7 @@ public class DeloadPeriodLifecycle {
                 requireNoActiveWorkout(owner,generation);
                 if(cancel) {
                     if(periods.hasActivity(id))throw conflict("DELOAD_ACTIVITY_RECORDED");
-                    if(periods.hasUnabandonedWorkout(id))throw conflict("DELOAD_SESSION_ABANDON_REQUIRED");
+                    if(!sessions.abandonClosedDeloadSessions(owner,generation,id,at))throw conflict("WRITE_CONFLICT");
                 }
                 close(owner,generation,period,request.requestId(),cancel?CANCELLED:overdue?AUTOMATIC:MANUAL,at);
             } else if(cancel||!AUTOMATIC.equals(period.endReason())||period.endRequestId()!=null||!sameTransition(period,request,false)) {
