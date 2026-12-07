@@ -1,5 +1,6 @@
 package com.overload.overload_server.security;
 
+import com.overload.overload_server.auth.email.LocalCatalogLogin;
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.core.serializer.support.SerializingConverter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -19,11 +20,13 @@ public class ReauthenticationSessionRepository {
 	private final JdbcTemplate jdbc;
 	private final SessionPolicy policy;
 	private final AuthDeviceSessions devices;
+	private final LocalCatalogLogin local;
 
-	public ReauthenticationSessionRepository(JdbcTemplate jdbc, SessionPolicy policy, AuthDeviceSessions devices) {
+	public ReauthenticationSessionRepository(JdbcTemplate jdbc, SessionPolicy policy, AuthDeviceSessions devices, LocalCatalogLogin local) {
 		this.jdbc = jdbc;
 		this.policy = policy;
 		this.devices = devices;
+		this.local = local;
 	}
 
 	public void validate(SessionReauthentication.Snapshot expected) {
@@ -44,7 +47,8 @@ public class ReauthenticationSessionRepository {
 	public EmailOwnershipProof requireEmailOwnership(SessionReauthentication.Snapshot expected,UUID contact,String email) {
 		var stored=locked(expected);
 		if(!(stored.proof() instanceof EmailOwnershipProof proof)
-				|| !proof.matches(expected.userId(),expected.sessionId(),contact,email,policy.now())){
+				|| !proof.matches(expected.userId(),expected.sessionId(),contact,email,policy.now())
+				|| (proof.source() == EmailOwnershipProof.Source.LOCAL_TEST && !local.allowsProof(expected.userId(), email))){
 			throw new EmailProofRequired();
 		}
 		return proof;
@@ -66,7 +70,9 @@ public class ReauthenticationSessionRepository {
 
 	private boolean validContact(EmailOwnershipProof proof,String session) {
 		return jdbc.query("SELECT id,email FROM user_reauthentication_emails WHERE user_id=? AND status='VERIFIED'",
-				(row,index)->proof.matches(proof.userId(),session,row.getObject(1,UUID.class),row.getString(2),policy.now()),proof.userId()).stream().anyMatch(Boolean.TRUE::equals);
+				(row,index)->proof.matches(proof.userId(),session,row.getObject(1,UUID.class),row.getString(2),policy.now())
+						&& (proof.source() != EmailOwnershipProof.Source.LOCAL_TEST || local.allowsProof(proof.userId(),row.getString(2))),
+				proof.userId()).stream().anyMatch(Boolean.TRUE::equals);
 	}
 
 	public SessionReauthentication.Rotation rotate(SessionReauthentication.Snapshot expected) {

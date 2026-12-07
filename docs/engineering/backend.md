@@ -58,6 +58,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 PHASE 1-04에서 공통 `catalogLoad` 작업으로 Windows 개인 개발 전용 DB에 V64와 카탈로그 3판을 적용했다. 같은 원본을 다시 적용해 변경 0건을 확인했다. 격리 통합 테스트는 검증 실패, 계획 확인, 중간 롤백, 판본과 부하 의미 충돌을 검사한다. 원본 검증, 읽기 전용 계획과 명시적 적용은 [로컬 PostgreSQL 안내](local-postgresql.md#phase-1-04-카탈로그-전용-개발-db)를 사용한다.
 
+PHASE 1-06은 전용 Windows DB에 V65를 적용해 지정 테스트 연락처의 `LOCAL_TEST` 출처를 구분한다. 로그인과 대표 이메일 재인증에 공통 고정 OTP 정책을 적용했고, 공식 UI 초기화와 루틴 JSON 왕복으로 실제 세대 전환 및 복원을 확인했다. 일반 이메일 인증과 초기화 보호는 PostgreSQL 집중 통합 검사로 확인했다. [정책과 실제 DB 결과](local-postgresql.md#phase-1-06-전용-db-루틴-파일운동-데이터-초기화)
+
 PHASE 1-05의 Windows 전용 DB에 일반 내부 계정과 기존 영상 접근 권한을 보존했다. 고정 OTP는 지정된 로컬 환경에서만 기존 로그인 챌린지를 사용한다. 표준 운동 UUID별 시연 조회는 기존 V54 권한·일월 한도·공급자 검증을 공유한다. [내부 계정과 검증 기록](local-postgresql.md#phase-1-05-local-account) · [시연 API](../api/standard-exercise-catalog.md#standard-exercise-demo-by-id)
 
 **2026-12-07 소스 대조.** Backend `1de2e57`의 누적 Flyway는 V64이며, 대응 PWA는 `c86dcc2`다. 문서에 기록된 마지막 공통 검수 전환은 HTTP 4175·HTTPS 4176의 Flyway V62다. [PWA 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태) · [공통 검수 적용 이력](test-environment.md#공통-4175)

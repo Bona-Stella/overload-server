@@ -41,6 +41,11 @@ public class AccountProvisioningService {
 		return existing.orElseGet(() -> provisionVerified(identity, null, loginGeneration));
 	}
 
+	public Account confirmExistingLogin(VerifiedIdentity identity, long loginGeneration, java.util.UUID owner) {
+		return transaction.execute(status -> repository.findByIdentity(identity, loginGeneration)
+				.filter(account -> owner.equals(account.id())).orElseThrow(LoginAttemptSuperseded::new));
+	}
+
 	private Account provisionVerified(VerifiedIdentity identity, String nickname, Long loginGeneration) {
 		Objects.requireNonNull(identity, "identity");
 		var account = transaction.execute(status -> {

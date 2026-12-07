@@ -37,7 +37,9 @@ public class EmailReauthenticationController {
 			@RequestBody Request body, HttpServletRequest request) {
 		rejectQuery(request);
 		var challenge = reauthentication.request(principal.userId(), request);
-		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(Map.of("status", "ACCEPTED", "challengeId", challenge));
+		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(challenge.localCode()
+				? Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId(), "localCode", true)
+				: Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId()));
 	}
 
 	@PostMapping("/api/v1/auth/reauth/email/verify")

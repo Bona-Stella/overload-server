@@ -74,18 +74,20 @@ final class OtpChallenges {
 		return reservation.message().issuanceId();
 	}
 
-	UUID requestLocalLogin(Context context, String code) {
+	UUID requestLocal(Context context, String code, Runnable validateContext, java.util.function.Consumer<Instant> reserved) {
 		requireNoTransaction();
-		if (!context.localLogin() || context.purpose() != OtpPurpose.LOGIN) {
-			throw new IllegalArgumentException("Fixed code requires an approved local login");
+		if (!context.localLogin()) {
+			throw new IllegalArgumentException("Fixed code requires an approved local context");
 		}
 		return transaction.execute(status -> {
-			long loginGeneration = lockLoginGeneration.getAsLong();
+			validateContext.run();
+			long loginGeneration = context.purpose() == OtpPurpose.LOGIN ? lockLoginGeneration.getAsLong() : 0;
 			var now = now();
 			repository.lock(context.purpose(), context.emailKey(), now);
 			var id = UUID.randomUUID();
 			repository.reserve(id, context, crypto.verifier(context.purpose(), context.email(), id, code,
 					context.bindingHash()), now, loginGeneration);
+			reserved.accept(now);
 			if (!repository.activate(id, context, now)) throw new OtpFailure(503, "OTP_UNAVAILABLE");
 			return id;
 		});

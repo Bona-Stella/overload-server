@@ -26,7 +26,7 @@ public class EmailOtpService {
 	EmailOtpService(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender,
 			AccountProvisioningService accounts, Clock clock, LocalCatalogLogin localLogin) {
 		this.challenges = new OtpChallenges(jdbc, manager, crypto, sender, clock, accounts::lockLoginGeneration); this.accounts = accounts;
-		this.contacts = new ReauthenticationEmails(jdbc, manager, clock);
+		this.contacts = new ReauthenticationEmails(jdbc, manager, clock, localLogin);
 		this.localLogin = localLogin;
 		this.crypto = crypto;
 	}
@@ -39,8 +39,12 @@ public class EmailOtpService {
 		var email = normalizeEmail(inputEmail);
 		var fixedCode = localLogin.codeFor(email, remoteIp);
 		var context = login(email, browserNonce, fixedCode);
-		var id = fixedCode == null ? challenges.request(context, remoteIp, () -> { })
-				: challenges.requestLocalLogin(context, fixedCode);
+		return issue(context, remoteIp, fixedCode, () -> { });
+	}
+
+	LoginChallenge issue(OtpChallenges.Context context, String remoteIp, String fixedCode, Runnable validate) {
+		var id = fixedCode == null ? challenges.request(context, remoteIp, validate)
+				: challenges.requestLocal(context, fixedCode, validate, now -> { });
 		return new LoginChallenge(id, context.localLogin());
 	}
 
@@ -57,8 +61,13 @@ public class EmailOtpService {
 		var browserClaim = OtpCrypto.identifier("browser", browserNonce);
 		var proofOfLogin = challenges.consume(context, issuanceId, code, remoteIp, () -> { }, LoginProof::new, browserClaim);
 		try {
-			var account=accounts.provisionForLogin(VerifiedIdentity.email(context.email()), proofOfLogin.generation());
-			if (fixedCode != null) return new VerifiedLogin(account, null);
+			var identity = VerifiedIdentity.email(context.email());
+			if (fixedCode != null) {
+				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner());
+				contacts.registerLocalContact(account.id(), context.email(), proofOfLogin.at());
+				return new VerifiedLogin(account, null);
+			}
+			var account = accounts.provisionForLogin(identity, proofOfLogin.generation());
 			var provedAt = proofOfLogin.at();
 			var contact=contacts.verifiedEmailLogin(account.id(),context.email(),provedAt);
 			var proof=contact.email().equals(context.email())
@@ -78,6 +87,13 @@ public class EmailOtpService {
 	}
 
 	OtpChallenges challenges() { return challenges; }
+	String contactCode(UUID owner, String email, String remoteIp) {
+		return localLogin.codeFor(owner, email, remoteIp);
+	}
+
+	String localBinding(String ordinaryBinding, UUID reference, String code) {
+		return HexFormat.of().formatHex(crypto.verifier("local-catalog:" + ordinaryBinding, reference, code));
+	}
 	public boolean available(){return challenges.ready();}
 	private OtpChallenges.Context login(String email, String nonce, String fixedCode) {
 		// Separate the challenge from ordinary email proof, including after a code change.

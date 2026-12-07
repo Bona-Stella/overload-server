@@ -146,3 +146,7 @@ CONTACT만 선택적 `AUTH_CONTACT_FRONTEND_RETURN_URI`로 고정 React 복귀�
 빈 기본값·POST/CSRF·신원/후보/세션·실제 OTP 소유 증명과 90일 만료 계약은 유지한다.
 세부 설정은 [Google OIDC 문서](google-oidc.md), UI·테스트 범위는
 [프론트 인증 문서](../../../overload-pwa/docs/engineering/authentication.md)를 따른다.
+
+## 지정 로컬 테스트 이메일 재인증
+
+PHASE 1-06에서 서버가 허용한 기존 계정의 `LOCAL_TEST` 대표 연락처는 고정 코드로 별도 REAUTH 챌린지를 검증한다. 발급 응답의 `localCode: true`는 즉시 재요청이 가능한 경우에만 반환한다. 검증은 동일 세션과 연락처에 묶이며, 완료 후 세션이 회전하고 기존 유효시간을 적용한다. 민감 작업 수행 시에도 허용 환경과 지정 계정을 다시 검사한다. 실제 이메일 및 Google 소유권 계약은 각각 현행 경로를 사용한다. [전용 환경](local-postgresql.md#phase-1-05-local-account)

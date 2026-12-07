@@ -4,18 +4,22 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Arrays;
+import java.util.UUID;
 
-final class LocalCatalogLogin {
+public final class LocalCatalogLogin {
     private static final String EMAIL = "developer@overload.test";
     private static final String DATABASE = "overload_catalog_dev";
+    private static final UUID OWNER = UUID.fromString("3c395d21-a451-47af-88fe-6951aaa4c5d7");
     private final String code;
+    private final UUID owner;
 
-    private LocalCatalogLogin(String code) {
+    LocalCatalogLogin(String code, UUID owner) {
         this.code = code;
+        this.owner = owner;
     }
 
     static LocalCatalogLogin disabled() {
-        return new LocalCatalogLogin(null);
+        return new LocalCatalogLogin(null, OWNER);
     }
 
     static LocalCatalogLogin configure(Environment env, JdbcTemplate jdbc, OtpCrypto crypto) {
@@ -33,10 +37,20 @@ final class LocalCatalogLogin {
         if (!DATABASE.equals(jdbc.queryForObject("select current_database()", String.class))) {
             throw new IllegalStateException("Local catalog login requires the dedicated catalog database");
         }
-        return new LocalCatalogLogin(code);
+        return new LocalCatalogLogin(code, OWNER);
     }
 
     String codeFor(String email, String remoteIp) {
         return EMAIL.equals(email) && "127.0.0.1".equals(remoteIp) ? code : null;
+    }
+
+    UUID owner() { return owner; }
+
+    public boolean allowsProof(UUID user, String email) {
+        return code != null && owner.equals(user) && EMAIL.equals(email);
+    }
+
+    String codeFor(UUID user, String email, String remoteIp) {
+        return allowsProof(user, email) ? codeFor(email, remoteIp) : null;
     }
 }

@@ -64,7 +64,7 @@ Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와
 | `OVERLOAD_EXERCISE_DEMO_ENABLED`, `OVERLOAD_EXERCISE_DEMO_CONFIRMED_FREE_PLAN` | 내부 시연 이용 권한과 무료 한도를 확인한 뒤 둘 다 `true`. |
 | `OVERLOAD_EXERCISE_DEMO_REPRESENTATIVES` | 승인된 표준 UUID와 직접 작성한 `운동 검색명\|장비명` 조건을 담은 한 줄 JSON 객체. |
 
-Backend는 단일 `local` 프로필, `OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev`, 서버 주소와 요청 원격 주소 `127.0.0.1`, 실제 `overload_catalog_dev` 연결을 확인한다. 설정 변경 후 Backend를 다시 시작한다. PWA `http://127.0.0.1:15184/`의 이메일 로그인에서 주소를 입력하고 기존 인증 화면에 코드를 입력한다. PHASE 1-05-B부터 지정 계정의 고정 코드 발급·재발급은 일반 발급 카운터와 재발급 대기시간을 적용받지 않는다. 오답과 과도한 검증 시도는 별도 제한으로 보호한다. 이 계정에는 이메일이 발송되지 않으며 대표 이메일 소유 증명이 생기지 않는다. 이메일 소유 증명이 필요한 대표 이메일·신원 변경, 운동 데이터 초기화, 회원 탈퇴는 기존 계약을 따르며 고정 로그인 코드로 실행할 수 없다. [이메일 OTP 계약](email-otp.md)
+Backend는 단일 `local` 프로필, `OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev`, 서버 및 요청 원격 주소 `127.0.0.1`, 전용 `overload_catalog_dev` 연결, 지정 이메일과 기존 사용자 UUID를 확인한다. 설정 변경 후 Backend를 다시 시작한다. PWA `http://127.0.0.1:15184/`에서 기존 6자리 OTP 화면을 사용한다. PHASE 1-06부터 로그인과 대표 테스트 이메일 재인증은 같은 고정 코드를 사용하며 메일 발송, 일반 발급 카운터와 재발급 대기시간을 적용하지 않는다. 목적별 챌린지, 오답 보호, 세션 보안과 민감 작업의 최종 확인은 유지한다. 기존 지정 계정은 로그인 시 검증용 대표 연락처를 등록하고 민감 작업 전에 별도의 재인증으로 `LOCAL_TEST` 증명을 발급받는다. 이 증명의 범위는 지정 테스트 이메일이다. [이메일 OTP 계약](email-otp.md#지정-카탈로그-개발-계정의-공통-이메일-otp)
 
 영상 권한은 첫 로그인 후 전용 DB에서 이메일 신원과 회원 UUID를 확인하고 아래 SQL로 별도 부여한다. macOS에서는 같은 `docker exec -i` 명령에 `< deploy/local/exercise-video-access.sql`을 사용한다. 새 DB의 회원 UUID는 첫 로그인 결과에서 확인한다.
 
@@ -96,6 +96,16 @@ Get-Content -Raw deploy/local/exercise-video-access.sql | docker exec -i overloa
 PHASE 1-05-B에서는 포화된 일반 발급 카운터를 사용하는 격리 DB에서 지정 계정의 즉시 재발급과 로그인을 확인했다. Windows 전용 DB의 PWA에서도 오답 거부, 즉시 재발급, 로그아웃 직후 동일 회원 UUID로 로그인, 변경 전후 일반 OTP 카운터 일치를 확인했다. 앱의 영상 사용량은 일·월 각각 4회였다. RapidAPI의 Basic 사용량은 확인 기간에 0.65%에서 3.30%로 변했고 구독 변경 없이 월 무료 한도 내에서 검증했다.
 
 PHASE 1-09에서는 별도로 지정한 외부 공개 테스트 계정에 실제 OTP 발송과 일반 발급 한도를 적용하지 않는 방향으로 상세 인증 정책을 확정한다. 계정 생성, 기준 데이터셋, 날짜 이동과 초기화 정책은 해당 단계의 범위다. 내부 계정의 누적 검증 데이터는 계속 보존한다.
+
+## PHASE 1-06 전용 DB 루틴 파일·운동 데이터 초기화
+
+2026-12-07 Windows 전용 `overload_catalog_dev`에 Flyway V65를 적용했다. 지정 계정 `developer@overload.test` (UUID `3c395d21-a451-47af-88fe-6951aaa4c5d7`)는 기존 이메일 신원과 영상 접근 권한을 유지했다. 대표 테스트 이메일은 `LOCAL_TEST`로 기록한다. 실제 영상 호출은 하지 않았으며 영상 사용량의 저장된 일·월 값은 각각 4회였다. 표준 운동 136종과 제조사 41개를 보존했다.
+
+PWA에서 최초 v1 JSON을 가져와 웨이트 6종과 유산소 4종을 확인했다. 루틴 이름·구성·장비·목표와 주간 일정 1개를 변경하고, 벤치 프레스 42.5kg × 8회 한 세트를 수행한 뒤 운동을 종료했다. 루틴 편집 승인 두 건과 종료 검토 승인 한 건이 성장에 반영됐다. 최종 벤치 프레스 승인값 37.5kg과 어시스트 풀업 보조값 22.5kg을 포함한 v1 파일을 PWA에서 다운로드했다.
+
+대표 이메일 재인증에서 즉시 재요청과 오답 거부를 확인하고 지정 계정의 공식 UI 최종 확인을 한 번 실행했다. 세대 `0 → 1`에서 루틴·일정 배정·수행·성장 내역이 사라졌고 이전 세대 가져오기는 `409 DATA_GENERATION_MISMATCH`였다. PWA에서 다운로드 파일을 다시 가져와 루틴 1개, 웨이트 6종, 유산소 4종, 세트·반복·승인 중량·유산소 목표를 보존했다. 루틴·배치 내부 UUID가 새로 발급됐고 승인 사건, 수행 기록, 통계 수행 집계, 일정 배정은 0건이다. 기본 운동 설정과 배정 없는 기본 일정 프리셋 1개가 있다. 실제 PWA의 홈·기록·통계·성장 화면을 재확인했고 지정 계정 로그인 전후 일반 OTP 카운터 지문이 같았다. Backend 집중 통합 검사 7건과 PWA 집중 검사 81건·타입 검사·프로덕션 빌드를 통과했다.
+
+검증 파일은 Windows 사용자 폴더의 `.codex/visualizations/2026/12/06/01a24b0b-129f-7a61-8d3c-c847902551ce/phase-1-06/` 아래 `phase-1-06-input.json`과 `edited-export/overload-routines.json`이다. 실제 회원 탈퇴, Google OAuth, iPhone·Mac과 설치형 PWA는 이번 검증 범위 밖이다. PHASE 1-09의 외부 계정 및 기준 데이터 판본은 별도 확정한다. [운동 초기화](../api/workout-reset.md) · [루틴 파일](../api/routine-management.md#n03a-routine-file)
 
 ## 준비 및 충돌 확인
 
@@ -190,7 +200,7 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V64](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
+일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V65](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
 - Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
 - 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.

@@ -33,7 +33,7 @@ View = {userId,dataGeneration,sessionId,version,frozen:Frozen|null,
 Frozen = {schemaVersion:1,sessionVersion,assessedAt,exercises:[Item]}
 Item = {sessionExerciseId,sourcePlacementId,standardExerciseId,name,loadType,
         recommendedWeightKg:Decimal|null,guidance:ReviewExercise}
-Current = {sessionExerciseId,approvedWeightKg:Decimal|null,available:boolean}
+Current = {sessionExerciseId,approvedWeightKg:Decimal|null,available:boolean,approvalEventId:UUID|null}
 Applied = {id,eventId,sessionExerciseId,sourcePlacementId,
            previousWeightKg,nextWeightKg,occurredAt,recordedAt,
            source:"WORKOUT_REVIEW"|"WORKOUT"|"CLOSED_PENDING_RESOLUTION"}
@@ -51,10 +51,10 @@ Applied = {id,eventId,sessionExerciseId,sourcePlacementId,
 ```text
 {dataGeneration:Counter,expectedVersion:Counter,expectedRoutineVersion:Counter,
  confirm:true,
- approvals:[{id:UUID,sessionExerciseId:UUID,previousWeightKg:Decimal,nextWeightKg:Decimal}]}
+ approvals:[{id:UUID,sessionExerciseId:UUID,previousWeightKg:Decimal,nextWeightKg:Decimal,expectedApprovalEventId:UUID|null}]}
 ```
 
-승인 목록은 비어 있지 않고 요청 ID·종목 ID가 각각 유일해야 한다. 중량은 유효한 정규 십진 문자열이다. 전체/선택은 목록의 차이이며 별도 전체 승인 endpoint가 아니다. 수동 승인값은 권고 수치·방향과 같도록 강제하지 않으며 사용자 초안을 명시 확정한다.
+승인 목록은 비어 있지 않고 요청 ID·종목 ID가 각각 유일해야 한다. 각 항목의 expectedApprovalEventId는 필수 키이며 조회 응답 current의 approvalEventId를 전송한다. 이전 승인 사건이 없으면 null이다. 중량은 유효한 정규 십진 문자열이다. 전체/선택은 목록의 차이이며 별도 전체 승인 endpoint가 아니다. 수동 승인값은 권고 수치·방향과 같도록 강제하지 않으며 사용자 초안을 명시 확정한다.
 
 1. 소유 계정 → 원루틴 → 세션 순서로 잠근다. 현재 dataGeneration을 검사한다.
 2. 모든 ID가 이미 동일 final_review 요청(종목·이전/다음 값·expectedRoutineVersion 일치)이면 읽기 전용 재확인한다. 이후 세션 정정/루틴 변경이 있어도 같은 사건을 재적용하지 않는다. 기존 요청 일부와 새 요청을 섞거나 같은 ID의 내용을 바꾸면 충돌한다.

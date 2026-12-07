@@ -133,8 +133,10 @@ class EmailOtpIntegrationTests {
 		assertThat(LocalCatalogLogin.configure(env.withProperty("OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED", "false"), databaseCheck, crypto)
 				.codeFor(email, ip)).isNull();
 
-		var local = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class), crypto, sender,
-				application.getBean(AccountProvisioningService.class), CLOCK, policy);
+		var accounts = application.getBean(AccountProvisioningService.class);
+		var existing = accounts.provision(VerifiedIdentity.email(email), null);
+		var manager = application.getBean(PlatformTransactionManager.class);
+		var local = new EmailOtpService(jdbc, manager, crypto, sender, accounts, CLOCK, new LocalCatalogLogin(testCode, existing.id()));
 		var emailBucket = OtpCrypto.identifier("request-email", email);
 		var ipBucket = OtpCrypto.identifier("request-ip", ip);
 		var start = java.sql.Timestamp.from(CLOCK.instant());
@@ -155,8 +157,10 @@ class EmailOtpIntegrationTests {
 				.isInstanceOf(OtpFailure.class);
 		var verified = local.verifyLogin(email, issuance, testCode, ip, nonce);
 		assertThat(verified.proof()).isNull();
-		assertThat(jdbc.queryForObject("select count(*) from user_reauthentication_emails where user_id = ?", Integer.class,
-				verified.account().id())).isZero();
+		assertThat(verified.account().id()).isEqualTo(existing.id());
+		assertThat(jdbc.queryForObject("select verification_source from user_reauthentication_emails where user_id = ?", String.class,
+				verified.account().id())).isEqualTo("LOCAL_TEST");
+		assertThat(new ReauthenticationEmails(jdbc, manager, CLOCK, LocalCatalogLogin.disabled()).contact(existing.id())).isEmpty();
 		var nextNonce = UUID.randomUUID().toString();
 		var next = local.request(email, ip, nextNonce);
 		assertThat(local.verifyLogin(email, next, testCode, ip, nextNonce).account().id()).isEqualTo(verified.account().id());
@@ -593,7 +597,7 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void schemaHasDurableConstraintsAndIndexesAndMigrationIsNotRepeated() {
-		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("64");
+		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("65");
 		assertThat(application.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
 		assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'email_otp_challenges'", String.class))
 				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index");

@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V64](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V65](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1946,3 +1946,7 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 ## V64 계단 공통 유산소 기록 설정
 
 기존 `cardio_activity_catalog`에 활성 행 하나를 추가한다. UUID는 `ca000000-0000-4000-8000-000000000009`, 분류는 WALKING, 이름은 계단, 기록 방식은 STAIRS다. 카탈로그 3판의 계단 오르기와 스텝밀은 각 표준 UUID에서 이 행을 공통 참조한다. 기존 테이블·제약·활동 8개는 유지한다. [V64](../../src/main/resources/db/migration/V64__add_stairs_cardio_activity.sql) · [원본](../engineering/standard-exercise-handoff.md#catalog-source-phase-1-03-a)
+
+## V65 지정 로컬 테스트 이메일 출처
+
+`user_reauthentication_emails.verification_source`의 CHECK에 `LOCAL_TEST`를 추가한다. 허용된 기존 전용 계정의 대표 테스트 연락처와 재인증 증명을 구분한다. 기존 저장 행과 연락처·챌린지의 참조 관계를 보존한다. [V65](../../src/main/resources/db/migration/V65__record_local_test_email_contact_source.sql) · [인증 계약](../engineering/reauthentication-email.md#지정-로컬-테스트-이메일-재인증)
