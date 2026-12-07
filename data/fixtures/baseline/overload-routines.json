@@ -1,0 +1,646 @@
+{
+  "format": "overload-routines",
+  "version": 1,
+  "routines": [
+    {
+      "name": "광배 집중 루틴",
+      "tag": "PULL",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "d97ad385-3fc6-454b-ba6b-299cf9e2f424",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "60"
+        },
+        {
+          "standardExerciseId": "c5d6cb3b-262e-4fb9-bff4-bb9d5fcd2a12",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "65"
+        },
+        {
+          "standardExerciseId": "5edf442b-85b3-4c99-8635-68644d3a4384",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE",
+          "setCount": 2,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "65"
+        },
+        {
+          "standardExerciseId": "10561981-fce4-4e67-b799-6833a29e66e5",
+          "manufacturerId": "569d196d-adf8-4151-8c27-5292e14b13c0",
+          "loadType": "PLATE",
+          "setCount": 2,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "25"
+        },
+        {
+          "standardExerciseId": "f3ecee91-e5e6-4fc6-89b1-99b5d97ec534",
+          "manufacturerId": null,
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 16,
+          "maxReps": 20,
+          "startingWeightKg": "35"
+        },
+        {
+          "standardExerciseId": "c2182e43-e941-47ab-8d92-d5a55d3262ba",
+          "manufacturerId": null,
+          "loadType": "DUMBBELL",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "8"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "가슴 집중 루틴",
+      "tag": "PUSH",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "304691c0-19ee-4435-94e8-d727af9f64a9",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "80"
+        },
+        {
+          "standardExerciseId": "bbff754d-2aa8-4cda-bc72-370f42fbf05c",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "45"
+        },
+        {
+          "standardExerciseId": "86af0ef6-1c57-4501-afcb-b718840ca213",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "10"
+        },
+        {
+          "standardExerciseId": "bdec0f50-0c50-4255-b55a-acb052bd3657",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "PLATE",
+          "setCount": 2,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "40"
+        },
+        {
+          "standardExerciseId": "f1e873af-096a-4b0b-8490-e924e3f7c526",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 4,
+          "minReps": 12,
+          "maxReps": 20,
+          "startingWeightKg": "20"
+        },
+        {
+          "standardExerciseId": "53ca3504-580f-4326-b968-0d82042474cb",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "5"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "스쿼트 집중 루틴",
+      "tag": "LEGS",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "0c85d631-5435-443b-85ca-c56bc35ad680",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "10"
+        },
+        {
+          "standardExerciseId": "71fad8ec-9f49-4ced-b94b-2c7029e7bccc",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "20"
+        },
+        {
+          "standardExerciseId": "88d562c5-2f1a-4857-8741-2f43ff98e600",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 2,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "60"
+        },
+        {
+          "standardExerciseId": "473c752e-371f-45cb-86a6-ffeda0fe4e51",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "45"
+        },
+        {
+          "standardExerciseId": "282a6222-0698-42bf-9c44-6e0ea33c1bab",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 16,
+          "maxReps": 20,
+          "startingWeightKg": "100"
+        },
+        {
+          "standardExerciseId": "9f4f976b-80cd-468c-9a55-ec5a17cd010f",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "BODYWEIGHT",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "0"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "등 상부 집중 루틴",
+      "tag": "PULL",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "bcc72c1a-a2ad-4633-b10d-93ada92b1820",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "80"
+        },
+        {
+          "standardExerciseId": "ef48ef8e-e72c-4223-8e44-a6edda16983f",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "60"
+        },
+        {
+          "standardExerciseId": "c4c30780-73c2-4376-b613-1af685b9c9da",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "70"
+        },
+        {
+          "standardExerciseId": "7db19802-7ddd-4458-9a98-a12169edb1c1",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 16,
+          "maxReps": 20,
+          "startingWeightKg": "25"
+        },
+        {
+          "standardExerciseId": "282128f3-b837-4b1f-bb30-39fb6dc3527d",
+          "manufacturerId": null,
+          "loadType": "DUMBBELL",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "10"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "어깨 집중 루틴",
+      "tag": "PUSH",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "bdec0f50-0c50-4255-b55a-acb052bd3657",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "45"
+        },
+        {
+          "standardExerciseId": "bbff754d-2aa8-4cda-bc72-370f42fbf05c",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "45"
+        },
+        {
+          "standardExerciseId": "ace42081-8e5c-447b-badc-5a7eaf4efda8",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "70"
+        },
+        {
+          "standardExerciseId": "d43b316b-46ae-47b1-9f4c-14e8815bd5f1",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "DUMBBELL",
+          "setCount": 4,
+          "minReps": 12,
+          "maxReps": 20,
+          "startingWeightKg": "6"
+        },
+        {
+          "standardExerciseId": "8462428d-497f-4047-8346-86d3059aa768",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "35"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "레그프레스 집중 루틴",
+      "tag": "LEGS",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "72c5b892-7a0d-40c6-a735-8cd4b941965b",
+          "manufacturerId": "fc726f62-6af1-491b-9ad3-f1e69d1b9153",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "165"
+        },
+        {
+          "standardExerciseId": "2170c17e-449b-4878-b765-5f2486908011",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "BODYWEIGHT",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "0"
+        },
+        {
+          "standardExerciseId": "88d562c5-2f1a-4857-8741-2f43ff98e600",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "55"
+        },
+        {
+          "standardExerciseId": "473c752e-371f-45cb-86a6-ffeda0fe4e51",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "45"
+        },
+        {
+          "standardExerciseId": "282a6222-0698-42bf-9c44-6e0ea33c1bab",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 16,
+          "maxReps": 20,
+          "startingWeightKg": "100"
+        },
+        {
+          "standardExerciseId": "133775b8-98d1-4e4c-81b8-5904765f3311",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "35"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "TEST-01 전신 운동",
+      "tag": "MIXED",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "0c85d631-5435-443b-85ca-c56bc35ad680",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "15"
+        },
+        {
+          "standardExerciseId": "bbff754d-2aa8-4cda-bc72-370f42fbf05c",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "PLATE",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "35"
+        },
+        {
+          "standardExerciseId": "d97ad385-3fc6-454b-ba6b-299cf9e2f424",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "42.5"
+        },
+        {
+          "standardExerciseId": "d43b316b-46ae-47b1-9f4c-14e8815bd5f1",
+          "manufacturerId": null,
+          "loadType": "DUMBBELL",
+          "setCount": 2,
+          "minReps": 12,
+          "maxReps": 16,
+          "startingWeightKg": "5"
+        },
+        {
+          "standardExerciseId": "473c752e-371f-45cb-86a6-ffeda0fe4e51",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 2,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "30"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "TEST-02 어시스트 운동",
+      "tag": "MIXED",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "8d064246-400e-4d0f-95c8-6aaa1a5de911",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "30"
+        },
+        {
+          "standardExerciseId": "b97e0ee1-7c79-4b05-9f75-d2a2da4f7f87",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "25"
+        },
+        {
+          "standardExerciseId": "bdec0f50-0c50-4255-b55a-acb052bd3657",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "PLATE",
+          "setCount": 2,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "25"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "TEST-03 맨몸 운동",
+      "tag": "MIXED",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "67e8a41b-5c9d-4678-a006-946c9692ed23",
+          "manufacturerId": null,
+          "loadType": "BODYWEIGHT",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "0"
+        },
+        {
+          "standardExerciseId": "7055556b-af24-410d-b052-a67da634facf",
+          "manufacturerId": null,
+          "loadType": "BODYWEIGHT",
+          "setCount": 3,
+          "minReps": 5,
+          "maxReps": 8,
+          "startingWeightKg": "2.5"
+        },
+        {
+          "standardExerciseId": "317ad033-63bc-4df9-af64-c7e24ed72407",
+          "manufacturerId": null,
+          "loadType": "BODYWEIGHT",
+          "setCount": 3,
+          "minReps": 6,
+          "maxReps": 10,
+          "startingWeightKg": "0"
+        },
+        {
+          "standardExerciseId": "9f4f976b-80cd-468c-9a55-ec5a17cd010f",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "BODYWEIGHT",
+          "setCount": 2,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "0"
+        }
+      ],
+      "cardioPlacements": []
+    },
+    {
+      "name": "TEST-04 실내 유산소",
+      "tag": "CARDIO",
+      "weightPlacements": [],
+      "cardioPlacements": [
+        {
+          "plan": {
+            "kind": "TREADMILL",
+            "name": "러닝머신 달리기",
+            "targetSeconds": 600,
+            "targetDistanceKm": "1.25",
+            "intensity": {
+              "mode": "SPEED",
+              "value": "7.5"
+            },
+            "inclinePercent": "1",
+            "resistance": null,
+            "activityId": "ca000000-0000-4000-8000-000000000001",
+            "standardExerciseId": "5f66daa7-8ab5-4c58-a19a-d715147545e5"
+          }
+        },
+        {
+          "plan": {
+            "kind": "BIKE",
+            "name": "실내 자전거",
+            "targetSeconds": 720,
+            "targetDistanceKm": "3.6",
+            "intensity": {
+              "mode": "SPEED",
+              "value": "18"
+            },
+            "inclinePercent": null,
+            "resistance": "5",
+            "activityId": "ca000000-0000-4000-8000-000000000007",
+            "standardExerciseId": "bd22a848-b8bf-4d95-881c-b8e29d99696d",
+            "cadence": {
+              "min": 70,
+              "max": 90
+            }
+          }
+        },
+        {
+          "plan": {
+            "kind": "STAIRS",
+            "name": "스텝밀",
+            "targetSeconds": 360,
+            "targetDistanceKm": null,
+            "intensity": null,
+            "inclinePercent": null,
+            "resistance": null,
+            "activityId": "ca000000-0000-4000-8000-000000000009",
+            "standardExerciseId": "e679cd43-2ddc-4051-857b-903dcf7d889e",
+            "heartRateBpm": {
+              "min": 115,
+              "max": 145
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "TEST-05 야외 유산소",
+      "tag": "CARDIO",
+      "weightPlacements": [],
+      "cardioPlacements": [
+        {
+          "plan": {
+            "kind": "OUTDOOR",
+            "name": "야외 달리기",
+            "targetSeconds": 1200,
+            "targetDistanceKm": "3",
+            "intensity": {
+              "mode": "PACE",
+              "value": "6.666667"
+            },
+            "inclinePercent": null,
+            "resistance": null,
+            "activityId": "ca000000-0000-4000-8000-000000000002",
+            "standardExerciseId": "7ae1c1cb-a184-40b8-a380-2bbd5b2a7798"
+          }
+        },
+        {
+          "plan": {
+            "kind": "OUTDOOR",
+            "name": "야외 걷기",
+            "targetSeconds": 1800,
+            "targetDistanceKm": "2.4",
+            "intensity": null,
+            "inclinePercent": null,
+            "resistance": null,
+            "activityId": "ca000000-0000-4000-8000-000000000005",
+            "standardExerciseId": "4182d270-4342-41de-9d6a-92304dcc0876"
+          }
+        },
+        {
+          "plan": {
+            "kind": "BIKE",
+            "name": "야외 자전거",
+            "targetSeconds": 1500,
+            "targetDistanceKm": "7.5",
+            "intensity": {
+              "mode": "SPEED",
+              "value": "18"
+            },
+            "inclinePercent": null,
+            "resistance": null,
+            "activityId": "ca000000-0000-4000-8000-000000000008",
+            "standardExerciseId": "a5a3acd3-8184-482f-89c4-a2f0f54055d9"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TEST-06 웨이트·유산소 복합",
+      "tag": "MIXED",
+      "weightPlacements": [
+        {
+          "standardExerciseId": "88d562c5-2f1a-4857-8741-2f43ff98e600",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK",
+          "setCount": 3,
+          "minReps": 10,
+          "maxReps": 15,
+          "startingWeightKg": "35"
+        },
+        {
+          "standardExerciseId": "67e8a41b-5c9d-4678-a006-946c9692ed23",
+          "manufacturerId": null,
+          "loadType": "BODYWEIGHT",
+          "setCount": 3,
+          "minReps": 8,
+          "maxReps": 12,
+          "startingWeightKg": "0"
+        },
+        {
+          "standardExerciseId": "f3ecee91-e5e6-4fc6-89b1-99b5d97ec534",
+          "manufacturerId": null,
+          "loadType": "STACK",
+          "setCount": 2,
+          "minReps": 12,
+          "maxReps": 16,
+          "startingWeightKg": "20"
+        }
+      ],
+      "cardioPlacements": [
+        {
+          "plan": {
+            "kind": "TREADMILL",
+            "name": "러닝머신 걷기",
+            "targetSeconds": 600,
+            "targetDistanceKm": "0.8",
+            "intensity": {
+              "mode": "SPEED",
+              "value": "4.8"
+            },
+            "inclinePercent": "3",
+            "resistance": null,
+            "activityId": "ca000000-0000-4000-8000-000000000004",
+            "standardExerciseId": "54d4231c-6a3d-4789-95ce-45498431bf2a"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,341 @@
+{
+  "catalogVersion": 6,
+  "routines": [
+    {
+      "routineName": "광배 집중 루틴",
+      "exercises": [
+        {
+          "order": 1,
+          "sourceName": "Convergent Lat Pulldown",
+          "standardName": "랫풀다운",
+          "standardExerciseId": "d97ad385-3fc6-454b-ba6b-299cf9e2f424",
+          "manufacturerName": "파나타",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "STACK"
+        },
+        {
+          "order": 2,
+          "sourceName": "D.Y. Row",
+          "standardName": "DY 로우",
+          "standardExerciseId": "c5d6cb3b-262e-4fb9-bff4-bb9d5fcd2a12",
+          "manufacturerName": "해머 스트렝스",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 3,
+          "sourceName": "Multi Row",
+          "standardName": "멀티 로우",
+          "standardExerciseId": "5edf442b-85b3-4c99-8635-68644d3a4384",
+          "manufacturerName": "아스날 스트렝스",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 4,
+          "sourceName": "Pullover",
+          "standardName": "머신 풀오버",
+          "standardExerciseId": "10561981-fce4-4e67-b799-6833a29e66e5",
+          "manufacturerName": "테크노짐",
+          "manufacturerId": "569d196d-adf8-4151-8c27-5292e14b13c0",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 5,
+          "sourceName": "Cable Face Pull",
+          "standardName": "페이스 풀",
+          "standardExerciseId": "f3ecee91-e5e6-4fc6-89b1-99b5d97ec534",
+          "manufacturerName": null,
+          "manufacturerId": null,
+          "loadType": "STACK"
+        },
+        {
+          "order": 6,
+          "sourceName": "Incline Dumbbell Curl",
+          "standardName": "인클라인 컬",
+          "standardExerciseId": "c2182e43-e941-47ab-8d92-d5a55d3262ba",
+          "manufacturerName": null,
+          "manufacturerId": null,
+          "loadType": "DUMBBELL"
+        }
+      ]
+    },
+    {
+      "routineName": "가슴 집중 루틴",
+      "exercises": [
+        {
+          "order": 1,
+          "sourceName": "M-Torture Incline Press",
+          "standardName": "인클라인 체스트 프레스",
+          "standardExerciseId": "304691c0-19ee-4435-94e8-d727af9f64a9",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 2,
+          "sourceName": "Super Vertical Chest Press",
+          "standardName": "체스트 프레스",
+          "standardExerciseId": "bbff754d-2aa8-4cda-bc72-370f42fbf05c",
+          "manufacturerName": "파나타",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 3,
+          "sourceName": "Incline Fly",
+          "standardName": "인클라인 플라이",
+          "standardExerciseId": "86af0ef6-1c57-4501-afcb-b718840ca213",
+          "manufacturerName": "아스날 스트렝스",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 4,
+          "sourceName": "ISO Shoulder Press",
+          "standardName": "머신 숄더 프레스",
+          "standardExerciseId": "bdec0f50-0c50-4255-b55a-acb052bd3657",
+          "manufacturerName": "해머 스트렝스",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 5,
+          "sourceName": "Standing Lateral Raise",
+          "standardName": "머신 레터럴 레이즈",
+          "standardExerciseId": "f1e873af-096a-4b0b-8490-e924e3f7c526",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK"
+        },
+        {
+          "order": 6,
+          "sourceName": "Overhead Extension",
+          "standardName": "트라이셉스 오버헤드 익스텐션",
+          "standardExerciseId": "53ca3504-580f-4326-b968-0d82042474cb",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE"
+        }
+      ]
+    },
+    {
+      "routineName": "스쿼트 집중 루틴",
+      "exercises": [
+        {
+          "order": 1,
+          "sourceName": "Pendulum Squat",
+          "standardName": "펜듈럼 스쿼트",
+          "standardExerciseId": "0c85d631-5435-443b-85ca-c56bc35ad680",
+          "manufacturerName": "아스날 스트렝스",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 2,
+          "sourceName": "Smith Romanian Deadlift",
+          "standardName": "루마니안 데드리프트",
+          "standardExerciseId": "71fad8ec-9f49-4ced-b94b-2c7029e7bccc",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 3,
+          "sourceName": "Leg Extension",
+          "standardName": "레그 익스텐션",
+          "standardExerciseId": "88d562c5-2f1a-4857-8741-2f43ff98e600",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK"
+        },
+        {
+          "order": 4,
+          "sourceName": "Lying Leg Curl",
+          "standardName": "라잉 레그 컬",
+          "standardExerciseId": "473c752e-371f-45cb-86a6-ffeda0fe4e51",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK"
+        },
+        {
+          "order": 5,
+          "sourceName": "Calf Raise",
+          "standardName": "머신 스탠딩 카프 레이즈",
+          "standardExerciseId": "282a6222-0698-42bf-9c44-6e0ea33c1bab",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 6,
+          "sourceName": "Captain Chair Leg Raise",
+          "standardName": "캡틴 체어 레그 레이즈",
+          "standardExerciseId": "9f4f976b-80cd-468c-9a55-ec5a17cd010f",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "BODYWEIGHT"
+        }
+      ]
+    },
+    {
+      "routineName": "등 상부 집중 루틴",
+      "exercises": [
+        {
+          "order": 1,
+          "sourceName": "High Row",
+          "standardName": "하이 로우",
+          "standardExerciseId": "bcc72c1a-a2ad-4633-b10d-93ada92b1820",
+          "manufacturerName": "해머 스트렝스",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 2,
+          "sourceName": "Circular Row",
+          "standardName": "서큘러 로우",
+          "standardExerciseId": "ef48ef8e-e72c-4223-8e44-a6edda16983f",
+          "manufacturerName": "파나타",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "STACK"
+        },
+        {
+          "order": 3,
+          "sourceName": "MTS Front Pulldown",
+          "standardName": "프론트 풀다운",
+          "standardExerciseId": "c4c30780-73c2-4376-b613-1af685b9c9da",
+          "manufacturerName": "해머 스트렝스",
+          "manufacturerId": "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+          "loadType": "STACK"
+        },
+        {
+          "order": 4,
+          "sourceName": "Rear Delt Fly",
+          "standardName": "리버스 펙덱 플라이",
+          "standardExerciseId": "7db19802-7ddd-4458-9a98-a12169edb1c1",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK"
+        },
+        {
+          "order": 5,
+          "sourceName": "Standing Hammer Curl",
+          "standardName": "해머 컬",
+          "standardExerciseId": "282128f3-b837-4b1f-bb30-39fb6dc3527d",
+          "manufacturerName": null,
+          "manufacturerId": null,
+          "loadType": "DUMBBELL"
+        }
+      ]
+    },
+    {
+      "routineName": "어깨 집중 루틴",
+      "exercises": [
+        {
+          "order": 1,
+          "sourceName": "Shoulder Press",
+          "standardName": "머신 숄더 프레스",
+          "standardExerciseId": "bdec0f50-0c50-4255-b55a-acb052bd3657",
+          "manufacturerName": "아스날 스트렝스",
+          "manufacturerId": "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 2,
+          "sourceName": "Super Vertical Chest Press",
+          "standardName": "체스트 프레스",
+          "standardExerciseId": "bbff754d-2aa8-4cda-bc72-370f42fbf05c",
+          "manufacturerName": "파나타",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 3,
+          "sourceName": "Dips Press",
+          "standardName": "딥스 프레스",
+          "standardExerciseId": "ace42081-8e5c-447b-badc-5a7eaf4efda8",
+          "manufacturerName": "파나타",
+          "manufacturerId": "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 4,
+          "sourceName": "Standing Lateral Raise",
+          "standardName": "사이드 레터럴 레이즈",
+          "standardExerciseId": "d43b316b-46ae-47b1-9f4c-14e8815bd5f1",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "DUMBBELL"
+        },
+        {
+          "order": 5,
+          "sourceName": "Cable Triceps Pushdown",
+          "standardName": "트라이셉스 푸시다운",
+          "standardExerciseId": "8462428d-497f-4047-8346-86d3059aa768",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK"
+        }
+      ]
+    },
+    {
+      "routineName": "레그프레스 집중 루틴",
+      "exercises": [
+        {
+          "order": 1,
+          "sourceName": "Hip Press",
+          "standardName": "힙 프레스",
+          "standardExerciseId": "72c5b892-7a0d-40c6-a735-8cd4b941965b",
+          "manufacturerName": "로저스",
+          "manufacturerId": "fc726f62-6af1-491b-9ad3-f1e69d1b9153",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 2,
+          "sourceName": "Back Extension",
+          "standardName": "백 익스텐션",
+          "standardExerciseId": "2170c17e-449b-4878-b765-5f2486908011",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "BODYWEIGHT"
+        },
+        {
+          "order": 3,
+          "sourceName": "Leg Extension",
+          "standardName": "레그 익스텐션",
+          "standardExerciseId": "88d562c5-2f1a-4857-8741-2f43ff98e600",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK"
+        },
+        {
+          "order": 4,
+          "sourceName": "Lying Leg Curl",
+          "standardName": "라잉 레그 컬",
+          "standardExerciseId": "473c752e-371f-45cb-86a6-ffeda0fe4e51",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "STACK"
+        },
+        {
+          "order": 5,
+          "sourceName": "Calf Raise",
+          "standardName": "머신 스탠딩 카프 레이즈",
+          "standardExerciseId": "282a6222-0698-42bf-9c44-6e0ea33c1bab",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE"
+        },
+        {
+          "order": 6,
+          "sourceName": "Abdominal Crunch",
+          "standardName": "업도미널 크런치",
+          "standardExerciseId": "133775b8-98d1-4e4c-81b8-5904765f3311",
+          "manufacturerName": "뉴텍",
+          "manufacturerId": "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+          "loadType": "PLATE"
+        }
+      ]
+    }
+  ]
+}

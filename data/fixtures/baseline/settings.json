@@ -1,0 +1,48 @@
+{
+  "catalogVersion": 6,
+  "weeklySchedule": {
+    "presetName": "기준 PPL 주간 일정",
+    "timeZone": "Asia/Seoul",
+    "autoEnabled": false,
+    "assignments": [
+      {
+        "dayOfWeek": 1,
+        "routineName": "광배 집중 루틴"
+      },
+      {
+        "dayOfWeek": 2,
+        "routineName": "가슴 집중 루틴"
+      },
+      {
+        "dayOfWeek": 3,
+        "routineName": "스쿼트 집중 루틴"
+      },
+      {
+        "dayOfWeek": 4,
+        "routineName": "등 상부 집중 루틴"
+      },
+      {
+        "dayOfWeek": 5,
+        "routineName": "어깨 집중 루틴"
+      },
+      {
+        "dayOfWeek": 6,
+        "routineName": "레그프레스 집중 루틴"
+      }
+    ],
+    "restDays": [
+      7
+    ]
+  },
+  "manufacturers": {
+    "useAll": false,
+    "selectedIds": [
+      "569d196d-adf8-4151-8c27-5292e14b13c0",
+      "b45d7855-a8fc-476d-b934-3a2e76b4734f",
+      "cd7d2d4c-e9c9-4d44-ad13-2452f40f5ee4",
+      "d90cfb32-6f90-4778-86a0-0074f9e281b8",
+      "faf0fa18-012d-4ba7-aa1a-65323cc07544",
+      "fc726f62-6af1-491b-9ad3-f1e69d1b9153"
+    ]
+  }
+}
