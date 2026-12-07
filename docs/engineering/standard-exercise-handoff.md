@@ -1,6 +1,6 @@
 # Overload 표준 운동 카탈로그 인수인계
 
-현행 조회·선택 계약과 머신 하이 로우의 ExerciseDB V2 MP4 시연은 [카탈로그 API](../api/standard-exercise-catalog.md)를 따른다. 신규 표준 데이터에는 [PHASE 1-02 작성·적재 규격](#catalog-source-v1)을 적용한다. 2026-11-11의 V35 통합 검증과 2026-11-12의 실제 계정 UI 마감은 당시 적용 기록이다.
+현행 조회·선택 계약과 ExerciseDB V2 MP4 시연은 [카탈로그 API](../api/standard-exercise-catalog.md)를 따른다. 신규 표준 데이터에는 [PHASE 1-02 작성·적재 규격](#catalog-source-v1)을 적용한다. 2026-11-11의 V35 통합 검증과 2026-11-12의 실제 계정 UI 마감은 당시 적용 기록이다.
 
 근육 집계는 [ST-24~31](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#4-근육별-세트-집계)과 [현행 통계 계약](../api/statistics.md)을 적용한다. 아래 3단계는 실제 참여 정수와 실제 기여(1.0/0.5), 당시의 근육 그룹별 중복 제거를 다룬 초기 구현 기록이다.
 
@@ -142,11 +142,28 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 
 기존 30종 SQL의 입력 검증·의존 순서·트랜잭션 구조를 참고한다. 기존 승인 Fixture는 검토 전용 운동·루틴과 실행 환경을 전제로 하므로 공통 JSON 쌍의 범용 적재에 바로 사용할 수 없다. 내부 `CatalogReviewService`는 기존 운동의 검수 편집에, V1 intake는 공급자 원본 후보에 사용한다. PHASE 1-04의 공통 `catalogLoad` 작업은 두 원본을 검증하고, 읽기 전용 계획 확인 뒤 승인한 전용 로컬 DB에 트랜잭션으로 반영한다. 실행·적용 영수증·플랫폼별 재현은 [로컬 PostgreSQL 안내](local-postgresql.md#phase-1-04-카탈로그-전용-개발-db)를 사용한다. 기존 SQL과 검증 코드를 재사용하고 새 서비스·HTTP·관리 테이블은 두지 않는다. 기존 Flyway를 축약하면 빈 DB 부트스트랩은 짧아질 수 있지만 적용 이력·체크섬과 누적 제약의 검증 비용이 생긴다. 통합 여부는 별도 결정이다. [기존 적재 SQL](../dev-data/overload-31-catalog/catalog-plan.sql) · [검수 서비스](../../src/main/java/com/overload/overload_server/catalog/CatalogReviewService.java)
 
-### 대표 영상 시험 적용안
+### 대표 영상 매핑
 
-현행 시연은 서버 설정의 고정 공급자 ID 하나를 쓰는 머신 하이 로우 PoC다. 후속 검증에서는 서버 전용 검수 설정으로 대표 운동의 **표준 UUID → 승인된 공급자 ID** 목록만 관리하는 방식을 우선한다. 선택된 운동의 대표 매핑이 있으면 그 영상을 쓰고, 없으면 검수된 동일 PPL 그룹의 대표 후보 중 하나를 서버에서 조회당 선택한다. PPL이 없거나 같은 그룹에 허용 후보가 없으면 미제공 상태를 사용한다. 대체 영상은 응답에서 시험용 여부와 실제 대표 운동명을 구분해 화면에 표시하는 방식이 적합하다.
+PHASE 1-05에서는 [UUID별 영상 API](../api/standard-exercise-catalog.md#standard-exercise-demo-by-id)를 사용한다. 서버 비공개 설정의 `OVERLOAD_EXERCISE_DEMO_REPRESENTATIVES`는 표준 운동 UUID와 직접 작성한 `운동 검색명|장비명` 조건을 담는 한 줄 JSON 객체다. 키와 값은 중복을 허용하지 않는다. 운동명·PPL·공개 상태는 표준 운동에서 읽는다. 정확히 일치하는 대표 운동이 우선이며 같은 PPL의 대체 영상은 요청 운동과 후보의 두 UUID로 고정한다. PPL 미지정 운동은 정확 일치 매핑이 있을 때에만 제공한다.
 
-기존 계정 허용·일/월 한도·HTTPS CDN 검증·`no-store`를 재사용한다. 현행 고정 대상 API에는 선택 UUID 및 대체 표시 정보가 없으므로 후속 연동에서는 이에 맞는 요청·응답 계약 변경이 필요하다. 영상용 DB 테이블, 공급자 ID를 담은 카탈로그 원본 또는 관리 UI는 현 단계에서 필요하지 않다. 외부 공개 범위와 이용 권한은 실제 확보 후 검토한다. [현재 PoC API](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesdemo-video) · [대표 영상 제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#phase-1-02-catalog-policy)
+3판의 초기 검토 후보는 아래와 같다. UUID는 [카탈로그 원본](../../data/catalog/standard-exercises.json)을 따른다. Basic에서는 ID 보존 권한이 명시된 근거를 확인할 수 없어 검색 결과의 ID를 요청 안에서만 사용한다. 이름이 일치하는 단일 결과의 상세를 조회해 ID·이름·장비를 다시 확인하고 최신 영상 URL을 반환한다. ID 직접 지정은 별도 보존 권한과 동작 일치를 확인한 구성에서만 사용한다. 공급자 ID·응답·미디어를 영구 보존하거나 영상 URL을 캐시하지 않는다. [ExerciseDB 이용 조건](https://exercisedb.notion.site/ExerciseDB-API-Terms-of-Use-226983b728ca8090bf7be79564e4b356) · [AscendAPI 캐싱 규정](https://docs.ascendapi.com/guides/caching)
+
+| PPL | 종목 | 표준 UUID |
+|---|---|---|
+| PUSH | 체스트 프레스 | `bbff754d-2aa8-4cda-bc72-370f42fbf05c` |
+| PUSH | 숄더 프레스 | `67aec46c-41b2-4263-b62b-e511b323fafb` |
+| PUSH | 사이드 레터럴 레이즈 | `d43b316b-46ae-47b1-9f4c-14e8815bd5f1` |
+| PUSH | 트라이셉스 푸시다운 | `8462428d-497f-4047-8346-86d3059aa768` |
+| PULL | 랫풀다운 | `d97ad385-3fc6-454b-ba6b-299cf9e2f424` |
+| PULL | 하이 로우 | `bcc72c1a-a2ad-4633-b10d-93ada92b1820` |
+| PULL | 시티드 로우 | `39e3301a-2b7d-438c-9a69-c9078169f30e` |
+| PULL | 바이셉스 컬 | `1069a497-75e0-48b8-81e5-4b2f553f031e` |
+| LEGS | 스쿼트 | `0e3ec9df-85ac-4cef-8827-18d4c78ba3a8` |
+| LEGS | 루마니안 데드리프트 | `71fad8ec-9f49-4ced-b94b-2c7029e7bccc` |
+| LEGS | 레그 익스텐션 | `88d562c5-2f1a-4857-8741-2f43ff98e600` |
+| LEGS | 시티드 레그 컬 | `1388c16b-a341-4765-bd2f-67d28a3702dc` |
+
+기존 공통 검수 PoC의 머신 하이 로우 UUID는 이전 개발 카탈로그용이다. 기존 기본 공급자 ID가 실제 V2에서 벤치 프레스를 반환해 하이 로우의 기본 연결을 제거했다. 정확한 머신 하이 로우 후보를 확인할 때까지 3판의 하이 로우는 PULL 대표 영상과 대체 표시를 사용한다. 기존 고정 대상 API는 명시적으로 검증된 서버 설정이 있을 때 열 수 있다. [개발 환경과 현재 확보 결과](local-postgresql.md#phase-1-05-local-account) · [서버 설정](../../src/main/resources/application.yaml)
 
 <a id="catalog-source-phase-1-03"></a>
 
@@ -205,7 +222,7 @@ V64의 단일 WALKING/STAIRS 활동 `ca000000-0000-4000-8000-000000000009`를 �
 
 ## 시연 영상 운영 범위
 
-서버 기본값은 비활성이다. 공통 검수에서 승인된 영상 PoC는 초기화된 기존 데이터의 `start --port 4175 --exercise-demo`로 연다. 실행기는 Backend의 Git 제외 파일 `.env.exercise-demo.local`에서 `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY`를 읽고 테스트 Spring에 활성화와 무료 플랜 확인을 설정한다. 일반 실행에서는 외부 영상 API가 비활성이다. 활성화에는 `ENABLED`, `CONFIRMED_FREE_PLAN`, 서버 전용 `RAPIDAPI_KEY`와 허용 행이 필요하다. `EXERCISE_ID`, `DAILY_LIMIT`(기본 20), `MONTHLY_LIMIT`(기본 200)는 서버 설정이다. 키와 시연 설정 파일은 로컬 비밀 파일에 두고 Git·클라이언트 번들·로그에 포함하지 않는다. 관리 SQL은 승인된 DB와 회원 UUID에만 적용하며 권한 테이블은 V54 이름을 사용한다. [공통 실행기](../../../overload-pwa/scripts/review/COMMON-REVIEW.md) · [권한 부여·회수 SQL](../../deploy/local/exercise-video-access.sql) · [서버 설정](../../src/main/resources/application.yaml)
+서버 기본값은 비활성이다. 과거 공통 검수 PoC 실행기 `start --port 4175 --exercise-demo`는 Backend의 Git 제외 파일 `.env.exercise-demo.local`에서 `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY`를 읽었다. 현재 고정 하이 로우 기본 ID가 제거되어 이 실행기의 키 설정만으로는 영상이 열리지 않는다. 전용 개발 DB는 [PHASE 1-05 설정](local-postgresql.md#phase-1-05-local-account)을 사용한다. 활성화에는 `ENABLED`, `CONFIRMED_FREE_PLAN`, 서버 전용 `RAPIDAPI_KEY`, 허용 행과 승인 매핑이 필요하다. `DAILY_LIMIT`(기본 20)과 `MONTHLY_LIMIT`(기본 200)는 서버 설정이다. 키와 시연 설정 파일은 로컬 비밀 파일에 두고 Git·클라이언트 번들·로그에 포함하지 않는다. 관리 SQL은 승인된 DB와 회원 UUID에만 적용하며 권한 테이블은 V54 이름을 사용한다. [공통 실행기](../../../overload-pwa/scripts/review/COMMON-REVIEW.md) · [권한 부여·회수 SQL](../../deploy/local/exercise-video-access.sql) · [서버 설정](../../src/main/resources/application.yaml)
 
 공개 운동 상세의 사용 방법과 근육 정보는 영상 사용량에 영향을 받지 않는다. 재생 주소를 제공하는 V2 PoC와 V1 원본 검수는 독립적이다. V35의 로컬 GIF/Nginx 설정, 내부 권한 HTTP와 브라우저 전송 테스트는 삭제됐다. 실제 운영의 동영상 권리·요금제·공급자 사용 범위와 HTTPS·캐시 정책은 배포 전에 별도로 확정한다.
 

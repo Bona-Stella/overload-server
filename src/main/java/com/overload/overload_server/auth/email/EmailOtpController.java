@@ -34,9 +34,11 @@ public class EmailOtpController {
 	ResponseEntity<Map<String, Object>> request(@RequestBody Request body, HttpServletRequest request) {
 		requireEnabled();
 		requireAnonymous();
-		var id = otp.request(body.email(), request.getRemoteAddr(), browserNonce(request));
+		var challenge = otp.requestLogin(body.email(), request.getRemoteAddr(), browserNonce(request));
 		return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
-				.body(Map.of("status", "ACCEPTED", "challengeId", id));
+				.body(challenge.localCode()
+						? Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId(), "localCode", true)
+						: Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId()));
 	}
 
 	@PostMapping("/api/v1/auth/email-otp/verify")

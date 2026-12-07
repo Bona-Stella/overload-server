@@ -26,6 +26,7 @@ overload:
     # Set only after verifying the subscription's usage rights and non-billable limits.
     confirmed-free-plan: ${OVERLOAD_EXERCISE_DEMO_CONFIRMED_FREE_PLAN:false}
     rapidapi-key: ${OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY:}
-    exercise-id: ${OVERLOAD_EXERCISE_DEMO_EXERCISE_ID:exr_41n2hxnFMotsXTj3}
+    exercise-id: "${OVERLOAD_EXERCISE_DEMO_EXERCISE_ID:}"
+    representatives: "${OVERLOAD_EXERCISE_DEMO_REPRESENTATIVES:}"
     daily-limit: ${OVERLOAD_EXERCISE_DEMO_DAILY_LIMIT:20}
     monthly-limit: ${OVERLOAD_EXERCISE_DEMO_MONTHLY_LIMIT:200}

@@ -1,0 +1,42 @@
+package com.overload.overload_server.auth.email;
+
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.Arrays;
+
+final class LocalCatalogLogin {
+    private static final String EMAIL = "developer@overload.test";
+    private static final String DATABASE = "overload_catalog_dev";
+    private final String code;
+
+    private LocalCatalogLogin(String code) {
+        this.code = code;
+    }
+
+    static LocalCatalogLogin disabled() {
+        return new LocalCatalogLogin(null);
+    }
+
+    static LocalCatalogLogin configure(Environment env, JdbcTemplate jdbc, OtpCrypto crypto) {
+        if (!env.getProperty("OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED", Boolean.class, false)
+                || !Arrays.equals(env.getActiveProfiles(), new String[]{"local"})
+                || !"127.0.0.1".equals(env.getProperty("server.address"))
+                || !".env.catalog-dev".equals(env.getProperty("OVERLOAD_LOCAL_ENV_FILE"))
+                || !env.getProperty("spring.datasource.url", "").matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/" + DATABASE)) {
+            return disabled();
+        }
+        var code = env.getProperty("OVERLOAD_LOCAL_CATALOG_LOGIN_CODE", "");
+        if (!code.matches("[0-9]{6}") || !crypto.ready()) {
+            throw new IllegalStateException("Local catalog login requires a six-digit code and a valid OTP HMAC key");
+        }
+        if (!DATABASE.equals(jdbc.queryForObject("select current_database()", String.class))) {
+            throw new IllegalStateException("Local catalog login requires the dedicated catalog database");
+        }
+        return new LocalCatalogLogin(code);
+    }
+
+    String codeFor(String email, String remoteIp) {
+        return EMAIL.equals(email) && "127.0.0.1".equals(remoteIp) ? code : null;
+    }
+}

@@ -39,7 +39,7 @@ final class OtpChallenges {
 	boolean ready(){return crypto.ready()&&sender.ready();}
 	UUID request(Context context,String remoteIp,Runnable validateContext,java.util.function.Consumer<Instant> reserved) {
 		requireNoTransaction();
-		if (!crypto.ready() || !sender.ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
+		if (!ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
 		var reservation = transaction.execute(status -> {
 			validateContext.run();
 			long loginGeneration = context.purpose() == OtpPurpose.LOGIN ? lockLoginGeneration.getAsLong() : 0;
@@ -74,7 +74,29 @@ final class OtpChallenges {
 		return reservation.message().issuanceId();
 	}
 
+	UUID requestLocalLogin(Context context, String code) {
+		requireNoTransaction();
+		if (!context.localLogin() || context.purpose() != OtpPurpose.LOGIN) {
+			throw new IllegalArgumentException("Fixed code requires an approved local login");
+		}
+		return transaction.execute(status -> {
+			long loginGeneration = lockLoginGeneration.getAsLong();
+			var now = now();
+			repository.lock(context.purpose(), context.emailKey(), now);
+			var id = UUID.randomUUID();
+			repository.reserve(id, context, crypto.verifier(context.purpose(), context.email(), id, code,
+					context.bindingHash()), now, loginGeneration);
+			if (!repository.activate(id, context, now)) throw new OtpFailure(503, "OTP_UNAVAILABLE");
+			return id;
+		});
+	}
+
 	<T> T consume(Context context, UUID id, String code, String remoteIp, Runnable validateContext, BiFunction<Instant, Long, T> afterProof) {
+		return consume(context, id, code, remoteIp, validateContext, afterProof, context.bindingHash());
+	}
+
+	<T> T consume(Context context, UUID id, String code, String remoteIp, Runnable validateContext,
+			BiFunction<Instant, Long, T> afterProof, String browserClaim) {
 		requireNoTransaction();
 		if (id == null || code == null || !code.matches("[0-9]{6}")) { throw new OtpFailure(400, "INVALID_REQUEST"); }
 		if (!crypto.ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
@@ -82,8 +104,10 @@ final class OtpChallenges {
 			// Bound OTP shares the account-first order with withdrawal and identity changes.
 			validateContext.run();
 			var now = now();
-			long ip = repository.rate(context.purpose(), "verify-ip", remoteIp, 100, Duration.ofMinutes(15), now);
-			long email = repository.rate(context.purpose(), "verify-email", context.rateRecipient(), 20, Duration.ofMinutes(15), now);
+			long ip = repository.rate(context.purpose(), context.verificationScope("verify-ip"), remoteIp,
+					100, Duration.ofMinutes(15), now);
+			long email = repository.rate(context.purpose(), context.verificationScope("verify-email"), context.rateRecipient(),
+					20, Duration.ofMinutes(15), now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
 			var challenge = repository.challenge(id, context);
 			boolean matches = MessageDigest.isEqual(crypto.verifier(context.purpose(), context.email(), id, code, context.bindingHash()),
@@ -100,7 +124,7 @@ final class OtpChallenges {
 					&& Objects.equals(challenge.get().userId(), context.userId()) && Objects.equals(challenge.get().identityId(), context.identityId())
 					&& Objects.equals(challenge.get().contactId(), context.contactId());
 			if (!valid) { repository.failedAttempt(context, id); return new Outcome<T>(null, 0, false); }
-			if (context.purpose() == OtpPurpose.LOGIN && !repository.claimBrowser(context.bindingHash(), id, now)) {
+			if (context.purpose() == OtpPurpose.LOGIN && !repository.claimBrowser(browserClaim, id, now)) {
 				return new Outcome<T>(null, 0, false);
 			}
 			repository.consume(id, context.purpose(), now);
@@ -116,10 +140,15 @@ final class OtpChallenges {
 	private static void requireNoTransaction() {
 		if (TransactionSynchronizationManager.isActualTransactionActive()) { throw new IllegalStateException("OTP orchestration must run outside database transactions"); }
 	}
-	record Context(OtpPurpose purpose, String email, String bindingHash, UUID userId, UUID identityId, UUID contactId) {
+	record Context(OtpPurpose purpose, String email, String bindingHash, UUID userId, UUID identityId, UUID contactId,
+			boolean localLogin) {
 		Context(OtpPurpose purpose, String email, String bindingHash, UUID userId, UUID identityId) { this(purpose,email,bindingHash,userId,identityId,null); }
+		Context(OtpPurpose purpose, String email, String bindingHash, UUID userId, UUID identityId, UUID contactId) {
+			this(purpose, email, bindingHash, userId, identityId, contactId, false);
+		}
 		String rateRecipient() { return purpose == OtpPurpose.LOGIN ? email : userId + "\n" + email; }
-		String emailKey() { return OtpCrypto.identifier("email", rateRecipient()); }
+		String emailKey() { return OtpCrypto.identifier(localLogin ? "local-catalog-email" : "email", rateRecipient()); }
+		String verificationScope(String scope) { return localLogin ? "local-catalog-" + scope : scope; }
 		@Override public String toString() { return "OtpContext[redacted]"; }
 	}
 	private record Reservation(OtpEmailSender.Message message, long retryAfter) { }

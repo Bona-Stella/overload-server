@@ -6,6 +6,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -38,8 +39,9 @@ public class EmailOtpConfiguration {
 	@Bean
 	EmailOtpService emailOtpService(JdbcTemplate jdbc, PlatformTransactionManager manager,
 			@Value("${OTP_HMAC_KEY:}") String key, OtpEmailSender sender,
-			AccountProvisioningService accounts, Clock clock) {
-		return new EmailOtpService(jdbc, manager, new OtpCrypto(key), sender, accounts, clock);
+			AccountProvisioningService accounts, Clock clock, Environment env) {
+		var crypto = new OtpCrypto(key);
+		return new EmailOtpService(jdbc, manager, crypto, sender, accounts, clock, LocalCatalogLogin.configure(env, jdbc, crypto));
 	}
 
 }

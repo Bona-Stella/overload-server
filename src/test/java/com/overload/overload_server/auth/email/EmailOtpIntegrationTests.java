@@ -19,6 +19,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -46,6 +47,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static com.overload.testfixture.EmailOtpFixtures.CLOCK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @Tag("postgres")
 @Testcontainers
@@ -102,6 +105,70 @@ class EmailOtpIntegrationTests {
 
 	@AfterAll
 	static void stop() { if (application != null) { application.close(); } }
+
+	@Test
+	void localCatalogLoginUsesTheRegularChallengeWithoutSendingOrProvingOwnership() {
+		var email = "developer@overload.test";
+		var testCode = "001027";
+		var ip = "127.0.0.1";
+		var nonce = UUID.randomUUID().toString();
+		var crypto = new OtpCrypto(HMAC_KEY);
+		var env = new MockEnvironment()
+				.withProperty("OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED", "true")
+				.withProperty("OVERLOAD_LOCAL_CATALOG_LOGIN_CODE", testCode)
+				.withProperty("OVERLOAD_LOCAL_ENV_FILE", ".env.catalog-dev")
+				.withProperty("server.address", ip)
+				.withProperty("spring.datasource.url", "jdbc:postgresql://127.0.0.1:16484/overload_catalog_dev");
+		var databaseCheck = mock(JdbcTemplate.class);
+		when(databaseCheck.queryForObject("select current_database()", String.class)).thenReturn("overload_catalog_dev");
+		env.setActiveProfiles("local", "integration");
+		assertThat(LocalCatalogLogin.configure(env, databaseCheck, crypto).codeFor(email, ip)).isNull();
+		env.setActiveProfiles("local");
+		var policy = LocalCatalogLogin.configure(env, databaseCheck, crypto);
+		assertThat(policy.codeFor("other@overload.test", ip)).isNull();
+		assertThat(policy.codeFor(email, "192.0.2.10")).isNull();
+		assertThat(LocalCatalogLogin.configure(env.withProperty("server.address", "0.0.0.0"), databaseCheck, crypto)
+				.codeFor(email, ip)).isNull();
+		env.withProperty("server.address", ip);
+		assertThat(LocalCatalogLogin.configure(env.withProperty("OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED", "false"), databaseCheck, crypto)
+				.codeFor(email, ip)).isNull();
+
+		var local = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class), crypto, sender,
+				application.getBean(AccountProvisioningService.class), CLOCK, policy);
+		var emailBucket = OtpCrypto.identifier("request-email", email);
+		var ipBucket = OtpCrypto.identifier("request-ip", ip);
+		var start = java.sql.Timestamp.from(CLOCK.instant());
+		jdbc.update("""
+				INSERT INTO email_otp_rate_limits (bucket_key, purpose, window_started_at, hits)
+				VALUES (?, 'LOGIN', ?, 5), (?, 'LOGIN', ?, 20)
+				""", emailBucket, start, ipBucket, start);
+		var old = local.request(email, ip, nonce);
+		var issued = local.requestLogin(email, ip, nonce);
+		assertThat(issued.localCode()).isTrue();
+		var issuance = issued.challengeId();
+		assertThat(issuance).isNotEqualTo(old);
+		assertThat(sender.messages).isEmpty();
+		assertThatThrownBy(() -> local.verifyLogin(email, old, testCode, ip, nonce)).isInstanceOf(OtpFailure.class);
+		assertThatThrownBy(() -> service.verifyLogin(email, issuance, testCode, ip, nonce)).isInstanceOf(OtpFailure.class);
+		assertThatThrownBy(() -> local.verifyLogin(email, issuance, "001028", ip, nonce)).isInstanceOf(OtpFailure.class);
+		assertThatThrownBy(() -> local.verifyLogin(email, issuance, testCode, ip, UUID.randomUUID().toString()))
+				.isInstanceOf(OtpFailure.class);
+		var verified = local.verifyLogin(email, issuance, testCode, ip, nonce);
+		assertThat(verified.proof()).isNull();
+		assertThat(jdbc.queryForObject("select count(*) from user_reauthentication_emails where user_id = ?", Integer.class,
+				verified.account().id())).isZero();
+		var nextNonce = UUID.randomUUID().toString();
+		var next = local.request(email, ip, nextNonce);
+		assertThat(local.verifyLogin(email, next, testCode, ip, nextNonce).account().id()).isEqualTo(verified.account().id());
+		assertThat(sender.messages).isEmpty();
+		assertThat(jdbc.queryForList("""
+				select hits from email_otp_rate_limits where bucket_key in (?, ?) order by hits
+				""", Integer.class, emailBucket, ipBucket)).containsExactly(5, 20);
+		assertThatThrownBy(() -> local.request("ordinary@example.test", ip, UUID.randomUUID().toString()))
+				.isInstanceOfSatisfying(OtpFailure.class, failure -> assertThat(failure.status).isEqualTo(429));
+		local.request("ordinary@example.test", "192.0.2.1", UUID.randomUUID().toString());
+		assertThat(sender.messages).hasSize(1);
+	}
 
 	@Test
 	void csrfRequiredForBothPublicOtpOperationsAndPrivateApisRemainProtected() throws Exception {

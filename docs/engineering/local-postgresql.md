@@ -47,6 +47,56 @@ Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와
 
 [표준 운동 원본 규격](standard-exercise-handoff.md#catalog-source-v1) · [카탈로그 API](../api/standard-exercise-catalog.md) · [카탈로그 적재 도구](../../src/main/java/com/overload/overload_server/catalog/CatalogLoadCommand.java)
 
+<a id="phase-1-05-local-account"></a>
+
+## PHASE 1-05 내부 개발 계정과 시연 영상
+
+일반 내부 계정은 `developer@overload.test`다. Windows 전용 DB에서 기존 OTP 로그인으로 생성한 회원 UUID는 `3c395d21-a451-47af-88fe-6951aaa4c5d7`이다. 같은 볼륨을 이어 쓰면 이메일 로그인 신원과 계정 UUID를 유지한다. 계정과 검증 기록은 후속 단계에서 계속 사용한다.
+
+기존 전용 DB에는 위 절의 DB·서버·PWA 기동 명령을 사용한다. Backend 루트의 Git 제외 파일 `.env.catalog-dev`에서 다음 값을 비공개 편집기로 설정한다. OTP 숫자는 앞자리 0을 포함한 6자리 문자열이다.
+
+| 키 | 설정 |
+|---|---|
+| `OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED` | 이 전용 환경에서만 `true`. 기본값은 `false`. |
+| `OVERLOAD_LOCAL_CATALOG_LOGIN_CODE` | 로컬에서 정한 고정 6자리. 동일 파일에서만 확인한다. |
+| `OTP_HMAC_KEY` | 기존 전용 DB용 서버 키를 재사용한다. |
+| `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY` | 영상 사용 시 현재 구독의 서버 인증 키. |
+| `OVERLOAD_EXERCISE_DEMO_ENABLED`, `OVERLOAD_EXERCISE_DEMO_CONFIRMED_FREE_PLAN` | 내부 시연 이용 권한과 무료 한도를 확인한 뒤 둘 다 `true`. |
+| `OVERLOAD_EXERCISE_DEMO_REPRESENTATIVES` | 승인된 표준 UUID와 직접 작성한 `운동 검색명\|장비명` 조건을 담은 한 줄 JSON 객체. |
+
+Backend는 단일 `local` 프로필, `OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev`, 서버 주소와 요청 원격 주소 `127.0.0.1`, 실제 `overload_catalog_dev` 연결을 확인한다. 설정 변경 후 Backend를 다시 시작한다. PWA `http://127.0.0.1:15184/`의 이메일 로그인에서 주소를 입력하고 기존 인증 화면에 코드를 입력한다. PHASE 1-05-B부터 지정 계정의 고정 코드 발급·재발급은 일반 발급 카운터와 재발급 대기시간을 적용받지 않는다. 오답과 과도한 검증 시도는 별도 제한으로 보호한다. 이 계정에는 이메일이 발송되지 않으며 대표 이메일 소유 증명이 생기지 않는다. 이메일 소유 증명이 필요한 대표 이메일·신원 변경, 운동 데이터 초기화, 회원 탈퇴는 기존 계약을 따르며 고정 로그인 코드로 실행할 수 없다. [이메일 OTP 계약](email-otp.md)
+
+영상 권한은 첫 로그인 후 전용 DB에서 이메일 신원과 회원 UUID를 확인하고 아래 SQL로 별도 부여한다. macOS에서는 같은 `docker exec -i` 명령에 `< deploy/local/exercise-video-access.sql`을 사용한다. 새 DB의 회원 UUID는 첫 로그인 결과에서 확인한다.
+
+```powershell
+Get-Content -Raw deploy/local/exercise-video-access.sql | docker exec -i overload-catalog-dev-postgres-1 psql -X -U overload_catalog_dev -d overload_catalog_dev -v user_id=<확인한-회원-UUID> -v grant_access=true
+```
+
+대표 영상 후보 및 매핑은 [시연 영상 운영 안내](standard-exercise-handoff.md#대표-영상-매핑)를 따른다. 바벨 벤치 프레스는 `OVERLOAD_EXERCISE_DEMO_REPRESENTATIVES={"c2171c1a-e648-425d-992f-c42b198906f4":"bench press|barbell"}` 형태로 연결한다. Git 제외 `.env.exercise-demo.local`은 기존 공통 검수 실행기에서 읽으며 전용 개발 Backend에는 위의 `.env.catalog-dev`를 사용한다.
+
+2026-12-07 Windows에서는 기존 V64·카탈로그 3판으로 고정 코드 로그인, 오답 거부와 기존 일반 이메일 경로, 동일 UUID 재로그인, 로그아웃을 확인했다. PWA에서는 하이 로우의 별칭 검색·부위 필터·상세 복귀와 정사각형 미제공 상태를 확인했다. 표준 운동 136종과 제조사 41개를 확인했고 계정·이메일 신원·영상 권한은 각각 한 건을 보존했다. 대표 이메일, 활성 브라우저 세션, 루틴, 운동 세션, 영상 사용량은 각 0건이었다. 공급자 키가 기존 로컬 설정에 없어 실제 영상 확보와 외부 MP4 재생은 검증하지 못했다. macOS는 같은 파일명과 환경변수로 재현한다. 실제 macOS 실행과 누적 데이터 복제는 별도 확인이 필요하다.
+
+같은 날 공급자 설정을 추가한 뒤 RapidAPI에서 활성 Basic과 월 2,000회 한도를 확인했다. 동작·장비와 MP4 주소를 확인한 표준 운동 10종을 전용 환경에 연결했다. 136종 중 정확 일치 10종, 동일 PPL 대체 114종, PPL 미지정 미제공 12종이다. 이는 현재 카탈로그와 대표 설정으로 계산한 건수다. 매 요청에서 공급자 검색·상세가 일치할 때만 실제 재생 주소를 제공한다.
+
+| PPL | 적용 운동 | 검색명 및 장비 조건 |
+|---|---|---|
+| PUSH | 벤치 프레스 | 벤치 프레스 및 바벨 |
+| PUSH | 숄더 프레스 | 앉아서 하는 숄더 프레스 및 덤벨 |
+| PUSH | 사이드 레터럴 레이즈 | 레터럴 레이즈 및 덤벨 |
+| PUSH | 푸시업 | 푸시업 및 맨몸 |
+| PULL | 케이블 해머 컬 | 해머 컬 및 케이블 |
+| PULL | 풀업 | 와이드 그립 풀업 및 맨몸 |
+| PULL | 벤트오버 레터럴 레이즈 | 리어 델트 플라이 및 덤벨 |
+| LEGS | 루마니안 데드리프트 | 루마니안 데드리프트 및 덤벨 |
+| LEGS | 고블릿 스쿼트 | 고블릿 스쿼트 및 덤벨 |
+| LEGS | 시티드 카프 레이즈 | 시티드 카프 레이즈 및 바벨 |
+
+격리 Chromium의 실제 PWA에서는 벤치 프레스·고블릿 스쿼트·풀업의 정확 일치 영상과 하이 로우의 동일 PULL 대체 영상인 벤트오버 레터럴 레이즈를 재생했다. 플랭크는 기존 미제공 상태, 비로그인 요청은 401을 확인했다. HTML·CSS·JavaScript는 정적 셸에 있었고 영상 API 및 MP4는 Cache Storage에서 제외됐다. CDN의 실제 부분 응답은 `206`과 `Cache-Control: max-age=14400`을 반환했다. 검수 재생에서 디스크 캐시 적중은 없었으며 일반 브라우저의 HTTP 캐시는 CDN 응답 정책을 따른다.
+
+PHASE 1-05-B에서는 포화된 일반 발급 카운터를 사용하는 격리 DB에서 지정 계정의 즉시 재발급과 로그인을 확인했다. Windows 전용 DB의 PWA에서도 오답 거부, 즉시 재발급, 로그아웃 직후 동일 회원 UUID로 로그인, 변경 전후 일반 OTP 카운터 일치를 확인했다. 앱의 영상 사용량은 일·월 각각 4회였다. RapidAPI의 Basic 사용량은 확인 기간에 0.65%에서 3.30%로 변했고 구독 변경 없이 월 무료 한도 내에서 검증했다.
+
+PHASE 1-09에서는 별도로 지정한 외부 공개 테스트 계정에 실제 OTP 발송과 일반 발급 한도를 적용하지 않는 방향으로 상세 인증 정책을 확정한다. 계정 생성, 기준 데이터셋, 날짜 이동과 초기화 정책은 해당 단계의 범위다. 내부 계정의 누적 검증 데이터는 계속 보존한다.
+
 ## 준비 및 충돌 확인
 
 - JDK 25, 저장소의 Gradle Wrapper, 실행 중인 Docker Desktop Linux 엔진과 Docker Compose가 필요하다.

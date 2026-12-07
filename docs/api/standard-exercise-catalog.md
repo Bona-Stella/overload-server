@@ -159,7 +159,7 @@ V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장
 
 ## GET /api/v1/standard-exercises/demo-video
 
-ExerciseDB V2의 머신 하이 로우 시연 PoC다. 쿼리와 본문을 받지 않으며, 표준 운동 UUID별 영상 조회나 공개 상세 응답의 영상 필드는 제공하지 않는다. 로그인 계정의 `exercise_video_access` 허용 행, 활성화·무료 플랜 확인 플래그와 유효한 서버 자격 증명을 확인한다. 권한과 일·월 사용량은 로그인 계정 UUID 단위다. 시간대는 Asia/Seoul이며 기본값은 하루 20회·월 200회다. 허용된 외부 호출 시도를 먼저 별도 트랜잭션으로 확정하므로 이후 공급자 오류도 사용량에 포함된다. 공급자 호출 후 URL을 반환하기 전에 허용 행을 다시 확인한다.
+공통 검수에서 사용한 ExerciseDB V2 고정 대상 PoC 경로다. 서버의 명시적 대상 설정이 필요하며 현재 기본 대상은 비어 있다. 앱의 UUID별 조회는 [아래 계약](#standard-exercise-demo-by-id)을 사용한다. 두 API 모두 쿼리와 본문 없이 호출하며 로그인 계정의 `exercise_video_access` 허용 행, 활성화·무료 플랜 확인 플래그와 유효한 서버 자격 증명을 확인한다. 권한과 일·월 사용량은 로그인 계정 UUID 단위다. 시간대는 Asia/Seoul이며 기본값은 하루 20회·월 200회다. 허용된 외부 호출 시도를 먼저 별도 트랜잭션으로 확정하므로 이후 공급자 오류도 사용량에 포함된다. 공급자 호출 후 URL을 반환하기 전에 허용 행을 다시 확인한다.
 
 | HTTP | 응답 |
 | --- | --- |
@@ -174,6 +174,14 @@ ExerciseDB V2의 머신 하이 로우 시연 PoC다. 쿼리와 본문을 받지 
 | 503 | `EXERCISE_VIDEO_UNAVAILABLE`. DB·트랜잭션 장애. |
 
 응답은 `no-store`다. 브라우저는 승인된 CDN에서 MP4를 재생하고 공급자 키는 서버에만 둔다. Service Worker는 영상 요청을 캐시하지 않는다. 이전 V35 보호 GIF/Nginx HTTP 계약은 폐기됐다. ExerciseDB V1 원본의 GIF 메타데이터는 내부 검수용으로 보존한다. [운영 범위](../engineering/standard-exercise-handoff.md#시연-영상-운영-범위) · [DB 권한과 사용량](../database/schema.md#exercise_video_access) · [구현](../../src/main/java/com/overload/overload_server/catalog/ExerciseDemoVideoService.java)
+
+<a id="standard-exercise-demo-by-id"></a>
+
+## GET /api/v1/standard-exercises/{id}/demo-video
+
+`id`는 공개 표준 운동 UUID다. 200 응답은 `{userId, standardExerciseId, videoUrl, demoExerciseName, fallback}`이다. `standardExerciseId`는 요청한 UUID다. `demoExerciseName`에는 실제로 시연한 표준 운동의 표시명을, `fallback`에는 대체 영상 여부를 반환한다. 공개 운동 상세 응답과 영상 사용량은 독립적이다.
+
+명시적으로 승인한 정확 일치 영상이 우선이다. 해당 매핑이 없으면 같은 PPL의 공개 대표 운동 중 두 UUID로 안정적으로 고른 한 종목을 사용한다. 같은 판본과 승인 후보 목록에서 결과가 유지된다. 없는 UUID, 비공개 운동, 같은 PPL의 대표 영상이 없는 운동은 204다. PPL 없이 정확 일치 매핑이 없는 운동도 204다. Basic 검색 매핑은 매번 공급자 검색과 상세를 조회하며, 이름이 일치하는 ID가 하나이고 상세 장비가 기대 조건과 같을 때만 최신 URL을 제공한다. 이 두 외부 호출은 앱의 계정별 영상 요청 한 건에 해당한다. 외부 응답이 실패하면 위 오류를 반환한다. 기존 권한·한도·CDN 검증과 `no-store`를 그대로 적용한다. [승인 매핑 운영](../engineering/standard-exercise-handoff.md#대표-영상-매핑)
 
 ## 일반 운동 UI의 표준 운동·장비 분리 — 2026-11-13
 

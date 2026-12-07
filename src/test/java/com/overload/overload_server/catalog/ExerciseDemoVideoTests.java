@@ -14,7 +14,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +37,89 @@ class ExerciseDemoVideoTests {
     void grant() {
         when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, member))
                 .thenReturn(true);
+    }
+
+    @Test
+    void exactWinsAndSubstitutesAreStableWithinTheExercisePpl() throws Exception {
+        var repository = mock(StandardExerciseRepository.class);
+        var exact = published(repository, "체스트 프레스", StandardExercise.PplSplit.PUSH);
+        var anotherPush = published(repository, "숄더 프레스", StandardExercise.PplSplit.PUSH);
+        var pull = published(repository, "하이 로우", StandardExercise.PplSplit.PULL);
+        var selected = published(repository, "벤치 프레스", StandardExercise.PplSplit.PUSH);
+        var legs = published(repository, "스쿼트", StandardExercise.PplSplit.LEGS);
+        var noSplit = published(repository, "플랭크", null);
+        var mapping = Map.of(exact.getId(), EXERCISE_ID, anotherPush.getId(), "exr_AnotherPush", pull.getId(), "exr_Pull");
+        when(repository.findAllById(mapping.keySet())).thenReturn(List.of(pull, anotherPush, exact), List.of(exact, pull, anotherPush));
+        var videos = new ExerciseDemoVideoService(jdbc, quota, true, "test-key", EXERCISE_ID, repository, mapping, http);
+        when(http.send(any(), any())).thenAnswer(call -> {
+            HttpRequest request = call.getArgument(0);
+            var path = request.uri().getPath();
+            HttpResponse<String> reply = mock(HttpResponse.class);
+            when(reply.statusCode()).thenReturn(200);
+            when(reply.body()).thenReturn(response(path.substring(path.lastIndexOf('/') + 1), VIDEO));
+            return reply;
+        });
+
+        assertThat(videos.video(member, exact.getId())).isEqualTo(
+                new ExerciseDemoVideoService.Demo(member, exact.getId(), VIDEO, exact.getName(), false));
+        var first = videos.video(member, selected.getId());
+        assertThat(first.fallback()).isTrue();
+        assertThat(first.standardExerciseId()).isEqualTo(selected.getId());
+        assertThat(first.demoExerciseName()).isIn(exact.getName(), anotherPush.getName());
+        assertThat(videos.video(member, selected.getId())).isEqualTo(first);
+        assertThat(videos.video(member, legs.getId())).isNull();
+        assertThat(videos.video(member, noSplit.getId())).isNull();
+        assertThat(videos.video(member, UUID.randomUUID())).isNull();
+        assertThat(videos.video(other, exact.getId())).isNull();
+        verify(quota, times(3)).reserve(member);
+        verifyNoMoreInteractions(quota);
+    }
+
+    @Test
+    void liveSearchRequiresUniqueNameAndVerifiesEquipmentBeforeReturningFreshVideo() throws Exception {
+        var repository = mock(StandardExerciseRepository.class);
+        var exercise = published(repository, "벤치 프레스", StandardExercise.PplSplit.PUSH);
+        var videos = new ExerciseDemoVideoService(jdbc, quota, true, "test-key", "", repository,
+                Map.of(exercise.getId(), "bench press|barbell"), http);
+        var gear = new java.util.concurrent.atomic.AtomicReference<>("Barbell");
+        var unique = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(http.send(any(), any())).thenAnswer(call -> {
+            HttpRequest request = call.getArgument(0);
+            HttpResponse<String> reply = mock(HttpResponse.class);
+            when(reply.statusCode()).thenReturn(200);
+            assertThat(request.headers().firstValue("Cache-Control")).contains("no-store");
+            if (request.uri().getPath().endsWith("/search")) {
+                assertThat(request.uri().getQuery()).contains("search=bench+press");
+                var second = unique.get() ? "" : ",{\"exerciseId\":\"exr_Other\",\"name\":\"Bench Press\"}";
+                when(reply.body()).thenReturn("""
+                        {"success":true,"data":[{"exerciseId":"%s","name":"Bench Press"}%s]}
+                        """.formatted(EXERCISE_ID, second));
+            } else {
+                assertThat(request.uri().getPath()).endsWith("/" + EXERCISE_ID);
+                when(reply.body()).thenReturn("""
+                        {"success":true,"data":{"exerciseId":"%s","name":"Bench Press","equipments":["%s"],"videoUrl":"%s"}}
+                        """.formatted(EXERCISE_ID, gear.get(), VIDEO));
+            }
+            return reply;
+        });
+        assertThat(videos.video(member, exercise.getId()).videoUrl()).isEqualTo(VIDEO);
+        gear.set("Machine");
+        assertThat(videos.video(member, exercise.getId())).isNull();
+        unique.set(false);
+        assertThat(videos.video(member, exercise.getId())).isNull();
+        verify(quota, times(3)).reserve(member);
+        verify(http, times(5)).send(any(), any());
+    }
+
+    private static StandardExercise published(StandardExerciseRepository repository, String name, StandardExercise.PplSplit split) {
+        var exercise = mock(StandardExercise.class);
+        var id = UUID.randomUUID();
+        when(exercise.getId()).thenReturn(id);
+        when(exercise.getName()).thenReturn(name);
+        when(exercise.isPublished()).thenReturn(true);
+        when(exercise.getPplSplit()).thenReturn(split);
+        when(repository.findById(id)).thenReturn(Optional.of(exercise));
+        return exercise;
     }
 
     @Test
