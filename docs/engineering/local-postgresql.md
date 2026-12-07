@@ -1,6 +1,21 @@
 # 로컬 PostgreSQL · Flyway
 
-PWA 실제 API 연동에 사용할 격리 환경의 선택, 검토 서버 재개, 전용 테스트 데이터 준비는 [테스트 환경 안내](test-environment.md)를 따릅니다. 이 문서는 로컬 개발용 Compose와 자동 통합 테스트 명령을 설명합니다.
+이 문서는 PHASE 1 전용 개발·검수 환경과 기준 데이터의 실행 절차를 설명한다. 일반 개발용 Compose, 공통 검수, 일회용 통합 검증은 [환경 선택](test-environment.md#환경-선택)을 따른다.
+
+## PHASE 1 최종 상태
+
+2026-12-08 문서 대조 기준 BACKEND는 `e2f5435`, FRONT는 `400748b`와 기존 PHASE 1-09-C 작업 트리 변경이다. Windows 전용 환경의 마지막 검증은 PostgreSQL 18.6, Flyway V67, 카탈로그 6판(운동 136종·제조사 41개)이다. DB·Spring은 각각 루프백 16484·18184, PC는 15184, LAN HTTPS는 4176을 사용한다. 공통 4175의 V62는 별도 환경의 마지막 전환 이력이다. [실행·요청 추적](#phase-1-08-a-전용-앱-제공과-연결-추적)
+
+| 단계 | 완료 범위 |
+| --- | --- |
+| 1-09-A | 기준 루틴 12개와 운동·제조사 매핑, 기본 PPL 일정 및 계정 설정 구축 |
+| 1-09-B | 원본 1판, 91일 이력 생성, 일일 순환과 28일 재배치 및 격리 재생 검증 |
+| 1-09-B-02 | Windows 내부 개발 계정에 기준 이력 적용 및 DB·API·Chromium 검증. 이후 운동은 누적 |
+| 1-09-C | Windows PC·LAN 검수 범위에서 공유 공개 계정 로그인, 권한·운동 세션 보호 및 수동 복원 적용 |
+
+최종 대조는 소스·Git 이력·설정과 기존 검증 기록을 사용했다. Mac에서 이 전용 환경을 처음부터 구성하는 검수와 남은 iPhone Safari·설치형 PWA 실기기 검수는 미완료다. 실제 인터넷 공개·서버 배포, Google OAuth·이메일 실발송 연동 검수, 공개 계정의 한국 시간 00:00 자동 복원은 PHASE 3 범위다. 간헐적 조회 경고와 과거 `ECONNRESET`의 근본 원인은 미확정이며 확인 범위는 연결 추적 절의 기록을 따른다.
+
+PHASE 2는 [디로딩 v1.7 확정 정책](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md)과 현행 구현에서 개발·검수를 이어간다. 활용 가능한 검증에는 기준 이력을 재사용하고, 원본에 없는 발동 조건과 경계값만 최소 표본으로 구성한다. 기존 보류·폐기·추후 검토 항목은 확정 범위를 따른다.
 
 > **개인 개발 DB의 마지막 확인 기록:** 2026-11-01 승인된 V15 재구성 뒤 2026-11-02 승인된 V16·V17 적용과 소량의 검증 데이터 등록이 있었습니다. PHASE 1-04의 신규 전용 DB는 아래 절에서 확인합니다. 이후 문서의 V18~V22 미적용 표기는 당시 기록입니다. 6A에서는 개인 DB에 접속하지 않았으며 현재 실행·데이터·Flyway 상태를 재확인하지 않았습니다. 아래 실행 예시를 개인 DB에 적용하면 대기 migration이 실행될 수 있으므로 대상·영향과 별도 승인을 먼저 확인합니다.
 
@@ -19,13 +34,34 @@ Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와
 
 인증된 Backend API에서 운동 목록과 136종의 상세, 웨이트 선택 124종, 유산소 선택 10종 및 제조사 41개를 확인했다. Windows 격리 Chromium에서 실제 PWA 설정 카탈로그를 열어 `천국의 계단` 별칭으로 스텝밀과 계단 아이콘·상세가 표시됨을 확인했다. 테스트용 이메일 발송기만 사용했고 인증은 기존 OTP와 세션 경로를 사용했다. 임시 계정은 대표 이메일 재인증 후 회원 탈퇴 API로 정리했다. 사용자·인증 신원·세션·루틴·일정·수행·승인 이력은 모두 0건이다. 공유 OTP 제한 기록은 탈퇴 계약에 따라 유지됐다. 검증을 마친 뒤 이번에 실행한 로컬 Backend·PWA와 신규 PostgreSQL을 정지했다. 신규·기존 컨테이너와 두 볼륨은 보존했다. [계정 탈퇴 API](../api/account-withdrawal.md)
 
-### 새 PC에서 재현
+## 전용 환경 재현 Windows와 macOS
 
-1. 두 Git 저장소에서 이 구성과 카탈로그를 포함한 리비전을 확보한다. 카탈로그 JSON은 LF로 고정되어 두 OS에서 바이트 해시가 동일하다. Docker Desktop과 JDK 25가 필요하다.
-2. 기존 `.env`를 보존하고 `.env.example`을 별도 `.env.catalog-dev`로 복사한다. `POSTGRES_DB`와 `POSTGRES_USER`는 `overload_catalog_dev`, `POSTGRES_PORT`는 사용 가능한 별도 루프백 포트를 지정한다. `POSTGRES_PASSWORD`, `OTP_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`는 개발 PC에서 각각 새로 생성해 그 파일에 저장한다. 셸의 기존 `POSTGRES_*`나 `SPRING_DATASOURCE_*`, `SPRING_FLYWAY_*` 재정의가 섞이지 않도록 확인한다.
-3. BACKEND 루트에서 `docker compose -p overload-catalog-dev --env-file .env.catalog-dev up -d --wait postgres`를 실행한다. `docker compose -p overload-catalog-dev --env-file .env.catalog-dev ps`로 대상과 포트를 확인한다. 첫 사용에서는 새 별도 볼륨이어야 한다.
-4. PowerShell에서 `$env:OVERLOAD_LOCAL_ENV_FILE = ".env.catalog-dev"`를 설정하고 `./gradlew.bat --no-daemon bootRun '--args=--spring.profiles.active=local --server.address=127.0.0.1 --server.port=18184'`를 실행한다. macOS에서는 `OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev ./gradlew --no-daemon bootRun '--args=--spring.profiles.active=local --server.address=127.0.0.1 --server.port=18184'`를 사용한다. 새 DB의 Flyway와 Health를 확인한다.
-5. BACKEND 루트의 다른 터미널에서 아래 도구를 실행한다. macOS는 `./gradlew.bat`를 `./gradlew`로 바꾼다. `--offline`은 로컬 캐시가 준비됐을 때 붙일 수 있다. 계획 출력의 URL, 수량, 해시, 충돌 유무를 확인한 뒤 같은 계획의 `confirmation` 값을 `apply`에 전달한다.
+### 저장소와 PostgreSQL 준비
+
+1. 같은 상위 폴더에 `overload-server`와 `overload-pwa`를 두고 카탈로그·fixture·공개 계정의 서버와 PWA 변경을 모두 포함한 동일 소스를 준비한다. Git HEAD와 필요한 작업 트리 변경을 함께 대조한다. JDK 25, Docker Linux 엔진과 Compose, 프로젝트 잠금 파일에 맞는 Node/npm을 사용한다.
+2. 각 호스트의 BACKEND 루트에서 `.env.example`을 참고하여 전용 `.env.catalog-dev`를 준비하고 기존 `.env`를 보존한다. `POSTGRES_DB`·`POSTGRES_USER`는 `overload_catalog_dev`, `POSTGRES_PORT`는 `16484`를 사용한다. `baselineTraining`의 실제 적용 모드가 이 DB와 포트를 검사한다. 새 환경의 `POSTGRES_PASSWORD`, `OTP_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`는 해당 호스트의 비공개 파일에 설정한다. 기존 볼륨이나 서명된 파일을 이어 쓰는 경우에는 그 환경의 설정을 확인한다. 셸의 `POSTGRES_*`·`SPRING_DATASOURCE_*`·`SPRING_FLYWAY_*` 재정의가 대상에 섞이지 않게 한다.
+3. BACKEND 루트에서 두 OS 모두 `docker compose -p overload-catalog-dev --env-file .env.catalog-dev up -d --wait postgres`를 실행하고 같은 명령 접두어의 `ps`로 매핑을 확인한다. Compose의 PostgreSQL 18.6은 루프백에 바인딩된다. 각 호스트는 자기 컨테이너와 named volume을 사용한다. 같은 Git 소스·기준 판본·대상 날짜는 동일한 논리적 기준 데이터를 재현하며 이후 루틴·운동 변경은 호스트별로 독립적으로 누적된다.
+
+### Spring·카탈로그·기준 이력
+
+Windows는 [전용 Spring 기동과 요청 추적](#phase-1-08-a-전용-앱-제공과-연결-추적), macOS는 아래 셸 명령을 사용한다. Windows의 Wrapper는 `.\gradlew.bat`, Mac은 실행 비트가 없는 Wrapper를 `sh gradlew`로 실행한다. 빈 전용 DB는 Spring 시작 때 Flyway가 적용된다. Health와 DB의 실제 Flyway V67을 확인한 뒤 카탈로그를 준비한다.
+
+```bash
+sh gradlew --no-daemon bootJar
+mkdir -p logs/catalog-review
+OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev \
+SERVER_TOMCAT_ACCESSLOG_ENABLED=true \
+SERVER_TOMCAT_ACCESSLOG_DIRECTORY="$(pwd)/logs/catalog-review" \
+SERVER_TOMCAT_ACCESSLOG_PREFIX=spring-access \
+SERVER_TOMCAT_ACCESSLOG_MAX_DAYS=3 \
+SERVER_TOMCAT_ACCESSLOG_PATTERN='%t %{x-overload-review-request}i %m %U %s %D' \
+java -jar build/libs/overload-server-0.0.1-SNAPSHOT.jar --spring.profiles.active=local \
+  --server.address=127.0.0.1 --server.port=18184 --logging.file.name=logs/catalog-review/spring.log \
+  --logging.logback.rollingpolicy.max-file-size=5MB --logging.logback.rollingpolicy.max-history=3 \
+  --logging.logback.rollingpolicy.total-size-cap=20MB
+```
+
+다른 BACKEND 터미널에서 카탈로그 6판을 검증하고 계획을 확인한다. 새 DB에 적용할 때 계획의 `confirmation` 값을 `<confirmation>` 자리에 넣는다. 기존 전용 볼륨에서는 설치된 판본과 영수증을 먼저 확인한다. 아래는 Windows 표기이며 Mac에서는 명령의 Wrapper 부분만 바꾼다.
 
 ```powershell
 ./gradlew.bat catalogLoad '--args=validate --env-file=.env.catalog-dev'
@@ -33,9 +69,27 @@ Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와
 ./gradlew.bat catalogLoad '--args=apply --env-file=.env.catalog-dev --expect=<confirmation>'
 ```
 
-6. FRONT 루트에서 `OVERLOAD_DEV_API_TARGET`을 `http://127.0.0.1:18184`로 설정하고 `npm run dev -- --host 127.0.0.1 --port 15184 --strictPort`를 실행한다. 앱과 카탈로그를 확인한다. macOS에서는 이 절차를 재현할 수 있으며 실제 실행은 이번 단계에서 수행하지 않았다. OS 간 DB 파일이나 볼륨을 복사하지 않는다.
+계정과 데이터 적재는 다음 경로를 사용한다.
 
-중지할 때는 두 앱 터미널을 `Ctrl+C`로 종료하고 `docker compose -p overload-catalog-dev --env-file .env.catalog-dev stop postgres`를 실행한다. 같은 프로젝트를 다시 시작하면 전용 볼륨을 재사용한다.
+- **공개 계정**은 [수동 복원 명령](#phase-1-09-c-공개-체험-계정)의 `--expect-generation=0`으로 빈 환경에 생성하고 같은 트랜잭션에서 기준 이력을 적용할 수 있다. 해당 호스트에 허용된 경우 별도 고정 코드를 비공개로 설정한 뒤 Spring을 기동하거나 재기동한다.
+- **내부 개발 계정**의 현재 고정 OTP와 `apply-catalog-dev`는 지정 UUID에 연결된 기존 이메일 신원을 요구한다. 적용 명령은 지정 대표 연락처의 `LOCAL_TEST` 증명 출처도 확인한다. 빈 Mac DB에서 이 내부 계정을 초기 구성하는 공식 명령은 없다. 승인된 기존 신원이 준비된 환경에서만 [내부 계정 절차](#phase-1-09-b-02-내부-계정-기준-이력-적용)를 사용한다. 영상은 신원 준비에 더해 기존 접근 권한 및 승인된 공급자 설정을 확인한다.
+- **일회 검증**은 날짜를 지정할 수 있는 [`validate`, `plan`, `apply-isolated`](#phase-1-09-b-기준-운동-이력-생성-및-격리-적용)를 사용한다. 실제 적용 모드는 한국 시간의 오늘만 받는다. 이전 날짜를 비교할 때는 계획 또는 격리 재생을 사용한다.
+
+### PWA와 iPhone HTTPS
+
+FRONT 루트에서 새 체크아웃의 의존성은 `npm ci`로 준비하고 `npm run build`를 실행한다. Windows는 [기존 Vite preview·TLS 실행](#phase-1-08-a-전용-앱-제공과-연결-추적)을 따른다. Mac에서는 아래 preview 명령을 각 터미널에서 하나씩 실행한다.
+
+```bash
+mkdir -p logs
+OVERLOAD_DEV_API_TARGET=http://127.0.0.1:18184 OVERLOAD_CATALOG_REVIEW_LOG=logs/catalog-review-15184.jsonl \
+  node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 15184 --strictPort
+OVERLOAD_DEV_API_TARGET=http://127.0.0.1:18184 OVERLOAD_CATALOG_REVIEW_LOG=logs/catalog-review-4175.jsonl \
+  node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4175 --strictPort
+```
+
+Mac의 현재 사설 LAN IPv4를 확인한다. 전용 [TLS 릴레이](../../../overload-pwa/scripts/catalog-review-tls.mjs)는 전달 대상이 루프백 4175이며 같은 /24 및 Origin 제한을 적용한다. 이 호스트 IP를 SAN에 포함하고 iPhone이 신뢰하는 서버 인증서와 개인 키를 FRONT의 Git 제외 경로 `.local-backups/common-review/lan-tls/server.pem`과 `server-key.pem`에 준비한다. Mac 인증서 발급과 신뢰 설정은 추가 준비 항목이다. iPhone에는 서명 CA의 공개 인증서만 설치하고 신뢰를 설정한다. FRONT 루트에서 `node scripts/catalog-review-tls.mjs <현재-호스트-IPv4>`를 실행하고 PC는 `http://127.0.0.1:15184/`, iPhone은 `https://<현재-호스트-IPv4>:4176/`에서 확인한다. Windows의 IP나 절대 경로 대신 각 호스트의 값을 사용한다.
+
+터미널 실행은 해당 PWA·TLS·Spring 창에서 `Ctrl+C`로 종료한다. Windows에서 분리 기동한 프로세스는 [리스너 확인 절차](#phase-1-08-a-전용-앱-제공과-연결-추적)를 따른다. PostgreSQL은 BACKEND 루트에서 `docker compose -p overload-catalog-dev --env-file .env.catalog-dev stop postgres`로 중지하고 동일 프로젝트의 `up -d --wait postgres`로 재실행한다. 기존 볼륨을 재사용한다. Mac 명령은 현재 Wrapper·Compose·실행기 계약에 맞춰 기록했으며 실제로 실행하지 않았다.
 
 ### 적재 도구와 적용 영수증
 
@@ -51,7 +105,7 @@ Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와
 
 ## PHASE 1-05 내부 개발 계정과 시연 영상
 
-일반 내부 계정은 `developer@overload.test`다. Windows 전용 DB에서 기존 OTP 로그인으로 생성한 회원 UUID는 `3c395d21-a451-47af-88fe-6951aaa4c5d7`이다. 같은 볼륨을 이어 쓰면 이메일 로그인 신원과 계정 UUID를 유지한다. 계정과 검증 기록은 후속 단계에서 계속 사용한다.
+일반 내부 계정은 `developer@overload.test`다. Windows 전용 DB에서 기존 OTP 로그인으로 생성한 회원 UUID는 `3c395d21-a451-47af-88fe-6951aaa4c5d7`이다. 같은 볼륨을 이어 쓰면 이메일 로그인 신원과 계정 UUID를 유지한다. [기준 이력 적용](#phase-1-09-b-02-내부-계정-기준-이력-적용) 이후 실제 루틴·운동 데이터를 누적한다. 승인된 영상 접근과 일반 운동 기능, 24시간 유휴 만료 및 기존 기기 인계 정책을 사용한다. 일일 복원 대상은 공개 계정이다.
 
 기존 전용 DB에는 위 절의 DB·서버·PWA 기동 명령을 사용한다. Backend 루트의 Git 제외 파일 `.env.catalog-dev`에서 다음 값을 비공개 편집기로 설정한다. OTP 숫자는 앞자리 0을 포함한 6자리 문자열이다.
 
@@ -132,6 +186,7 @@ PC `http://127.0.0.1:15184/`는 Vite preview가 `dist`를 직접 제공한다. i
 재기동이 필요할 때는 리스너와 명령을 확인한 뒤 해당 프로세스만 종료한다. 현재 Spring은 JDK 25에서 `bootJar` 산출물로 실행하며 BACKEND 루트에서 다음 설정을 사용한다. PowerShell 창과 분리해서 실행할 때는 같은 작업 디렉터리와 인자를 `Start-Process -WindowStyle Hidden`에 넘긴다.
 
 ```powershell
+.\gradlew.bat --no-daemon bootJar
 $env:OVERLOAD_LOCAL_ENV_FILE = '.env.catalog-dev'
 New-Item -Force -ItemType Directory logs/catalog-review | Out-Null
 $env:SERVER_TOMCAT_ACCESSLOG_ENABLED = 'true'
@@ -173,6 +228,8 @@ Git 관리 원본은 `data/fixtures/baseline/`에 있다. [루틴 JSON v1](../..
 
 [기준 이력 설정](../../data/fixtures/baseline/training-history.json) 1판은 `Asia/Seoul`의 2026-12-07을 기준으로 삼는다. PHASE 1-09-A의 루틴·매핑·설정과 카탈로그 6판을 읽어 기준일 직전 91일을 생성한다. 기준일에는 운동을 배치하지 않는다. 월~토 78일에 일정이 있고 일요일 13일은 휴식이다. 기준 루틴 6개의 마지막 배치별 승인 중량은 원본의 사용자 제공값을 사용한다.
 
+정식 원본 네 파일과 대표 수행 범위는 [기준 데이터 관리](standard-exercise-handoff.md#phase-1-09-a-기준-루틴의-카탈로그-참조)에서 확인한다.
+
 2026-09-07~12-06 검증 결과는 85회(정상 완료 74, 부분 완료 7, 기준 미달 4), 완료 세트 1,225개, 승인 사건 152건이다. 웨이트 수행은 83회, 유산소 수행은 3회이며 복합 1회가 양쪽에 포함된다. 유산소는 실제 지원 측정값과 활동 시간으로 저장한다. 어시스트의 보조 중량은 낮아질 때 난이도가 높아지며 통계 총중량에서 제외한다. 실제 사용자 루틴의 맨몸 배치는 0kg을 유지한다. 393px Chromium에서 생산 PWA의 홈 일정, 기록 상세, 지난주 운동 현황 및 일반·어시스트 성장 차트를 격리 데이터로 확인했다.
 
 백엔드 저장소 루트에서 실행한다. `validate`는 원본과 날짜별 계획을 검사하고 `plan`은 요약을 출력한다. 전체 계획이 필요한 경우 이미 존재하는 디렉터리 아래의 **새 파일**을 `--output=build/baseline-plan.json`으로 지정한다.
@@ -184,7 +241,7 @@ Git 관리 원본은 `data/fixtures/baseline/`에 있다. [루틴 JSON v1](../..
 .\gradlew.bat test --tests '*BaselineTrainingPlanTests'
 ```
 
-`apply-isolated`는 Docker로 일회용 PostgreSQL 18.6을 생성하고 V67 및 카탈로그 6판을 확인한다. 일정·운동 시작 및 종료·정식 승인·일별 검토·Overview·성장 서비스를 사용한다. 생성은 계정 단위 트랜잭션으로 적용하고 동일 계획의 재시도는 별도 쓰기 없이 끝난다. 검증 종료 시 Spring과 격리 DB가 함께 닫힌다. 명령 인자는 실제 DB 연결이나 기존 계정 이메일을 받지 않는다.
+`apply-isolated`는 Docker로 일회용 PostgreSQL 18.6을 생성하고 V67 및 카탈로그 6판을 확인한다. 일정·운동 시작 및 종료·정식 승인·일별 검토·Overview·성장 서비스를 사용한다. 생성은 계정 단위 트랜잭션으로 적용하고 동일 계획의 재시도는 별도 쓰기 없이 끝난다. 검증 종료 시 Spring과 격리 DB가 함께 닫힌다. 이 격리 모드는 일회용 DB·fixture 계정만 받는다. 실제 계정 적용·복원은 아래 각 계정 절의 명령을 사용한다.
 
 일일 순환은 가장 오래된 날짜의 모든 기준 세션을 같은 요일의 새 날짜로 옮기고 나머지 90일을 보존한다. 기존 배치의 승인 중량에 해당 세트의 과거 실측값과 당시 승인 중량의 차이를 더한다. 보조 중량의 향상 방향을 반대로 적용하며 맨몸 0kg과 허용 중량 범위를 유지한다. 기준 날짜부터 28일마다 원본 분포를 같은 요일에 재배치한다. 중간 실행 기록 없이도 지정 날짜의 결과를 재현할 수 있다. 날짜 변경 시 실행 명령은 새 격리 DB에 해당 날짜의 계획을 재생한다. 원본이나 동일 날짜의 생성 결과가 바뀌면 데이터셋 판본을 갱신한다.
 
@@ -216,7 +273,7 @@ Git 관리 원본은 `data/fixtures/baseline/`에 있다. [루틴 JSON v1](../..
 .\gradlew.bat baselineTraining '--args=restore-public-demo --db=overload_catalog_dev --owner=demo@overload.test --account-id=19ba717d-5187-4386-bdaa-89945b66be68 --expect-generation=<현재-운동-세대>'
 ```
 
-같은 날짜에 새로 생긴 편집·수행을 제거하려면 현재 세대를 명시한다. 이미 사용한 기대 세대로 재시도하면 적용한 데이터의 존재를 확인하고 `UNCHANGED`로 끝난다. 대상 확인, 진행 중 운동 포함 기존 세대 삭제, 세대 전환, 원본 재생과 정합성 확인을 한 트랜잭션에서 처리한다. UUID와 로그인 세션을 유지하며 구세대 쓰기는 기존 서버 경계에서 거절한다. 한국 시간 00:00 자동 복원은 PHASE 3의 배포 범위다.
+같은 날짜에 새로 생긴 편집·수행을 제거하려면 현재 세대를 명시한다. 동일 요청을 직전 기대 세대로 재시도하면 적용한 기준 세션의 존재를 확인하고 `UNCHANGED`로 끝난다. 기대 세대가 다르고 적용 여부도 확인되지 않으면 중단한다. 대상 확인, 진행 중 운동 포함 기존 세대 삭제, 세대 전환, 원본 재생과 정합성 확인을 한 트랜잭션에서 처리한다. UUID와 로그인 세션을 유지하며 구세대 쓰기는 기존 서버 경계에서 거절한다. 실제 계정의 변경은 기준 원본에 자동 반영하지 않는다. 한국 시간 00:00 자동 복원은 PHASE 3의 배포 범위다.
 
 적용일은 2026-12-08, 원본 1판의 범위는 2026-09-08~12-07이다. 기준 루틴 12개, 수행 85건, 예정 78일, 휴식 13일, 완료 1,225세트, 총중량 513,824.5kg 및 승인 사건 152건을 적용했다. 당일 합성 수행은 비어 있다.
 

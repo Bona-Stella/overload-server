@@ -1957,4 +1957,8 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 
 ## V67 제조사 영문명
 
-`manufacturer.english_name`은 NULL 허용 text다. 값이 있는 경우 빈 문자열과 앞뒤 공백을 거절한다. 카탈로그 5판의 제조사 원본 스키마 3에서 `englishName`에 지정하며 검증된 표기만 적용한다. [V67](../../src/main/resources/db/migration/V67__add_manufacturer_english_name.sql)
+`manufacturer.english_name`은 NULL 허용 text다. 값이 있는 경우 빈 문자열과 앞뒤 공백을 거절한다. 카탈로그 5판에서 제조사 원본 스키마 3의 `englishName`을 적용했고 6판도 같은 컬럼과 제약을 사용한다. [V67](../../src/main/resources/db/migration/V67__add_manufacturer_english_name.sql)
+
+## 공개 체험 계정
+
+공개 체험 계정은 기존 사용자·인증 신원·세션과 운동 세대를 재사용한다. 공개 계정 식별, 기기별 운동 권한 및 접근 제한은 애플리케이션 정책이다. [세션 보안](../engineering/security-session.md#로그인-기기와-원격-종료) · [운동 세대 복원](../engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)

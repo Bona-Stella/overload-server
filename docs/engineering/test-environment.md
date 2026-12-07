@@ -6,10 +6,12 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 | 환경 | 용도와 경계 |
 | --- | --- |
-| 공통 실제 앱 검수 | **4175**, PostgreSQL **18.6**, Flyway **V62**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
+| PHASE 1 전용 실제 앱 검수 | `overload_catalog_dev`, PostgreSQL **18.6**, Flyway **V67**, 카탈로그 **6판**. PC 15184·LAN HTTPS 4176에서 내부 개발 계정과 공유 공개 계정을 사용한다. 누적 운동 데이터가 있는 내부 계정은 실제 사용·사용자 검수용이다. [전용 환경과 계정](local-postgresql.md#phase-1-최종-상태) |
+| 공통 검수 실행기 | **4175**, PostgreSQL **18.6**, 마지막 문서화된 전환은 Flyway **V62**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
 | 합성 UI 미리보기 | `npm run review:lan`과 테스트 전용 fixture를 사용한다. 일반 Vite `ui-review`는 제품 루트를 위한 모드이며 `/routine-preview`, `/auth-preview`, `/ui-foundation`, `/demo` 등 직접 진입은 차단한다. [LAN 실행기](../../../overload-pwa/scripts/lan-review-server.mjs) · [Vite 설정](../../../overload-pwa/vite.config.ts) |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker 엔진으로 `integrationTest`를 실행한다. `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용하며 공통 DB와 분리한다. |
-| 일회용 브라우저 검증 | V1~V62를 적용한 별도 tmpfs DB, 실제 Spring, 합성 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
+| 일회용 브라우저 검증 | 현행 실행기는 V1~V67을 확인하는 별도 tmpfs DB에 실제 Spring, 테스트 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
+| 기준 이력 재생 | `baselineTraining apply-isolated`로 일회용 PostgreSQL에 기준 루틴·91일 이력과 승인 사건을 재생한다. 일정·기록·통계처럼 여러 날짜가 필요한 확인에 사용한다. [기준 원본과 명령](local-postgresql.md#phase-1-09-b-기준-운동-이력-생성-및-격리-적용) |
 | 이전 검토·보존 환경 | 4173 V37 검수 이력, 4174 V37 복원 검수, V24 보존 홈 환경 및 과거 승인 카탈로그는 별도다. [과거 4173 기록](#review-4173-backend) · [4174 복원 검수](../../../overload-pwa/docs/engineering/frontend.md#review-4174-mac) |
 | 일반 개발·운영 | 개발용 Compose는 loopback 5433, 기본 Spring 8080, 일반 Vite 3000을 사용한다. 운영은 별도 HTTPS·계정·DB이며 실제 설치 환경과 버전은 배포 때 확인한다. [로컬 PostgreSQL](local-postgresql.md) |
 
@@ -124,7 +126,7 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
 
-실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V62, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
+현재 실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V67, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
 ## 확인한 이전 실행 결과
 
@@ -143,7 +145,7 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 공통 환경과 일회용 검증은 서로 다른 데이터와 실행 ID를 사용한다.
 
 1. 환경·컨테이너 라벨·마운트·loopback 포트·DB명·테스트 계정·데이터 세대를 먼저 확인한다. 이미 실행 중인 승인된 DB의 버전이 필요하면 확인된 대상에 **읽기 전용**으로 접속해 `flyway_schema_history`를 설치 순서대로 조회한다. 중지된 보존 DB의 버전 확인만을 위해 시작하지 않는다. 목표 스키마와 실제 적용 이력은 별개로 기록한다. [목표 스키마](../database/schema.md) · [ERD](../database/erd.md)
-2. 현행 일회용 검증 환경은 성공 이력 V1~V62와 실패 유무를 확인한다. 보존·개발 DB의 변경은 대상·백업·복원 가능성·영향을 확인하고 별도로 승인받는다. V30 적용이나 기존 계정 로그인만으로 프리셋 상태가 생기지 않으며, 기존 미설정 계정의 G4 이행도 별도다. 새 테스트 계정을 정상 인증으로 생성하거나 사용 가능한 기존 전용 계정을 확인한다. [프리셋 전환](../api/weekly-schedule.md#v1-출시-전-전환) · [디로딩 분석 API](../api/deload-analysis.md)
+2. 현행 일회용 검증 환경은 성공 이력 V1~V67과 실패 유무를 확인한다. 보존·개발 DB의 변경은 대상·백업·복원 가능성·영향을 확인하고 별도로 승인받는다. V30 적용이나 기존 계정 로그인만으로 프리셋 상태가 생기지 않으며, 기존 미설정 계정의 G4 이행도 별도다. 새 테스트 계정을 정상 인증으로 생성하거나 사용 가능한 기존 전용 계정을 확인한다. [프리셋 전환](../api/weekly-schedule.md#v1-출시-전-전환) · [디로딩 분석 API](../api/deload-analysis.md)
 3. 화면별 표본은 테스트 전용 계정과 현재 세대에서 API로 준비한다. 기존 fixture가 있으면 필요한 시나리오에 재사용한다. 추가 표본은 실행 ID·고정 요청 식별자 등으로 구분하고 재실행 시 같은 준비가 중복 운동을 만들지 않도록 현재 상태·버전·멱등성 계약을 확인한다. 데이터 보존이 필요한 환경에서는 기존 기록·백업을 그대로 두고 다른 작업의 계정·자료를 삭제하거나 재시드하지 않는다. 개인 브라우저의 IndexedDB·고정 요청·세션도 보호한다. [루틴 API](../api/routine-management.md) · [세션 API](../api/workout-sessions.md)
 
 ```sql

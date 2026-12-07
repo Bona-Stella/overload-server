@@ -123,6 +123,8 @@ DB 구조를 확인해야 하는 작업에서는 [ERD](../overload-server/docs/d
 
 ### 공통 검수 환경
 
+PHASE 1 전용 개발·검수는 PostgreSQL 18.6, Flyway V67, 카탈로그 6판의 `overload_catalog_dev`와 PC 15184·LAN HTTPS 4176을 사용합니다. 공통 4175의 마지막 V62 전환 기록은 해당 실행 환경의 이력으로 확인합니다. 대상 확인, Windows·Mac 재현 범위 및 계정 보호는 [전용 환경 안내](../overload-server/docs/engineering/local-postgresql.md#전용-환경-재현-windows와-macos)를 따릅니다.
+
 로컬 공통 검수는 실제 PWA 앱과 Spring, 기존 전용 계정·표본을 사용합니다. 공식 문서의 마지막 전환 기록은 **4175 HTTP·신뢰 CA를 사용하는 4176 HTTPS·Flyway V62**입니다. Node 게이트웨이와 Spring은 호스트에서 실행하고, PostgreSQL 18.6은 기존 Docker 컨테이너와 전용 named volume을 사용합니다. 실행 전에 대상 호스트와 기존 실행 상태를 확인합니다. 공통 실행기에는 `--port 4175`를 명시하고 시작 후 `GET /api/v1/health`의 Spring 응답과 실제 DB의 Flyway 이력을 각각 확인합니다. 운동 시작 검증에는 승인된 검수 데이터로 실제 START를 확인합니다. 실행·접속·편집 잠금·종료는 [공통 실행 안내](../overload-pwa/scripts/review/COMMON-REVIEW.md), [공통 PWA 검수](../overload-pwa/docs/engineering/frontend.md#review-4175), [공식 환경과 적용 이력](../overload-server/docs/engineering/test-environment.md#공통-4175)을 따릅니다.
 
 일반 개발용 [Compose](../overload-server/compose.yaml), 합성 UI 미리보기, 일회용 테스트 DB·브라우저, 이전 복원·보존 환경은 [환경 선택 기준](../overload-server/docs/engineering/test-environment.md#환경-선택)에 따라 구분합니다.
@@ -159,7 +161,7 @@ DB 구조를 확인해야 하는 작업에서는 [ERD](../overload-server/docs/d
 
 Overload는 V1 정식 출시 전 개발 단계이며, 최신 확정 제품 설계가 기존 구현보다 우선합니다.
 
-- 기존 API·DB·Frontend가 최신 설계와 다르면 요청 범위에서 직접 수정·통합·교체·삭제를 검토합니다.
+- 폐기된 개발 데이터·DB 구조·API 계약·내부 메서드와 인터페이스·구현 방식·미사용 도구와 테스트 자료의 호환성을 V1 개발 제약으로 삼지 않습니다. 요청 범위에서 최신 설계에 맞춰 직접 수정·통합·교체·정리를 검토합니다.
 - FRONT·BACKEND·DB는 최신 확정 계약 하나를 적용합니다. 정식 배포 전에는 폐기된 API·클라이언트·데이터 형식의 호환 경로를 제거하고, 현행 유효 데이터의 저장·복구·재전송은 검증합니다.
 - 과거 호환성만을 위한 API·테이블·컬럼·DTO·변환 계층·fallback·분기는 만들거나 유지하지 않습니다.
 - 폐기된 기능을 남겨 둔 채 같은 목적의 새 기능을 중복 구현하지 않습니다.
@@ -569,13 +571,19 @@ PWA에서 오프라인 데이터를 다루는 경우:
 ### Testing Principles
 
 - 테스트는 과거 구현이 아닌 현재 확정된 제품 동작을 검증합니다.
-- 최신 API·DB 계약에 맞게 테스트를 수정하고, 구버전 호환성만 검증하는 테스트는 실제 필요성을 확인한 뒤 제거할 수 있습니다.
+- 유효한 기존 테스트·fixture·데이터 생성 기능을 유지하고 우선 재사용합니다. 기존 검사를 기준 데이터셋으로 일괄 전환하거나 동일 목적의 테스트·도구를 중복 작성하지 않습니다. 이미 충분히 확인한 범위의 반복 검증은 변경 위험에 맞춰 줄입니다.
 - 핵심 비즈니스 로직과 4.2절의 데이터 보호 기능에는 적절한 테스트를 유지합니다.
-- 버그 수정 시 가능한 경우 회귀 테스트를 추가합니다.
+- 기존 자산으로 검증할 수 없는 신규 동작, 기준에 없는 특수 조건, 오류·경계값, 보안·권한·정합성 보호, 실제 결함의 재발 방지에 필요한 최소 테스트나 데이터를 추가합니다.
 - 정상 및 실패 시나리오를 함께 검증합니다.
 - 테스트의 독립성과 재현성을 유지합니다.
 - 테스트 실패를 무시하지 않습니다.
 - 테스트를 통과시키기 위해 요구사항을 임의로 변경하지 않습니다.
+
+### 기준 데이터와 계정 보호
+
+여러 날짜의 일정·수행·승인·통계가 필요한 검증은 [정식 기준 원본](../overload-server/data/fixtures/baseline/)과 [격리 재생 절차](../overload-server/docs/engineering/local-postgresql.md#phase-1-09-b-기준-운동-이력-생성-및-격리-적용)를 우선 활용합니다. 단위·경계값 검사에는 필요한 작은 표본을 사용합니다. 기대 결과는 공식 제품·API 계약에서 독립적으로 도출하며 기준 원본 판본의 검증 수치와 실제 계정의 현재값을 구분합니다.
+
+자동 검증은 가능한 한 격리하고, 내부 계정의 누적 데이터를 보존합니다. 내부 계정은 실제 사용과 사용자 검수에 활용하며 공개 계정은 [확정 복원 절차](../overload-server/docs/engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)로 관리합니다. 실제 계정 변경사항은 기준 원본에 자동 반영하지 않습니다. 실제 데이터에 영향을 주는 예외는 15절을 적용합니다.
 
 ### Verification Requirements
 

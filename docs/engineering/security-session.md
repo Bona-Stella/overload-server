@@ -36,7 +36,7 @@ N-05B는 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 �
 | GET /api/v1/health | 기존 200 / 정확히 `{"status":"UP"}` |
 | POST /api/v1/health | 기존 405; 이 정확한 경로·메서드만 CSRF 검사 제외, 상태 변경 없음 |
 | GET /api/v1/auth/csrf | 익명/인증 사용자 모두 200, no-store JSON `{headerName, token}` |
-| GET /api/v1/auth/session | 인증 사용자만 200, no-store JSON `{userId}`; 익명 401 |
+| GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId}`, 공유 공개 계정은 `{userId,publicDemo:true,deviceId}`; 익명 401 |
 | DELETE /api/v1/account | 계정·세대 및 최근 대표 이메일 소유 증명 확인, 삭제 커밋 후 204. [계약](../api/account-withdrawal.md) |
 | POST /api/v1/auth/logout | 유효한 CSRF 필요, 세션 무효화 후 204 |
 | POST /api/v1/auth/email-otp/request, /api/v1/auth/email-otp/verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |
@@ -53,6 +53,8 @@ N-05B는 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 �
 이를 인증된 장기 세션으로 취급하지 않는다.
 
 ## 로그인 기기와 원격 종료
+
+공유 공개 계정의 `deviceId`는 로그인 성공 시 서버가 발급하고 현재 JDBC 로그인 멤버십에서 조회한다. 서버의 지정 계정 UUID로 정책을 선택한다. 공개 계정은 로그인 기기 목록·환경 갱신·원격 종료, 신원·대표 연락처 관리와 Google 경로가 403이며 현재 세션의 일반 로그아웃은 204다. 운동의 시작·스냅샷·종료·진행 중 승인 해결은 현재 인증 세션의 기기 ID를 검증한다. [공개 인증](email-otp.md#공개-체험-계정) · [운동 권한](../api/workout-sessions.md#공개-체험-계정의-운동-세션)
 
 V51 `auth_device_sessions`는 로그인 성공 시 계정·기기 UUID와 Spring Session 기본 키를 연결한다. 유효한 세션만 조회하고 기기별로 묶으며, 현재 기기를 먼저 반환하고 나머지는 최근 인증 요청 시각순이다. 세션 ID 회전은 기기 UUID를 유지하고 멤버십을 새 세션으로 이동한다. 인증된 API 요청은 유효한 멤버십을 검사한다. 세션 삭제는 멤버십에 연쇄된다. [DB 제약과 인덱스](../database/schema.md#auth_device_sessions)
 

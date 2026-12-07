@@ -495,7 +495,7 @@ PWA는 CLEAN 및 localRevision=serverRevision인 사본에서만 요청한다. �
 
 ## 24시간 AUTO_CLOSED와 만료 경합
 
-`now >= lastWorkoutSyncedAt + Duration.ofHours(24)`를 세션 잠금 후 새로 읽은 서버 Clock으로 판정한다. 먼저 만료를 검사한 뒤 입력을 적용하므로 늦은 snapshot이 기한을 갱신하며 살아나지 않는다. GET·takeover·중복·높은 무변경 revision·승인 해결은 기한을 연장하지 않는다.
+일반·내부 개발 계정은 `now >= lastWorkoutSyncedAt + Duration.ofHours(24)`를 세션 잠금 후 새로 읽은 서버 Clock으로 판정한다. 공개 계정의 10분 기준은 아래 절을 따른다. 먼저 만료를 검사한 뒤 입력을 적용하므로 늦은 snapshot은 종료된 세션을 재개할 수 없다. GET·takeover·중복·높은 무변경 revision·승인 해결은 기한을 연장하지 않는다.
 
 V14 추가 컬럼은 ended_at(사용자 실제 종료), closed_at(서버 종료 기록), completion_assessment_snapshot 세 개다. 상태별 제약:
 
