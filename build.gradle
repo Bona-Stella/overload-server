@@ -71,7 +71,7 @@ tasks.register('catalogLoad', JavaExec) {
 }
 
 tasks.register('baselineTraining', JavaExec) {
-    description = 'Validate, plan or replay baseline training in a disposable PostgreSQL fixture.'
+    description = 'Validate, plan or replay baseline training for the designated fixture or local test account.'
     group = 'verification'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.overload.overload_server.workoutsession.BaselineTrainingCommand'

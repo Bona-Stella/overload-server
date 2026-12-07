@@ -1,5 +1,6 @@
 package com.overload.overload_server.security;
 
+import com.overload.overload_server.account.PublicDemoAccount;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -28,8 +29,13 @@ public class AuthSessionController {
 	}
 
 	@GetMapping("/api/v1/auth/session")
-	ResponseEntity<Map<String, UUID>> session(@AuthenticationPrincipal SessionPrincipal principal) {
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("userId", principal.userId()));
+	ResponseEntity<Map<String, Object>> session(@AuthenticationPrincipal SessionPrincipal principal, HttpServletRequest request) {
+		var user = principal.userId();
+		if (!PublicDemoAccount.is(user)) return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("userId", user));
+		var device = devices.currentDevice(user, request.getSession(false).getId());
+		if (device == null) throw new SessionReauthentication.SessionChanged();
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.body(Map.of("userId", user, "publicDemo", true, "deviceId", device));
 	}
 
 	@GetMapping("/api/v1/auth/devices")

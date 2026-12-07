@@ -1,5 +1,6 @@
 package com.overload.overload_server.auth.email;
 
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.security.VerifiedSessionLogin;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -48,7 +49,8 @@ public class EmailOtpController {
 		if (body.deviceId() == null) throw new OtpFailure(400, "INVALID_REQUEST");
 		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), request.getRemoteAddr(), browserNonce(request));
 		try {
-			sessions.establish(request, response, verified.account().id(), body.deviceId(), verified.proof());
+			var owner = verified.account().id();
+			sessions.establish(request, response, owner, PublicDemoAccount.is(owner) ? UUID.randomUUID() : body.deviceId(), verified.proof());
 		} catch (RuntimeException exception) {
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		}

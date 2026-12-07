@@ -510,9 +510,13 @@ AUTO_CLOSED는 현재 저장된 수행·유산소·PENDING·계획을 그대로 
 snapshot/finish/takeover/승인 해결에서 만료 전환은 트랜잭션 결과로 반환해 **먼저 커밋한 뒤**409 SESSION_AUTO_CLOSED로 변환한다. 정상 만료에서 트랜잭션 내부 예외를 던져 종료를 롤백하지 않는다. 실제 DB 오류는 전체 롤백한다.
 새 START는 기존 만료 ACTIVE를 닫고 flush하여 슬롯을 해제한 뒤 새 세션/registry를 같은 트랜잭션에 생성한다. 실패하면 함께 롤백한다. 동일 START 재조회는 기존 종료 상태를 반환하며 새 ACTIVE를 만들지 않는다.
 
-예약 작업은 기존 Spring @Scheduled로 시작 시 실행하고 기본 fixed delay60초다. `overload.workout.expiry.enabled=false`로 비활성화할 수 있고 `overload.workout.expiry.delay-ms`로 간격을 지정한다. 만료 기준24시간은 설정으로 바꾸지 않는다.
+예약 작업은 기존 Spring @Scheduled로 시작 시 실행하고 기본 fixed delay60초다. `overload.workout.expiry.enabled=false`로 비활성화할 수 있고 `overload.workout.expiry.delay-ms`로 간격을 지정한다. 계정별 고정 만료 기준은 설정으로 바꾸지 않는다.
 후보는 잠그지 않고 최대1000개 조회하며 후보별 독립 트랜잭션에서 users FOR SHARE→session FOR UPDATE SKIP LOCKED 순으로 잠그고 재검사한다. 처리 실패는 경고를 기록하고 롤백하며 다음 실행에서 재시도한다. 기동 시 DB에서 만료 후보를 다시 읽으므로 별도 작업 영수증/메모리 만료 상태/분산 잠금은 없다.
 요청과 작업이 경합하면 세션 잠금 아래 최신 상태·기한을 재확인한다. 기한 전에 잠금을 얻어 유효성을 확인한 저장/종료와 만료 후 전이를 구분한다. AUTO_CLOSED 이후의 오래된 업로드는 결과를 덮어쓰거나 재개하지 못한다.
+
+### 공개 체험 계정의 운동 세션
+
+공개 체험 계정의 만료는 동일 판정에서 10분을 사용한다. 조회·새로고침·무변경 및 중복 저장은 연장하지 않는다. 공개 계정의 시작, 저장, 종료, 진행 중 승인 해결에 쓰는 `editorDeviceId`는 인증된 로그인 세션의 서버 발급 기기 ID와 일치해야 한다. 별도 브라우저 세션에서 발급된 ID로는 다른 기기의 운동을 수정하거나 끝낼 수 없다. 인계는 403 `ACCESS_DENIED`, 다른 기기의 유효한 진행 세션이 있을 때 신규 START는 409 `ACTIVE_SESSION_EXISTS`다. 일반·내부 계정은 기존 24시간과 기기 인계를 사용한다. [공개 체험 운영](../engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)
 
 <a id="종료-후-정정삭제복구--v15"></a>
 

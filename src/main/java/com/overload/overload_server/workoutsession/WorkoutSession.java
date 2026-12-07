@@ -53,7 +53,7 @@ public class WorkoutSession {
     protected WorkoutSession() { }
 
     boolean expireIfDue(Instant now) {
-        if (!status.equals("ACTIVE") || now.isBefore(lastWorkoutSyncedAt.plus(Duration.ofHours(24)))) return false;
+        if (!status.equals("ACTIVE") || now.isBefore(lastWorkoutSyncedAt.plus(com.overload.overload_server.account.PublicDemoAccount.idleTimeout(userId)))) return false;
         if (version == Long.MAX_VALUE) throw new WorkoutSessionFailure(WRITE_CONFLICT);
         now=now.truncatedTo(ChronoUnit.MICROS);
         status = "AUTO_CLOSED"; closedAt = now; updatedAt = now; version++;

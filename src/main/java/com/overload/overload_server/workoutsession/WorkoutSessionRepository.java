@@ -57,10 +57,14 @@ public class WorkoutSessionRepository {
         return totals;
     }
 
-    List<ExpiryCandidate> expiryCandidates(Instant cutoff) {
+    List<ExpiryCandidate> expiryCandidates(Instant cutoff, Instant demoCutoff) {
         // No row locks here. Every candidate transaction locks its owner before its session.
-        return jdbc.query("SELECT user_id,data_generation,id FROM workout_sessions WHERE status='ACTIVE' AND last_workout_synced_at<=? ORDER BY last_workout_synced_at,id LIMIT 1000",
-                (r,i)->new ExpiryCandidate(r.getObject(1,UUID.class),r.getLong(2),r.getObject(3,UUID.class)),java.sql.Timestamp.from(cutoff));
+        return jdbc.query("""
+                SELECT user_id,data_generation,id FROM workout_sessions
+                WHERE status='ACTIVE' AND (last_workout_synced_at<=? OR (user_id=? AND last_workout_synced_at<=?))
+                ORDER BY last_workout_synced_at,id LIMIT 1000
+                """, (r,i)->new ExpiryCandidate(r.getObject(1,UUID.class),r.getLong(2),r.getObject(3,UUID.class)),
+                java.sql.Timestamp.from(cutoff), com.overload.overload_server.account.PublicDemoAccount.ID, java.sql.Timestamp.from(demoCutoff));
     }
     Optional<UUID> activeId(UUID owner,long generation) {
         return jdbc.query("SELECT id FROM workout_sessions WHERE user_id=? AND data_generation=? AND status='ACTIVE'",

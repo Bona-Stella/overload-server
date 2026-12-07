@@ -1,6 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
 import com.overload.overload_server.account.BaselineAccountFixture;
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.catalog.BaselineCatalogFixture;
 import com.overload.overload_server.statistics.BaselineStatisticsFixture;
 import com.overload.overload_server.statistics.DailyTrainingReviewService;
@@ -32,9 +33,11 @@ final class BaselineCatalogDevApply {
     private BaselineCatalogDevApply() { }
 
     static Map<String, Object> run(BaselineTrainingPlan source, BaselineTrainingPlan.Plan plan,
-                                   Map<String, String> options) throws IOException {
-        require(DATABASE.equals(options.get("--db")) && EMAIL.equals(options.get("--owner"))
-                && ACCOUNT_ID.toString().equals(options.get("--account-id")), "Apply requires the designated catalog-dev DB, email and account UUID");
+                                   Map<String, String> options, boolean demo) throws IOException {
+        var id = demo ? PublicDemoAccount.ID : ACCOUNT_ID;
+        var email = demo ? PublicDemoAccount.EMAIL : EMAIL;
+        require(DATABASE.equals(options.get("--db")) && email.equals(options.get("--owner"))
+                && id.toString().equals(options.get("--account-id")), "Apply requires the designated catalog-dev DB, email and account UUID");
         require(options.getOrDefault("--expect-generation", "").matches("0|[1-9][0-9]{0,18}"),
                 "Apply requires an explicit --expect-generation");
         var expected = Long.parseLong(options.get("--expect-generation"));
@@ -54,50 +57,50 @@ final class BaselineCatalogDevApply {
         BaselineTrainingReplay.clock(plan.days().getFirst().date().atStartOfDay(source.zone).toInstant());
         try (var app = BaselineTrainingCommand.start(url, user, password, false)) {
             var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
-            return Objects.requireNonNull(transaction.execute(tx -> apply(app, source, plan, url, expected)));
+            return Objects.requireNonNull(transaction.execute(tx -> apply(app, source, plan, url, expected, id, demo)));
         }
     }
 
     private static Map<String, Object> apply(ConfigurableApplicationContext app, BaselineTrainingPlan source,
-                                             BaselineTrainingPlan.Plan plan, String url, long expected) {
+                                             BaselineTrainingPlan.Plan plan, String url, long expected, UUID id, boolean demo) {
         var jdbc = app.getBean(JdbcTemplate.class);
         try {
             BaselineCatalogFixture.requireCatalogDev(jdbc, url);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        var locked = BaselineAccountFixture.lock(app, EMAIL, ACCOUNT_ID);
+        var locked = demo ? BaselineAccountFixture.lockPublicDemo(app, expected) : BaselineAccountFixture.lock(app, EMAIL, id);
         if (locked.dataGeneration() == expected + 1) {
             var ids = jdbc.query("SELECT id FROM workout_sessions WHERE user_id=? AND data_generation=?",
-                    (row, index) -> row.getObject("id", UUID.class), ACCOUNT_ID, locked.dataGeneration());
+                    (row, index) -> row.getObject("id", UUID.class), id, locked.dataGeneration());
             require(new HashSet<>(ids).containsAll(new BaselineTrainingReplay(app, source, locked).sessionIds(plan)),
                     "The newer generation does not contain this dataset");
-            return Map.of("result", "UNCHANGED", "database", DATABASE, "accountId", ACCOUNT_ID,
+            return Map.of("result", "UNCHANGED", "database", DATABASE, "accountId", id,
                     "generation", locked.dataGeneration());
         }
         require(locked.dataGeneration() == expected, "Expected workout generation no longer matches");
 
-        var protectedBefore = BaselineAccountFixture.protectedRows(jdbc, ACCOUNT_ID);
-        var oldRoutines = count(jdbc, "routines", expected);
-        var oldSessions = count(jdbc, "workout_sessions", expected);
+        var protectedBefore = BaselineAccountFixture.protectedRows(jdbc, id);
+        var oldRoutines = count(jdbc, "routines", id, expected);
+        var oldSessions = count(jdbc, "workout_sessions", id, expected);
         var owner = BaselineAccountFixture.reset(app, locked);
         var replay = new BaselineTrainingReplay(app, source, owner);
         var results = replay.apply(plan).orElseThrow();
-        BaselineStatisticsFixture.review(app.getBean(DailyTrainingReviewService.class), ACCOUNT_ID, owner.dataGeneration(), Instant.now());
+        BaselineStatisticsFixture.review(app.getBean(DailyTrainingReviewService.class), id, owner.dataGeneration(), Instant.now());
         var verified = new LinkedHashMap<>(BaselineTrainingCommand.verify(app, source, plan, owner, results));
-        require(count(jdbc, "routines", expected) == 0 && count(jdbc, "workout_sessions", expected) == 0
-                && count(jdbc, "routines", owner.dataGeneration()) == source.routines.size()
-                && count(jdbc, "workout_sessions", owner.dataGeneration()) == replay.sessionIds(plan).size(),
+        require(count(jdbc, "routines", id, expected) == 0 && count(jdbc, "workout_sessions", id, expected) == 0
+                && count(jdbc, "routines", id, owner.dataGeneration()) == source.routines.size()
+                && count(jdbc, "workout_sessions", id, owner.dataGeneration()) == replay.sessionIds(plan).size(),
                 "Unexpected routine/session counts after generation replacement");
-        require(protectedBefore.equals(BaselineAccountFixture.protectedRows(jdbc, ACCOUNT_ID)), "Authentication or video grant changed");
-        verified.putAll(Map.of("result", "APPLIED", "database", DATABASE, "accountId", ACCOUNT_ID,
+        require(protectedBefore.equals(BaselineAccountFixture.protectedRows(jdbc, id)), "Authentication or video grant changed");
+        verified.putAll(Map.of("result", "APPLIED", "database", DATABASE, "accountId", id,
                 "previousGeneration", expected, "generation", owner.dataGeneration(), "removedRoutines", oldRoutines,
                 "removedSessions", oldSessions, "routines", source.routines.size()));
         return verified;
     }
 
-    private static int count(JdbcTemplate jdbc, String table, long generation) {
+    private static int count(JdbcTemplate jdbc, String table, UUID owner, long generation) {
         return jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=? AND data_generation=?",
-                Integer.class, ACCOUNT_ID, generation);
+                Integer.class, owner, generation);
     }
 }

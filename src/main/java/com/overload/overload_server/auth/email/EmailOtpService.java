@@ -2,6 +2,7 @@ package com.overload.overload_server.auth.email;
 
 import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.AccountProvisioningService;
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.security.EmailOwnershipProof;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -63,8 +64,8 @@ public class EmailOtpService {
 		try {
 			var identity = VerifiedIdentity.email(context.email());
 			if (fixedCode != null) {
-				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner());
-				contacts.registerLocalContact(account.id(), context.email(), proofOfLogin.at());
+				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner(email));
+				if (!PublicDemoAccount.is(account.id())) contacts.registerLocalContact(account.id(), context.email(), proofOfLogin.at());
 				return new VerifiedLogin(account, null);
 			}
 			var account = accounts.provisionForLogin(identity, proofOfLogin.generation());

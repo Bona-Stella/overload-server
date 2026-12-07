@@ -87,6 +87,14 @@ public class AuthDeviceSessions {
 		}
 	}
 
+	public UUID currentDevice(UUID userId, String sessionId) {
+		return jdbc.query("""
+				SELECT d.device_id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id=d.spring_session_primary_id
+				WHERE s.session_id=? AND d.user_id=? AND s.principal_name=? AND s.expiry_time>?
+				""", (row, index) -> row.getObject(1, UUID.class),
+				sessionId, userId, userId.toString(), System.currentTimeMillis()).stream().findFirst().orElse(null);
+	}
+
 	DeviceList list(UUID userId, String sessionId) {
 		var rows = liveSessions(userId);
 		var current = current(rows, sessionId);

@@ -1,5 +1,6 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.persistence.TransactionExecution;
 import com.overload.overload_server.routine.RoutineRepository;
 import com.overload.overload_server.routine.WorkoutCalendarRepository;
@@ -46,7 +47,7 @@ public class WorkoutSessionService {
             }
             if(sessions.occupied(input.id()))throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
             var active=sessions.activeId(owner,input.dataGeneration());
-            if(active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant().minus(java.time.Duration.ofHours(24))))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
+            if(active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant().minus(PublicDemoAccount.idleTimeout(owner))))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
             var plan=temporary.forStart(owner,input.dataGeneration(),request.planId(),request.planVersion(),input.workoutDate(),input.startedTimeZone(),input.startedAt());
             if(active.isPresent()){var old=find(owner,input.dataGeneration(),active.get(),true);old.expireIfDue(clock.instant());sessions.flush();if(old.status.equals("ACTIVE"))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);}
             var session=WorkoutSession.start(owner,input,InitialPlan.deload(plan),clock.instant());session.deloadPeriodId=plan.periodId();session.deloadPlanId=plan.planId();
@@ -83,7 +84,7 @@ public class WorkoutSessionService {
             sessions.requireGeneralStart(owner,input);
             if (sessions.occupied(input.id())) throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
             var active=sessions.activeId(owner,input.dataGeneration());
-            if (active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant().minus(java.time.Duration.ofHours(24))))
+            if (active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant().minus(PublicDemoAccount.idleTimeout(owner))))
                 throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
             // Preserve routine -> definition -> session order, including expiry during a new START.
             var source = routines.planForWorkoutStart(owner, input.dataGeneration(), input.routineId())
@@ -182,7 +183,8 @@ public class WorkoutSessionService {
     }
     int expireBatch() {
         int closed=0;
-        var candidates=sessions.expiryCandidates(clock.instant().minus(java.time.Duration.ofHours(24)));
+        var now = clock.instant();
+        var candidates=sessions.expiryCandidates(now.minus(PublicDemoAccount.NORMAL_IDLE_TIMEOUT), now.minus(PublicDemoAccount.IDLE_TIMEOUT));
         for (var candidate:candidates) {
             try {
                 boolean changed=Boolean.TRUE.equals(TransactionExecution.execute(writes,()->{

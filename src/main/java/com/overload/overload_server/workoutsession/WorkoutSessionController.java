@@ -1,5 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.account.PublicDemoAccount;
+import com.overload.overload_server.security.AuthDeviceSessions;
 import com.overload.overload_server.security.SessionPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -7,6 +9,7 @@ import org.springframework.http.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.net.URI;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/workout-sessions")
@@ -17,7 +20,8 @@ public class WorkoutSessionController {
     private final WorkoutRecordService records;
     private final WorkoutReviewService reviews;
     private final RecentWorkoutPerformance recent;
-    WorkoutSessionController(WorkoutSessionService service,WorkoutSnapshotService snapshots,WorkoutRecordService records,WorkoutReviewService reviews,RecentWorkoutPerformance recent) { this.service = service; this.snapshots=snapshots;this.records=records;this.reviews=reviews;this.recent=recent; }
+    private final AuthDeviceSessions devices;
+    WorkoutSessionController(WorkoutSessionService service,WorkoutSnapshotService snapshots,WorkoutRecordService records,WorkoutReviewService reviews,RecentWorkoutPerformance recent,AuthDeviceSessions devices) { this.service = service; this.snapshots=snapshots;this.records=records;this.reviews=reviews;this.recent=recent;this.devices=devices; }
 
     @PostMapping(value="/recent-performance/lookup", consumes="application/json")
     ResponseEntity<RecentWorkoutPerformance.View<RecentWorkoutPerformance.Item>> recentPerformance(
@@ -67,12 +71,17 @@ public class WorkoutSessionController {
     ResponseEntity<WorkoutSnapshotData.FinishAck> finish(@AuthenticationPrincipal SessionPrincipal principal,
             @PathVariable String id,HttpServletRequest request) {
         validate(request,false);
-        return ok(snapshots.finish(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutSnapshotRequests.finish(snapshotBody(request))));
+        var input = WorkoutSnapshotRequests.finish(snapshotBody(request));
+        requireDevice(principal, request, input.state().editorDeviceId());
+        return ok(snapshots.finish(principal.userId(),WorkoutSessionRequests.uuid(id),input));
     }
     @PutMapping(value="/{id}/snapshot",consumes="application/json")
     ResponseEntity<WorkoutSnapshotData.Ack> snapshot(@AuthenticationPrincipal SessionPrincipal principal,
             @PathVariable String id,HttpServletRequest request){
-        validate(request,false);return ok(snapshots.save(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutSnapshotRequests.save(snapshotBody(request))));
+        validate(request,false);
+        var input = WorkoutSnapshotRequests.save(snapshotBody(request));
+        requireDevice(principal, request, input.editorDeviceId());
+        return ok(snapshots.save(principal.userId(),WorkoutSessionRequests.uuid(id),input));
     }
     private static String snapshotBody(HttpServletRequest request) {
         int max = WorkoutSnapshotRequests.MAX_SNAPSHOT_BYTES;
@@ -88,20 +97,28 @@ public class WorkoutSessionController {
     @PostMapping(value="/{id}/approval-resolutions",consumes="application/json")
     ResponseEntity<WorkoutSnapshotData.Resolution> resolve(@AuthenticationPrincipal SessionPrincipal principal,
             @PathVariable String id,@RequestBody String body,HttpServletRequest request){
-        validate(request,false);return ok(snapshots.resolve(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutSnapshotRequests.resolve(body)));
+        validate(request,false);
+        var input = WorkoutSnapshotRequests.resolve(body);
+        requireDevice(principal, request, input.editorDeviceId());
+        return ok(snapshots.resolve(principal.userId(),WorkoutSessionRequests.uuid(id),input));
     }
 
     @PostMapping(consumes = "application/json")
     ResponseEntity<WorkoutSessionResponses.Detail> start(@AuthenticationPrincipal SessionPrincipal principal,
             @RequestBody String body, HttpServletRequest request) {
         validate(request, false);
-        var result = service.start(principal.userId(), WorkoutSessionRequests.start(body));
+        var input = WorkoutSessionRequests.start(body);
+        requireDevice(principal, request, input.editorDeviceId());
+        var result = service.start(principal.userId(), input);
         return result.created() ? ResponseEntity.created(URI.create("/api/v1/workout-sessions/" + result.session().id()))
                 .cacheControl(CacheControl.noStore()).body(result.session()) : ok(result.session());
     }
     @PostMapping(value="/deload",consumes="application/json")
     ResponseEntity<WorkoutSessionResponses.Detail> startDeload(@AuthenticationPrincipal SessionPrincipal p,@RequestBody String body,HttpServletRequest request) {
-        validate(request,false);var result=service.startDeload(p.userId(),WorkoutSessionRequests.deloadStart(body));
+        validate(request,false);
+        var input = WorkoutSessionRequests.deloadStart(body);
+        requireDevice(p, request, input.facts().editorDeviceId());
+        var result=service.startDeload(p.userId(),input);
         return result.created()?ResponseEntity.created(URI.create("/api/v1/workout-sessions/"+result.session().id())).cacheControl(CacheControl.noStore()).body(result.session()):ok(result.session());
     }
     @PostMapping(value="/{id}/abandon",consumes="application/json")
@@ -135,6 +152,13 @@ public class WorkoutSessionController {
         return ok(service.takeover(principal.userId(), WorkoutSessionRequests.uuid(id), WorkoutSessionRequests.takeover(body)));
     }
     private static <T> ResponseEntity<T> ok(T value) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value); }
+
+    private void requireDevice(SessionPrincipal principal, HttpServletRequest request, UUID claim) {
+        var owner = principal.userId();
+        if (PublicDemoAccount.is(owner) && !claim.equals(devices.currentDevice(owner, request.getSession(false).getId()))) {
+            throw new WorkoutSessionFailure(WorkoutSessionFailure.Reason.EDITOR_OWNERSHIP_LOST);
+        }
+    }
     private static void validate(HttpServletRequest request, boolean read) {
         if (request.getQueryString() != null && !request.getQueryString().isEmpty()
                 || read && (request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null)) throw WorkoutSessionRequests.invalid();

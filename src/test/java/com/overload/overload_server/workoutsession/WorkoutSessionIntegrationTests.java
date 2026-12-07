@@ -82,6 +82,39 @@ class WorkoutSessionIntegrationTests {
     }
     @AfterAll static void stop() { if (app != null) app.close(); }
 
+    @Test void publicDemoExpiresAtTenMinutesWithoutExtendingOnReadOrUnchangedSave() {
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(
+                app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        var demo = transaction.execute(status -> BaselineAccountFixture.lockPublicDemo(app, 0));
+        var source = UUID.randomUUID();
+        app.getBean(com.overload.overload_server.routine.RoutineService.class).create(demo.id(),
+                new com.overload.overload_server.routine.RoutineRequests.Create(source, 0, "공개 체험 루틴",
+                        List.of(new com.overload.overload_server.routine.RoutineRequests.Weight(
+                                com.overload.overload_server.routine.RoutineRequests.Mode.NEW, UUID.randomUUID(),
+                                exercise, null, "STACK", 1, 5, 10, BigDecimal.TEN)), List.of(), "MIXED"));
+        var service = app.getBean(WorkoutSessionService.class);
+        var writes = app.getBean(WorkoutSnapshotService.class);
+        var date = java.time.LocalDate.of(2026, 11, 8);
+        var start = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, source, UUID.randomUUID(), SCENARIO_START, date, "Asia/Seoul");
+        var normal = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, routine, device, SCENARIO_START, date, "Asia/Seoul");
+        service.start(owner.id(), normal);
+        var first = service.start(demo.id(), start).session();
+        setClock(SCENARIO_START.plusSeconds(599));
+        var unchanged = new WorkoutSnapshotData.Save(0, start.editorDeviceId(), 0, 1, first.snapshot().state());
+        assertThat(writes.save(demo.id(), first.id(), unchanged).lastWorkoutSyncedAt()).isEqualTo(first.lastWorkoutSyncedAt());
+        assertThat(service.active(demo.id()).session().id()).isEqualTo(first.id());
+        setClock(SCENARIO_START.plusSeconds(600));
+        var next = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, source, UUID.randomUUID(),
+                SCENARIO_START.plusSeconds(600), date, "Asia/Seoul");
+        assertThat(service.start(demo.id(), next).created()).isTrue();
+        assertThat(service.detail(demo.id(), first.id()).status()).isEqualTo("AUTO_CLOSED");
+        assertThatThrownBy(() -> writes.save(demo.id(), first.id(), unchanged))
+                .isInstanceOf(WorkoutSessionFailure.class).hasMessage("SESSION_AUTO_CLOSED");
+        assertThat(service.active(owner.id()).session().id()).isEqualTo(normal.id());
+        setClock(SCENARIO_START.plus(Duration.ofHours(24)));
+        assertThat(service.active(owner.id()).session()).isNull();
+    }
+
     @Test void otpSessionFollowsTheScenarioClockAndRejectsRequestsBeforeLogin() throws Exception {
         calendarAt("2026-11-09T00:00:00Z");
         assertThat(node(browser.get("/api/v1/auth/session")).get("userId").asString()).isEqualTo(owner.id().toString());

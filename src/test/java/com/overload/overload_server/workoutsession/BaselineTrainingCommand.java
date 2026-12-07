@@ -34,11 +34,12 @@ public final class BaselineTrainingCommand {
     private BaselineTrainingCommand() { }
 
     public static void main(String[] args) throws Exception {
-        require(args.length >= 1, "Use validate, plan, apply-isolated or apply-catalog-dev");
+        require(args.length >= 1, "Use validate, plan, apply-isolated, apply-catalog-dev or restore-public-demo");
         var options = new HashMap<String, String>();
         var mode = args[0];
-        require(Set.of("validate", "plan", "apply-isolated", "apply-catalog-dev").contains(mode), "Unknown command");
-        boolean catalogDev = mode.equals("apply-catalog-dev");
+        require(Set.of("validate", "plan", "apply-isolated", "apply-catalog-dev", "restore-public-demo").contains(mode), "Unknown command");
+        boolean demo = mode.equals("restore-public-demo");
+        boolean catalogDev = mode.equals("apply-catalog-dev") || demo;
         for (int i = 1; i < args.length; i++) {
             var pair = args[i].split("=", 2);
             require(pair.length == 2 && !pair[1].isBlank()
@@ -64,7 +65,7 @@ public final class BaselineTrainingCommand {
                     java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE);
         }
         if (mode.equals("apply-isolated")) summary.putAll(apply(source, plan));
-        if (catalogDev) summary.putAll(BaselineCatalogDevApply.run(source, plan, options));
+        if (catalogDev) summary.putAll(BaselineCatalogDevApply.run(source, plan, options, demo));
         System.out.println(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(summary));
     }
 

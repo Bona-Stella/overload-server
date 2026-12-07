@@ -27,6 +27,32 @@ public final class BaselineAccountFixture {
         return new Account(locked.id(), next, locked.nickname());
     }
 
+    public static Account lockPublicDemo(ApplicationContext app, long expected) {
+        var jdbc = app.getBean(JdbcTemplate.class);
+        var repository = app.getBean(AccountRepository.class);
+        var loginGeneration = repository.lockLoginGeneration();
+        var identity = VerifiedIdentity.email(PublicDemoAccount.EMAIL);
+        var existing = repository.findByIdentity(identity, null);
+        if (existing.isEmpty()) {
+            if (expected != 0) throw new IllegalArgumentException("Creating the public demo requires expected generation 0");
+            var created = repository.createUser(PublicDemoAccount.ID, "공개 체험");
+            if (!repository.claimIdentity(created, identity, loginGeneration)) {
+                throw new IllegalStateException("Public demo identity is already assigned");
+            }
+            repository.insertInitialWorkoutData(created.id(), created.dataGeneration());
+            return created;
+        }
+        var account = existing.orElseThrow();
+        if (!PublicDemoAccount.is(account.id()) || !Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT (SELECT count(*) FROM auth_identities WHERE user_id=?)=1
+                    AND NOT EXISTS (SELECT 1 FROM user_reauthentication_emails WHERE user_id=?)
+                    AND NOT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id=?)
+                """, Boolean.class, account.id(), account.id(), account.id()))) {
+            throw new IllegalArgumentException("Public demo identity or permissions differ from policy");
+        }
+        return account;
+    }
+
     public static List<String> protectedRows(JdbcTemplate jdbc, UUID id) {
         return jdbc.queryForList("""
                 SELECT to_jsonb(a)::text AS value FROM auth_identities a WHERE user_id=?

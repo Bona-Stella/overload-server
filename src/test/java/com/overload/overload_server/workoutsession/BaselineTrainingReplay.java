@@ -1,6 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
 import com.overload.overload_server.account.Account;
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.routine.BaselineScheduleFixture;
 import com.overload.overload_server.routine.RoutineRequests;
 import com.overload.overload_server.routine.RoutineService;
@@ -105,6 +106,14 @@ final class BaselineTrainingReplay {
                 var started = sessions.start(owner.id(), new WorkoutSessionRequests.Start(id, owner.dataGeneration(),
                         routineIds.get(sample.routine()), device, at, date, source.zone.getId())).session();
                 var facts = facts(started, sample);
+                // A restored historical session is imported in one transaction. Its terminal snapshot
+                // represents the original workout, not a live editor sitting idle between requests.
+                if (PublicDemoAccount.is(owner.id()) && !facts.endedAt.isBefore(at.plus(PublicDemoAccount.IDLE_TIMEOUT))) {
+                    var repository = context.getBean(WorkoutSessionRepository.class);
+                    var historical = repository.find(owner.id(), generation, id, true).orElseThrow();
+                    historical.lastWorkoutSyncedAt = facts.endedAt;
+                    repository.flush();
+                }
                 clock(facts.endedAt);
                 var request = WorkoutSnapshotRequests.finish(BaselineTrainingPlan.JSON.writeValueAsString(Map.of(
                         "dataGeneration", Long.toString(owner.dataGeneration()), "editorDeviceId", device,

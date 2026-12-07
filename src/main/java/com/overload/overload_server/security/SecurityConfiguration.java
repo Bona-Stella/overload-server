@@ -132,6 +132,7 @@ public class SecurityConfiguration {
 						})
 						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)))
 				.addFilterAfter(new SessionExpiryFilter(policy, devices), SecurityContextHolderFilter.class)
+				.addFilterAfter(new PublicDemoRestrictions(), org.springframework.security.web.csrf.CsrfFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
 		var oidc = google.getIfAvailable();
 		if (oidc != null) {
@@ -140,7 +141,7 @@ public class SecurityConfiguration {
 		return http.build();
 	}
 
-	private static void writeError(HttpServletResponse response, int status, String code) throws IOException {
+	static void writeError(HttpServletResponse response, int status, String code) throws IOException {
 		response.setStatus(status);
 		response.setContentType("application/json");
 		response.setHeader("Cache-Control", "no-store");

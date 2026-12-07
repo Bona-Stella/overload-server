@@ -55,7 +55,10 @@ class AccountRepository {
 	}
 
 	Account createUser(String nickname) {
-		var userId = UUID.randomUUID();
+		return createUser(UUID.randomUUID(), nickname);
+	}
+
+	Account createUser(UUID userId, String nickname) {
 		return jdbc.queryForObject("""
 				INSERT INTO users (id, nickname) VALUES (?, ?)
 				RETURNING id, data_generation, nickname
