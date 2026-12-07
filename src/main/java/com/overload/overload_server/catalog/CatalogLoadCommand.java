@@ -245,7 +245,7 @@ public final class CatalogLoadCommand {
     }
 
     private static ObjectNode sourceEvidence(CatalogLoadSource source, Revision revision) {
-        var evidence = JSON.createObjectNode().put("exerciseSchemaVersion", 2).put("manufacturerSchemaVersion", 1)
+        var evidence = JSON.createObjectNode().put("exerciseSchemaVersion", 2).put("manufacturerSchemaVersion", source.manufacturerSchemaVersion())
                 .put("catalogVersion", source.version()).put("exerciseSha256", source.exerciseHash())
                 .put("manufacturerSha256", source.manufacturerHash()).put("exercises", source.exercises().size())
                 .put("manufacturers", source.manufacturers().size());

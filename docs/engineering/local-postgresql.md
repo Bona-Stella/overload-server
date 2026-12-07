@@ -107,6 +107,24 @@ PWA에서 최초 v1 JSON을 가져와 웨이트 6종과 유산소 4종을 확인
 
 검증 파일은 Windows 사용자 폴더의 `.codex/visualizations/2026/12/06/01a24b0b-129f-7a61-8d3c-c847902551ce/phase-1-06/` 아래 `phase-1-06-input.json`과 `edited-export/overload-routines.json`이다. 실제 회원 탈퇴, Google OAuth, iPhone·Mac과 설치형 PWA는 이번 검증 범위 밖이다. PHASE 1-09의 외부 계정 및 기준 데이터 판본은 별도 확정한다. [운동 초기화](../api/workout-reset.md) · [루틴 파일](../api/routine-management.md#n03a-routine-file)
 
+## PHASE 1-07 제조사 선택 검수 환경
+
+2026-12-07, 전용 DB `.env.catalog-dev` 환경에 Flyway V66과 카탈로그 4판을 적용했다. BACKEND `421b63f`와 FRONT `e489c9d`의 변경 작업 트리 기준이다. V65 적용 전 백업을 `.local-backups/phase-1-07/overload_catalog_dev-v65.dump`에 저장했고 `pg_restore -l`로 읽을 수 있음을 확인했다. 3판 영수증에 기록된 두 원본 해시를 비교한 뒤 적재 계획에서 제조사 구분만 변경되는 것을 확인했다. 공용 운동 136종과 제조사 41개의 이름과 UUID를 보존했다. 계정 UUID, 데이터 세대 1, 루틴 1개와 기존 영상 권한을 확인했고 루틴 행 지문은 적용 전후에 일치했다.
+
+실제 Chromium 320·393·1250px에서 필터 행·고정 너비 버튼·목록 스크롤·편집 푸터를 검증했다. 체크 조작 중 쓰기 0회, 정상 저장의 PUT 1회, 재로그인 후 선택 유지와 루틴 드롭다운 반영을 확인했다. 한 번의 합성 503에서 초안 보존과 재시도를 확인했다. 검수 후 내부 계정은 원래의 전체 선택 모드로 복원했다. iPhone 실기기 검수는 남아 있다.
+
+기존 PC `http://127.0.0.1:15184/`와 iPhone `https://192.168.0.3:4176/`는 같은 Spring·전용 DB에 연결된다. PC도 빌드된 PWA를 루프백에서 제공한다. 반복 종료가 확인된 LAN HTTP 개발 서버는 이번 검수 경로에서 제외했다. 4176은 기존 LAN TLS 릴레이와 신뢰 CA를 사용한다. [제조사 API](../api/standard-exercise-catalog.md#phase-1-07-제조사-분류와-계정-선택)
+
+### 1차 UI 검수 반영
+
+2026-12-07, 전용 DB에 Flyway V67과 카탈로그 5판을 적용했다. 4판 원본 해시를 적용 영수증과 대조하고 V66 시점의 PostgreSQL 백업을 보존했다. 적재 실행은 제조사 영문명 39건만 갱신했다. 제조사 41개, 표준 운동 136개, 계정·세대·영상 권한과 루틴·수행 기록의 지문은 적용 전후 일치했다. [카탈로그 원본과 근거](standard-exercise-handoff.md#phase-1-07-1차-ui-검수--카탈로그-5판)
+
+같은 PC 및 iPhone HTTPS 주소에서 갱신된 정적 앱과 서비스 워커를 제공한다. 기존 검수용 미리보기와 TLS 릴레이를 사용한다. Spring과 PostgreSQL을 계속 실행한다.
+
+### 추가 UI 검수 반영
+
+2026-12-07, Flyway V67의 전용 DB에 카탈로그 6판을 적용했다. 5판 원본과 V67 백업을 `.local-backups/phase-1-07-feedback-2/`에 보존했다. 적재 계획과 적용 영수증에서 메덱스와 몬스터 스트렝스의 영문명 두 건만 갱신된 것을 확인했다. 제조사 41개 모두 영문명이 있으며 표준 운동 136종과 제조사 UUID·한글명·구분, 기존 계정·루틴·수행 데이터의 지문은 적용 전후 일치했다. PC·iPhone HTTPS 경로에서 동일한 최신 PWA와 서비스 워커 및 Spring 상태 응답을 확인했다. [카탈로그 원본과 근거](standard-exercise-handoff.md#phase-1-07-추가-검수--카탈로그-6판)
+
 ## 준비 및 충돌 확인
 
 - JDK 25, 저장소의 Gradle Wrapper, 실행 중인 Docker Desktop Linux 엔진과 Docker Compose가 필요하다.
@@ -200,7 +218,7 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V65](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
+일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V67](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
 - Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
 - 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.

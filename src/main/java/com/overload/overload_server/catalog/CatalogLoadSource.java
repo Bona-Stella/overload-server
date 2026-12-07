@@ -13,7 +13,7 @@ import java.util.*;
 
 import static com.overload.overload_server.catalog.ExerciseDbV1.JSON;
 
-record CatalogLoadSource(int version, String exerciseHash, String manufacturerHash,
+record CatalogLoadSource(int version, int manufacturerSchemaVersion, String exerciseHash, String manufacturerHash,
                          Map<String, ObjectNode> manufacturers, Map<String, ObjectNode> exercises) {
     static final String EXERCISES = "standard-exercises.json";
     static final String MAKERS = "manufacturers.json";
@@ -25,20 +25,36 @@ record CatalogLoadSource(int version, String exerciseHash, String manufacturerHa
         byte[] exerciseBytes = Files.readAllBytes(directory.resolve(EXERCISES));
         byte[] makerBytes = Files.readAllBytes(directory.resolve(MAKERS));
         var exerciseFile = root(exerciseBytes, "overload-standard-exercises", 2, "exercises");
-        var makerFile = root(makerBytes, "overload-manufacturers", 1, "manufacturers");
+        var makerFile = root(makerBytes, "overload-manufacturers", 0, "manufacturers");
+        int makerSchema = version(makerFile, "schemaVersion");
+        require(makerSchema >= 1 && makerSchema <= 3, "Unsupported manufacturer schema");
         int version = version(exerciseFile, "catalogVersion");
         require(version(makerFile, "catalogVersion") == version, "Catalog versions differ");
         var manufacturers = new TreeMap<String, ObjectNode>();
         var manufacturerNames = new HashSet<String>();
         for (var value : makerFile.get("manufacturers")) {
-            fields(value, Set.of("id", "name", "isActive"), Set.of());
+            var manufacturerFields = switch (makerSchema) {
+                case 1 -> Set.of("id", "name", "isActive");
+                case 2 -> Set.of("id", "name", "isActive", "originRegion");
+                default -> Set.of("id", "name", "isActive", "originRegion", "englishName");
+            };
+            fields(value, manufacturerFields, Set.of());
             var row = identity(value);
+            if (makerSchema == 1 || value.get("originRegion").isNull()) row.putNull("origin_region");
+            else {
+                var region = text(value.get("originRegion"));
+                require(Set.of("DOMESTIC", "FOREIGN").contains(region), "Invalid manufacturer region");
+                row.put("origin_region", region);
+            }
+            var englishName = optionalText(value, "englishName");
+            require(englishName == null || englishName.equals(englishName.strip()), "Invalid manufacturer English name spacing");
+            row.put("english_name", englishName);
             require(manufacturerNames.add(ExerciseAlias.normalize(row.get("name").asString())), "Duplicate manufacturer name");
             add(manufacturers, row);
         }
         var exercises = new TreeMap<String, ObjectNode>();
         for (var value : exerciseFile.get("exercises")) add(exercises, exercise(value));
-        return new CatalogLoadSource(version, hash(exerciseBytes), hash(makerBytes),
+        return new CatalogLoadSource(version, makerSchema, hash(exerciseBytes), hash(makerBytes),
                 Collections.unmodifiableMap(manufacturers), Collections.unmodifiableMap(exercises));
     }
 
@@ -46,7 +62,7 @@ record CatalogLoadSource(int version, String exerciseHash, String manufacturerHa
         var json = JSON.readTree(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
         fields(json, Set.of("format", "schemaVersion", "catalogVersion", array), Set.of());
         require(format.equals(text(json.get("format"))), "Unexpected catalog format");
-        require(version(json, "schemaVersion") == schema, "Unsupported schemaVersion for " + format);
+        require(schema == 0 || version(json, "schemaVersion") == schema, "Unsupported schemaVersion for " + format);
         require(json.get(array).isArray() && !json.get(array).isEmpty(), "Expected a non-empty " + array + " array");
         return json;
     }

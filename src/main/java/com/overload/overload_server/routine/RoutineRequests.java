@@ -93,7 +93,7 @@ public final class RoutineRequests {
 			return id;
 		} catch (IllegalArgumentException failure) { throw invalid(); }
 	}
-	private static JsonNode parse(String raw) {
+	static JsonNode parse(String raw) {
 		try { return JSON.readTree(raw); }
 		catch (tools.jackson.core.JacksonException failure) { throw invalid(); }
 	}

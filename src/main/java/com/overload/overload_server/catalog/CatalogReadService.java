@@ -136,6 +136,6 @@ public class CatalogReadService {
 
     public CatalogResponses.Manufacturers manufacturers() {
         return new CatalogResponses.Manufacturers(manufacturers.findAllByActiveTrueOrderByIdAsc().stream()
-                .map(value -> new CatalogResponses.ManufacturerItem(value.getId(), value.getName())).toList());
+                .map(value -> new CatalogResponses.ManufacturerItem(value.getId(), value.getName(), value.getOriginRegion(), value.getEnglishName())).toList());
     }
 }

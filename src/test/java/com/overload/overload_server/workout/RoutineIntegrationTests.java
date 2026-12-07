@@ -601,6 +601,59 @@ class RoutineIntegrationTests {
 		assertThat(fileProtectedFacts()).isEqualTo(beforeFacts);
 	}
 
+
+	@Test void manufacturerPreferencesRespectOwnerAndCurrentRoutineAllocations() throws Exception {
+		String settings = "/api/v1/workout-settings/manufacturers";
+		UUID maker = CatalogFixtures.manufacturer(jdbc);
+		UUID otherMaker = CatalogFixtures.manufacturer(jdbc);
+		jdbc.update("UPDATE manufacturer SET origin_region='DOMESTIC' WHERE id=?", maker);
+		jdbc.update("UPDATE manufacturer SET origin_region='FOREIGN' WHERE id=?", otherMaker);
+		assertThat(node(browser.get("/api/v1/manufacturers")).get("manufacturers"))
+				.anyMatch(row -> row.path("id").asString().equals(maker.toString()) && row.path("originRegion").asString().equals("DOMESTIC"));
+		var defaultView = node(browser.get(settings));
+		assertThat(defaultView.get("useAll").asBoolean()).isTrue();
+		assertThat(defaultView.get("version").asString()).isEqualTo("0");
+		assertThat(defaultView.get("routineCounts").isEmpty()).isTrue();
+		var empty = Map.of("dataGeneration","0","expectedVersion","0","useAll",false,"selectedIds",List.of());
+		assertThat(node(browser.send("PUT", settings, json(empty), csrf)).get("useAll").asBoolean()).isFalse();
+		try (var other = new Browser()) {
+			other.login(UUID.randomUUID() + "@example.test", UUID.randomUUID());
+			assertThat(node(other.get(settings)).get("useAll").asBoolean()).isTrue();
+		}
+		var placement = Map.of("standardExerciseId",exercise,"manufacturerId",maker,"loadType","PLATE",
+				"setCount",1,"minReps",8,"maxReps",8,"startingWeightKg","10");
+		var file = JSON.readTree(json(Map.of("format","overload-routines","version",1,"routines",List.of(
+				Map.of("name","제조사 가져오기","tag","PUSH","cardioPlacements",List.of(),
+						"weightPlacements",List.of(placement, placement))))));
+		var imported = node(importFile(browser, csrf, file, UUID.randomUUID(), "0"));
+		UUID importedId = UUID.fromString(imported.at("/routineIds/0").asString());
+		assertThat(node(browser.get(settings)).get("routineCounts").path(maker.toString()).asLong()).isEqualTo(1);
+		var secondImport = node(importFile(browser, csrf, file, UUID.randomUUID(), "0"));
+		String secondId = secondImport.at("/routineIds/0").asString();
+		var locked = node(browser.get(settings));
+		assertThat(locked.get("routineCounts").size()).isEqualTo(1);
+		assertThat(locked.get("routineCounts").path(maker.toString()).asLong()).isEqualTo(2);
+		assertThat(locked.get("selectedIds").valueStream().map(JsonNode::asString)).containsExactly(maker.toString());
+		assertThat(locked.get("lockedIds").valueStream().map(JsonNode::asString)).containsExactly(maker.toString());
+		var stale = Map.of("dataGeneration","0","expectedVersion","1","useAll",false,"selectedIds",List.of());
+		error(browser.send("PUT", settings, json(stale), csrf), 409, "MANUFACTURER_PREFERENCES_CONFLICT");
+		var remove = Map.of("dataGeneration","0","expectedVersion",locked.get("version").asString(),"useAll",false,"selectedIds",List.of());
+		error(browser.send("PUT", settings, json(remove), csrf), 409, "MANUFACTURER_IN_USE");
+		assertThat(browser.send("DELETE", "/api/v1/routines/" + importedId,
+				json(Map.of("dataGeneration","0","expectedVersion","0")), csrf).statusCode()).isEqualTo(204);
+		assertThat(node(browser.get(settings)).get("routineCounts").path(maker.toString()).asLong()).isEqualTo(1);
+		assertThat(browser.send("DELETE", "/api/v1/routines/" + secondId,
+				json(Map.of("dataGeneration","0","expectedVersion","0")), csrf).statusCode()).isEqualTo(204);
+		var unlocked = node(browser.get(settings));
+		assertThat(unlocked.get("routineCounts").isEmpty()).isTrue();
+		assertThat(unlocked.get("lockedIds").isEmpty()).isTrue();
+		assertThat(unlocked.get("selectedIds").valueStream().map(JsonNode::asString)).containsExactly(maker.toString());
+		var after = node(browser.send("PUT", settings, json(remove), csrf));
+		assertThat(after.get("selectedIds").isEmpty()).isTrue();
+		assertThat(after.get("useAll").asBoolean()).isFalse();
+		assertThat(jdbc.queryForObject("SELECT DISTINCT manufacturer_id FROM routine_weight_placements WHERE routine_id=?", UUID.class, importedId)).isEqualTo(maker);
+	}
+
 	@Test void routineFileKeepsAssistanceKgAndRejectsAnyOtherLoadType() throws Exception {
 		createAssistanceRoutine();
 		var file = exportFile(false, List.of(routine));

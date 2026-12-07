@@ -35,7 +35,7 @@ final class CatalogLoadStore {
                 """);
         require("overload_catalog_dev".equals(identity.get("datname")), "Connected database is not the dedicated catalog DB");
         var versions = jdbc.queryForList("SELECT version, success FROM public.flyway_schema_history ORDER BY installed_rank");
-        require(versions.size() >= 64, "Apply Flyway through V64 before loading the catalog");
+        require(versions.size() >= 67, "Apply Flyway through V67 before loading the catalog");
         for (int i = 0; i < versions.size(); i++) {
             var row = versions.get(i);
             require(Boolean.TRUE.equals(row.get("success")) && Integer.toString(i + 1).equals(row.get("version")),
@@ -69,7 +69,7 @@ final class CatalogLoadStore {
 
     State state() {
         var makers = rows("""
-                SELECT to_jsonb(r)::text FROM (SELECT id,name,is_active FROM public.manufacturer) r
+                SELECT to_jsonb(r)::text FROM (SELECT id,name,is_active,origin_region,english_name FROM public.manufacturer) r
                 """);
         var exercises = rows("""
                 SELECT (to_jsonb(s) || jsonb_build_object(
@@ -150,10 +150,11 @@ final class CatalogLoadStore {
     void write(List<ObjectNode> manufacturers, List<ObjectNode> exercises) {
         if (!manufacturers.isEmpty()) {
             jdbc.update("""
-                    INSERT INTO public.manufacturer (id,name,is_active)
-                    SELECT id,name,is_active FROM jsonb_to_recordset(?::jsonb) AS r(id uuid,name text,is_active boolean)
+                    INSERT INTO public.manufacturer (id,name,is_active,origin_region,english_name)
+                    SELECT id,name,is_active,origin_region,english_name FROM jsonb_to_recordset(?::jsonb)
+                        AS r(id uuid,name text,is_active boolean,origin_region text,english_name text)
                     ON CONFLICT (id) DO UPDATE SET name=excluded.name,is_active=excluded.is_active,
-                        updated_at=clock_timestamp()
+                        origin_region=excluded.origin_region, english_name=excluded.english_name, updated_at=clock_timestamp()
                     """, JSON.writeValueAsString(manufacturers));
         }
         if (exercises.isEmpty()) return;

@@ -2940,6 +2940,11 @@ class WorkoutSessionIntegrationTests {
     private static final String IMPORT = "/api/v1/routines/import";
 
     @Test void workoutResetDeletesPhysicalHistoryAndKeepsTheAccountAndBothSessions() throws Exception {
+        String manufacturerSettings = SETTINGS + "/manufacturers";
+        UUID preferredMaker = CatalogFixtures.manufacturer(jdbc);
+        var preference = node(browser.send("PUT", manufacturerSettings,
+                json(Map.of("dataGeneration", "0", "expectedVersion", "0", "useAll", false,
+                        "selectedIds", List.of(preferredMaker))), csrf));
         var benchmark = initialState();
         node(finish(1, confirmed(benchmark, new int[]{10, 10, 10}, new Context("INITIAL_APPROVED", null))));
         session = UUID.randomUUID();
@@ -3046,6 +3051,11 @@ class WorkoutSessionIntegrationTests {
             }
             assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_combination_memo_writers WHERE memo_id=?", Long.class, memoId))
                     .isZero();
+            var afterPreferences = node(browser.get(manufacturerSettings));
+            assertThat(afterPreferences.get("dataGeneration").asString()).isEqualTo("1");
+            assertThat(afterPreferences.get("selectedIds")).isEqualTo(preference.get("selectedIds"));
+            assertThat(afterPreferences.get("version")).isEqualTo(preference.get("version"));
+            assertThat(afterPreferences.get("lockedIds")).isEmpty();
             var resetSettings = node(browser.get(SETTINGS));
             assertThat(resetSettings.get("rest")).isEqualTo(otherSettings.get("rest"));
             assertThat(resetSettings.get("alerts")).isEqualTo(otherSettings.get("alerts"));

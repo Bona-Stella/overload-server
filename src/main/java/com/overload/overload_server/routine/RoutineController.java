@@ -63,7 +63,7 @@ public class RoutineController {
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 	private static <T> ResponseEntity<T> ok(T value) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value); }
-	private static void validate(HttpServletRequest request, boolean read) {
+	static void validate(HttpServletRequest request, boolean read) {
 		if ((request.getQueryString() != null && !request.getQueryString().isEmpty()) || read &&
 				(request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null)) throw RoutineRequests.invalid();
 	}

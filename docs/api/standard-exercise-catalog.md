@@ -188,3 +188,13 @@ V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장
 공개 catalog와 UUID 상세는 조회용, search-data와 cardio-choices는 신규 선택용이다. 일반 운동은 기존 메서드/DTO를 그대로 소비하며 새 검색·제조사 엔드포인트를 추가하지 않았다. 공통 ExerciseSearch는 설정 공개 목록과 루틴·세션 선택의 외형만 공유하고 조회/선택 자격을 혼합하지 않는다.
 
 제조사는 독립 manufacturer이며 운동 UUID를 제조사나 장비 모델에 따라 중복 생성하지 않는다. 장비는 배치·AppliedPlan·완료 세트의 manufacturerId/loadType으로 기록한다. 머신 숄더 프레스 검토 시드 표준화와30종 수량은 [인수인계 현행 절](../engineering/standard-exercise-handoff.md#일반-운동-검수-후-표준화--2026-11-13)의 개발 자료 범위다. 장비 모델을 별도 식별자로 도입하지 않았다. 조합별 메모는 [운동 설정·메모 API](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)를 사용한다.
+
+## PHASE 1-07 제조사 분류와 계정 선택
+
+`GET /api/v1/manufacturers`는 활성 공용 카탈로그를 반환한다. 제조사 응답의 `originRegion`은 `DOMESTIC`, `FOREIGN`, 또는 `null`이다. 국내는 대한민국을 기준으로 한다. 출처가 미확정인 행은 전체 목록 및 선택 후보에 포함된다. 카탈로그 5판부터 제조사 응답의 `englishName`은 출처를 확인한 영문 표기 또는 `null`이다. `name`은 기존 한글 표시명이며 드롭다운과 다른 화면은 이 값을 사용한다.
+
+`GET /api/v1/workout-settings/manufacturers`는 쿠키 세션의 계정에 대한 `{userId,dataGeneration,version,useAll,selectedIds,lockedIds,routineCounts}`를 반환한다. 버전·세대는 정규 십진 문자열이다. 최초 조회는 버전 `"0"`, `useAll:true`, `selectedIds:[]`이며 전체 모드에는 새로 추가된 활성 공용 제조사도 포함된다. 개별 모드의 빈 배열은 명시적으로 전부 해제한 상태다. 카탈로그 제조사 후보에서 사용자 선택을 적용하며 미지정은 클라이언트가 항상 제공한다.
+
+`PUT /api/v1/workout-settings/manufacturers`는 CSRF와 `{dataGeneration,expectedVersion,useAll,selectedIds}`를 받는다. 전체 모드에는 빈 배열을 전송한다. UUID 중복, 잘못된 값 및 존재하지 않는 UUID는 400이다. 현재 목록 전체를 한 요청으로 교체하며 성공 응답은 GET과 같다. 세대가 달라지면 `409 DATA_GENERATION_MISMATCH`, 설정 버전이 달라지면 `409 MANUFACTURER_PREFERENCES_CONFLICT`, 현재 루틴에서 사용 중인 제조사를 개별 선택에서 빠뜨리면 `409 MANUFACTURER_IN_USE`다. 성공과 오류에 `no-store`를 적용한다.
+
+`routineCounts`는 제조사 UUID를 키로 갖는 객체다. 현재 계정·세대의 삭제되지 않은 루틴과 웨이트 배치를 제조사별로 한 번 집계한다. 동일 루틴의 중복 할당은 1개로 계산한다. 일정 미배정 루틴도 포함하며, 수행 기록과 제조사 미지정 배치는 집계에서 제외한다. 객체에서 빠진 제조사의 루틴 수는 0이다. 양수인 UUID 집합을 `lockedIds`로 반환한다. 계정 행 잠금 아래 루틴 생성·변경·가져오기와 선택 저장을 직렬화한다. 유효한 루틴 할당은 개별 선택에 제조사를 추가한다. 마지막 할당이 사라지면 잠금이 풀리고 선택값은 유지된다. 운동 기록·중량·메모·통계는 공용 참조를 유지한다. 전체 운동 초기화 후 계정 선택은 유지되며 루틴 잠금은 새 세대에서 계산한다. 탈퇴 시 계정 FK로 삭제한다.

@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V65](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V67](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1950,3 +1950,11 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 ## V65 지정 로컬 테스트 이메일 출처
 
 `user_reauthentication_emails.verification_source`의 CHECK에 `LOCAL_TEST`를 추가한다. 허용된 기존 전용 계정의 대표 테스트 연락처와 재인증 증명을 구분한다. 기존 저장 행과 연락처·챌린지의 참조 관계를 보존한다. [V65](../../src/main/resources/db/migration/V65__record_local_test_email_contact_source.sql) · [인증 계약](../engineering/reauthentication-email.md#지정-로컬-테스트-이메일-재인증)
+
+## V66 제조사 분류와 계정 선택
+
+`manufacturer.origin_region`은 nullable text이며 허용값은 `DOMESTIC`, `FOREIGN`이다. `user_manufacturer_preferences`는 `user_id` PK·계정 FK, 전체 선택 모드, 양수 버전을 저장한다. 행이 없으면 전체 선택이다. `user_selected_manufacturers`는 설정 계정·공용 제조사 FK와 복합 PK를 사용한다. 계정 삭제 시 두 설정 테이블의 행이 연쇄 삭제된다. 운동 초기화는 계정 선택을 유지한다. [V66](../../src/main/resources/db/migration/V66__add_manufacturer_preferences.sql)
+
+## V67 제조사 영문명
+
+`manufacturer.english_name`은 NULL 허용 text다. 값이 있는 경우 빈 문자열과 앞뒤 공백을 거절한다. 카탈로그 5판의 제조사 원본 스키마 3에서 `englishName`에 지정하며 검증된 표기만 적용한다. [V67](../../src/main/resources/db/migration/V67__add_manufacturer_english_name.sql)

@@ -24,13 +24,14 @@ public class RoutineService {
 	private final Clock clock;
 	private final CombinationMemoService memos;
 	private final RoutineFileProof fileProof;
+	private final ManufacturerPreferences manufacturerPreferences;
 	private final TransactionTemplate writes;
 	private final TransactionTemplate reads;
 	RoutineService(RoutineRepository repository, RoutinePlanHistory history, WeeklyScheduleService schedules, ObjectProvider<Clock> clocks,
-			CombinationMemoService memos, RoutineFileProof fileProof,
+			CombinationMemoService memos, RoutineFileProof fileProof, ManufacturerPreferences manufacturerPreferences,
 			@Qualifier("workoutTransactionManager") PlatformTransactionManager manager) {
 		this.repository = repository; this.history = history; this.schedules = schedules; this.clock = clocks.getIfAvailable(Clock::systemUTC);
-		this.memos = memos; this.fileProof = fileProof;
+		this.memos = memos; this.fileProof = fileProof; this.manufacturerPreferences = manufacturerPreferences;
 		writes = new TransactionTemplate(manager);
 		writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 		reads = new TransactionTemplate(manager); reads.setReadOnly(true);
@@ -63,6 +64,7 @@ public class RoutineService {
 		apply(routine, request.weightPlacements(), request.cardioPlacements(), List.of(), now);
 		repository.flush();
 		var result = response(routine, false);
+		manufacturerPreferences.includeAssigned(result);
 		history.record(result, now, false);
 		return result;
 	}
@@ -146,7 +148,10 @@ public class RoutineService {
 			boolean changed = apply(routine, request.weightPlacements(), request.cardioPlacements(), request.weightApprovals(), now);
 			if (renamed || changed) routine.changed(now);
 			repository.flush();
-			var result = response(routine, false); if (renamed || changed) history.record(result, now, false); return result;
+			var result = response(routine, false);
+			if (changed) manufacturerPreferences.includeAssigned(result);
+			if (renamed || changed) history.record(result, now, false);
+			return result;
 		});
 	}
 	public void delete(UUID user, UUID id, RoutineRequests.Delete request) {
@@ -166,7 +171,7 @@ public class RoutineService {
 		});
 	}
 	private void owner(UUID user, long expected) {
-		if (repository.generation(user, true) != expected) throw new RoutineFailure(DATA_GENERATION_MISMATCH);
+		if (repository.lockOwnerForScheduleChange(user) != expected) throw new RoutineFailure(DATA_GENERATION_MISMATCH);
 	}
 	private static Routine active(Routine value) {
 		if (value.deletedAt != null) throw new RoutineFailure(ROUTINE_NOT_FOUND); return value;

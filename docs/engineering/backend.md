@@ -1467,3 +1467,7 @@ WorkoutSessionController/WorkoutRecordService/WorkoutAssessment의 현행 계약
 표준 운동·이름/별칭·신규 선택 가능 여부는 카탈로그 API, 제조사는 독립 manufacturer, 장비는 루틴 배치/AppliedPlan/완료 세트 문맥을 사용한다. 검토 시드의 머신 숄더 프레스는 하나의 표준 UUID로 통합하고 제조사·부하는 배치별로 유지했다. [카탈로그 표준화](standard-exercise-handoff.md#일반-운동-검수-후-표준화--2026-11-13)
 
 구현 당시 보고는 단위453/453·DB 통합180/180 및 PWA 실제 API14개 그룹 통과다. 코드 마감과 이번 문서 단계에서 새로 실행한 결과가 아니다. Flyway/DB 스키마는 변경하지 않았고 실제 데이터 정리·개인/보존 DB 전환을 이번 문서 작업에서 수행하지 않았다. 검토 종료와 보존 범위는 [환경 기록](test-environment.md#일반-운동-검토-종료--2026-11-13)을 따른다.
+
+**PHASE 1-07.** V66과 카탈로그 4판에서 제조사 분류와 계정별 제조사 선택을 지원한다. 루틴 할당·가져오기와 설정 저장은 동일한 사용자 행 잠금을 사용한다. 계정 선택은 운동 세대 초기화 후에도 유지된다. [제조사 API](../api/standard-exercise-catalog.md#phase-1-07-제조사-분류와-계정-선택) · [카탈로그 및 출처](standard-exercise-handoff.md#phase-1-07-제조사-구분--카탈로그-4판)
+
+**PHASE 1-07 추가 UI 검수.** 제조사 설정 응답에 현재 계정·세대의 제조사별 루틴 수를 제공한다. 단일 그룹 쿼리의 서로 다른 루틴 수와 기존 잠금 목록을 함께 반환한다. 카탈로그 6판은 V67의 기존 영문명 컬럼을 사용한다. [제조사 설정 API](../api/standard-exercise-catalog.md#phase-1-07-제조사-분류와-계정-선택) · [카탈로그 근거](standard-exercise-handoff.md#phase-1-07-추가-검수--카탈로그-6판)

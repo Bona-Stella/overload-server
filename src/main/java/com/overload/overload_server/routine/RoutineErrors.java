@@ -16,7 +16,7 @@ import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.util.*;
 
-@RestControllerAdvice(assignableTypes = {RoutineController.class, WeeklyScheduleController.class})
+@RestControllerAdvice(assignableTypes = {RoutineController.class, WeeklyScheduleController.class, ManufacturerPreferencesController.class})
 public class RoutineErrors {
 	public record Body(String code) { }
 	@ExceptionHandler(com.overload.overload_server.deload.DeloadAnalysisFailure.class)

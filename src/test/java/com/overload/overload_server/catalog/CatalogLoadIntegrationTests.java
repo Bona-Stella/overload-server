@@ -65,16 +65,16 @@ class CatalogLoadIntegrationTests {
         assertThat(command("apply", env, source, token(replay)).get("result").asString()).isEqualTo("NO_CHANGE");
         assertThat(jdbc.queryForList("SELECT id, updated_at FROM standard_exercise ORDER BY id")).isEqualTo(times);
 
-        writeSource(source, makers.replace("\"catalogVersion\": 3", "\"catalogVersion\": 3, \"catalogVersion\": 3"), exercises);
+        writeSource(source, makers.replace("\"catalogVersion\": 6", "\"catalogVersion\": 6, \"catalogVersion\": 6"), exercises);
         assertThatThrownBy(() -> command("validate", env, source)).isInstanceOf(RuntimeException.class);
         writeSource(source, makers, exercises.replaceFirst("d3200000-[0-9a-f-]{27}", "e0000000-0000-4000-8000-000000000001"));
         assertThatThrownBy(() -> command("validate", env, source)).hasMessageContaining("Unknown muscle");
         writeSource(source, makers + "\n", exercises);
         assertThat(command("plan", env, source).at("/counts/CONFLICT").asInt()).isPositive();
 
-        var nextMakers = makers.replace("\"catalogVersion\": 3", "\"catalogVersion\": 4")
+        var nextMakers = makers.replace("\"catalogVersion\": 6", "\"catalogVersion\": 7")
                 .replaceFirst("(\"name\": \"[^\"]+)\"", "$1 sample\"");
-        var nextExercises = exercises.replace("\"catalogVersion\": 3", "\"catalogVersion\": 4");
+        var nextExercises = exercises.replace("\"catalogVersion\": 6", "\"catalogVersion\": 7");
         writeSource(source, nextMakers, nextExercises.replaceFirst("RESISTANCE", "ASSISTANCE"));
         String prior = "--prior=" + original;
         assertThat(command("plan", env, source, prior).at("/counts/CONFLICT").asInt()).isPositive();

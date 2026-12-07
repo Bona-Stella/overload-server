@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("65");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("67");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -175,13 +175,18 @@ class CatalogIntegrationTests {
 
     @Test void manufacturersAreActiveOnlyOrderedAndIndependentFromExercises() throws Exception {
         manufacturer(1, "파나타", true); manufacturer(2, "해머스트렝스", true); manufacturer(3, "비활성", false);
+        jdbc.update("UPDATE manufacturer SET origin_region='FOREIGN', english_name='Panatta' WHERE id=?", id(1));
         var response = browser.get(MANUFACTURERS); var items = success(response).get("manufacturers");
         assertThat(items.size()).isEqualTo(2);
         for (int i = 0; i < 2; i++) {
-            assertThat(items.get(i).size()).isEqualTo(2);
+            assertThat(items.get(i).size()).isEqualTo(4);
             assertThat(items.get(i).get("id").asString()).isEqualTo(id(i + 1).toString());
         }
         assertThat(items.get(0).get("name").asString()).isEqualTo("파나타");
+        assertThat(items.get(0).get("originRegion").asString()).isEqualTo("FOREIGN");
+        assertThat(items.get(1).get("originRegion").isNull()).isTrue();
+        assertThat(items.get(0).get("englishName").asString()).isEqualTo("Panatta");
+        assertThat(items.get(1).get("englishName").isNull()).isTrue();
         assertThat(browser.get(MANUFACTURERS).body()).isEqualTo(response.body());
         assertThat(success(browser.get(SEARCH)).get("exercises").isEmpty()).isTrue();
     }

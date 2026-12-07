@@ -29,5 +29,5 @@ public final class CatalogResponses {
     public record SecondaryMuscle(UUID id, String groupCode, String name) { }
     public record CardioChoices(List<StandardCardioCatalog.Choice> activities) { }
     public record Manufacturers(List<ManufacturerItem> manufacturers) { }
-    public record ManufacturerItem(UUID id, String name) { }
+    public record ManufacturerItem(UUID id, String name, String originRegion, String englishName) { }
 }
