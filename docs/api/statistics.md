@@ -37,7 +37,7 @@ Backend `732e0c3`·Frontend `56993a0` 코드 기준이다. 아래 2026-11-13~14 
 | 당시 계획 대비 실제 | planCoverage가 FULL_SCHEDULE_HISTORY일 때 근육 weights.plannedSets에 역할 계수를 적용해 PWA가 계획 기여 계산. 소계는 세부 기여 합 | 부분/미확인 계획은 미확인. 정확히 계획0은 계획 없음/—이며 상위 분류 독립 물리 세트로 소계를 전용하지 않음 |
 | 세트/총중량 | 근육 세트 기여와 실제 중량×반복을 분리. 총중량에는 보조근 0.5를 곱하지 않음 | 맨몸 추가 부하는 명시적 실제값만 사용. 결측을 체중/계획 중량으로 채우지 않음 |
 | 운동 현황 | 공통 주간/월간 기간을 요약·전체 days 추이·날짜 판정·유산소에 공유. 기간 변경 시 해당 API 범위를 다시 읽음 | exercises/groups/muscles는 기간 합계. 특정 후보의 실제 일별 추이는 미연결이며 합계를 날짜로 나누지 않음 |
-| 날짜별 달성 | plannedDays의 selectedSessionId 상세와 같은 display-achievement 함수를 홈/기록에서 재사용. 전체 우선, 50%·min(2, 계획 세트)·유산소 각 목표 AND 적용 | UI 파생 상태이며 서버 status/effectiveDay/G4에 저장하지 않음. 미래·대기·근거 부족은 중립, 대체 슬롯 연결은 미구현 |
+| 날짜별 달성 | plannedDays의 selectedSessionId 상세와 같은 display-achievement 함수를 홈/기록에서 재사용. 전체 우선, 50%·min(2, 계획 세트)·유산소 각 목표 AND 적용 | UI 파생 상태이며 서버 status/effectiveDay/G4에 저장하지 않음. 미래·대기·근거 부족은 중립. 이 행의 대체 슬롯 미연결은 2026-11-16 당시 상태이며 현재 서버 연결은 [G4 분석 계약](deload-analysis.md) 참조 |
 | 기록 조회 | 최근7일/월간은 closed cursor+detail, 같은 기록의 시간·세트·총중량은 공통 recordSummary | 완전한 월/전체 검색과 실제 운동명 검색은 [현재 이력 경계](workout-sessions.md#월간-이력최근-7일검색-요구와-현행-목록의-차이) |
 
 서버 StatisticsCalculator의 `groups`는 근육 매핑의 부위·역할별 참여 집계이고 `groupActuals`는 실제 세트마다 연결 부위의 중복을 제거한 정수 집계다. **검수된 운동 부위 직접 분류에 의한 ST-27 독립 집계와 같지 않다.** 근육별 연결을 단일 대표 운동 부위로 해석하거나 세부 기여 합을 상위 분류로 올리지 않는다. 전면/후면·PPL 실제 응답도 없다. 기존 원본 참여 값은 보존하며 이 차이를 미구현으로 남긴다.
@@ -165,7 +165,7 @@ plannedDays에 nullable reviewStatus/reviewRevision을 추가한다. reviewStatu
 
 아래 2A의 `/api/v1/statistics` 및 당시 미구현 설명은 역사적 기록이다. 현재 호출·계획 범위는 아래 overview 절과 위 2C~2E 계약을 따른다.
 
-2026-11-02 도입 당시 설명이다. 현재 통계 정책은 [통계·추적 v1.4](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md), 디로딩은 [제품 v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md)을 적용한다.
+2026-11-02 도입 당시 설명이다. 현재 통계 정책은 [통계·추적 v1.4](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md), 디로딩은 [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md)을 적용한다.
 
 ## 구현 범위와 데이터 안전
 

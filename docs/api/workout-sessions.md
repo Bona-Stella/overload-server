@@ -393,6 +393,8 @@ CSRF·소유권·세대·편집 기기·epoch 검증은 중복 ACK와 해결 재
 
 `POST /api/v1/workout-sessions/recent-performance/lookup`과 `POST /api/v1/workout-sessions/recent-cardio/lookup`은 읽기 전용 성격의 JSON 요청이며 인증과 CSRF를 적용한다. 공통 본문은 `{items:[...]}`, 항목은 1~50개 및 고유 `key`를 요구한다. 응답은 `{userId,dataGeneration,items}`이고 근거가 없으면 해당 참고값은 null이다.
 
+**PHASE 2-03/04 구현 예정:** 두 API는 현행 요청·응답을 유지하며 일반 세션의 유효한 최근 실적만 제공하도록 소속 조건을 추가한다. 같은 조합에 유효한 일반 실적이 없으면 기존대로 null이다. 디로딩은 임시 계획의 목표를 사용한다. 일반 최근값 캐시와 디로딩 조회를 공유하지 않는다. 현재 SQL은 디로딩 FINISHED를 별도로 제외하지 않는다. [DL-66](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#10-운동-이력-통계-원본-루틴-보호)
+
 - 웨이트 항목은 `key,standardExerciseId,manufacturerId,loadType,sourcePlacementId`를 받는다. 제조사·부하·배치의 미지정은 nullable이다. 같은 조합의 최신 수행 `latestWeight`와 같은 배치의 순번별 `previousRepetitions`를 구분한다.
 - 유산소 항목은 `key,standardExerciseId,activityId,kind`를 받는다. `kind`는 TREADMILL, BIKE, OUTDOOR, STAIRS, OTHER이며 `previous`의 선택 거리·평균 심박·실제 속도를 반환한다. 참고 실적은 현재 실제값의 명시적 입력을 대신하지 않는다.
 
@@ -518,6 +520,8 @@ snapshot/finish/takeover/승인 해결에서 만료 전환은 트랜잭션 결�
 
 공개 체험 계정의 만료는 동일 판정에서 10분을 사용한다. 조회·새로고침·무변경 및 중복 저장은 연장하지 않는다. 공개 계정의 시작, 저장, 종료, 진행 중 승인 해결에 쓰는 `editorDeviceId`는 인증된 로그인 세션의 서버 발급 기기 ID와 일치해야 한다. 별도 브라우저 세션에서 발급된 ID로는 다른 기기의 운동을 수정하거나 끝낼 수 없다. 인계는 403 `ACCESS_DENIED`, 다른 기기의 유효한 진행 세션이 있을 때 신규 START는 409 `ACTIVE_SESSION_EXISTS`다. 일반·내부 계정은 기존 24시간과 기기 인계를 사용한다. [공개 체험 운영](../engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)
 
+**PHASE 2-03 구현 예정:** 공개 세션의 디로딩 START·snapshot·FINISH에도 로그인 기기 검증을 적용한다. 무수행 `abandon`은 정확한 디로딩 세션 경로에 한해 서버가 발급한 현재 로그인 기기와 현재 편집권을 모두 검증한 뒤 허용한다. 요청의 기기 ID만으로 공개 필터를 우회할 수 없다. 일반 세션, 다른 로그인 세션 및 수행한 세션에 대한 abandon은 차단한다. [공통 무수행 정리](#무수행-세션-정리)
+
 <a id="종료-후-정정삭제복구--v15"></a>
 
 ## 종료 후 정정·삭제
@@ -586,7 +590,7 @@ V24의 nullable schedule_version_at_start는 신규 START에서만 설정한다.
 
 ### 현행 정책과 적용 범위
 
-디로딩은 [v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md) 기준이며 G4 분석, G5-1 기간 시작, G5-2 운동 세션과 G5-3 종료·재개가 구현되었다. 일반 계획 ST-17~23과 디로딩 후보는 분리하며 G3는 분석OFF여도 유지한다. 기존 격리 검토DB는 이전 확인 기준 V24이며, 이번에는 중지 상태를 유지하고 개인/운영DB를 조회하거나 변경하지 않았다.
+디로딩은 [v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) 기준이며 G4 분석, G5-1 기간 시작, G5-2 운동 세션과 G5-3 종료·재개가 구현되었다. 일반 계획 ST-17~23과 디로딩 후보는 분리하며 G3는 분석OFF여도 유지한다. 기존 격리 검토DB는 이전 확인 기준 V24이며, 이번에는 중지 상태를 유지하고 개인/운영DB를 조회하거나 변경하지 않았다.
 
 ### 다중 프리셋 자동 순환 연동
 
@@ -622,7 +626,9 @@ V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴
 
 `POST /api/v1/workout-sessions/{id}/abandon`은 기간을 취소하지 않는다. 현재 편집 기기의 `dataGeneration`, `expectedVersion`, `editorDeviceId`, `writerEpoch`, `localRevision`, `confirm:true`가 일치하는 디로딩 세션에만 적용한다. 서버에 한 번이라도 실제 수행이 저장됐다면 논리삭제 이후에도409 DELOAD_ACTIVITY_RECORDED다. 성공 시 무수행 세션을 이력에서 제외하고 계획 잠금을 풀지만 봉인 출처를 지우지 않는다. 아직 ACTIVE면 AUTO_CLOSED로 정리하고 이미 종료됐다면 기존 FINISH/AUTO_CLOSED 사실은 유지한다. 동일 요청 재시도는 버전이나 시각을 다시 바꾸지 않는다.
 
-클라이언트는 이 API 전 자신이 아는 미동기화 수행·고정 요청을 확인하고 정리 ACK가 오기 전 로컬 원본을 제거하지 않아야 한다. 서버는 아직 전송되지 않은 타 기기 사실을 추정하지 않는다. 동시 snapshot과 정리는 기존 owner 잠금/버전으로 직렬화한다. 24시간 AUTO_CLOSED는 공통 세션 정책이며 기간 종료는 별도 상태 전이다. 기간 자동 완료는 ACTIVE 세션이 있으면 기다린다. 기존 FINISH ACK의 서버 멱등 계약은 기간 종료 후에도 적용된다. 종료 확인 뒤 로컬 상태를 폐기한다.
+클라이언트는 이 API 전 자신이 아는 미동기화 수행·고정 요청을 확인하고 정리 ACK가 오기 전 로컬 원본을 제거하지 않아야 한다. 서버는 아직 전송되지 않은 타 기기 사실을 추정하지 않는다. 동시 snapshot과 정리는 기존 owner 잠금/버전으로 직렬화한다. 유휴 만료는 일반 24시간·공개 10분의 공통 AUTO_CLOSED 정책이며 기간 종료는 별도 상태 전이다. 기간 자동 완료는 ACTIVE 세션이 있으면 기다린다. 기존 FINISH ACK의 서버 멱등 계약은 기간 종료 후에도 적용된다. 종료 확인 뒤 로컬 상태를 폐기한다.
+
+**PHASE 2-03 구현 예정:** 이미 FINISHED/AUTO_CLOSED가 확정된 무수행 세션의 정리는 [기간 취소 트랜잭션](deload-periods.md#완료취소자동-종료--g5-3)에서도 수행한다. 명시적 기간 취소 의사, 해당 기간·세대의 소속, ACTIVE 부재 및 최초 수행 표식을 재확인한다. 진행 중 세션은 현재 편집 로그인에서 별도로 정리한다. 일반·공개 계정 모두 동일한 기간 취소 상태 전이를 사용한다.
 
 실제 수행 표식 `first_deload_activity_at`은 유효 웨이트 세트 또는 양의 COMPLETED 유산소와 같은 트랜잭션에서 한 번 저장한다. START·SKIPPED·무수행 종료만으로는 설정하지 않는다. 정정·논리삭제·종료 이후에도 처음 저장한 표식을 바꾸지 않는다. 기록 저장이 롤백되면 표식도 롤백된다. 기간 `hasActivity`는 이 표식의 존재이며 현재 화면의 세트 개수와 별개다.
 

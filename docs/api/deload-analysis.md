@@ -2,9 +2,9 @@
 
 **공통 완료 입력.** 현행 디로딩 예상 산정은 최초 계획과 인정된 원슬롯 대체 근거를 사용한다. 유산소 실제 거리 미입력에는 [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준)의 시간 비교를 적용한다. E/N·월요일 확정·epoch·일일 상한·단일 최고 등 G4 산식은 이 완료 정책과 독립적이다.
 
-> **2026-11-13 DL-08 후속 정책 / 대체 슬롯 연결 미구현:** 현행 제품 기준은 v1.7이며 v1.6은 과거 근거다. [v1.7 DL-08](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md)의 인정된 대체 수행은 원계획 슬롯 완료로 G4에 반영한다. 공식 증감 평가 전체 제외 여부와 별개이며 3/3=1, 4/5=0.8의 부분 완료율·동일 날짜 단일 최고 세션·기존 E/N 및 유효 훈련 주수 계산은 유지한다. 현재 원래 운동 ID 기반 공통 완료 판정에 대체 연결을 추가해야 하며, 새 피로 점수·별도 계산식·확정 HTTP 변경을 도입하지 않는다.
+> **DL-08 대체 슬롯 · 현재 서버 연결:** V46 대체 증거를 `StatisticsRepository.completionFacts`가 읽고, `DeloadWeeklyCandidates`와 `DeloadCandidateCalculator`가 `InitialPlanCompletion`에 전달한다. 인정된 대체는 원계획 슬롯 한 개를 채운다. 3/3=1, 4/5=0.8과 동일 날짜 최고 단일 후보·E/N은 유지되며 해당 세션의 공식 증감 평가 제외는 독립적이다. [DL-08](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#22-하루-유효-운동일과-후보)
 
-2026-11-08. [제품 v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md) DL-05~14를 따른다. 설정과 epoch, 공통 판정·후보·E/N, 주간 확정·재계산 및 조회를 제공한다. [G5 기간 계약](deload-periods.md)에 따라 종료 후 분석을 재개한다. [디로딩 세션](workout-sessions.md#g5-2-디로딩-세션)은 일반 G3/G4 후보에 들어가지 않는다. 실제 DB 적용과 G6 PWA 연결은 별도다.
+G4 도입은 2026-11-08 기준이다. 현재 분석 정책은 [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) DL-05~14를 적용한다. 설정과 epoch, 공통 판정·후보·E/N, 주간 확정·재계산 및 조회를 제공한다. [G5 기간 계약](deload-periods.md)에 따라 종료 후 분석을 재개한다. [디로딩 세션](workout-sessions.md#g5-2-디로딩-세션)은 일반 G3/G4 후보에 들어가지 않는다. 실제 DB 적용과 G6 PWA 연결은 별도다.
 
 ## GET /api/v1/deload-analysis
 

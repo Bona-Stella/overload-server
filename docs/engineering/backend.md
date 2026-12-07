@@ -1039,7 +1039,9 @@ CD 후 현재 정정은 웨이트·유산소 복수 수정과 삭제를 단일 P
 
 ### 12.4 UI v0.9와 디로딩 v1.7 연동
 
-정책은 [디로딩 v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md), 화면과 연동은 [PWA G6 지침](../../../overload-pwa/docs/engineering/backend-ui-v0.9.md)을 적용합니다. 상세 제품 규칙은 제품 명세에서, 요청·응답·오류·잠금은 각 API 계약에서 관리합니다.
+정책은 [디로딩 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md), 화면과 연동은 [PWA G6 지침](../../../overload-pwa/docs/engineering/backend-ui-v0.9.md)을 적용합니다. 상세 제품 규칙은 제품 명세에서, 요청·응답·오류·잠금은 각 API 계약에서 관리합니다.
+
+**2026-12-08 · PHASE 2-02.** 서버 `68161fd2`와 PWA `44d6643` 소스를 기준으로 정책·계획 문서를 갱신했다. G4의 V46 대체 슬롯과 G5의 기간·세션 기반은 기존 구현이다. D1~D5의 생성·최근값·공개 권한 보완은 2-03 예정이며 G6는 2-04에서 진행한다. 이번 검증은 문서 diff·링크·정책 일관성에 한정한다. 격리 실행, 실제 DB 적용 및 실기기 검수는 2-05에 기록한다. [PHASE 2 개발 계획](../plans/phase-2-deloading.md)
 
 - [G4 분석](../api/deload-analysis.md)은 신규 기본 ON, 설정·epoch·독립 후보·주별 확정·과거 정정 재계산과 조회를 구현했습니다. [G3 일별 검사와 일정 이력](../api/weekly-schedule.md)은 G4 ON/OFF와 독립입니다.
 - [G5 기간과 임시 계획](../api/deload-periods.md) 및 [디로딩 세션](../api/workout-sessions.md#g5-2-디로딩-세션)은 시작·기간 내 실행·완료·취소·자동 완료와 일반 쓰기 보호를 구현했습니다. 원본 프리셋·순환과 복귀는 12.5절을 확인합니다. [일반 통계](../api/statistics.md)는 전체 실제 수행량과 일반 예정 루틴 달성을 구분합니다.

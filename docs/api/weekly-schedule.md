@@ -150,7 +150,7 @@ V24의 initialize_workout_calendar는 해당 owner를 잠그고 가장 최근 �
 
 > 2026-11-07 V24 검토 범위의 기록이다. 현재 쓰기 보호는 위 API 계약과 [G5 기간 계약](deload-periods.md#주간-일정-프리셋과-순환-복귀)을 적용한다.
 
-디로딩은 [v1.7](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.7.md) 기준이며 G4 분석과 G5 기간은 별도 API다. 일정 조회는 유지하며 일정 변경은 ACTIVE 기간과 완료 당일에 409 DELOAD_ACTIVE_PERIOD로 차단한다. 완료 다음 고정 로컬 날짜 또는 무수행 취소 직후에는 변경할 수 있다. 일반 계획 ST-17~23과 디로딩 후보는 분리하며 G3는 분석OFF여도 유지한다. 이 문서의 이전 “이번 실제 DB 미적용”은 해당 개발 단계의 제한이다. 현재 V24가 확인된 대상은 기존 격리 검토DB뿐이며 개인/운영DB는 이번에 확인하거나 변경하지 않았다.
+디로딩은 [v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) 기준이며 G4 분석과 G5 기간은 별도 API다. 일정 조회는 유지하며 일정 변경은 ACTIVE 기간과 완료 당일에 409 DELOAD_ACTIVE_PERIOD로 차단한다. 완료 다음 고정 로컬 날짜 또는 무수행 취소 직후에는 변경할 수 있다. 일반 계획 ST-17~23과 디로딩 후보는 분리하며 G3는 분석OFF여도 유지한다. 이 문서의 이전 “이번 실제 DB 미적용”은 해당 개발 단계의 제한이다. 현재 V24가 확인된 대상은 기존 격리 검토DB뿐이며 개인/운영DB는 이번에 확인하거나 변경하지 않았다.
 
 ## G5-1 ACTIVE 기간 보호 (당시 구현 범위)
 
