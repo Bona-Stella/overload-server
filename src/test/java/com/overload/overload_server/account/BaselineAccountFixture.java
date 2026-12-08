@@ -9,6 +9,17 @@ import java.util.UUID;
 public final class BaselineAccountFixture {
     private BaselineAccountFixture() { }
 
+    public static Account provisionInternal(ApplicationContext app) {
+        var repository = app.getBean(AccountRepository.class);
+        long generation = repository.lockLoginGeneration();
+        var account = repository.createUser(InternalTestAccount.ID, "내부 검수");
+        if (!repository.claimIdentity(account, VerifiedIdentity.email(InternalTestAccount.EMAIL), generation)) {
+            throw new IllegalStateException("Internal review identity is already assigned");
+        }
+        repository.insertInitialWorkoutData(account.id(), account.dataGeneration());
+        return account;
+    }
+
     public static Account lock(ApplicationContext app, String email, UUID id) {
         var jdbc = app.getBean(JdbcTemplate.class);
         var account = app.getBean(AccountRepository.class).findByIdentity(VerifiedIdentity.email(email), null).orElseThrow();

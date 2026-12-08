@@ -32,6 +32,8 @@ eligibility는 eligible/timeZone/today/recentActual/afterPreviousCompletion/toda
 3. 오늘의 실제 일반 수행 없음.
 4. ACTIVE 일반 세션 없음. 수행 없는 ACTIVE도 차단한다.
 
+예약된 내부 검수 및 공개 체험 계정의 UUID 두 개에는 1과 2를 요구하지 않는다. `recentActual`·`afterPreviousCompletion`은 실제 증거를 그대로 반환하고 `eligible`과 `reasons`에만 이 예외를 반영한다. 자격 조회·미리보기·시작 재검증에 같은 판정을 사용한다. 3과 4, 고정 시간대, 완료 당일 및 활성 기간 중복 차단, 요청·버전·계정·세대 보호는 계속 적용된다. 8주 추천은 [분석 API](deload-analysis.md)에서 다룬다.
+
 실제 수행은 미삭제 세션의 미삭제 WEIGHT performed_set 또는 미삭제 COMPLETED cardio_result의 active_ms>0이다. START만 있음·무수행 종료·SKIPPED·논리 삭제·명시적 디로딩 소속은 인정하지 않는다. 유산소 목표 완료율과 실제 활동 존재는 별개다. 현재 분석 시간대의 오늘과 저장된 운동 날짜를 사용하며 168시간으로 환산하지 않는다.
 
 reasons: RECENT_GENERAL_ACTIVITY_REQUIRED / POST_COMPLETION_ACTIVITY_REQUIRED / TODAY_GENERAL_ACTIVITY / ACTIVE_GENERAL_SESSION / AWAITING_TIME_ZONE. revision은 자격 증거의 서버 해시이며 클라이언트가 직접 지정하지 않는다.

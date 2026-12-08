@@ -2,6 +2,7 @@ package com.overload.overload_server.workoutsession;
 
 import com.overload.overload_server.account.BaselineAccountFixture;
 import com.overload.overload_server.account.PublicDemoAccount;
+import com.overload.overload_server.account.InternalTestAccount;
 import com.overload.overload_server.catalog.BaselineCatalogFixture;
 import com.overload.overload_server.statistics.BaselineStatisticsFixture;
 import com.overload.overload_server.statistics.DailyTrainingReviewService;
@@ -27,15 +28,13 @@ import static com.overload.overload_server.workoutsession.BaselineTrainingPlan.r
 
 final class BaselineCatalogDevApply {
     private static final String DATABASE = "overload_catalog_dev";
-    private static final String EMAIL = "developer@overload.test";
-    private static final UUID ACCOUNT_ID = UUID.fromString("3c395d21-a451-47af-88fe-6951aaa4c5d7");
 
     private BaselineCatalogDevApply() { }
 
     static Map<String, Object> run(BaselineTrainingPlan source, BaselineTrainingPlan.Plan plan,
                                    Map<String, String> options, boolean demo) throws IOException {
-        var id = demo ? PublicDemoAccount.ID : ACCOUNT_ID;
-        var email = demo ? PublicDemoAccount.EMAIL : EMAIL;
+        var id = demo ? PublicDemoAccount.ID : InternalTestAccount.ID;
+        var email = demo ? PublicDemoAccount.EMAIL : InternalTestAccount.EMAIL;
         require(DATABASE.equals(options.get("--db")) && email.equals(options.get("--owner"))
                 && id.toString().equals(options.get("--account-id")), "Apply requires the designated catalog-dev DB, email and account UUID");
         require(options.getOrDefault("--expect-generation", "").matches("0|[1-9][0-9]{0,18}"),
@@ -69,7 +68,7 @@ final class BaselineCatalogDevApply {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        var locked = demo ? BaselineAccountFixture.lockPublicDemo(app, expected) : BaselineAccountFixture.lock(app, EMAIL, id);
+        var locked = demo ? BaselineAccountFixture.lockPublicDemo(app, expected) : BaselineAccountFixture.lock(app, InternalTestAccount.EMAIL, id);
         if (locked.dataGeneration() == expected + 1) {
             var ids = jdbc.query("SELECT id FROM workout_sessions WHERE user_id=? AND data_generation=?",
                     (row, index) -> row.getObject("id", UUID.class), id, locked.dataGeneration());

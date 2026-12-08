@@ -29,7 +29,8 @@ G4 도입은 2026-11-08 기준이다. 현재 분석 정책은 [제품 v1.8](../.
   "blockedAt": null,
   "recommendationThreshold": {"numerator": "8", "denominator": "1"},
   "recommendationReady": false,
-  "analysisResumesOn": null
+  "analysisResumesOn": null,
+  "displayWeeks": null
 }
 ```
 
@@ -49,6 +50,10 @@ G4 도입은 2026-11-08 기준이다. 현재 분석 정책은 [제품 v1.8](../.
 상태 우선순위는 OFF → 시간대 부재 → 더 이른 미해결이 없는 기간 PAUSED → 아직 due 없음 → 미해결 구간의 재검사/기존 확정 suffix → G3 검사 대기 → 일반 보류 → 전체 확정이다. 재계산과 G3 대기가 겹치면 RECALCULATING으로 반환한다. 이 상태는 작업 worker 실행 중이라는 뜻이 아니라 재검사 필요·대기·진행을 포함한다.
 
 epochInitialWeeks=0/1은 초기 기준이고 완료값이 아니다. 첫 해결 주가 없으면 confirmedWeeks/confirmedFrom/confirmedThrough=null이다. 확정 RESET0은 confirmedWeeks=0/1과 non-null 범위로 구분한다. confirmedThrough는 마지막 해결 주의 월요일(그 주 일요일까지)이다. 범위는 달력 주 라벨이며 각 주의 실제 평가 날짜는 epoch/ON 경계를 따른다. 범위에는 EXCLUDED도 포함되지만 이는 훈련 주수나 N0 RESET이 아니다. 여행 workoutDate 때문에 confirmedFrom이 epoch 시작의 분석 시간대 월요일보다 앞설 수 있으며, 실제 세션의 startedAt ON 경계는 그대로 유지한다.
+
+홈·분석 카드의 수치와 게이지는 같은 응답에서 그린다. 일반 계정은 `displayWeeks=null`을 받으며, `INITIAL`은 초기값을 표시하고 이후에는 서버의 확정 누적 또는 공식 상태를 표시한다. 분수와 8주 초과 값은 유지하고 채움에만 0~100% 범위를 적용한다.
+
+`displayWeeks`는 GET과 설정 PUT 성공 응답에 포함하는 화면 표시용 분수다. [기간 자격 예외와 같은 예약 UUID 두 개](deload-periods.md#자격)는 `6/1`을 받는다. 분석 OFF, 기간 상태, epoch, 공개 체험 데이터 세대와 관계없이 현재 인증 계정의 UUID를 기준으로 제공한다. 추천은 `recommendationReady`를 사용하며 G4 저장·계산과 시작 자격은 각각 기존 계약을 적용한다.
 
 현재 epoch의 저장 결과를 week_start 순으로 기존 fold에 전달한다. RESET0·정확 ADD·EXCLUDED 무변경을 적용하고 첫 gap/PENDING/dirty/규칙 불일치에서 중단한다. blockedAt은 그 월요일이며 RECALCULATING에서는 재계산 시작 위치다. 뒤의 ADD를 건너뛰어 공개하지 않는다. 표시할 확정 prefix가 없으면 null이며 가짜0을 만들지 않는다. 이전 epoch는 읽어 합산하지 않는다.
 

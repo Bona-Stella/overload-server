@@ -1,6 +1,7 @@
 package com.overload.overload_server.deload;
 
 import com.overload.overload_server.OverloadServerApplication;
+import com.overload.overload_server.account.BaselineAccountFixture;
 import com.overload.overload_server.catalog.CatalogReviewService;
 import com.overload.overload_server.catalog.StandardExercise.FrontBackSplit;
 import com.overload.overload_server.catalog.StandardExercise.PplSplit;
@@ -567,6 +568,70 @@ class DeloadPeriodIntegrationTests {
         var at=date.atTime(13,0).atZone(ZoneId.of("Asia/Seoul")).toInstant();
         jdbc.update("INSERT INTO deload_periods(id,user_id,data_generation,request_id,request_hash,source_hash,started_at,start_date,time_zone,status,version,method,split,source_snapshot,closed_at,closed_date,updated_at) VALUES (?,?,0,?,?,?, ?,?,'Asia/Seoul','COMPLETED',1,'REST','REST','{}',?,?,?)",UUID.randomUUID(),owner,UUID.randomUUID(),"a".repeat(64),"b".repeat(64),Timestamp.from(at.minus(Duration.ofDays(2))),date.minusDays(2),Timestamp.from(at),date,Timestamp.from(at));
     }
+    @Test void bothReviewAccountsKeepSameDayProtectionWithOrWithoutPostCompletionActivity() {
+        var tx = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
+        var accounts = tx.execute(status -> List.of(BaselineAccountFixture.provisionInternal(app),
+            BaselineAccountFixture.lockPublicDemo(app, 0)));
+        var analysis = app.getBean(DeloadAnalysisRepository.class);
+        var views = app.getBean(DeloadAnalysisService.class);
+        var sixWeeks = new DeloadAnalysisService.Fraction("6", "1");
+        assertThat(views.read(owner).displayWeeks()).isNull();
+        for (var account : accounts) {
+            owner = account.id();
+            DeloadScenarioClock.bindNewAccount(analysis, owner);
+            assertThat(views.read(owner).displayWeeks()).isEqualTo(sixWeeks);
+            var period = start(rest()).period();
+            assertThat(views.read(owner).displayWeeks()).isEqualTo(sixWeeks);
+            lifecycle().end(owner, period.id(), new DeloadPeriodRequests.End(0, 0, UUID.randomUUID()), false);
+            var completed = views.read(owner);
+            assertThat(completed.displayWeeks()).isEqualTo(sixWeeks);
+            assertThat(completed.confirmedWeeks()).isNull();
+            assertThat(completed.epoch()).isNotEqualTo("0");
+            assertThat(completed.recommendationReady()).isFalse();
+            lifecycle().returnToGeneral(owner, period.id(), 0);
+            assertThat(views.read(owner)).isEqualTo(completed);
+            var sameDay = request(preview(rest()));
+            conflict(() -> service().start(owner, sameDay), "DELOAD_ACTIVE_PERIOD");
+        }
+        clock("2026-11-09T03:05:00Z");
+        for (var account : accounts) {
+            owner = account.id();
+            var eligibility = service().eligibility(owner).eligibility();
+            assertThat(eligibility.afterPreviousCompletion()).isFalse();
+            assertThat(eligibility.eligible()).isTrue();
+            weight(7, 1, 1);
+            var today = service().eligibility(owner).eligibility();
+            assertThat(today.afterPreviousCompletion()).isTrue();
+            assertThat(today.reasons()).containsExactly("TODAY_GENERAL_ACTIVITY");
+            var blocked = request(preview(rest()));
+            conflict(() -> service().start(owner, blocked), "DELOAD_NOT_ELIGIBLE");
+        }
+        clock("2026-11-10T03:05:00Z");
+        for (var account : accounts) {
+            owner = account.id();
+            var eligibility = service().eligibility(owner).eligibility();
+            assertThat(eligibility.afterPreviousCompletion()).isTrue();
+            assertThat(eligibility.recentActual()).isTrue();
+            var restarted = start(rest()).period();
+            assertThat(restarted.status()).isEqualTo("ACTIVE");
+            assertThat(views.read(owner).displayWeeks()).isEqualTo(sixWeeks);
+            var epoch = views.read(owner).epoch();
+            lifecycle().end(owner, restarted.id(), new DeloadPeriodRequests.End(0, 0, UUID.randomUUID()), true);
+            assertThat(views.read(owner).epoch()).isEqualTo(epoch);
+            assertThat(views.read(owner).displayWeeks()).isEqualTo(sixWeeks);
+            assertThat(start(rest()).period().status()).isEqualTo("ACTIVE");
+        }
+        clock("2026-11-20T03:05:00Z");
+        assertThat(lifecycle().completeDuePeriods()).isEqualTo(2);
+        for (var account : accounts) {
+            var after = views.read(account.id());
+            assertThat(after.displayWeeks()).isEqualTo(sixWeeks);
+            assertThat(after.confirmedWeeks()).isNull();
+            assertThat(after.recommendationReady()).isFalse();
+            assertThat(service().current(account.id()).period()).isNull();
+        }
+    }
+
     @Test void completionRequiresActualActivityAfterItsClosingInstant() {
         weight(0,1,1);previousCompleted(monday.plusDays(2));assertThat(service().eligibility(owner).eligibility().afterPreviousCompletion()).isFalse();
         weight(2,1,1);assertThat(service().eligibility(owner).eligibility().afterPreviousCompletion()).isFalse();

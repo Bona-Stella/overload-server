@@ -2,6 +2,7 @@ package com.overload.overload_server.deload;
 
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.account.BaselineAccountFixture;
+import com.overload.overload_server.account.InternalTestAccount;
 import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.routine.RoutineResponses;
 import com.overload.overload_server.workoutsession.*;
@@ -35,6 +36,7 @@ import static com.overload.overload_server.deload.DeloadPlan.*;
 class DeloadSessionIntegrationTests {
     @Container static final PostgreSQLContainer POSTGRES=new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_catalog_dev").withUsername("overload_test").withPassword(UUID.randomUUID().toString());
     private static final String FIXTURE_DEMO_CODE="912604";
+    private static final String FIXTURE_INTERNAL_CODE="318502";
     static ConfigurableApplicationContext app;static JdbcTemplate jdbc;static final JsonMapper JSON=JsonMapper.builder().build();
     final LocalDate monday=LocalDate.of(2026,11,2);final Instant from=Instant.parse("2026-11-01T15:00:00Z");
     UUID owner;Browser browser;static final String PATH="/api/v1/deload-periods";
@@ -50,7 +52,8 @@ class DeloadSessionIntegrationTests {
         app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,WorkoutReadFixtures.class,SecurityFixtures.Login.class).web(WebApplicationType.SERVLET).run(
             "--spring.profiles.active=local","--spring.datasource.url="+fixtureUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
             "--spring.flyway.url="+fixtureUrl(),"--spring.flyway.user="+POSTGRES.getUsername(),"--spring.flyway.password="+POSTGRES.getPassword(),
-            "--OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev","--OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED=false",
+            "--OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev","--OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED=true",
+            "--OVERLOAD_LOCAL_CATALOG_LOGIN_CODE="+FIXTURE_INTERNAL_CODE,
             "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true","--OVERLOAD_PUBLIC_DEMO_LOGIN_CODE="+FIXTURE_DEMO_CODE,
             "--overload.workout.review.enabled=false","--overload.workout.expiry.enabled=false",
             "--server.address=127.0.0.1","--server.port=0","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
@@ -432,6 +435,47 @@ class DeloadSessionIntegrationTests {
         assertThat(normal.statusCode()).as(normal.body()).isEqualTo(201);
     }
 
+    @Test void internalReviewCanStartAgainWithoutRecentOrPostCompletionActivity() throws Exception {
+        var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
+        var internal = transaction.execute(tx -> BaselineAccountFixture.provisionInternal(app)).id();
+        DeloadScenarioClock.bindNewAccount(app.getBean(DeloadAnalysisRepository.class), internal);
+        var normal = ok(browser.get(PATH + "/eligibility")).get("eligibility");
+        assertThat(normal.get("eligible").asBoolean()).isFalse();
+        assertThat(normal.get("reasons").toString()).contains("RECENT_GENERAL_ACTIVITY_REQUIRED");
+        var choice = new LinkedHashMap<String,Object>(Map.of("dataGeneration", "0", "method", "REST", "split", "REST", "dates", List.of()));
+        var ordinaryPreview = ok(browser.send("POST", PATH+"/preview", JSON.writeValueAsString(choice), browser.csrf()));
+        var denied = new LinkedHashMap<>(choice);
+        denied.put("previewToken", ordinaryPreview.get("previewToken").asString());
+        denied.put("requestId", UUID.randomUUID());
+        rejected(browser.send("POST", PATH, JSON.writeValueAsString(denied), browser.csrf()), "DELOAD_NOT_ELIGIBLE");
+        try (var developer = new Browser()) {
+            developer.loginFixed(InternalTestAccount.EMAIL, FIXTURE_INTERNAL_CODE);
+            var first = startWithoutActivity(developer, choice, true);
+            var path = PATH + "/" + first.get("id").asString() + "/complete";
+            var command = Map.of("dataGeneration", "0", "expectedVersion", first.get("version").asString(), "requestId", UUID.randomUUID());
+            assertThat(ok(developer.send("POST", path, JSON.writeValueAsString(command), developer.csrf())).at("/period/status").asString()).isEqualTo("COMPLETED");
+            clock("2026-11-09T03:00:00Z");
+            startWithoutActivity(developer, choice, false);
+        }
+    }
+
+    private JsonNode startWithoutActivity(Browser browser, Map<String,Object> choice, boolean first) throws Exception {
+        var eligibility = ok(browser.get(PATH + "/eligibility")).get("eligibility");
+        assertThat(eligibility.get("recentActual").asBoolean()).isFalse();
+        assertThat(eligibility.get("afterPreviousCompletion").asBoolean()).isEqualTo(first);
+        assertThat(eligibility.get("eligible").asBoolean()).isTrue();
+        var preview = ok(browser.send("POST", PATH+"/preview", JSON.writeValueAsString(choice), browser.csrf()));
+        assertThat(preview.get("eligibility")).isEqualTo(eligibility);
+        var request = new LinkedHashMap<>(choice);
+        request.put("previewToken", preview.get("previewToken").asString());
+        request.put("requestId", UUID.randomUUID());
+        var period = ok(browser.send("POST", PATH, JSON.writeValueAsString(request), browser.csrf())).get("period");
+        assertThat(ok(browser.send("POST", PATH, JSON.writeValueAsString(request), browser.csrf())).get("period")).isEqualTo(period);
+        request.put("requestId", UUID.randomUUID());
+        rejected(browser.send("POST", PATH, JSON.writeValueAsString(request), browser.csrf()), "DELOAD_ACTIVE_PERIOD");
+        return period;
+    }
+
     @Test void publicSessionsCanManageDeloadWithoutOtherLoginControlAndRestoreRejectsOldWrites() throws Exception {
         var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
         owner = transaction.execute(tx -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
@@ -440,6 +484,9 @@ class DeloadSessionIntegrationTests {
         try (var writer = new Browser(); var other = new Browser()) {
             var device = writer.loginAsPublicDemo();
             assertThat(other.loginAsPublicDemo()).isNotEqualTo(device);
+            var fresh = ok(writer.get(PATH + "/eligibility")).get("eligibility");
+            assertThat(fresh.get("recentActual").asBoolean()).isFalse();
+            assertThat(fresh.get("eligible").asBoolean()).isTrue();
             var analysis = ok(writer.get("/api/v1/deload-analysis"));
             var toggle = Map.of("dataGeneration","0","expectedVersion",analysis.get("version").asString(),"enabled",false,"timeZone","Asia/Seoul");
             assertThat(ok(writer.send("PUT", "/api/v1/deload-analysis/settings", JSON.writeValueAsString(toggle), writer.csrf()))
@@ -515,6 +562,10 @@ class DeloadSessionIntegrationTests {
             assertThat(resetAnalysis.get("enabled").asBoolean()).isTrue();
             assertThat(resetAnalysis.get("dataGeneration").asString()).isEqualTo("1");
             assertThat(resetAnalysis.get("epoch").asString()).isEqualTo("0");
+            assertThat(resetAnalysis.at("/displayWeeks/numerator").asString()).isEqualTo("6");
+            assertThat(resetAnalysis.at("/displayWeeks/denominator").asString()).isEqualTo("1");
+            assertThat(resetAnalysis.get("confirmedWeeks").isNull()).isTrue();
+            assertThat(resetAnalysis.get("recommendationReady").asBoolean()).isFalse();
             rejected(writer.send("POST", sessionPath + "/abandon", abandon, writer.csrf()), "DATA_GENERATION_MISMATCH");
             var stale = JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",priorVersion,"requestId",UUID.randomUUID()));
             rejected(other.send("POST", PATH + "/" + nextPeriod + "/complete", stale, other.csrf()), "DATA_GENERATION_MISMATCH");
@@ -643,14 +694,17 @@ class DeloadSessionIntegrationTests {
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
         }
-        UUID loginAsPublicDemo() throws Exception {
+        void loginFixed(String email, String code) throws Exception {
             var token=csrf();
-            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",PublicDemoAccount.EMAIL)),token);
+            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);
             assertThat(issued.statusCode()).isEqualTo(202);
             var challenge=JSON.readTree(issued.body()).get("challengeId").asString();
             assertThat(app.getBean(EmailOtpFixtures.FakeSender.class).messages).doesNotContainKey(UUID.fromString(challenge));
-            assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",PublicDemoAccount.EMAIL,
-                    "challengeId",challenge,"code",FIXTURE_DEMO_CODE,"deviceId",UUID.randomUUID())),token).statusCode()).isEqualTo(204);
+            assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,
+                    "challengeId",challenge,"code",code,"deviceId",UUID.randomUUID())),token).statusCode()).isEqualTo(204);
+        }
+        UUID loginAsPublicDemo() throws Exception {
+            loginFixed(PublicDemoAccount.EMAIL, FIXTURE_DEMO_CODE);
             var session = JSON.readTree(get("/api/v1/auth/session").body());
             assertThat(session.get("publicDemo").asBoolean()).isTrue();
             return UUID.fromString(session.get("deviceId").asString());

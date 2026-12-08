@@ -1,6 +1,8 @@
 package com.overload.overload_server.auth.email;
 
 import com.overload.overload_server.account.PublicDemoAccount;
+import static com.overload.overload_server.account.InternalTestAccount.EMAIL;
+import static com.overload.overload_server.account.InternalTestAccount.ID;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -8,9 +10,7 @@ import java.util.Arrays;
 import java.util.UUID;
 
 public final class LocalCatalogLogin {
-    private static final String EMAIL = "developer@overload.test";
     private static final String DATABASE = "overload_catalog_dev";
-    private static final UUID OWNER = UUID.fromString("3c395d21-a451-47af-88fe-6951aaa4c5d7");
     private final String code;
     private final UUID owner;
     private final String demoCode;
@@ -26,7 +26,7 @@ public final class LocalCatalogLogin {
     }
 
     static LocalCatalogLogin disabled() {
-        return new LocalCatalogLogin(null, OWNER);
+        return new LocalCatalogLogin(null, ID);
     }
 
     static LocalCatalogLogin configure(Environment env, JdbcTemplate jdbc, OtpCrypto crypto) {
@@ -47,7 +47,7 @@ public final class LocalCatalogLogin {
         if (!DATABASE.equals(jdbc.queryForObject("select current_database()", String.class))) {
             throw new IllegalStateException("Local catalog login requires the dedicated catalog database");
         }
-        return new LocalCatalogLogin(code, OWNER, demoCode);
+        return new LocalCatalogLogin(code, ID, demoCode);
     }
 
     String codeFor(String email, String remoteIp) {
