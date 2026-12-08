@@ -610,9 +610,9 @@ V24의 nullable schedule_version_at_start는 신규 START에서만 설정한다.
 
 성공201, 동일 START 재전송200이다. 서버가 현재 사용자·세대의 ACTIVE 기간, 살아 있는 미수행 계획, 계획 버전, 저장된 기간 시간대, 서버의 오늘/예정일/최대 10일을 대조한다. 다른 기간·계정·세대·오래된 계획을 사용할 수 없다. 시작 이후 해당 계획은 편집·이동·삭제를 차단한다. 이미 생성된 START의 재시도는 처음 봉인한 출처를 확인하며 새 계획 또는 변경된 버전으로 시작하지 않는다.
 
-V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴 FK와 필수 조건을 유지한다. 디로딩만 이 필드와 일반 일정 version이 NULL이며 V27의 `deload_period_id`/`deload_plan_id` 소속 FK를 사용한다. 상세·ACTIVE·종료 목록에서 디로딩이면 두 소속 ID를 반환한다. 일반 응답에 이 필드를 추가하지 않는다.
+V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴 FK와 필수 조건을 유지한다. 디로딩만 이 필드와 일반 일정 version이 NULL이며 V27의 `deload_period_id`/`deload_plan_id` 소속 FK를 사용한다. 상세 및 ACTIVE 상세 객체에는 디로딩 소속의 두 ID를 반환하며 일반 상세 객체에서는 생략한다. 종료 목록의 요약은 디로딩에 `routineId=null`을 반환한다. 두 ID와 봉인 출처가 필요한 경우 상세를 조회한다.
 
-디로딩 `InitialPlan`은 schemaVersion2, `routineId=null`, `routineName`=임시 이름, `routineVersion`=계획 version이다. `deloadOrigin`에 기간/계획/버전·날짜·시간대·현재 목표와 최초 편성 출처를 봉인한다. 압축형의 각 최초 항목은 해당 원본 루틴/배치/버전을 유지한다. 사용자 편집으로 추가한 항목은 현재 계획에만 있고 원본에서 가져온 것으로 꾸미지 않는다. 일반 루틴을 복제하지 않으며 기존 일반 InitialPlan JSON 및 고정 요청 hash 형식은 보존한다. G6 이전 PWA는 이 null을 거절하므로 디로딩 세션의 일반 상세·ACTIVE 소비는 G6 통합 검증 범위다.
+디로딩 `InitialPlan`은 schemaVersion2, `routineId=null`, `routineName`=임시 이름, `routineVersion`=계획 version이다. `deloadOrigin`에 기간/계획/버전·날짜·시간대·현재 목표와 최초 편성 출처를 봉인한다. 압축형의 각 최초 항목은 해당 원본 루틴/배치/버전을 유지한다. 사용자 편집으로 추가한 항목은 현재 계획에만 있고 원본에서 가져온 것으로 꾸미지 않는다. 일반 루틴을 복제하지 않으며 기존 일반 InitialPlan JSON 및 고정 요청 hash 형식은 보존한다. PHASE 2-04-A의 PWA는 상세·ACTIVE의 봉인 출처와 소속을 검증해 두 세션을 공통 저장·복원 경로에서 처리한다.
 
 ### 공통 진행, 평가와 이력
 
