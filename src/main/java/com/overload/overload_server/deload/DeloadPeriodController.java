@@ -45,6 +45,12 @@ class DeloadPeriodController {
         query(r);
         return ok(service.completionNotice(p.userId(),DeloadPeriodRequests.id(period),DeloadPeriodRequests.notice(raw)));
     }
+    @PutMapping(path="/{period}/return-to-general", consumes="application/json")
+    ResponseEntity<?> returnToGeneral(@AuthenticationPrincipal SessionPrincipal p, @PathVariable String period,
+                                      @RequestBody String raw, HttpServletRequest request) {
+        query(request);
+        return ok(lifecycle.returnToGeneral(p.userId(), DeloadPeriodRequests.id(period), DeloadPeriodRequests.returnGeneration(raw)));
+    }
     @PostMapping(path="/preview",consumes="application/json") ResponseEntity<?> preview(@AuthenticationPrincipal SessionPrincipal p,@RequestBody String raw,HttpServletRequest r){query(r);var input=DeloadPeriodRequests.preview(raw);return ok(service.preview(p.userId(),input.generation(),input.presetId(),input.choice()));}
     @PostMapping(consumes="application/json") ResponseEntity<?> start(@AuthenticationPrincipal SessionPrincipal p,@RequestBody String raw,HttpServletRequest r){query(r);return ok(service.start(p.userId(),DeloadPeriodRequests.start(raw)));}
     private static void query(HttpServletRequest r){if(r.getQueryString()!=null&&!r.getQueryString().isEmpty())throw DeloadPeriodFailure.invalid();}

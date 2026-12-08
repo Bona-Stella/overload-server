@@ -126,7 +126,7 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
 
-현재 실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V68, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
+현재 실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V69, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
 ## 확인한 이전 실행 결과
 

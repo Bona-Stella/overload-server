@@ -25,7 +25,7 @@ class PlanningCalculatorTests {
     }
     private static PlanningCalculator.Evidence scheduleEvidence(List<WeeklySchedule.Version> schedules,
             List<PlanningCalculator.Revision> revisions, List<PlanningCalculator.Anchor> anchors) {
-        return new PlanningCalculator.Evidence(schedules, revisions, anchors, null, null, Map.of(), Set.of());
+        return new PlanningCalculator.Evidence(schedules, revisions, anchors, null, null, Map.of(), Set.of(), Set.of());
     }
     List<PlanningCalculator.Revision> baseline(){return List.of(new PlanningCalculator.Revision(monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),false,plan(1,"0")));}
     PlanningCalculator.Result calc(List<Session> sessions,List<SetFact> sets,PlanningCalculator.Evidence evidence){return PlanningCalculator.calculate(owner,0,period,new Input(sessions,sets,List.of()),evidence);}
@@ -43,6 +43,17 @@ class PlanningCalculatorTests {
         var result=PlanningCalculator.calculate(owner,0,period,facts,evidence(List.of(),baseline()));
         assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().achievement().selectedSessionId()).isNull();
         assertThat(StatisticsCalculator.calculate(owner,0,period,facts,List.of()).summary().volumeLoadKg()).isEqualTo("320");
+    }
+    @Test void deloadManualReturnExcludesOnlyItsRestDateFromTheGeneralDenominator() {
+        var actual = session(1, 1);
+        var evidence = evidence(List.of(actual), baseline());
+        var returned = new PlanningCalculator.Evidence(evidence.schedules(), evidence.plans(), evidence.anchors(),
+            null, null, Map.of(), Set.of(), Set.of(monday.plusDays(1)));
+        var result = calc(List.of(actual), completed(actual, 4, 1), returned);
+        assertThat(result.knownPlannedDays()).isEqualTo(3);
+        assertThat(result.effective().percent(3)).isEqualTo("33.333333");
+        assertThat(result.days().get(1).status()).isEqualTo("REST");
+        assertThat(result.days().get(3).status()).isEqualTo("PLANNED");
     }
     @Test void partialSetsAndAddedExercisesDoNotSatisfyInitialPlanEvenWhenAppliedPlanIsLowered() {
         var a=session(1,4);var sets=new ArrayList<>(completed(a,4,3));

@@ -128,6 +128,8 @@ Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 
 ### 날짜별 계획과 달성률
 
+- 직접 완료 당일에 계정이 수동 복귀한 날짜는 해당 날짜의 계획을 `REST`로 표시하고 일반 주간 달성률의 예정일 분모에서 제외한다. 원본 일정 및 디로딩 실제 수행 집계는 기존 소스를 사용한다. [기간 계약](deload-periods.md#완료취소자동-종료--g5-3)
+
 - 시작 시점의 `InitialPlan`에 부하 의미가 없는 웨이트 배치는 `plannedDays[].plan.weightPlacements[]`의 `loadSemantics`를 생략한다. 현재 루틴 상세의 확정 부하 의미와 과거 계획 스냅샷의 사실을 구별한다. 이 직렬화 규칙은 ASSISTANCE의 수행 세트 및 총중량 집계에 영향을 주지 않는다.
 
 - 날짜별로 해당 날짜에 유효한 최신 일정 version을 찾는다. 최초 등록은 당일 즉시 적용하며 첫 주 등록 전 날짜만 BEFORE_REGISTRATION으로 제외한다. 그 날짜에는 적용 계획·완료 근거가 없고 unknownPlanDays를 증가시키지 않는다. 휴식 또는 소급 계획을 만들지 않는다. 최초 등록 주보다 앞선 주는 UNKNOWN이며 과거 분모를 추정하지 않는다. 명시적 휴식 일정은 REST다.

@@ -499,6 +499,11 @@ class DeloadSessionIntegrationTests {
             var completed = ok(writer.send("POST",PATH+"/"+nextPeriod+"/complete",JSON.writeValueAsString(command()),writer.csrf()));
             assertThat(completed.at("/period/status").asString()).isEqualTo("COMPLETED");
             var priorVersion = completed.at("/period/version").asString();
+            var returnPath = PATH + "/" + nextPeriod + "/return-to-general";
+            var returnBody = "{\"dataGeneration\":\"0\"}";
+            assertThat(ok(other.send("PUT", returnPath, returnBody, other.csrf())).at("/period/returnedToGeneral").asBoolean()).isTrue();
+            assertThat(ok(writer.get(PATH + "/current")).at("/period/returnedToGeneral").asBoolean()).isTrue();
+            assertThat(other.send("DELETE", sessionPath, "{}", other.csrf()).statusCode()).isEqualTo(403);
             var restored = transaction.execute(tx -> BaselineAccountFixture.reset(app, BaselineAccountFixture.lockPublicDemo(app, 0)));
             assertThat(restored.dataGeneration()).isEqualTo(1);
             for (String table : List.of("deload_periods", "deload_temporary_plans", "workout_sessions", "deload_analysis_versions")) {
@@ -513,6 +518,7 @@ class DeloadSessionIntegrationTests {
             rejected(writer.send("POST", sessionPath + "/abandon", abandon, writer.csrf()), "DATA_GENERATION_MISMATCH");
             var stale = JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",priorVersion,"requestId",UUID.randomUUID()));
             rejected(other.send("POST", PATH + "/" + nextPeriod + "/complete", stale, other.csrf()), "DATA_GENERATION_MISMATCH");
+            rejected(other.send("PUT", returnPath, returnBody, other.csrf()), "DATA_GENERATION_MISMATCH");
         }
     }
 

@@ -79,6 +79,12 @@ public class DeloadPeriodLifecycle {
             &&period.status().equals(cancel?"CANCELLED":"COMPLETED");
     }
 
+    @Transactional(transactionManager="workoutTransactionManager", isolation=Isolation.READ_COMMITTED)
+    public DeloadPeriodService.Current returnToGeneral(UUID owner, UUID period, long generation) {
+        if (periods.generation(owner, true) != generation) throw conflict("DATA_GENERATION_MISMATCH");
+        return new DeloadPeriodService.Current(owner, Long.toString(generation), periods.returnToGeneral(owner, generation, period, now()));
+    }
+
     public int completeDuePeriods() {
         int ended=0;
         for(var due:periods.due(now())) {

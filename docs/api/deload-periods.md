@@ -19,6 +19,7 @@ G4/G5 도입 계약과 2026-12-08 PHASE 2-03의 [제품 v1.8](../../../overload-
 | GET /api/v1/deload-periods/history?offset=0 | 종료 이력 요약 최대 50개를 closedAt과 ID 내림차순으로 반환한다. 응답에 userId, dataGeneration, periods, nextOffset이 있다. |
 | POST /api/v1/deload-periods/{period}/complete | 직접 완료 또는 마감 경과 시 자동 완료와 같은 경계로 종료. |
 | POST /api/v1/deload-periods/{period}/cancel | 실제 수행 없는 기간을 취소. |
+| PUT /api/v1/deload-periods/{period}/return-to-general | `{dataGeneration}`. 직접 완료한 당일의 같은 세대에 서버 복귀를 저장한다. 같은 날 재요청은 변경 없이 같은 응답을 반환한다. |
 
 분석 설정이나 시간대 부재를 성공한 기본값으로 채우지 않는다. 시간대 미확정이면 자격 조회에 AWAITING_TIME_ZONE을 반환하며 옵션/미리보기/시작은 거절한다. 분석 OFF와 누적0은 자격 차단 이유가 아니다.
 
@@ -134,7 +135,8 @@ V27 기간·임시 계획·소속 FK 위에 V28이 가변 `current_plan`, 논리
 {"dataGeneration":"0","expectedVersion":"2","requestId":"00000000-0000-0000-0000-000000000001"}
 ```
 
-- **직접 완료.** 시작 직후나 7일 전이라도 수행 유무와 무관하게 완료를 요청할 수 있다. ACTIVE 운동이 남아 있으면 `409 ACTIVE_SESSION_EXISTS`다. 마감 전 직접 완료의 상태는 COMPLETED, `endReason=MANUAL_COMPLETION`이다. 완료 당일은 고정 시간대 기준 디로딩 날짜로 유지한다. 다음 로컬 날짜부터 일반 루틴·일정·기록 쓰기와 START가 열린다. 새 START는 서버 현재 시각과 요청의 실제 시작 시각을 기간의 고정 시간대로 검사한다. 여행 중의 저장 수행일은 세션 계약을 따른다.
+- **직접 완료.** 수행 유무와 무관하며 ACTIVE 운동이 남아 있으면 `409 ACTIVE_SESSION_EXISTS`다. 마감 전 직접 완료의 상태는 COMPLETED, `endReason=MANUAL_COMPLETION`이다. 완료 당일은 고정 시간대 기준 디로딩 휴식일이다. 새 일반 START는 서버 현재 시각과 요청의 실제 시작 시각을 기간의 고정 시간대로 검사한다. 다음 로컬 날짜부터 새 일반 START가 열린다.
+- **완료 당일 수동 복귀.** 전용 PUT은 세션·CSRF와 계정·세대 잠금을 적용한다. 같은 세대의 직접 완료 기간을 고정 시간대의 완료 당일에만 허용한다. 일반 및 공유 계정은 같은 계약을 사용한다. `current`는 해당일의 COMPLETED와 `returnedToGeneral=true`를 반환한다. 일반 관리 쓰기가 다시 열리고 새 START 및 당일 평가 제외는 유지한다. 종료 시간·버전, 기록, 분석 epoch, 활성 프리셋·순환을 갱신하지 않는다. 기간·날짜 불가 시 `409 DELOAD_RETURN_UNAVAILABLE`, 다른 세대는 `409 DATA_GENERATION_MISMATCH`다.
 - **무수행 취소.** ACTIVE 운동이 없고 어느 연결 세션에도 영속 활동 표식이 없어야 한다. 취소는 CANCELLED 및 `endReason=USER_CANCELLED`로 즉시 일반 기능을 연다. 취소 전에 시작된 일반 요청으로 보호 기간의 기록을 만들 수 없다. 남은 연결 회차가 FINISHED/AUTO_CLOSED이고 모두 무수행이면 기간 취소 트랜잭션에서 기존 무수행 정리 표식을 남긴다. 종료 상태·시각·봉인 출처·기존 FINISH ACK를 보존한다. 진행 중 무수행 세션은 현재 편집 로그인에서 [명시적으로 정리](workout-sessions.md#무수행-세션-정리)해야 한다.
 - **자동 완료.** 7일은 권장 기간이다. 10일차 종료는 저장된 IANA 시간대의 11일차 첫 순간으로 계산한다. 기존 일별 검사 tick이 기간 종료 → 자동 순환 → G3 → G4 순으로 처리한다. `closedDate`는 10일차이고 `closedAt`은 그 날짜의 마지막 마이크로초다. `processedAt`은 실제 처리 시각이다. 마감 이후에도 ACTIVE 세션이 있으면 일반 START를 잠근 채 재시도한다. 기존 FINISH 또는 계정별 공통 AUTO_CLOSED(일반 24시간, 공개 10분) 이후에 종료할 수 있다. 지연으로 일반 접근이 잠겼던 11일차 이후의 온전한 날짜에도 소급 MISS를 만들지 않는다. 마감 이후 취소는 `DELOAD_AUTO_COMPLETION_DUE`다. 마감 이후 완료 요청으로 종료가 성립하는 경우도 서버는 자동 완료로 기록한다.
 

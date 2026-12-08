@@ -1,5 +1,6 @@
 package com.overload.overload_server.statistics;
 
+import com.overload.overload_server.deload.DeloadPeriods;
 import com.overload.overload_server.routine.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -13,7 +14,12 @@ class PlanningRepository {
     private static final JsonMapper JSON=JsonMapper.builder().build();
     private final JdbcTemplate jdbc;
     private final WorkoutCalendarRepository calendars;
-    PlanningRepository(JdbcTemplate jdbc,WorkoutCalendarRepository calendars){this.jdbc=jdbc;this.calendars=calendars;}
+    private final DeloadPeriods deloadPeriods;
+    PlanningRepository(JdbcTemplate jdbc, WorkoutCalendarRepository calendars, DeloadPeriods deloadPeriods) {
+        this.jdbc=jdbc;
+        this.calendars=calendars;
+        this.deloadPeriods=deloadPeriods;
+    }
     PlanningCalculator.Evidence read(UUID owner,long generation,StatisticsQuery query, StatisticsRepository.PeriodRead period) {
         var calendar=calendars.control(owner,generation);long boundary=calendar.map(WorkoutCalendarRepository.Control::baselineVersion).orElse(Long.MAX_VALUE);
         String calendarZone=calendar.map(WorkoutCalendarRepository.Control::timeZone).orElse("UTC");
@@ -68,6 +74,7 @@ class PlanningRepository {
             WHERE d.user_id=:owner AND d.data_generation=:generation AND d.workout_date>=:from AND d.workout_date<:to
             """,params,(r,i)->new PlanningCalculator.Revision(r.getTimestamp(1).toInstant(),r.getBoolean(2),JSON.readValue(r.getString(3),RoutineResponses.Detail.class)));
         if(!frozen.isEmpty()){plans=new ArrayList<>(plans);plans.addAll(frozen);}
-        return new PlanningCalculator.Evidence(schedules,plans,period.anchors(),calendar.isEmpty()?null:boundary,calendar.map(WorkoutCalendarRepository.Control::boundary).orElse(null),daily,period.activeDates());
+        var restDays = deloadPeriods.returnedRestDates(owner, generation, query.fromDate(), query.toDateExclusive());
+        return new PlanningCalculator.Evidence(schedules,plans,period.anchors(),calendar.isEmpty()?null:boundary,calendar.map(WorkoutCalendarRepository.Control::boundary).orElse(null),daily,period.activeDates(),restDays);
     }
 }

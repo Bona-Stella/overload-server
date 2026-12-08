@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V68](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V69](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1962,6 +1962,10 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 ## V68 디로딩 권장 기간 안내
 
 `deload_periods.completion_notice_request_id`는 NULL 허용 UUID다. 계정·세대에 속하는 기간 행에 안내를 처음 예약한 요청 ID를 저장한다. 기존 행은 NULL로 유지하며 기간 버전은 안내 예약으로 증가하지 않는다. [V68](../../src/main/resources/db/migration/V68__deload_completion_notice.sql)
+
+## V69 디로딩 완료 당일 수동 복귀
+
+`deload_periods.returned_to_general`은 기본값 false인 불리언이다. 직접 완료한 기간에 한해 false에서 true로 변경할 수 있다. 완료 시각과 날짜, 기간 버전 및 기존 종료 필드는 불변이다. 복원·초기화는 기존 기간 삭제 경로를 사용한다. [V69](../../src/main/resources/db/migration/V69__deload_manual_return.sql)
 
 ## 공개 체험 계정
 

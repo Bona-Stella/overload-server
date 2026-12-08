@@ -82,7 +82,7 @@ public class WeeklyScheduleRotation {
         var state = store.state(scope).orElse(null);
         Instant at = now();
         if (state == null || !state.autoEnabled() || state.nextRotationAt() == null || state.nextRotationAt().isAfter(at)
-                || routines.generalWriteBlocked(scope.owner(), scope.generation()) || plans.hasActiveWorkout(scope.owner(), scope.generation()))
+                || routines.generalTrainingDayBlocked(scope.owner(), scope.generation()) || plans.hasActiveWorkout(scope.owner(), scope.generation()))
             return false;
 
         var included = included(store.presets(scope));

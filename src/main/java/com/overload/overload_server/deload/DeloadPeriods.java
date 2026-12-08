@@ -14,13 +14,20 @@ public class DeloadPeriods {
     private final Clock clock;
     public DeloadPeriods(JdbcTemplate jdbc,ObjectProvider<Clock> clocks){this.jdbc=jdbc;clock=clocks.getIfAvailable(Clock::systemUTC);}
     public boolean generalWriteBlocked(UUID owner,long generation) {
+        return currentProtection(owner, generation, true);
+    }
+    public boolean generalTrainingDayBlocked(UUID owner, long generation) {
+        return currentProtection(owner, generation, false);
+    }
+    private boolean currentProtection(UUID owner, long generation, boolean honorManualReturn) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM deload_periods WHERE user_id=? AND data_generation=?
-              AND (status='ACTIVE' OR status='COMPLETED' AND closed_date=(?::timestamptz AT TIME ZONE time_zone)::date))
-            """,Boolean.class,owner,generation,Timestamp.from(clock.instant())));
+              AND (status='ACTIVE' OR status='COMPLETED' AND closed_date=(?::timestamptz AT TIME ZONE time_zone)::date
+                AND (NOT ? OR NOT returned_to_general)))
+            """,Boolean.class,owner,generation,Timestamp.from(clock.instant()),honorManualReturn));
     }
     public boolean generalStartBlocked(UUID owner,long generation,Instant startedAt) {
-        if(generalWriteBlocked(owner,generation))return true;
+        if(generalTrainingDayBlocked(owner,generation))return true;
         return Boolean.TRUE.equals(jdbc.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM deload_periods p CROSS JOIN (SELECT ?::timestamptz AS started) s
               WHERE p.user_id=? AND p.data_generation=? AND (
@@ -43,6 +50,12 @@ public class DeloadPeriods {
         jdbc.query("SELECT start_date,deload_stopped_through(p) FROM deload_periods p WHERE user_id=? AND data_generation=? AND start_date<? AND (closed_date IS NULL OR deload_stopped_through(p)>=?)",r->{
             var first=r.getObject(1,LocalDate.class);var last=r.getObject(2,LocalDate.class);if(first.isBefore(from))first=from;if(last==null||!last.isBefore(end))last=end.minusDays(1);first.datesUntil(last.plusDays(1)).forEach(days::add);
         },owner,generation,end,from);return days;
+    }
+    public Set<LocalDate> returnedRestDates(UUID owner, long generation, LocalDate from, LocalDate end) {
+        return Set.copyOf(jdbc.query("""
+            SELECT closed_date FROM deload_periods
+            WHERE user_id=? AND data_generation=? AND returned_to_general AND closed_date>=? AND closed_date<?
+            """, (row, index) -> row.getObject(1, LocalDate.class), owner, generation, from, end));
     }
     record Protection(Instant normalStartAt) {
         boolean allows(Instant startedAt) {

@@ -4,6 +4,8 @@
 
 ## PHASE 2-05 전용 검수 실행
 
+PHASE 2-06-A-01에서 같은 전용 DB에 V69를 적용했다. 최신 Spring과 PWA가 아래 PC·LAN HTTPS 주소에서 Health UP을 반환한다. 계정·세대·루틴·일정·운동·승인·디로딩 기간과 계획의 수량 및 지문을 적용 전후 대조했다. [2-06-A-01 작업 기록](../plans/phase-2-deloading.md#2-06-a-01-공통-ui-피드백-및-완료-당일-수동-복귀)
+
 Windows의 기존 전용 DB에 Flyway V68을 적용하고 최신 Spring과 PWA를 실행했다. PC는 [127.0.0.1:15184](http://127.0.0.1:15184/), LAN HTTPS는 [192.168.0.3:4176](https://192.168.0.3:4176/)을 사용한다. 양쪽에서 같은 빌드와 Spring Health UP을 확인했다. Spring과 PostgreSQL은 기존 루프백 18184·16484를 유지한다. LAN은 기존 CA와 TLS 릴레이를 사용한다.
 
 V67→V68 전후 계정 ID·운동 세대 2개, 루틴 24개, 활성 일정 상태 2개, 운동 세션 170개, 공식 승인 사건 304개의 수량과 지문이 일치했다. 자동 검수의 운동 쓰기와 복원은 일회용 DB에서 실행했다. iPhone은 PC와 같은 LAN에서 기존 검수 CA를 신뢰한 뒤 Safari 또는 설치형 앱으로 연다. [실제 검수 결과](../plans/phase-2-deloading.md#2-05-검수-결과)
@@ -50,7 +52,7 @@ Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와
 
 ### Spring·카탈로그·기준 이력
 
-Windows는 [전용 Spring 기동과 요청 추적](#phase-1-08-a-전용-앱-제공과-연결-추적), macOS는 아래 셸 명령을 사용한다. Windows의 Wrapper는 `.\gradlew.bat`, Mac은 실행 비트가 없는 Wrapper를 `sh gradlew`로 실행한다. 빈 전용 DB는 Spring 시작 때 Flyway가 적용된다. Health와 DB의 실제 Flyway V68을 확인한 뒤 카탈로그를 준비한다.
+Windows는 [전용 Spring 기동과 요청 추적](#phase-1-08-a-전용-앱-제공과-연결-추적), macOS는 아래 셸 명령을 사용한다. Windows의 Wrapper는 `.\gradlew.bat`, Mac은 실행 비트가 없는 Wrapper를 `sh gradlew`로 실행한다. 빈 전용 DB는 Spring 시작 때 Flyway가 적용된다. Health와 DB의 실제 Flyway V69를 확인한 뒤 카탈로그를 준비한다.
 
 ```bash
 sh gradlew --no-daemon bootJar
@@ -247,7 +249,7 @@ Git 관리 원본은 `data/fixtures/baseline/`에 있다. [루틴 JSON v1](../..
 .\gradlew.bat test --tests '*BaselineTrainingPlanTests'
 ```
 
-`apply-isolated`는 Docker로 일회용 PostgreSQL 18.6을 생성하고 V68 및 카탈로그 6판을 확인한다. 일정·운동 시작 및 종료·정식 승인·일별 검토·Overview·성장 서비스와 G4의 확정 누적 및 주간 판정 출력을 사용한다. 생성은 계정 단위 트랜잭션으로 적용하고 동일 계획의 재시도는 별도 쓰기 없이 끝난다. 검증 종료 시 Spring과 격리 DB가 함께 닫힌다. 이 격리 모드는 일회용 DB·fixture 계정만 받는다. 실제 계정 적용·복원은 아래 각 계정 절의 명령을 사용한다.
+`apply-isolated`는 Docker로 일회용 PostgreSQL 18.6을 생성하고 V69 및 카탈로그 6판을 확인한다. 일정·운동 시작 및 종료·정식 승인·일별 검토·Overview·성장 서비스와 G4의 확정 누적 및 주간 판정 출력을 사용한다. 생성은 계정 단위 트랜잭션으로 적용하고 동일 계획의 재시도는 별도 쓰기 없이 끝난다. 검증 종료 시 Spring과 격리 DB가 함께 닫힌다. 이 격리 모드는 일회용 DB·fixture 계정만 받는다. 실제 계정 적용·복원은 아래 각 계정 절의 명령을 사용한다.
 
 일일 순환은 가장 오래된 날짜의 모든 기준 세션을 같은 요일의 새 날짜로 옮기고 나머지 90일을 보존한다. 기존 배치의 승인 중량에 해당 세트의 과거 실측값과 당시 승인 중량의 차이를 더한다. 보조 중량의 향상 방향을 반대로 적용하며 맨몸 0kg과 허용 중량 범위를 유지한다. 기준 날짜부터 28일마다 원본 분포를 같은 요일에 재배치한다. 중간 실행 기록 없이도 지정 날짜의 결과를 재현할 수 있다. 날짜 변경 시 실행 명령은 새 격리 DB에 해당 날짜의 계획을 재생한다. 원본이나 동일 날짜의 생성 결과가 바뀌면 데이터셋 판본을 갱신한다.
 
@@ -380,7 +382,7 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V68](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
+일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V69](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
 - Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
 - 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.

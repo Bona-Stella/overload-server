@@ -15,7 +15,7 @@ final class PlanningCalculator {
     record Anchor(UUID id,LocalDate date,Instant startedAt,InitialPlan initial,Long scheduleVersion) { }
     record Daily(UUID firstSession,Instant firstMissed,String missedSchedule,UUID missedRoutine,String missedPlan,String state,long revision,boolean dirty) { }
     record Evidence(List<WeeklySchedule.Version> schedules,List<Revision> plans,List<Anchor> anchors,
-                    Long boundaryVersion,Instant boundary,Map<LocalDate,Daily> daily,Set<LocalDate> activeDates) { }
+                    Long boundaryVersion,Instant boundary,Map<LocalDate,Daily> daily,Set<LocalDate> activeDates,Set<LocalDate> returnedRestDates) { }
     record Result(List<PlannedDay> days,int knownPlannedDays,int unknownDays,int unverifiableDays,ExactFraction effective) { }
     static Result calculate(UUID owner,long generation,StatisticsQuery query,StatisticsCalculator.Input facts,Evidence evidence) {
         var result=new ArrayList<PlannedDay>();int planned=0,unknown=0,unverifiable=0;var effective=ExactFraction.ZERO;
@@ -32,6 +32,10 @@ final class PlanningCalculator {
             var pinned=firstStart(evidence,date);
             var schedule=pinned!=null?atStart(evidence,pinned):daily!=null&&daily.firstMissed()!=null?
                     evidence.schedules().stream().filter(s->s.version().equals(daily.missedSchedule())).findFirst().orElse(null):atDayEnd(evidence,date);
+            if (evidence.returnedRestDates().contains(date)) {
+                result.add(rest(date, schedule == null ? null : schedule.version()));
+                continue;
+            }
             if(schedule==null){
                 if(registration!=null&&date.isBefore(registration)&&!date.isBefore(firstMonday))
                     result.add(new PlannedDay(date,"BEFORE_REGISTRATION",null,null));

@@ -2,7 +2,7 @@
 
 **기준일** 2026-12-08
 
-**상태** PHASE 2-03 BACKEND·2-04-A~C FRONTEND, 2-05 격리 통합 검수와 2-06-A 공통 UI 정합화 완료. iPhone 사용자 검수 대기.
+**상태** PHASE 2-03 BACKEND·2-04-A~C FRONTEND, 2-05 격리 통합 검수, 2-06-A 및 2-06-A-01 완료. iPhone 사용자 검수 대기.
 
 제품 판단은 [디로딩 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md)이 소유한다. HTTP와 수치는 [분석](../api/deload-analysis.md), [기간·임시 계획](../api/deload-periods.md), [세션·최근 수행](../api/workout-sessions.md), [일반 루틴 수치](../api/routine-management.md#수치-계약--이번-사용자-승인으로-확정)를 적용한다. G6의 데이터·화면 경계는 [PWA 연동 지침](../../../overload-pwa/docs/engineering/backend-ui-v0.9.md)에 있다.
 
@@ -95,3 +95,10 @@ G4의 완료·대체 슬롯, 주간 확정·재계산과 G5의 자격·기간·�
 - **테마와 보호.** 앱 셸에서 현재 보기와 서버 확인 세션에 해당하는 Dusty Blue/Mint Sage를 선택한다. 진행 중의 일반 보기는 읽기 전용이며, 성공·경고·오류 의미색과 기존 전환·캐시·처리 표시는 공통 규격을 따른다. 서버 API·DB 변경은 없다.
 - **검증.** 기존 Chromium 탭·디로딩 fixture 104건과 앱/Vite TypeScript, 수정 소스 lint, PWA 빌드를 확인했다. 격리 Spring·PostgreSQL에서 1280×900 및 393×852의 홈·루틴·기록·설정 두 모드를 비교하고 16장으로 기록했다. 실제 기간 기록의 요약·검색, 설정 ON/OFF, 일반 보기의 START 차단과 원본 루틴 보존을 확인했다. PC와 LAN HTTPS 검수 주소에 최신 PWA를 적용했다. [전용 검수 환경](../engineering/local-postgresql.md#phase-2-05-전용-검수-실행)
 - **남은 검수와 별도 디자인 논의.** iPhone Safari 및 설치형 PWA는 사용자 실기기 검수 대상이다. 디로딩 고유 단계의 상세 시각 구성은 기간 시작·편성 비교와 기간 상세·이력의 별도 피드백으로 다룬다.
+
+### 2-06-A-01 공통 UI 피드백 및 완료 당일 수동 복귀
+
+- 홈 게이지는 남은 너비를 채우고 채움은 확정 누적 비율을 사용한다. 주간 일정은 지정 태그를 우선 표시하며 보호 중 일반 보기 상단에 공통 안내를 한 번 표시한다. 빈 기록 아이콘과 전체 보기의 공통 월·달력·검색을 적용했다. [UI/UX](../../../overload-pwa/docs/product/ui-ux.md)
+- 디로딩 근육 계획은 근성장 추천 영역을 제외한다. 공통 종료 요약·상세의 기존 결과 위치에는 Mint Sage의 `DELOAD`와 실제 수행 정보를 표시한다. 뒤늦은 오프라인 허용 저장은 FINISH ACK와 저장된 종료 상태를 검사해 취소하며 실제 저장 오류는 기존 안내로 표시한다.
+- 직접 완료 당일 일반 모드 복귀를 V69의 기간 플래그로 보존한다. 일반 관리가 열리고 그 날짜의 START, MISS와 달성률 분모는 제외된다. 종료 사실, 분석 epoch 및 원본 일정·활성 프리셋·자동 순환은 기존 계약을 적용한다. [복귀 계약](../api/deload-periods.md#완료취소자동-종료--g5-3)
+- 격리 Spring·PostgreSQL과 PC·393px Chromium에서 시작·혼합 FINISH, 닫힌 세션의 지연 IndexedDB 허용, 동일 계정 두 로그인, 같은 날 START 차단·다음 날 성공, 날짜별 REST·달성률 분모·G4 보호를 확인했다. 전용 검수 환경은 V69와 최신 PWA를 사용한다. iPhone Safari와 설치형 PWA는 실기기 검수 범위다.

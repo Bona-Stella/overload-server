@@ -606,6 +606,63 @@ class DeloadPeriodIntegrationTests {
         assertThat(browser.get("/api/v1/routines/"+id).statusCode()).isEqualTo(200);assertThat(originals()).isEqualTo(before);
         var state=app.getBean(DeloadAnalysisRepository.class).current(owner,0);app.getBean(DeloadAnalysisRepository.class).append(owner,0,state.change(false,"Asia/Seoul",EmailOtpFixtures.CLOCK.instant()));assertThat(service().current(owner).period().status()).isEqualTo("ACTIVE");
     }
+    @Test void sameDayReturnReopensManagementAcrossDevicesAndKeepsTrainingDayProtected() throws Exception {
+        weight(2, 1, 1);
+        var routine = planRoutine();
+        schedule(routine, 1, 2, 3, 4, 5, 6, 7);
+        var period = start(rest()).period();
+        var path = PATH + "/" + period.id() + "/return-to-general";
+        var body = "{\"dataGeneration\":\"0\"}";
+        assertThat(browser.send("PUT", path, body, browser.csrf()).statusCode()).isEqualTo(409);
+        var finish = new DeloadPeriodRequests.End(0, 0, UUID.randomUUID());
+        var completed = lifecycle().end(owner, period.id(), finish, false).period();
+        var date = completed.closedDate();
+        var originals = originals();
+        var scheduleBefore = weekly();
+        var analysis = app.getBean(DeloadAnalysisRepository.class).current(owner, 0);
+        var g4 = app.getBean(DeloadWeeklyCandidates.class);
+        var expectedWeek = g4.calculate(owner, 0, analysis.epoch(), monday);
+        assertThat(browser.send("PUT", path, body, null).statusCode()).isEqualTo(403);
+        assertThat(browser.send("PUT", path, "{\"dataGeneration\":\"1\"}", browser.csrf()).statusCode()).isEqualTo(409);
+        var returned = ok(browser.send("PUT", path, body, browser.csrf())).get("period");
+        assertThat(returned.get("returnedToGeneral").asBoolean()).isTrue();
+        assertThat(ok(browser.send("PUT", path, body, browser.csrf())).get("period")).isEqualTo(returned);
+        assertThat(lifecycle().end(owner, period.id(), finish, false).period().closedAt()).isEqualTo(completed.closedAt());
+        assertThat(originals()).isEqualTo(originals);
+        assertThat(weekly()).isEqualTo(scheduleBefore);
+        var overview = ok(browser.get("/api/v1/statistics/overview?fromDate=" + date + "&toDateExclusive=" + date.plusDays(1)));
+        assertThat(overview.get("plannedDays").get(0).get("status").asString()).isEqualTo("REST");
+        assertThat(overview.get("statistics").get("plannedWorkoutDays").asInt()).isZero();
+        assertThat(app.getBean(DeloadAnalysisRepository.class).current(owner, 0)).isEqualTo(analysis);
+        assertThat(g4.calculate(owner, 0, analysis.epoch(), monday)).usingRecursiveComparison()
+            .ignoringFields("observedAt").isEqualTo(expectedWeek);
+        var protection = app.getBean(DeloadPeriods.class);
+        assertThat(protection.stoppedDates(owner, 0, date, date.plusDays(2))).containsExactly(date);
+        assertThat(protection.generalWriteBlocked(owner, 0)).isFalse();
+        clock(completed.closedAt().plusSeconds(300).toString());
+        try (var other = new Browser()) {
+            other.login(browser.email);
+            assertThat(ok(other.get(PATH + "/current")).get("period")).isEqualTo(returned);
+        }
+        var tomorrow = date.plusDays(1).atTime(12, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant();
+        var device = UUID.randomUUID();
+        String startPath = "/api/v1/workout-sessions";
+        var sameDay = JSON.writeValueAsString(Map.of("id", UUID.randomUUID(), "dataGeneration", "0", "routineId", routine,
+            "editorDeviceId", device, "startedAt", completed.closedAt().toString(), "workoutDate", date.toString(), "startedTimeZone", "Asia/Seoul"));
+        assertScheduleProtected(browser.send("POST", startPath, sameDay, browser.csrf()));
+        var next = JSON.writeValueAsString(Map.of("id", UUID.randomUUID(), "dataGeneration", "0", "routineId", routine,
+            "editorDeviceId", device, "startedAt", tomorrow.toString(), "workoutDate", date.plusDays(1).toString(), "startedTimeZone", "Asia/Seoul"));
+        assertThat(protection.generalStartBlocked(owner, 0, tomorrow)).isTrue();
+        clock(tomorrow.toString());
+        assertThat(ok(browser.get(PATH + "/current")).get("period").isNull()).isTrue();
+        assertThat(browser.send("PUT", path, body, browser.csrf()).statusCode()).isEqualTo(409);
+        assertThat(protection.generalStartBlocked(owner, 0, completed.closedAt())).isTrue();
+        app.getBean(com.overload.overload_server.statistics.DailyTrainingReviewService.class).reviewBatch();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND workout_date=?",
+            Integer.class, owner, date)).isZero();
+        assertThat(browser.send("POST", startPath, next, browser.csrf()).statusCode()).isIn(200, 201);
+    }
+
     @Test void authenticatedApiIsReadOnlyStrictAndIsolated()throws Exception {
         weight(2,1,1);var before=originals();for(String path:List.of("/eligibility","/options","/current")){assertThat(browser.get(PATH+path).statusCode()).isEqualTo(200);assertThat(browser.get(PATH+path+"?userId="+owner).statusCode()).isEqualTo(400);}
         var body=JSON.writeValueAsString(Map.of("dataGeneration","0","method","REST","split","REST","dates",List.of()));var p=ok(browser.send("POST",PATH+"/preview",body,browser.csrf()));assertThat(p.get("previewToken").asString()).hasSize(64);
@@ -964,8 +1021,13 @@ class DeloadPeriodIntegrationTests {
 
     static class Browser implements AutoCloseable {
         final HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        String email;
         void login()throws Exception {
-            String token=csrf(),email=UUID.randomUUID()+"@example.test";
+            login(UUID.randomUUID()+"@example.test");
+        }
+        void login(String address)throws Exception {
+            email=address;
+            String token=csrf();
             var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);

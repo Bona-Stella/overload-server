@@ -13,6 +13,11 @@ final class DeloadPeriodRequests {
     record Start(long generation,UUID requestId,String previewToken,UUID presetId,Choice choice){}
     record End(long generation, long expectedVersion, UUID requestId) {}
     record Notice(long generation, UUID requestId) {}
+    static long returnGeneration(String raw) {
+        var body = parse(raw);
+        fields(body, "dataGeneration");
+        return counter(body.get("dataGeneration"));
+    }
     static Notice notice(String raw) {
         var body=parse(raw);
         fields(body,"dataGeneration","requestId");

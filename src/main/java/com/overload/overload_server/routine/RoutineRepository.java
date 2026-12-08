@@ -22,6 +22,9 @@ public class RoutineRepository {
 	boolean generalWriteBlocked(UUID owner, long generation) {
 		return periods.generalWriteBlocked(owner, generation);
 	}
+	boolean generalTrainingDayBlocked(UUID owner, long generation) {
+		return periods.generalTrainingDayBlocked(owner, generation);
+	}
 	/** Caller owns workoutTransactionManager. This scope does not start or commit a second transaction. */
 	public ApprovalScope lockForWorkoutApproval(UUID owner,long generation,UUID id) {
 		return new ApprovalScope(find(owner,generation,id,true));

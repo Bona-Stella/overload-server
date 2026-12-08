@@ -20,7 +20,7 @@ class DeloadPeriodRepository {
     }
     record Eligibility(boolean eligible,String timeZone,LocalDate today,boolean recentActual,boolean afterPreviousCompletion,boolean todayClear,boolean activeSessionClear,List<String> reasons,String revision){}
     record Stored(UUID id,UUID userId,String dataGeneration,String version,String status,Instant startedAt,LocalDate startDate,String timeZone,LocalDate recommendedEndDate,LocalDate maximumEndDate,Method method,Split split,String sourceHash,Source source,List<SavedPlan> plans,Method currentMethod,Split currentSplit,boolean hasActivity,
-                  Instant closedAt, LocalDate closedDate, String endReason, Instant processedAt){}
+                  Instant closedAt, LocalDate closedDate, String endReason, Instant processedAt, boolean returnedToGeneral){}
     record Lifecycle(UUID id, long version, String status, Instant startedAt, ZoneId zone,
                      LocalDate startDate, LocalDate maximumEndDate, UUID endRequestId, String endReason, Instant updatedAt) {
         Instant deadline() {
@@ -101,6 +101,19 @@ class DeloadPeriodRepository {
                 AND ws.data_generation=p.data_generation AND ws.status='ACTIVE')
             """,request,owner,generation,period,request,Timestamp.from(now))==1;
     }
+    Stored returnToGeneral(UUID owner, long generation, UUID period, Instant now) {
+        var stored = detail(owner, generation, period);
+        if (!"MANUAL_COMPLETION".equals(stored.endReason()) ||
+                !now.atZone(ZoneId.of(stored.timeZone())).toLocalDate().equals(stored.closedDate())) {
+            throw DeloadPeriodFailure.conflict("DELOAD_RETURN_UNAVAILABLE");
+        }
+        if (!stored.returnedToGeneral()) {
+            jdbc.update("UPDATE deload_periods SET returned_to_general=true WHERE user_id=? AND data_generation=? AND id=?",
+                owner, generation, period);
+            return detail(owner, generation, period);
+        }
+        return stored;
+    }
     List<HistoryItem> history(UUID owner, long generation, int offset) {
         return jdbc.query("""
             SELECT id,status,start_date,closed_date,closed_at,end_reason,time_zone,method,split
@@ -163,7 +176,7 @@ class DeloadPeriodRepository {
                 p.getString(4),p.getObject(5,LocalDate.class),JSON.readValue(p.getString(6),DeloadTemporaryPlans.Content.class),instant(p,"deleted_at")),
             id,closedAt!=null);
         return new Stored(id,r.getObject("user_id",UUID.class),r.getString("data_generation"),r.getString("version"),r.getString("status"),r.getTimestamp("started_at").toInstant(),r.getObject("start_date",LocalDate.class),r.getString("time_zone"),r.getObject("recommended_end_date",LocalDate.class),r.getObject("maximum_end_date",LocalDate.class),Method.valueOf(r.getString("method")),Split.valueOf(r.getString("split")),r.getString("source_hash"),JSON.readValue(r.getString("source_snapshot"),Source.class),List.copyOf(plans),Method.valueOf(r.getString("current_method")),Split.valueOf(r.getString("current_split")),hasActivity(id),
-            closedAt,r.getObject("closed_date",LocalDate.class),r.getString("end_reason"),closedAt==null?null:instant(r,"updated_at"));
+            closedAt,r.getObject("closed_date",LocalDate.class),r.getString("end_reason"),closedAt==null?null:instant(r,"updated_at"),r.getBoolean("returned_to_general"));
     }
     Stored insert(UUID owner,long generation,UUID request,String requestHash,String sourceHash,Source source,Choice choice,Generated generated,Instant at) {
         UUID id=UUID.randomUUID();

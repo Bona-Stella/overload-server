@@ -598,7 +598,7 @@ V24의 nullable schedule_version_at_start는 신규 START에서만 설정한다.
 
 ## G5-1 ACTIVE 기간 보호
 
-[디로딩 기간 계약](deload-periods.md)의 ACTIVE 기간과 COMPLETED 당일에는 새 일반 START와 원본 기록 정정·복구·논리 삭제·승인 해결/새 snapshot·FINISH를409 DELOAD_ACTIVE_PERIOD로 차단한다. 읽기와 기존 확정 요청의 무변경 ACK는 유지한다. 기간 시작과 일반 쓰기는 기존 사용자 잠금으로 직렬화한다. 디로딩 소속 세션은 아래의 공통 운동 경로를 사용한다. 다음 고정 로컬 날짜부터 일반 쓰기가 재개되며 무수행 취소는 즉시 재개된다. 기존 검토 DB와 서버에는 새 기능을 배포하지 않는다.
+[디로딩 기간 계약](deload-periods.md)의 ACTIVE 기간과 COMPLETED 당일에는 새 일반 START를 `409 DELOAD_ACTIVE_PERIOD`로 차단한다. 일반 기록 쓰기는 직접 완료 당일에 수동 복귀를 확인했거나 다음 고정 로컬 날짜가 되었을 때 다시 열린다. 무수행 취소는 즉시 일반 쓰기를 재개한다. 읽기와 이미 확정된 요청의 무변경 ACK는 유지한다. 기간 전이와 일반 쓰기는 기존 사용자 잠금으로 직렬화한다. 디로딩 소속 세션은 아래의 공통 운동 경로를 사용한다.
 
 ## G5-2 디로딩 세션
 
