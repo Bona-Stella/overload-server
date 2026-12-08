@@ -2,7 +2,7 @@
 
 **기준일** 2026-12-08
 
-**상태** PHASE 2-03 BACKEND·2-04-A~C FRONTEND 및 2-05 격리 통합 검수 완료. iPhone 사용자 검수 대기. PHASE 2-06 예정.
+**상태** PHASE 2-03 BACKEND·2-04-A~C FRONTEND, 2-05 격리 통합 검수와 2-06-A 공통 UI 정합화 완료. iPhone 사용자 검수 대기.
 
 제품 판단은 [디로딩 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md)이 소유한다. HTTP와 수치는 [분석](../api/deload-analysis.md), [기간·임시 계획](../api/deload-periods.md), [세션·최근 수행](../api/workout-sessions.md), [일반 루틴 수치](../api/routine-management.md#수치-계약--이번-사용자-승인으로-확정)를 적용한다. G6의 데이터·화면 경계는 [PWA 연동 지침](../../../overload-pwa/docs/engineering/backend-ui-v0.9.md)에 있다.
 
@@ -88,3 +88,10 @@ G4의 완료·대체 슬롯, 주간 확정·재계산과 G5의 자격·기간·�
 **선행 조건** 2-05 결과와 사용자 피드백을 확보한다. 피드백과 재현된 결함을 범위에 맞춰 수정하고 영향 경로만 다시 검증한다. 실제 구현·API·공식 정책·인수인계를 대조해 현재 상태를 갱신한다.
 
 **완료 조건** 피드백별 처리 결과, 검수 증거, 운영 적용 여부, 미검증 및 후속 과제를 구체적으로 기록한다. 자정 자동 복원은 PHASE 3 범위를 유지한다.
+
+### 2-06-A 공통 UI 정합화
+
+- **공통 UI.** 홈과 주간 날짜, 루틴 카드·상세·폼, 기록 요약·분석 메뉴·검색·세션 카드, 설정 목록과 분석 토글을 일반 보기와 공유한다. 기간 요약과 검색은 기간 소속의 실제 수행을 사용한다. 승인·성장·일반 달성률 및 전체 운동량·근육 통계의 기존 집계 경계는 유지한다. [FRONTEND 공통 UI 원칙](../../../overload-pwa/docs/engineering/frontend.md#deload-shared-ui)
+- **테마와 보호.** 앱 셸에서 현재 보기와 서버 확인 세션에 해당하는 Dusty Blue/Mint Sage를 선택한다. 진행 중의 일반 보기는 읽기 전용이며, 성공·경고·오류 의미색과 기존 전환·캐시·처리 표시는 공통 규격을 따른다. 서버 API·DB 변경은 없다.
+- **검증.** 기존 Chromium 탭·디로딩 fixture 104건과 앱/Vite TypeScript, 수정 소스 lint, PWA 빌드를 확인했다. 격리 Spring·PostgreSQL에서 1280×900 및 393×852의 홈·루틴·기록·설정 두 모드를 비교하고 16장으로 기록했다. 실제 기간 기록의 요약·검색, 설정 ON/OFF, 일반 보기의 START 차단과 원본 루틴 보존을 확인했다. PC와 LAN HTTPS 검수 주소에 최신 PWA를 적용했다. [전용 검수 환경](../engineering/local-postgresql.md#phase-2-05-전용-검수-실행)
+- **남은 검수와 별도 디자인 논의.** iPhone Safari 및 설치형 PWA는 사용자 실기기 검수 대상이다. 디로딩 고유 단계의 상세 시각 구성은 기간 시작·편성 비교와 기간 상세·이력의 별도 피드백으로 다룬다.
