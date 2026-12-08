@@ -39,6 +39,12 @@ class DeloadPeriodController {
     }
     @PostMapping(path="/{period}/complete",consumes="application/json") ResponseEntity<?> complete(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String period,@RequestBody String raw,HttpServletRequest r){query(r);return ok(lifecycle.end(p.userId(),DeloadPeriodRequests.id(period),DeloadPeriodRequests.end(raw),false));}
     @PostMapping(path="/{period}/cancel",consumes="application/json") ResponseEntity<?> cancel(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String period,@RequestBody String raw,HttpServletRequest r){query(r);return ok(lifecycle.end(p.userId(),DeloadPeriodRequests.id(period),DeloadPeriodRequests.end(raw),true));}
+    @PostMapping(path="/{period}/completion-notice",consumes="application/json")
+    ResponseEntity<?> completionNotice(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String period,
+                                       @RequestBody String raw,HttpServletRequest r) {
+        query(r);
+        return ok(service.completionNotice(p.userId(),DeloadPeriodRequests.id(period),DeloadPeriodRequests.notice(raw)));
+    }
     @PostMapping(path="/preview",consumes="application/json") ResponseEntity<?> preview(@AuthenticationPrincipal SessionPrincipal p,@RequestBody String raw,HttpServletRequest r){query(r);var input=DeloadPeriodRequests.preview(raw);return ok(service.preview(p.userId(),input.generation(),input.presetId(),input.choice()));}
     @PostMapping(consumes="application/json") ResponseEntity<?> start(@AuthenticationPrincipal SessionPrincipal p,@RequestBody String raw,HttpServletRequest r){query(r);return ok(service.start(p.userId(),DeloadPeriodRequests.start(raw)));}
     private static void query(HttpServletRequest r){if(r.getQueryString()!=null&&!r.getQueryString().isEmpty())throw DeloadPeriodFailure.invalid();}

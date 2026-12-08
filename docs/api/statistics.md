@@ -8,11 +8,13 @@
 
 | 경로 | query | 200 응답 |
 | --- | --- | --- |
-| `/api/v1/statistics/performed-exercises` | 선택 날짜 쌍 `fromDate,toDateExclusive`, `kind`(ALL/WEIGHT/CARDIO), `groupBy`(EXERCISE/COMBINATION), `q`, `regionCode`, `limit`(1~50, 기본 20), `cursor` | `{userId,dataGeneration,range,items,nextCursor}`. 항목은 `key,kind,standardExerciseId,name,aliases,manufacturerId,loadType,cardioActivityId,regionCode,hasMuscleInfo,lastPerformedAt`. |
+| `/api/v1/statistics/performed-exercises` | 선택 날짜 쌍 `fromDate,toDateExclusive`, `kind`(ALL/WEIGHT/CARDIO), `groupBy`(EXERCISE/COMBINATION), `sessionScope`(ALL/GENERAL), `q`, `regionCode`, `limit`(1~50, 기본 20), `cursor` | `{userId,dataGeneration,range,items,nextCursor}`. 항목은 `key,kind,standardExerciseId,name,aliases,manufacturerId,loadType,cardioActivityId,regionCode,hasMuscleInfo,lastPerformedAt`. |
 | `/api/v1/statistics/trend` | 필수 날짜 쌍과 `dimension`. ALL에는 target 없음, EXERCISE/MUSCLE은 UUID, FRONT_BACK/PPL/REGION은 해당 코드 `target` 필요. | `{userId,dataGeneration,range,dimension,target,days,totals}`. 일별 `date,completedSets,volumeKg`와 기간 합계. |
 | `/api/v1/statistics/weekly-muscle-plan` | `presetId` UUID 필수. | `{userId,dataGeneration,presetId,presetVersion,scheduleVersion,routineVersions,plannedSets,plannedWorkoutDays,byDimension,muscleGroupSubtotals}`. 선택 당시 현재 배정과 루틴 계획. |
 
 수행 후보의 기본값은 날짜 제한 없음, ALL 및 EXERCISE다. 전체 운동 이력의 운동별 검색에서는 반환된 `key`를 [종료 기록 검색](workout-sessions.md#종료-운동-목록)의 `target`으로 사용한다. 기간 쌍은 지정 시 1~366일이다. 후보와 추이는 실제 유효 수행을 사용하며 최근 검색의 북마크는 계정·세대·조건에 묶인다. 전면/후면·PPL·부위·근육은 독립 기준이고, 근육별 참여·기여와 공식 총중량은 분리한다. 선택 프리셋 계획은 적용 이력이나 실제 수행량을 바꾸지 않는다. [query와 응답](../../src/main/java/com/overload/overload_server/statistics/ActivityQuery.java) · [근육 계획 DTO](../../src/main/java/com/overload/overload_server/statistics/ClassifiedSets.java)
+
+세션 범위 기본값은 `ALL`이다. 디로딩 보호 중 일반 기록 검색은 `sessionScope=GENERAL`을 보내고, 서버는 후보 그룹화 및 페이지 생성 전에 일반 세션만 선택한다. `GENERAL`의 커서는 그 범위에서만 재사용한다. 통계 검색과 실제 집계는 기존 전체 수행 범위를 사용한다.
 
 ## 2026-11-16 정책 확정과 남은 연결
 

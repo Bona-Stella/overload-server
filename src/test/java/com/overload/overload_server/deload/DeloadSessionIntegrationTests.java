@@ -33,20 +33,26 @@ import java.math.BigDecimal;
 import static com.overload.overload_server.deload.DeloadPlan.*;
 @Tag("postgres") @Testcontainers
 class DeloadSessionIntegrationTests {
-    @Container static final PostgreSQLContainer POSTGRES=new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_g5_sessions_isolated").withUsername("overload_test").withPassword(UUID.randomUUID().toString());
+    @Container static final PostgreSQLContainer POSTGRES=new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_catalog_dev").withUsername("overload_test").withPassword(UUID.randomUUID().toString());
+    private static final String FIXTURE_DEMO_CODE="912604";
     static ConfigurableApplicationContext app;static JdbcTemplate jdbc;static final JsonMapper JSON=JsonMapper.builder().build();
     final LocalDate monday=LocalDate.of(2026,11,2);final Instant from=Instant.parse("2026-11-01T15:00:00Z");
     UUID owner;Browser browser;static final String PATH="/api/v1/deload-periods";
     record Session(UUID id,UUID routine,UUID item,List<UUID> sets) { }
     @BeforeAll static void start() {
-        assertThat(POSTGRES.getMappedPort(5432)).isNotIn(5432,5433,12296);
+        assertThat(POSTGRES.getMappedPort(5432)).isNotIn(5432,5433,12296,16484);
         boot();
-        DeloadScenarioClock.alignAccountDefaults(jdbc, POSTGRES);
+        DeloadScenarioClock.alignAccountDefaults(jdbc, fixtureUrl());
     }
+    static String fixtureUrl() { return "jdbc:postgresql://127.0.0.1:"+POSTGRES.getMappedPort(5432)+"/"+POSTGRES.getDatabaseName(); }
     static void boot() {
         var key=new byte[32];new java.security.SecureRandom().nextBytes(key);
         app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,WorkoutReadFixtures.class,SecurityFixtures.Login.class).web(WebApplicationType.SERVLET).run(
-            "--spring.profiles.active=local,integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
+            "--spring.profiles.active=local","--spring.datasource.url="+fixtureUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
+            "--spring.flyway.url="+fixtureUrl(),"--spring.flyway.user="+POSTGRES.getUsername(),"--spring.flyway.password="+POSTGRES.getPassword(),
+            "--OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev","--OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED=false",
+            "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true","--OVERLOAD_PUBLIC_DEMO_LOGIN_CODE="+FIXTURE_DEMO_CODE,
+            "--overload.workout.review.enabled=false","--overload.workout.expiry.enabled=false",
             "--server.address=127.0.0.1","--server.port=0","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
             "--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
         jdbc=app.getBean(JdbcTemplate.class);
@@ -270,6 +276,28 @@ class DeloadSessionIntegrationTests {
         assertThat(after.at("/actualGroups/byDimension/muscles").valueStream().anyMatch(row -> "1".equals(row.get("participatingSets").asString()))).isTrue();
         var facts=app.getBean(com.overload.overload_server.statistics.StatisticsRepository.class).completionFacts(owner,0,monday,monday.plusDays(7),from,null);assertThat(facts).noneMatch(f->f.id().toString().equals(s.get("id").asString()));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND first_session_id=?",Integer.class,owner,UUID.fromString(s.get("id").asString()))).isZero();
+        var candidates="/api/v1/statistics/performed-exercises?fromDate=2026-11-08&toDateExclusive=2026-11-09";
+        assertThat(ok(browser.get(candidates)).get("items").size()).isEqualTo(1);
+        assertThat(ok(browser.get(candidates+"&sessionScope=GENERAL")).get("items").size()).isZero();
+    }
+    @Test void completionNoticeIsClaimedOnceAcrossLoginsWithoutChangingPeriodVersion() throws Exception {
+        begin(7);
+        var period=current();
+        String path="/api/v1/deload-periods/"+period.id()+"/completion-notice";
+        var request=Map.of("dataGeneration","0","requestId",UUID.randomUUID());
+        var raw=JSON.writeValueAsString(request);
+        assertThat(ok(browser.send("POST",path,raw,browser.csrf())).get("show").asBoolean()).isFalse();
+        clock("2026-11-15T03:00:00Z");
+        assertThat(browser.send("POST",path,raw,null).statusCode()).isEqualTo(403);
+        assertThat(ok(browser.send("POST",path,raw,browser.csrf())).get("show").asBoolean()).isTrue();
+        assertThat(ok(browser.send("POST",path,raw,browser.csrf())).get("show").asBoolean()).isTrue();
+        try(var another=new Browser()) {
+            assertThat(another.send("POST","/__test__/login?userId="+owner,null,another.csrf()).statusCode()).isEqualTo(204);
+            var other=JSON.writeValueAsString(Map.of("dataGeneration","0","requestId",UUID.randomUUID()));
+            assertThat(ok(another.send("POST",path,other,another.csrf())).get("show").asBoolean()).isFalse();
+        }
+        assertThat(current().version()).isEqualTo(period.version());
+        assertThat(browser.send("POST",path,raw.replace("\"0\"","\"1\""),browser.csrf()).statusCode()).isEqualTo(409);
     }
     @Test void recentWeightRepetitionsAndCardioUseTheLastGeneralSessionWhenDeloadIsNewer() throws Exception {
         var routine = planRoutine();
@@ -453,7 +481,24 @@ class DeloadSessionIntegrationTests {
             assertThat(ok(other.send("POST", cancelPath, cancel, other.csrf())).at("/period/status").asString()).isEqualTo("CANCELLED");
             assertThat(ok(other.get(expiredPath)).get("deletedAt").isNull()).isFalse();
 
-            var activeBeforeReset = start(rest()).period();
+            var keep = new LinkedHashMap<String,Object>(Map.of("dataGeneration","0","method","KEEP","split","ORIGINAL","dates",List.of()));
+            var preview = ok(writer.send("POST",PATH+"/preview",JSON.writeValueAsString(keep),writer.csrf()));
+            keep.put("previewToken",preview.get("previewToken").asString());
+            keep.put("requestId",UUID.randomUUID());
+            var nextPeriod = ok(writer.send("POST",PATH,JSON.writeValueAsString(keep),writer.csrf())).at("/period/id").asString();
+            var exerciseResponse = writer.send("POST","/api/v1/workout-sessions/deload",
+                    JSON.writeValueAsString(startBody(todayPlan(),UUID.randomUUID(),device)),writer.csrf());
+            assertThat(exerciseResponse.statusCode()).as(exerciseResponse.body()).isEqualTo(201);
+            var performedSession = JSON.readTree(exerciseResponse.body());
+            clock("2026-11-08T03:13:00Z");
+            var actual = saveBody(performedSession,1,withSets(performedSession,1));
+            actual.put("endedAt",EmailOtpFixtures.CLOCK.instant());
+            var finished = ok(writer.send("POST","/api/v1/workout-sessions/"+performedSession.get("id").asString()+"/finish",
+                    JSON.writeValueAsString(actual),writer.csrf()));
+            assertThat(finished.get("approvalResults").size()).isZero();
+            var completed = ok(writer.send("POST",PATH+"/"+nextPeriod+"/complete",JSON.writeValueAsString(command()),writer.csrf()));
+            assertThat(completed.at("/period/status").asString()).isEqualTo("COMPLETED");
+            var priorVersion = completed.at("/period/version").asString();
             var restored = transaction.execute(tx -> BaselineAccountFixture.reset(app, BaselineAccountFixture.lockPublicDemo(app, 0)));
             assertThat(restored.dataGeneration()).isEqualTo(1);
             for (String table : List.of("deload_periods", "deload_temporary_plans", "workout_sessions", "deload_analysis_versions")) {
@@ -466,8 +511,8 @@ class DeloadSessionIntegrationTests {
             assertThat(resetAnalysis.get("dataGeneration").asString()).isEqualTo("1");
             assertThat(resetAnalysis.get("epoch").asString()).isEqualTo("0");
             rejected(writer.send("POST", sessionPath + "/abandon", abandon, writer.csrf()), "DATA_GENERATION_MISMATCH");
-            var stale = JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",activeBeforeReset.version(),"requestId",UUID.randomUUID()));
-            rejected(other.send("POST", PATH + "/" + activeBeforeReset.id() + "/cancel", stale, other.csrf()), "DATA_GENERATION_MISMATCH");
+            var stale = JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",priorVersion,"requestId",UUID.randomUUID()));
+            rejected(other.send("POST", PATH + "/" + nextPeriod + "/complete", stale, other.csrf()), "DATA_GENERATION_MISMATCH");
         }
     }
 
@@ -593,7 +638,13 @@ class DeloadSessionIntegrationTests {
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
         }
         UUID loginAsPublicDemo() throws Exception {
-            assertThat(send("POST", "/__test__/login?userId=" + PublicDemoAccount.ID, null, csrf()).statusCode()).isEqualTo(204);
+            var token=csrf();
+            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",PublicDemoAccount.EMAIL)),token);
+            assertThat(issued.statusCode()).isEqualTo(202);
+            var challenge=JSON.readTree(issued.body()).get("challengeId").asString();
+            assertThat(app.getBean(EmailOtpFixtures.FakeSender.class).messages).doesNotContainKey(UUID.fromString(challenge));
+            assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",PublicDemoAccount.EMAIL,
+                    "challengeId",challenge,"code",FIXTURE_DEMO_CODE,"deviceId",UUID.randomUUID())),token).statusCode()).isEqualTo(204);
             var session = JSON.readTree(get("/api/v1/auth/session").body());
             assertThat(session.get("publicDemo").asBoolean()).isTrue();
             return UUID.fromString(session.get("deviceId").asString());

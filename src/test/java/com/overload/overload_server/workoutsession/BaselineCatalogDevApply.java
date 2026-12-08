@@ -61,7 +61,7 @@ final class BaselineCatalogDevApply {
         }
     }
 
-    private static Map<String, Object> apply(ConfigurableApplicationContext app, BaselineTrainingPlan source,
+    static Map<String, Object> apply(ConfigurableApplicationContext app, BaselineTrainingPlan source,
                                              BaselineTrainingPlan.Plan plan, String url, long expected, UUID id, boolean demo) {
         var jdbc = app.getBean(JdbcTemplate.class);
         try {

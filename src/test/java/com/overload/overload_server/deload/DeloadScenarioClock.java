@@ -18,8 +18,12 @@ final class DeloadScenarioClock {
     private DeloadScenarioClock() {}
 
     static void alignAccountDefaults(JdbcTemplate jdbc, PostgreSQLContainer postgres) {
+        alignAccountDefaults(jdbc, postgres.getJdbcUrl());
+    }
+
+    static void alignAccountDefaults(JdbcTemplate jdbc, String fixtureUrl) {
         assertThat(jdbc.execute((ConnectionCallback<String>) connection -> connection.getMetaData().getURL()))
-            .isEqualTo(postgres.getJdbcUrl());
+            .isEqualTo(fixtureUrl);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Long.class)).isZero();
         // Give new fixture rows the scenario timeline before the real account and INITIAL epoch insert.
         jdbc.execute("""

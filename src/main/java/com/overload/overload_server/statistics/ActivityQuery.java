@@ -18,7 +18,10 @@ final class ActivityQuery {
     static final Set<String> REGIONS = Set.of("CHEST", "BACK", "SHOULDERS", "ARMS", "LEGS", "CORE");
     private static final Base64.Encoder BASE64 = Base64.getUrlEncoder().withoutPadding();
 
-    record Candidates(StatisticsQuery range, Kind kind, GroupBy groupBy, String term, String region, int limit, String cursor) {
+    enum SessionScope { ALL, GENERAL }
+
+    record Candidates(StatisticsQuery range, Kind kind, GroupBy groupBy, String term, String region, int limit,
+                      String cursor, SessionScope sessionScope) {
         Position position(UUID owner, long generation, String normalized) {
             if (cursor == null) return null;
             try {
@@ -34,7 +37,8 @@ final class ActivityQuery {
 
         String bookmark(UUID owner, long generation, String normalized, Position position) {
             String pair = position.at() + " " + position.key();
-            var context = Arrays.asList(owner, generation, range, kind, groupBy, region, pair);
+            var context = new ArrayList<>(Arrays.asList(owner, generation, range, kind, groupBy, region, pair));
+            if (sessionScope == SessionScope.GENERAL) context.add(sessionScope);
             try {
                 var digest = MessageDigest.getInstance("SHA-256");
                 digest.update(context.toString().getBytes(StandardCharsets.UTF_8));
@@ -51,7 +55,7 @@ final class ActivityQuery {
     }
 
     static Candidates candidates(MultiValueMap<String, String> query) {
-        check(query, Set.of("fromDate", "toDateExclusive", "kind", "groupBy", "q", "regionCode", "limit", "cursor"));
+        check(query, Set.of("fromDate", "toDateExclusive", "kind", "groupBy", "q", "regionCode", "limit", "cursor", "sessionScope"));
         String from = query.getFirst("fromDate"), to = query.getFirst("toDateExclusive");
         var range = from == null && to == null ? new StatisticsQuery(null, null) : StatisticsQuery.range(from, to);
         String limit = query.getFirst("limit"), cursor = query.getFirst("cursor"), region = query.getFirst("regionCode");
@@ -60,7 +64,8 @@ final class ActivityQuery {
                 || region != null && !REGIONS.contains(region)) throw invalid();
         return new Candidates(range, value(Kind.class, query.getFirst("kind"), Kind.ALL),
                 value(GroupBy.class, query.getFirst("groupBy"), GroupBy.EXERCISE), term(query.getFirst("q")), region,
-                limit == null ? 20 : Integer.parseInt(limit), cursor);
+                limit == null ? 20 : Integer.parseInt(limit), cursor,
+                value(SessionScope.class, query.getFirst("sessionScope"), SessionScope.ALL));
     }
 
     static Trend trend(MultiValueMap<String, String> query) {

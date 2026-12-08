@@ -1,7 +1,15 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.account.BaselineAccountFixture;
+import com.overload.overload_server.account.PublicDemoAccount;
+import com.overload.overload_server.catalog.BaselineCatalogFixture;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -16,6 +24,48 @@ class BaselineTrainingPlanTests {
 
     @BeforeAll static void read() throws IOException {
         source = new BaselineTrainingPlan(BaselineTrainingPlan.SOURCE);
+    }
+
+    @Test @Tag("postgres")
+    void publicRestoreReplaysBaselineAndRemovesDeloadStateInThePriorGeneration() throws IOException {
+        var plan = source.generate(source.reference);
+        try (var postgres = new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_catalog_dev")
+                .withUsername("overload_fixture").withPassword(UUID.randomUUID().toString())) {
+            postgres.start();
+            int port = postgres.getMappedPort(5432);
+            assertThat(port).isNotIn(5432, 5433, 16484);
+            var url = "jdbc:postgresql://127.0.0.1:" + port + "/" + postgres.getDatabaseName();
+            BaselineTrainingReplay.clock(plan.days().getFirst().date().atStartOfDay(source.zone).toInstant());
+            try (var app = BaselineTrainingCommand.start(url, postgres.getUsername(), postgres.getPassword(), true)) {
+                var jdbc = app.getBean(JdbcTemplate.class);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
+                var writes = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
+                BaselineCatalogFixture.load(jdbc);
+                var publicId = writes.execute(tx -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
+                assertThat(publicId).isEqualTo(PublicDemoAccount.ID);
+                UUID period = UUID.randomUUID();
+                jdbc.update("""
+                        INSERT INTO deload_periods(id,user_id,data_generation,request_id,request_hash,source_hash,
+                            started_at,start_date,time_zone,status,version,method,split,source_snapshot,updated_at,
+                            current_method,current_split,completion_notice_request_id)
+                        VALUES (?,?,0,?,repeat('a',64),repeat('b',64),TIMESTAMPTZ '2026-11-30 12:00+09',
+                            DATE '2026-11-30','Asia/Seoul','ACTIVE',0,'KEEP','ORIGINAL','{}',
+                            TIMESTAMPTZ '2026-11-30 12:00+09','KEEP','ORIGINAL',?)
+                        """, period, publicId, UUID.randomUUID(), UUID.randomUUID());
+                jdbc.update("""
+                        INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan,current_plan)
+                        VALUES (?,?,0,?,0,DATE '2026-11-30','{}','{}')
+                        """, UUID.randomUUID(), publicId, period);
+                var result = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true));
+                assertThat(result).containsEntry("result", "APPLIED").containsEntry("generation", 1L);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=? AND data_generation=1", Integer.class, publicId)).isEqualTo(85);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_periods WHERE user_id=?", Integer.class, publicId)).isZero();
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_temporary_plans WHERE user_id=?", Integer.class, publicId)).isZero();
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=? AND data_generation=0", Integer.class, publicId)).isZero();
+                var retry = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true));
+                assertThat(retry).containsEntry("result", "UNCHANGED");
+            }
+        }
     }
 
     @Test void referenceHasNinetyOnePastDaysAndAllTwelveRoutines() {

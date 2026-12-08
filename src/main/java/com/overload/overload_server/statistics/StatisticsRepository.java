@@ -80,6 +80,7 @@ public class StatisticsRepository {
             args.add(query.range().fromDate());
             args.add(query.range().toDateExclusive());
         }
+        if (query.sessionScope() == ActivityQuery.SessionScope.GENERAL) predicate += " AND ws.deload_period_id IS NULL ";
         String sources = switch (query.kind()) {
             case WEIGHT -> WEIGHT_CANDIDATES;
             case CARDIO -> CARDIO_CANDIDATES;

@@ -123,7 +123,7 @@ DB 구조를 확인해야 하는 작업에서는 [ERD](../overload-server/docs/d
 
 ### 공통 검수 환경
 
-PHASE 1 전용 개발·검수는 PostgreSQL 18.6, Flyway V67, 카탈로그 6판의 `overload_catalog_dev`와 PC 15184·LAN HTTPS 4176을 사용합니다. 공통 4175의 마지막 V62 전환 기록은 해당 실행 환경의 이력으로 확인합니다. 대상 확인, Windows·Mac 재현 범위 및 계정 보호는 [전용 환경 안내](../overload-server/docs/engineering/local-postgresql.md#전용-환경-재현-windows와-macos)를 따릅니다.
+PHASE 1에서 준비한 전용 개발·검수는 PostgreSQL 18.6, Flyway V68, 카탈로그 6판의 `overload_catalog_dev`와 PC 15184·LAN HTTPS 4176을 사용합니다. 공통 4175의 마지막 V62 전환 기록은 해당 실행 환경의 이력으로 확인합니다. 대상 확인, Windows·Mac 재현 범위 및 계정 보호는 [전용 환경 안내](../overload-server/docs/engineering/local-postgresql.md#전용-환경-재현-windows와-macos)를 따릅니다.
 
 로컬 공통 검수는 실제 PWA 앱과 Spring, 기존 전용 계정·표본을 사용합니다. 공식 문서의 마지막 전환 기록은 **4175 HTTP·신뢰 CA를 사용하는 4176 HTTPS·Flyway V62**입니다. Node 게이트웨이와 Spring은 호스트에서 실행하고, PostgreSQL 18.6은 기존 Docker 컨테이너와 전용 named volume을 사용합니다. 실행 전에 대상 호스트와 기존 실행 상태를 확인합니다. 공통 실행기에는 `--port 4175`를 명시하고 시작 후 `GET /api/v1/health`의 Spring 응답과 실제 DB의 Flyway 이력을 각각 확인합니다. 운동 시작 검증에는 승인된 검수 데이터로 실제 START를 확인합니다. 실행·접속·편집 잠금·종료는 [공통 실행 안내](../overload-pwa/scripts/review/COMMON-REVIEW.md), [공통 PWA 검수](../overload-pwa/docs/engineering/frontend.md#review-4175), [공식 환경과 적용 이력](../overload-server/docs/engineering/test-environment.md#공통-4175)을 따릅니다.
 

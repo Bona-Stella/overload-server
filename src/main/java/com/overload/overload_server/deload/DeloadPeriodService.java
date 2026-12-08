@@ -21,6 +21,7 @@ class DeloadPeriodService {
     record Options(UUID userId,String dataGeneration,UUID sourcePresetId,String sourcePresetVersion,List<Option> options){}
     record Current(UUID userId,String dataGeneration,DeloadPeriodRepository.Stored period){}
     record History(UUID userId,String dataGeneration,List<DeloadPeriodRepository.HistoryItem> periods,Integer nextOffset){}
+    record CompletionNotice(UUID userId,String dataGeneration,UUID periodId,boolean show){}
     private final DeloadPeriodRepository data;private final Clock clock;
     private final WeeklyScheduleRotation rotation;
     DeloadPeriodService(DeloadPeriodRepository data,WeeklyScheduleRotation rotation,ObjectProvider<Clock> clocks){
@@ -39,6 +40,13 @@ class DeloadPeriodService {
         long generation=data.generation(owner,false);
         var periods=data.history(owner,generation,offset);
         return new History(owner,Long.toString(generation),periods,periods.size()==50?offset+50:null);
+    }
+    @Transactional(transactionManager="workoutTransactionManager",isolation=Isolation.READ_COMMITTED,readOnly=false)
+    CompletionNotice completionNotice(UUID owner,UUID period,DeloadPeriodRequests.Notice request) {
+        long generation=data.generation(owner,true);
+        if(generation!=request.generation())throw DeloadPeriodFailure.conflict("DATA_GENERATION_MISMATCH");
+        boolean show=data.claimCompletionNotice(owner,generation,period,request.requestId(),now());
+        return new CompletionNotice(owner,Long.toString(generation),period,show);
     }
     Preview preview(UUID owner,long generation,UUID presetId,Choice choice) {
         if(data.generation(owner,false)!=generation)throw DeloadPeriodFailure.conflict("DATA_GENERATION_MISMATCH");

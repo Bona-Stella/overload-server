@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V67](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V68](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1958,6 +1958,10 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 ## V67 제조사 영문명
 
 `manufacturer.english_name`은 NULL 허용 text다. 값이 있는 경우 빈 문자열과 앞뒤 공백을 거절한다. 카탈로그 5판에서 제조사 원본 스키마 3의 `englishName`을 적용했고 6판도 같은 컬럼과 제약을 사용한다. [V67](../../src/main/resources/db/migration/V67__add_manufacturer_english_name.sql)
+
+## V68 디로딩 권장 기간 안내
+
+`deload_periods.completion_notice_request_id`는 NULL 허용 UUID다. 계정·세대에 속하는 기간 행에 안내를 처음 예약한 요청 ID를 저장한다. 기존 행은 NULL로 유지하며 기간 버전은 안내 예약으로 증가하지 않는다. [V68](../../src/main/resources/db/migration/V68__deload_completion_notice.sql)
 
 ## 공개 체험 계정
 

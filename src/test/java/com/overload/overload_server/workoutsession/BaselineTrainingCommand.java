@@ -5,6 +5,7 @@ import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.catalog.BaselineCatalogFixture;
+import com.overload.overload_server.deload.DeloadWeeklyFinalization;
 import com.overload.overload_server.statistics.BaselineStatisticsFixture;
 import com.overload.overload_server.statistics.DailyTrainingReviewService;
 import com.overload.overload_server.statistics.GrowthService;
@@ -85,8 +86,14 @@ public final class BaselineTrainingCommand {
             try (var app = start(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword(), true)) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(DATABASE.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Wrong fixture database");
-                require("67".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
+                require("68".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
                         String.class)), "Wrong schema version");
+                var accountCreated = plan.days().getFirst().date().atStartOfDay(source.zone).toInstant();
+                jdbc.execute("""
+                        ALTER TABLE users
+                            ALTER COLUMN created_at SET DEFAULT TIMESTAMPTZ '%s',
+                            ALTER COLUMN updated_at SET DEFAULT TIMESTAMPTZ '%s'
+                        """.formatted(accountCreated, accountCreated));
                 var owner = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(OWNER), "기준 운동 검증");
                 var unrelated = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email("untouched@fixture.invalid"), "보존 검증");
                 var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
@@ -103,6 +110,15 @@ public final class BaselineTrainingCommand {
                         && jdbc.queryForObject("SELECT count(*) FROM routines WHERE user_id=?", Integer.class, unrelated.id()) == 0,
                         "Another account was modified");
                 var verified = new LinkedHashMap<>(verify(app, source, plan, owner, results));
+                var weekly = app.getBean(DeloadWeeklyFinalization.class);
+                for (int i = 0; i < 4; i++) weekly.runBatch();
+                verified.put("deloadAccumulation", weekly.accumulated(owner.id(), owner.dataGeneration()));
+                verified.put("deloadWeeks", jdbc.queryForList("""
+                        SELECT week_start::text AS week_start, status, e_numerator, e_denominator, n, operation,
+                               contribution_numerator, contribution_denominator
+                        FROM deload_weekly_assessments WHERE user_id=? AND data_generation=? AND epoch=0
+                        ORDER BY week_start
+                        """, owner.id(), owner.dataGeneration()));
                 verified.put("isolatedDatabase", DATABASE);
                 verified.put("identicalRetry", "UNCHANGED");
                 return verified;

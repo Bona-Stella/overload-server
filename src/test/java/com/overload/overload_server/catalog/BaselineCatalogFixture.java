@@ -15,9 +15,9 @@ public final class BaselineCatalogFixture {
         var target = store.target(url);
         var source = CatalogLoadSource.read(Path.of("data/catalog"));
         var stored = store.state();
-        if (!"67".equals(target.flyway()) || source.version() != 6
+        if (!List.of("67", "68").contains(target.flyway()) || source.version() != 6
                 || !source.exercises().equals(stored.exercises()) || !source.manufacturers().equals(stored.manufacturers())) {
-            throw new IllegalArgumentException("Expected V67 and the unchanged v6 catalog");
+            throw new IllegalArgumentException("Expected V67 or V68 and the unchanged v6 catalog");
         }
     }
 

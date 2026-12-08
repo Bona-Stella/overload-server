@@ -122,6 +122,12 @@ V27 기간·임시 계획·소속 FK 위에 V28이 가변 `current_plan`, 논리
 
 ## 완료·취소·자동 종료 — G5-3
 
+### 권장 기간 경과 안내
+
+`POST /api/v1/deload-periods/{period}/completion-notice`는 인증·CSRF와 본문 `{dataGeneration,requestId}`를 확인한다. 응답은 `{userId,dataGeneration,periodId,show}`다. ACTIVE 기간의 저장 시간대에서 8~10일차이며 진행 운동이 없을 때 첫 요청만 표시를 예약한다. 같은 계정·세대·기간의 다른 로그인에는 `show=false`를 반환한다. 응답 유실 후 같은 요청 ID로 재시도할 수 있다. 안내 예약은 기간 버전과 완료·취소·편집권을 바꾸지 않으며 계정 운동 데이터 복원 시 기존 기간과 함께 제거된다.
+
+### 완료 및 취소 요청
+
 두 명령은 동일한 요청 구조를 쓴다.
 
 ```json

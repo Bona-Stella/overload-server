@@ -91,6 +91,16 @@ class DeloadPeriodRepository {
             (r,i)->stored(r),owner,generation,period).stream().findFirst()
             .orElseThrow(()->new DeloadPeriodFailure(404,"DELOAD_PERIOD_NOT_FOUND"));
     }
+    boolean claimCompletionNotice(UUID owner,long generation,UUID period,UUID request,Instant now) {
+        return jdbc.update("""
+            UPDATE deload_periods p SET completion_notice_request_id=?
+            WHERE p.user_id=? AND p.data_generation=? AND p.id=? AND p.status='ACTIVE'
+              AND (p.completion_notice_request_id IS NULL OR p.completion_notice_request_id=?)
+              AND (?::timestamptz AT TIME ZONE p.time_zone)::date BETWEEN p.recommended_end_date+1 AND p.maximum_end_date
+              AND NOT EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.user_id=p.user_id
+                AND ws.data_generation=p.data_generation AND ws.status='ACTIVE')
+            """,request,owner,generation,period,request,Timestamp.from(now))==1;
+    }
     List<HistoryItem> history(UUID owner, long generation, int offset) {
         return jdbc.query("""
             SELECT id,status,start_date,closed_date,closed_at,end_reason,time_zone,method,split
