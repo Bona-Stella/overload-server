@@ -74,6 +74,7 @@ class DeloadPeriodService {
         if(!p.generated().ready())throw DeloadPeriodFailure.conflict("DELOAD_PLAN_REQUIRES_POLICY");
         var checked=checkPreview(owner,request,at);
         if(!checked.previewToken().equals(p.previewToken())||!checked.eligibility().eligible())throw DeloadPeriodFailure.conflict("DELOAD_PREVIEW_STALE");
+        data.clearUnretainedRoutines(owner, request.generation());
         var stored=data.insert(owner,request.generation(),request.requestId(),requestHash,hash(p.source()),p.source(),p.choice(),p.generated(),at);
         rotation.pauseForDeload(owner,request.generation());
         return new Current(owner,Long.toString(request.generation()),stored);

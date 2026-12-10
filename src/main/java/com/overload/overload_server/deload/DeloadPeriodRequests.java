@@ -29,26 +29,63 @@ final class DeloadPeriodRequests {
         fields(body,"dataGeneration","expectedVersion","requestId");
         return new End(counter(body.get("dataGeneration")),counter(body.get("expectedVersion")),id(text(body,"requestId")));
     }
-    static DeloadTemporaryPlans.Edit edit(String raw,UUID plan) {
-        var b=parse(raw);fields(b,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements");
-        return new DeloadTemporaryPlans.Edit(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),plan,content(b,plan));
+    static DeloadTemporaryPlans.Edit edit(String raw, UUID routine) {
+        var body = parse(raw);
+        fields(body,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements");
+        return new DeloadTemporaryPlans.Edit(write(body), routine, content(body, routine));
     }
+
     static DeloadTemporaryPlans.Create create(String raw) {
         var body = parse(raw);
-        if (body == null) throw invalid();
-        var copy = body.has("routineId");
-        if (copy) fields(body,"dataGeneration","expectedVersion","requestId","date","routineId");
-        else fields(body,"dataGeneration","expectedVersion","requestId","date","name","weightPlacements","cardioPlacements");
-        var request = id(text(body,"requestId"));
-        return new DeloadTemporaryPlans.Create(counter(body.get("dataGeneration")),counter(body.get("expectedVersion")),request,
-            date(text(body,"date")),copy?id(text(body,"routineId")):null,copy?null:content(body,request));
+        var write = write(body);
+        if (body.has("sourceRoutineId")) {
+            fields(body,"dataGeneration","expectedVersion","requestId","sourceRoutineId");
+            return new DeloadTemporaryPlans.Create(write, id(text(body,"sourceRoutineId")), null, true);
+        }
+        boolean automatic = body.has("automatic");
+        if (automatic) {
+            fields(body,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements","automatic");
+            if (!body.get("automatic").isBoolean()) throw invalid();
+        } else {
+            fields(body,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements");
+        }
+        return new DeloadTemporaryPlans.Create(write, null, content(body,write.request()),
+            automatic && body.get("automatic").asBoolean());
     }
-    static DeloadTemporaryPlans.RestDay restDay(String raw, String day) {
-        var body=parse(raw);
-        fields(body,"dataGeneration","expectedVersion","requestId","rest");
-        if(!body.get("rest").isBoolean())throw invalid();
-        return new DeloadTemporaryPlans.RestDay(counter(body.get("dataGeneration")),counter(body.get("expectedVersion")),
-            id(text(body,"requestId")),date(day),body.get("rest").asBoolean());
+
+    static DeloadTemporaryPlans.Retain retain(String raw, UUID routine) {
+        var body = parse(raw);
+        fields(body,"dataGeneration","expectedVersion","requestId","retained");
+        if (!body.get("retained").isBoolean()) throw invalid();
+        return new DeloadTemporaryPlans.Retain(write(body), routine, body.get("retained").asBoolean());
+    }
+
+    static DeloadTemporaryPlans.Write remove(String raw) {
+        var body = parse(raw);
+        fields(body,"dataGeneration","expectedVersion","requestId");
+        return write(body);
+    }
+
+    static DeloadTemporaryPlans.Schedule schedule(String raw) {
+        var body = parse(raw);
+        fields(body,"dataGeneration","expectedVersion","requestId","assignments");
+        var assignments = body.get("assignments");
+        if (!assignments.isArray() || assignments.isEmpty() || assignments.size() > 10) throw invalid();
+        var dates = new HashSet<LocalDate>();
+        var result = new ArrayList<DeloadTemporaryPlans.Assignment>();
+        for (var assignment : assignments) {
+            fields(assignment,"date","routineId");
+            var day = date(text(assignment,"date"));
+            if (!dates.add(day)) throw invalid();
+            result.add(new DeloadTemporaryPlans.Assignment(day, assignment.get("routineId").isNull()
+                ? null : id(text(assignment,"routineId"))));
+        }
+        return new DeloadTemporaryPlans.Schedule(write(body), List.copyOf(result));
+    }
+
+    private static DeloadTemporaryPlans.Write write(JsonNode body) {
+        return new DeloadTemporaryPlans.Write(counter(body.get("dataGeneration")),counter(body.get("expectedVersion")),
+            id(text(body,"requestId")));
     }
     private static com.overload.overload_server.routine.RoutineRequests.Create content(JsonNode body,UUID id) {
         var values=new LinkedHashMap<String,Object>();
@@ -63,21 +100,13 @@ final class DeloadPeriodRequests {
             return date;
         } catch(DateTimeException bad) { throw invalid(); }
     }
-    static DeloadTemporaryPlans.Move move(String raw,UUID plan) {
-        var b=parse(raw);fields(b,"dataGeneration","expectedVersion","requestId","date","swapPlanId");
-        try{return new DeloadTemporaryPlans.Move(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),plan,LocalDate.parse(text(b,"date")),b.get("swapPlanId").isNull()?null:id(text(b,"swapPlanId")));}
-        catch(DateTimeException bad){throw invalid();}
-    }
-    static DeloadTemporaryPlans.Remove remove(String raw,UUID plan) {var b=parse(raw);fields(b,"dataGeneration","expectedVersion","requestId");return new DeloadTemporaryPlans.Remove(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),plan);}
     static DeloadTemporaryPlans.Change change(String raw) {
-        var b=parse(raw);
-        String token=null;
-        if(b!=null&&b.has("previewToken")) {
-            fields(b,"dataGeneration","expectedVersion","requestId","method","split","dates","previewToken");
-            token=text(b,"previewToken");
-            if(!token.matches("[0-9a-f]{64}"))throw invalid();
-        } else fields(b,"dataGeneration","expectedVersion","requestId","method","split","dates");
-        return new DeloadTemporaryPlans.Change(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),choice(b),token);
+        var body = parse(raw);
+        fields(body,"dataGeneration","expectedVersion","requestId","method","split","dates","previewToken");
+        var write = write(body);
+        var token = text(body,"previewToken");
+        if (!token.matches("[0-9a-f]{64}")) throw invalid();
+        return new DeloadTemporaryPlans.Change(write.generation(),write.version(),write.request(),choice(body),token);
     }
     static MethodPreview methodPreview(String raw) {
         var b=parse(raw);fields(b,"dataGeneration","expectedVersion","method","split","dates");

@@ -165,7 +165,22 @@ class DeloadSessionIntegrationTests {
     }
     JsonNode detail(JsonNode s)throws Exception{return ok(browser.get("/api/v1/workout-sessions/"+s.get("id").asString()));}
     Map<String,Object> command(){return new LinkedHashMap<>(Map.of("dataGeneration","0","expectedVersion",current().version(),"requestId",UUID.randomUUID()));}
-    JsonNode move(DeloadPeriodRepository.SavedPlan plan,LocalDate date,UUID swap)throws Exception {var body=command();body.put("date",date);body.put("swapPlanId",swap);return ok(browser.send("PUT",PATH+"/"+current().id()+"/plans/"+plan.id()+"/date",JSON.writeValueAsString(body),browser.csrf()));}
+    Map<String,Object> assignment(LocalDate date, UUID routine) {
+        var row = new LinkedHashMap<String,Object>();
+        row.put("date", date); row.put("routineId", routine);
+        return row;
+    }
+    JsonNode schedule(List<Map<String,Object>> assignments) throws Exception {
+        var body = command(); body.put("assignments",assignments);
+        return ok(browser.send("PUT",PATH+"/"+current().id()+"/schedule",JSON.writeValueAsString(body),browser.csrf()));
+    }
+    Map<String,Object> methodCommand(String method, String split, List<String> dates) throws Exception {
+        var body = command(); body.put("method",method); body.put("split",split); body.put("dates",dates);
+        var preview = new LinkedHashMap<>(body); preview.remove("requestId");
+        var result = ok(browser.send("POST",PATH+"/"+current().id()+"/method/preview",JSON.writeValueAsString(preview),browser.csrf()));
+        body.put("previewToken",result.get("previewToken").asString()); body.put("dates",result.get("choice").get("dates"));
+        return body;
+    }
     JsonNode abandon(JsonNode session)throws Exception {var s=detail(session);return ok(browser.send("POST","/api/v1/workout-sessions/"+s.get("id").asString()+"/abandon",JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",s.get("version").asString(),"editorDeviceId",s.get("editorDeviceId").asString(),"writerEpoch",s.get("writerEpoch").asString(),"localRevision",s.get("localRevision").asString(),"confirm",true)),browser.csrf()));}
     @Test void deloadStartHasNoFakeNormalRoutineAndSharesSingleActiveAndIdempotentStart()throws Exception {
         begin(7,1);var p=todayPlan();var body=startBody(p,UUID.randomUUID(),UUID.randomUUID());var first=browser.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(body),browser.csrf());assertThat(first.statusCode()).as(first.body()).isEqualTo(201);var s=JSON.readTree(first.body());
@@ -205,35 +220,82 @@ class DeloadSessionIntegrationTests {
         ok(browser.send("PATCH","/api/v1/workout-sessions/"+id+"/records",JSON.writeValueAsString(patch),browser.csrf()));assertThat(current().hasActivity()).isTrue();currentSession=detail(s);
         ok(browser.send("DELETE","/api/v1/workout-sessions/"+id,JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",currentSession.get("version").asString())),browser.csrf()));assertThat(current().hasActivity()).isTrue();
         assertThat(jdbc.queryForObject("SELECT first_deload_activity_at FROM workout_sessions WHERE id=?",Timestamp.class,id)).isNotNull();assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET first_deload_activity_at=NULL WHERE id=?",id)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        var change=command();change.put("method","REST");change.put("split","REST");change.put("dates",List.of());assertThat(browser.send("PUT",PATH+"/"+current().id()+"/method",JSON.writeValueAsString(change),browser.csrf()).statusCode()).isEqualTo(409);
+        var options = ok(browser.get(PATH+"/"+current().id()+"/method/options"));
+        assertThat(options.get("availableDates").toString()).doesNotContain(todayPlan().plannedDate().toString());
     }
     @Test void emptyStartCanBeExplicitlyAbandonedWithoutHistoryOrLossOfInitialPlan()throws Exception {
         begin(7);var plan=todayPlan();var s=session(plan);var initial=s.get("initialPlan");var body=Map.of("dataGeneration","0","expectedVersion",s.get("version").asString(),"editorDeviceId",s.get("editorDeviceId").asString(),"writerEpoch","0","localRevision","0","confirm",true);
         var path="/api/v1/workout-sessions/"+s.get("id").asString()+"/abandon";var first=ok(browser.send("POST",path,JSON.writeValueAsString(body),browser.csrf()));assertThat(ok(browser.send("POST",path,JSON.writeValueAsString(body),browser.csrf()))).isEqualTo(first);assertThat(current().hasActivity()).isFalse();
         assertThat(ok(browser.get("/api/v1/workout-sessions/deload/"+current().id())).get("sessions").size()).isZero();assertThat(detail(s).get("initialPlan")).isEqualTo(initial);assertThat(session(plan).get("status").asString()).isEqualTo("ACTIVE");
     }
-    @Test void dateSwapMoveAndDeleteAreAtomicVersionedAndLeavePeriodActive()throws Exception {
-        begin(7,1,3);var before=current();var a=todayPlan();var b=before.plans().stream().filter(p->p.plannedDate().equals(LocalDate.of(2026,11,9))).findFirst().orElseThrow();move(a,b.plannedDate(),b.id());
-        assertThat(current().plans().stream().filter(p->p.id().equals(b.id())).findFirst().orElseThrow().plannedDate()).isEqualTo(a.plannedDate());
-        move(current().plans().stream().filter(p->p.id().equals(a.id())).findFirst().orElseThrow(),LocalDate.of(2026,11,17),null);
-        for(var p:new ArrayList<>(current().plans()))ok(browser.send("DELETE",PATH+"/"+current().id()+"/plans/"+p.id(),JSON.writeValueAsString(command()),browser.csrf()));
-        assertThat(current().plans()).isEmpty();assertThat(current().status()).isEqualTo("ACTIVE");assertThat(before.source()).isEqualTo(current().source());
+    @Test void scheduleReplacesDatesAtomicallyWithoutRemovingSharedRoutine() throws Exception {
+        begin(7,1,3);
+        var today = todayPlan();
+        var next = today.plannedDate().plusDays(1);
+        schedule(List.of(assignment(today.plannedDate(), null), assignment(next, today.routineId()),
+            assignment(today.plannedDate().plusDays(2),today.routineId())));
+        assertThat(current().plans()).noneMatch(plan -> plan.plannedDate().equals(today.plannedDate()));
+        assertThat(current().plans()).filteredOn(plan -> plan.routineId().equals(today.routineId())).hasSize(2);
+        assertThat(current().routines()).extracting(DeloadPeriodRepository.SavedRoutine::id).contains(today.routineId());
     }
-    @Test void dayEightEditsAndMovesAreAllowedButNewGenerationAndDayElevenAreNot()throws Exception {
-        begin(7,1);var plan=todayPlan();move(plan,LocalDate.of(2026,11,16),null);clock("2026-11-15T03:00:00Z");
-        var p=current().plans().stream().filter(v->v.id().equals(plan.id())).findFirst().orElseThrow();move(p,LocalDate.of(2026,11,17),null);
-        var bad=command();bad.put("date","2026-11-18");bad.put("swapPlanId",null);assertThat(browser.send("PUT",PATH+"/"+current().id()+"/plans/"+p.id()+"/date",JSON.writeValueAsString(bad),browser.csrf()).statusCode()).isEqualTo(409);
-        var method=command();method.put("method","KEEP");method.put("split","ORIGINAL");method.put("dates",List.of());assertThat(browser.send("PUT",PATH+"/"+current().id()+"/method",JSON.writeValueAsString(method),browser.csrf()).statusCode()).isEqualTo(409);
-        method.put("method","REST");method.put("split","REST");ok(browser.send("PUT",PATH+"/"+current().id()+"/method",JSON.writeValueAsString(method),browser.csrf()));assertThat(current().plans()).isEmpty();assertThat(current().status()).isEqualTo("ACTIVE");
+
+    @Test void lastThreeDaysPermitNewGenerationUntilThereAreTooFewDates() throws Exception {
+        var period = begin(7,1,3,4);
+        var path = PATH+"/"+period.id()+"/method";
+        clock("2026-11-15T03:00:00Z");
+        var day8 = ok(browser.get(path+"/options"));
+        assertThat(day8.get("availableDates").size()).isEqualTo(3);
+        ok(browser.send("PUT",path,JSON.writeValueAsString(methodCommand("TWO","EQUAL",List.of("2026-11-15","2026-11-17"))),browser.csrf()));
+        assertThat(current().plans()).anyMatch(plan -> plan.plannedDate().equals(period.maximumEndDate()));
+        clock("2026-11-16T03:00:00Z");
+        var day9 = ok(browser.get(path+"/options"));
+        assertThat(day9.get("availableDates").size()).isEqualTo(2);
+        assertThat(JSON.writeValueAsString(day9)).contains("DELOAD_INSUFFICIENT_DATES");
+        clock("2026-11-17T03:00:00Z");
+        var day10 = ok(browser.get(path+"/options"));
+        assertThat(day10.get("availableDates").size()).isEqualTo(1);
+        var invalid = command(); invalid.remove("requestId");
+        invalid.put("method","TWO"); invalid.put("split","EQUAL"); invalid.put("dates",List.of("2026-11-17","2026-11-18"));
+        rejected(browser.send("POST",path+"/preview",JSON.writeValueAsString(invalid),browser.csrf()),"DELOAD_INSUFFICIENT_DATES");
+        clock("2026-11-18T03:00:00Z");
+        rejected(browser.get(path+"/options"),"DELOAD_PERIOD_WINDOW_CLOSED");
     }
-    @Test void startedOrFinishedPlanCannotBeMovedEditedOrDeleted()throws Exception {
-        begin(7,1);var plan=todayPlan();var s=session(plan);var command=command();
-        assertThat(browser.send("DELETE",PATH+"/"+current().id()+"/plans/"+plan.id(),JSON.writeValueAsString(command),browser.csrf()).statusCode()).isEqualTo(409);
-        finish(s,1,withSets(s,1));command=command();command.put("date","2026-11-09");command.put("swapPlanId",current().plans().getFirst().id());assertThat(browser.send("PUT",PATH+"/"+current().id()+"/plans/"+plan.id()+"/date",JSON.writeValueAsString(command),browser.csrf()).statusCode()).isEqualTo(409);
+
+    @Test void onlyTheActuallyPerformedDateIsProtectedAfterFinish() throws Exception {
+        begin(7,1,3,4);
+        var plan = todayPlan();
+        var session = session(plan);
+        var path = PATH+"/"+current().id()+"/method";
+        rejected(browser.get(path+"/options"),"DELOAD_METHOD_FROZEN");
+        finish(session,1,withSets(session,1));
+        assertThat(ok(browser.get(path+"/options")).get("availableDates").toString()).doesNotContain(plan.plannedDate().toString());
+        var body = methodCommand("TWO","EQUAL",List.of("2026-11-09","2026-11-11"));
+        ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()));
+        assertThat(todayPlan()).isEqualTo(plan);
+        assertThat(detail(session).get("initialPlan")).isEqualTo(session.get("initialPlan"));
+        var invalid = command();
+        invalid.put("assignments",List.of(assignment(plan.plannedDate(),null)));
+        rejected(browser.send("PUT",PATH+"/"+current().id()+"/schedule",JSON.writeValueAsString(invalid),browser.csrf()),"DELOAD_PLAN_FROZEN");
     }
-    @Test void noActivityMethodChangeUsesSavedOriginalAndCannotAffectGeneralSources()throws Exception {
-        var p=begin(7,1,3,4);var source=p.source();var original=originals();var body=command();body.put("method","TWO");body.put("split","EQUAL");body.put("dates",List.of("2026-11-08","2026-11-11"));
-        var response=ok(browser.send("PUT",PATH+"/"+p.id()+"/method",JSON.writeValueAsString(body),browser.csrf()));assertThat(ok(browser.send("PUT",PATH+"/"+p.id()+"/method",JSON.writeValueAsString(body),browser.csrf()))).isEqualTo(response);assertThat(current().currentMethod()).isEqualTo(Method.TWO);assertThat(current().source()).isEqualTo(source);assertThat(originals()).isEqualTo(original);
+
+    @Test void emptyFinishAllowsReselectionAndEachNewRequestAddsRoutines() throws Exception {
+        var period = begin(7,1,3,4);
+        var empty = session(todayPlan());
+        finish(empty,1,state(empty));
+        var original = originals();
+        var path = PATH+"/"+period.id()+"/method";
+        var days = List.of("2026-11-08","2026-11-11");
+        var request = methodCommand("TWO","EQUAL",days);
+        var result = ok(browser.send("PUT",path,JSON.writeValueAsString(request),browser.csrf()));
+        assertThat(ok(browser.send("PUT",path,JSON.writeValueAsString(request),browser.csrf()))).isEqualTo(result);
+        var first = current();
+        assertThat(first.routines()).containsAll(period.routines());
+        assertThat(todayPlan().id()).isNotEqualTo(period.plans().stream().filter(plan -> plan.plannedDate().equals(period.startDate())).findFirst().orElseThrow().id());
+        ok(browser.send("PUT",path,JSON.writeValueAsString(methodCommand("TWO","EQUAL",days)),browser.csrf()));
+        assertThat(current().routines()).containsAll(first.routines()).hasSizeGreaterThan(first.routines().size());
+        assertThat(current().source()).isEqualTo(period.source());
+        assertThat(detail(empty).get("initialPlan")).isEqualTo(empty.get("initialPlan"));
+        assertThat(originals().getFirst()).isEqualTo(original.getFirst());
     }
     Map<String,Object> editBody(DeloadPeriodRepository.SavedPlan plan,String weight) {
         var body=command();var content=plan.current();body.put("name","edited temporary");var items=new ArrayList<Map<String,Object>>();for(var w:content.weights()){var m=new LinkedHashMap<String,Object>();m.put("id",w.id());m.put("standardExerciseId",w.standardExerciseId());m.put("manufacturerId",w.manufacturerId());m.put("loadType",w.loadType());m.put("setCount",4);m.put("minReps",7);m.put("maxReps",11);m.put("initialWeightKg",weight);items.add(m);}body.put("weightPlacements",items);body.put("cardioPlacements",content.cardio().stream().map(c->Map.of("id",c.id(),"plan",c.plan())).toList());return body;
@@ -243,7 +305,7 @@ class DeloadSessionIntegrationTests {
         var plan = todayPlan();
         var existing = plan.current().weights().getFirst();
         jdbc.update("UPDATE standard_exercise SET muscle_targets_reviewed=false WHERE id=?", existing.standardExerciseId());
-        var path = PATH + "/" + period.id() + "/plans/" + plan.id();
+        var path = PATH + "/" + period.id() + "/routines/" + plan.routineId();
         var body = editBody(plan, "57");
         @SuppressWarnings("unchecked")
         var placements = (List<Map<String, Object>>) body.get("weightPlacements");
@@ -262,9 +324,9 @@ class DeloadSessionIntegrationTests {
                 .isEqualTo(existing.standardExerciseId().toString());
     }
     @Test void editingCurrentGoalsNeverReappliesReductionOrChangesInitialSource()throws Exception {
-        var period=begin(7);var p=todayPlan();var source=p.plan();var body=editBody(p,"57");var path=PATH+"/"+period.id()+"/plans/"+p.id();var first=ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()));assertThat(ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()))).isEqualTo(first);
+        var period=begin(7);var p=todayPlan();var source=p.plan();var body=editBody(p,"57");var path=PATH+"/"+period.id()+"/routines/"+p.routineId();var first=ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()));assertThat(ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()))).isEqualTo(first);
         p=todayPlan();assertThat(p.current().weights().getFirst().initialWeightKg()).isEqualTo("57");assertThat(p.current().weights().getFirst().setCount()).isEqualTo(4);assertThat(p.plan()).isEqualTo(source);var s=session(p);assertThat(s.get("initialPlan").get("weightExercises").get(0).get("initialWeightKg").asString()).isEqualTo("57");
-        assertThat(browser.send("PUT",path,JSON.writeValueAsString(editBody(p,"60")),browser.csrf()).statusCode()).isEqualTo(409);assertThat(detail(s).get("initialPlan")).isEqualTo(s.get("initialPlan"));
+        ok(browser.send("PUT",path,JSON.writeValueAsString(editBody(p,"60")),browser.csrf()));assertThat(detail(s).get("initialPlan")).isEqualTo(s.get("initialPlan"));
     }
     @Test void positiveCardioEvenWithoutGoalCompletionPermanentlyPreventsAbandonment()throws Exception {
         begin(7);var s=session(todayPlan());var base=state(s);var at=Instant.parse(s.get("startedAt").asString());var result=new WorkoutSnapshotData.Cardio(UUID.randomUUID(),base.appliedPlan().cardioActivities().getFirst().sessionActivityId(),"COMPLETED",at.plusSeconds(60),at.plusSeconds(120),new WorkoutSnapshotData.CardioValue(60000L,60000L,false,null,null));
@@ -363,7 +425,7 @@ class DeloadSessionIntegrationTests {
     }
     @Test void startedSnapshotAndPlanEditRacesNeverChangeTheFrozenSessionPlan()throws Exception {
         begin(7);var p=todayPlan();var version=p.version();var gate=new CountDownLatch(1);var body=editBody(p,"57");var token=browser.csrf();var startBody=startBody(p,UUID.randomUUID(),UUID.randomUUID());
-        try(var pool=Executors.newFixedThreadPool(2)){var a=pool.submit(()->{gate.await();return browser.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(startBody),token);});var b=pool.submit(()->{gate.await();return browser.send("PUT",PATH+"/"+current().id()+"/plans/"+p.id(),JSON.writeValueAsString(body),token);});gate.countDown();var started=a.get(15,TimeUnit.SECONDS);var edited=b.get(15,TimeUnit.SECONDS);assertThat(started.statusCode()).as(started.body()).isIn(201,409);assertThat(edited.statusCode()).as(edited.body()).isIn(200,409);assertThat(started.statusCode()==201).isNotEqualTo(edited.statusCode()==200);if(started.statusCode()==201){var s=JSON.readTree(started.body());ok(save(s,1,withSets(s,1)));assertThat(detail(s).get("initialPlan")).isEqualTo(s.get("initialPlan"));}else assertThat(todayPlan().version()).isNotEqualTo(version);}
+        try(var pool=Executors.newFixedThreadPool(2)){var a=pool.submit(()->{gate.await();return browser.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(startBody),token);});var b=pool.submit(()->{gate.await();return browser.send("PUT",PATH+"/"+current().id()+"/routines/"+p.routineId(),JSON.writeValueAsString(body),token);});gate.countDown();var started=a.get(15,TimeUnit.SECONDS);var edited=b.get(15,TimeUnit.SECONDS);assertThat(started.statusCode()).as(started.body()).isIn(201,409);assertThat(edited.statusCode()).as(edited.body()).isIn(200,409);assertThat(edited.statusCode()).isEqualTo(200);if(started.statusCode()==201){var s=JSON.readTree(started.body());ok(save(s,1,withSets(s,1)));assertThat(detail(s).get("initialPlan")).isEqualTo(s.get("initialPlan"));}else assertThat(todayPlan().version()).isNotEqualTo(version);}
     }
     @Test void compressedSessionSealsSeveralRealRoutineOriginsWithoutCreatingFakeRoutines()throws Exception {
         weight(2,1,1);var routines=List.of(planRoutine(),planRoutine(),planRoutine(),planRoutine());var assignments=new ArrayList<WeeklySchedule.Assignment>();int[] days={1,2,3,7};for(int i=0;i<4;i++)assignments.add(new WeeklySchedule.Assignment(days[i],routines.get(i)));
@@ -382,20 +444,31 @@ class DeloadSessionIntegrationTests {
         begin(7);var plan=todayPlan();var body=startBody(plan,UUID.randomUUID(),UUID.randomUUID());try(var fresh=new Browser()){assertThat(fresh.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(body),fresh.csrf()).statusCode()).isEqualTo(401);}
         assertThat(browser.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(body),null).statusCode()).isEqualTo(403);
         var bad=new LinkedHashMap<>(body);bad.put("periodId",current().id());assertThat(browser.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(bad),browser.csrf()).statusCode()).isEqualTo(400);assertThat(browser.send("POST","/api/v1/workout-sessions/deload?userId="+owner,JSON.writeValueAsString(body),browser.csrf()).statusCode()).isEqualTo(400);
-        var delete=command();delete.put("dataGeneration","1");assertThat(browser.send("DELETE",PATH+"/"+current().id()+"/plans/"+plan.id(),JSON.writeValueAsString(delete),browser.csrf()).statusCode()).isEqualTo(409);
+        var delete=command();delete.put("dataGeneration","1");assertThat(browser.send("DELETE",PATH+"/"+current().id()+"/routines/"+plan.routineId(),JSON.writeValueAsString(delete),browser.csrf()).statusCode()).isEqualTo(409);
     }
-    @Test void swapReplayDoesNotSwapBackAndOldVersionCannotOverwriteLaterChanges()throws Exception {
-        begin(7,1);var a=todayPlan();var b=current().plans().stream().filter(p->!p.id().equals(a.id())).findFirst().orElseThrow();var body=command();body.put("date",b.plannedDate());body.put("swapPlanId",b.id());var path=PATH+"/"+current().id()+"/plans/"+a.id()+"/date";var first=ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()));assertThat(ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()))).isEqualTo(first);
-        var latest=current().plans().stream().filter(p->p.id().equals(a.id())).findFirst().orElseThrow();move(latest,LocalDate.of(2026,11,10),null);assertThat(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()).statusCode()).isEqualTo(409);
+    @Test void assignmentReplayDoesNotOverwriteLaterChanges() throws Exception {
+        begin(7,1);
+        var plan = todayPlan();
+        var body = command();
+        body.put("assignments",List.of(assignment(plan.plannedDate().plusDays(2),plan.routineId())));
+        var path = PATH+"/"+current().id()+"/schedule";
+        var first = ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()));
+        assertThat(ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()))).isEqualTo(first);
+        schedule(List.of(assignment(plan.plannedDate().plusDays(2),null)));
+        rejected(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()),"DELOAD_PERIOD_VERSION_CONFLICT");
     }
+
     @Test void anEmptyFinishedSessionCanBeAbandonedWithoutChangingSealedFinishFacts()throws Exception {
         begin(7);var s=session(todayPlan());finish(s,1,state(s));var sealed=detail(s);abandon(s);var after=detail(s);for(String field:List.of("initialPlan","endedAt","closedAt","completionAssessment","status"))assertThat(after.get(field)).as(field).isEqualTo(sealed.get(field));assertThat(current().hasActivity()).isFalse();
     }
-    @Test void methodReplacementMustFitAllRequestedSlotsInTheRemainingFirstSevenDays()throws Exception {
-        begin(7,1,3,4);clock("2026-11-13T03:00:00Z");var body=command();body.put("method","THREE");body.put("split","EQUAL");body.put("dates",List.of("2026-11-13","2026-11-14","2026-11-15"));var path=PATH+"/"+current().id()+"/method";
-        var rejected=browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf());assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);assertThat(JSON.readTree(rejected.body()).get("code").asString()).isEqualTo("DELOAD_INSUFFICIENT_DATES");
-        body.put("method","TWO");body.put("dates",List.of("2026-11-13","2026-11-14"));ok(browser.send("PUT",path,JSON.writeValueAsString(body),browser.csrf()));assertThat(current().plans()).allSatisfy(p->assertThat(p.plannedDate()).isBetween(LocalDate.of(2026,11,13),LocalDate.of(2026,11,14)));
+    @Test void splitOptionsCombineOriginalAndRemainingDateRequirements() throws Exception {
+        var period = begin(7,1);
+        var options = PATH+"/"+period.id()+"/method/options";
+        assertThat(ok(browser.get(options)).get("options").toString()).doesNotContain("\"THREE\"","\"TWO\"");
+        clock("2026-11-14T03:00:00Z");
+        assertThat(ok(browser.get(options)).get("availableDates").size()).isEqualTo(1);
     }
+
     private DeloadPeriodLifecycle lifecycle() {
         return app.getBean(DeloadPeriodLifecycle.class);
     }
@@ -495,7 +568,7 @@ class DeloadSessionIntegrationTests {
             var today = todayPlan();
             var tomorrow = period.plans().stream().filter(p -> !p.id().equals(today.id())).findFirst().orElseThrow();
             var remove = JSON.writeValueAsString(command());
-            var planPath = PATH + "/" + period.id() + "/plans/" + tomorrow.id();
+            var planPath = PATH + "/" + period.id() + "/routines/" + tomorrow.routineId();
             var removed = ok(other.send("DELETE", planPath, remove, other.csrf()));
             assertThat(removed.at("/period/plans").size()).isEqualTo(1);
             assertThat(ok(other.send("DELETE", planPath, remove, other.csrf()))).isEqualTo(removed);
@@ -612,7 +685,7 @@ class DeloadSessionIntegrationTests {
     @Test void completedHistoryRetainsDeletedTemporaryPlanAndDoesNotAllowNewUse() throws Exception {
         begin(7);
         var plan=todayPlan();
-        var delete=PATH+"/"+current().id()+"/plans/"+plan.id();
+        var delete=PATH+"/"+current().id()+"/routines/"+plan.routineId();
         ok(browser.send("DELETE",delete,JSON.writeValueAsString(command()),browser.csrf()));
         var active=current();
         assertThat(active.plans()).isEmpty();
@@ -628,9 +701,9 @@ class DeloadSessionIntegrationTests {
         begin(7);
         var period=current();
         var plan=todayPlan();
-        move(plan,period.maximumEndDate(),null);
+        schedule(List.of(assignment(plan.plannedDate(),null),assignment(period.maximumEndDate(),plan.routineId())));
         clock("2026-11-17T14:55:00Z");
-        var workout=session(current().plans().stream().filter(p->p.id().equals(plan.id())).findFirst().orElseThrow());
+        var workout=session(current().plans().stream().filter(p->p.plannedDate().equals(period.maximumEndDate())).findFirst().orElseThrow());
         var facts=withSets(workout,1);
         clock("2026-11-17T15:00:00Z");
         var gate=new CountDownLatch(1);
@@ -662,9 +735,9 @@ class DeloadSessionIntegrationTests {
         begin(7,3,4);
         var period=current();
         var plan=todayPlan();
-        move(plan,period.maximumEndDate(),null);
+        schedule(List.of(assignment(plan.plannedDate(),null),assignment(period.maximumEndDate(),plan.routineId())));
         clock("2026-11-17T14:55:00Z");
-        var workout=session(current().plans().stream().filter(p->p.id().equals(plan.id())).findFirst().orElseThrow());
+        var workout=session(current().plans().stream().filter(p->p.plannedDate().equals(period.maximumEndDate())).findFirst().orElseThrow());
         var facts=withSets(workout,1);
         clock("2026-11-19T16:00:00Z");
         var review=app.getBean(com.overload.overload_server.statistics.DailyTrainingReviewService.class);

@@ -21,7 +21,7 @@ class DeloadPeriodRepository {
     record Eligibility(boolean eligible,String timeZone,LocalDate today,boolean recentActual,boolean afterPreviousCompletion,boolean todayClear,boolean activeSessionClear,List<String> reasons,String revision){}
     record Stored(UUID id,UUID userId,String dataGeneration,String version,String status,Instant startedAt,LocalDate startDate,String timeZone,LocalDate recommendedEndDate,LocalDate maximumEndDate,Method method,Split split,String sourceHash,Source source,List<SavedPlan> plans,Method currentMethod,Split currentSplit,boolean hasActivity,
                   Instant closedAt, LocalDate closedDate, String endReason, Instant processedAt, boolean returnedToGeneral,
-                  List<LocalDate> restDates){}
+                  List<SavedRoutine> routines,List<LocalDate> performedDates){}
     record Lifecycle(UUID id, long version, String status, Instant startedAt, ZoneId zone,
                      LocalDate startDate, LocalDate maximumEndDate, UUID endRequestId, String endReason, Instant updatedAt) {
         Instant deadline() {
@@ -30,7 +30,8 @@ class DeloadPeriodRepository {
     }
     record HistoryItem(UUID id, String status, LocalDate startDate, LocalDate closedDate, Instant closedAt,
                        String endReason, String timeZone, String method, String split) {}
-    record SavedPlan(UUID id,int position,Plan plan,String version,LocalDate plannedDate,DeloadTemporaryPlans.Content current,Instant deletedAt){}
+    record SavedPlan(UUID id,int position,Plan plan,String version,LocalDate plannedDate,DeloadTemporaryPlans.Content current,Instant deletedAt,UUID routineId){}
+    record SavedRoutine(UUID id,String version,boolean retained,DeloadTemporaryPlans.Content content){}
     record Request(String hash,Stored period){}
     long generation(UUID owner,boolean lock){return analysis.generation(owner,lock);}
     String zone(UUID owner,long generation){return analysis.current(owner,generation).timeZone();}
@@ -176,21 +177,77 @@ class DeloadPeriodRepository {
         var closedAt=instant(r,"closed_at");
         var currentMethod=Method.valueOf(r.getString("current_method"));
         var plans=jdbc.query("""
-            SELECT id,position,initial_plan::text,version,planned_date,current_plan::text,deleted_at
+            SELECT id,position,initial_plan::text,version,planned_date,current_plan::text,deleted_at,routine_id
             FROM deload_temporary_plans WHERE period_id=? AND (? OR deleted_at IS NULL)
             ORDER BY position,deleted_at NULLS LAST,id
             """,(p,i)->new SavedPlan(p.getObject(1,UUID.class),p.getInt(2),JSON.readValue(p.getString(3),Plan.class),
-                p.getString(4),p.getObject(5,LocalDate.class),JSON.readValue(p.getString(6),DeloadTemporaryPlans.Content.class),instant(p,"deleted_at")),
+                p.getString(4),p.getObject(5,LocalDate.class),JSON.readValue(p.getString(6),DeloadTemporaryPlans.Content.class),instant(p,"deleted_at"),p.getObject("routine_id",UUID.class)),
             id,closedAt!=null);
-        var restDates=currentMethod==Method.FREE ? jdbc.queryForList(
-            "SELECT rest_date FROM deload_free_rest_days WHERE period_id=? ORDER BY rest_date",LocalDate.class,id) : List.<LocalDate>of();
+        var owner = r.getObject("user_id", UUID.class);
+        var generation = r.getLong("data_generation");
+        var routines = closedAt == null ? jdbc.query("""
+            SELECT id,version,retained,content FROM deload_routines
+            WHERE user_id=? AND data_generation=? ORDER BY created_at,id
+            """, DeloadPeriodRepository::savedRoutine, owner, generation) : List.<SavedRoutine>of();
+        var performedDates = jdbc.queryForList("""
+            SELECT DISTINCT workout_date FROM workout_sessions
+            WHERE deload_period_id=? AND first_deload_activity_at IS NOT NULL ORDER BY workout_date
+            """, LocalDate.class, id);
         return new Stored(id,r.getObject("user_id",UUID.class),r.getString("data_generation"),r.getString("version"),r.getString("status"),r.getTimestamp("started_at").toInstant(),r.getObject("start_date",LocalDate.class),r.getString("time_zone"),r.getObject("recommended_end_date",LocalDate.class),r.getObject("maximum_end_date",LocalDate.class),Method.valueOf(r.getString("method")),Split.valueOf(r.getString("split")),r.getString("source_hash"),JSON.readValue(r.getString("source_snapshot"),Source.class),List.copyOf(plans),currentMethod,Split.valueOf(r.getString("current_split")),hasActivity(id),
-            closedAt,r.getObject("closed_date",LocalDate.class),r.getString("end_reason"),closedAt==null?null:instant(r,"updated_at"),r.getBoolean("returned_to_general"),restDates);
+            closedAt,r.getObject("closed_date",LocalDate.class),r.getString("end_reason"),closedAt==null?null:instant(r,"updated_at"),r.getBoolean("returned_to_general"),routines,performedDates);
     }
     Stored insert(UUID owner,long generation,UUID request,String requestHash,String sourceHash,Source source,Choice choice,Generated generated,Instant at) {
         UUID id=UUID.randomUUID();
         jdbc.update("INSERT INTO deload_periods(id,user_id,data_generation,request_id,request_hash,source_hash,started_at,start_date,time_zone,status,version,method,split,source_snapshot,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'ACTIVE',0,?,?,?::jsonb,?)",id,owner,generation,request,requestHash,sourceHash,Timestamp.from(at),source.today(),source.timeZone(),choice.method().name(),choice.split().name(),JSON.writeValueAsString(source),Timestamp.from(at));
-        for(int i=0;i<generated.plans().size();i++)jdbc.update("INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan) VALUES (?,?,?,?,?,?,?::jsonb)",UUID.randomUUID(),owner,generation,id,i,generated.plans().get(i).date(),JSON.writeValueAsString(generated.plans().get(i)));
+        insertRecommendations(owner, generation, id, source.today(), generated, at);
         return active(owner,generation).orElseThrow();
+    }
+
+    private static SavedRoutine savedRoutine(ResultSet row, int index) throws SQLException {
+        return new SavedRoutine(row.getObject("id", UUID.class), row.getString("version"), row.getBoolean("retained"),
+            JSON.readValue(row.getString("content"), DeloadTemporaryPlans.Content.class));
+    }
+
+    SavedRoutine routine(UUID owner, long generation, UUID id) {
+        return jdbc.query("""
+            SELECT id,version,retained,content FROM deload_routines WHERE user_id=? AND data_generation=? AND id=?
+            """, DeloadPeriodRepository::savedRoutine, owner, generation, id).stream().findFirst()
+            .orElseThrow(() -> DeloadPeriodFailure.conflict("DELOAD_ROUTINE_NOT_FOUND"));
+    }
+
+    void clearUnretainedRoutines(UUID owner, long generation) {
+        jdbc.update("DELETE FROM deload_routines WHERE user_id=? AND data_generation=? AND NOT retained", owner, generation);
+    }
+
+    void insertRoutine(UUID owner, long generation, DeloadTemporaryPlans.Content content, boolean retained, Instant at) {
+        jdbc.update("""
+            INSERT INTO deload_routines(id,user_id,data_generation,content,retained,created_at,updated_at)
+            VALUES (?,?,?,?::jsonb,?,?,?)
+            """, UUID.randomUUID(), owner, generation, JSON.writeValueAsString(content), retained,
+            Timestamp.from(at), Timestamp.from(at));
+    }
+
+    UUID insertRecommendedRoutine(UUID owner, long generation, Plan plan, Instant at) {
+        var id = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO deload_routines(id,user_id,data_generation,content,retained,created_at,updated_at)
+            VALUES (?,?,?,deload_initial_content(?::jsonb),false,?,?)
+            """, id, owner, generation, JSON.writeValueAsString(plan), Timestamp.from(at), Timestamp.from(at));
+        return id;
+    }
+
+    void insertRecommendations(UUID owner, long generation, UUID period, LocalDate start, Generated generated, Instant at) {
+        for (var plan : generated.plans()) {
+            var routine = insertRecommendedRoutine(owner, generation, plan, at);
+            insertAssignment(owner, generation, period, start, routine, plan);
+        }
+    }
+
+    void insertAssignment(UUID owner, long generation, UUID period, LocalDate start, UUID routine, Plan snapshot) {
+        int position = Math.toIntExact(java.time.temporal.ChronoUnit.DAYS.between(start, snapshot.date()));
+        jdbc.update("""
+            INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan,routine_id)
+            VALUES (?,?,?,?,?,?,?::jsonb,?)
+            """, UUID.randomUUID(), owner, generation, period, position, snapshot.date(), JSON.writeValueAsString(snapshot), routine);
     }
 }

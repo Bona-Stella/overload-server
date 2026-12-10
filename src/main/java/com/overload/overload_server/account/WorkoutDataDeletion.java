@@ -64,6 +64,7 @@ class WorkoutDataDeletion {
 		jdbc.update("DELETE FROM deload_weekly_assessments WHERE user_id = ? AND data_generation = ?", owner, generation);
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id = ? AND data_generation = ?", owner, generation);
 		jdbc.update("DELETE FROM deload_temporary_plans WHERE user_id = ? AND data_generation = ?", owner, generation);
+		jdbc.update("DELETE FROM deload_routines WHERE user_id = ? AND data_generation = ?", owner, generation);
 		jdbc.update("DELETE FROM deload_periods WHERE user_id = ? AND data_generation = ?", owner, generation);
 
 		jdbc.update("DELETE FROM workout_calendar_control WHERE user_id = ? AND data_generation = ?", owner, generation);

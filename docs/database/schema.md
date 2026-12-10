@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V70](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V71](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1751,7 +1751,7 @@ epoch별 주간 분석 입력, 기여도 분수와 재검토 상태를 저장한
 | CHECK | `deload_temporary_plans_deleted_at_check` | `CHECK (((deleted_at IS NULL) OR isfinite(deleted_at)))` |
 | CHECK | `deload_temporary_plans_initial_plan_check` | `CHECK ((jsonb_typeof(initial_plan) = 'object'::text))` |
 | CHECK | `deload_temporary_plans_planned_date_check` | `CHECK (isfinite(planned_date))` |
-| CHECK | `deload_temporary_plans_position_check` | `CHECK ((("position" >= 0) AND ("position" <= 6)))` |
+| CHECK | `deload_temporary_plans_position_check` | `CHECK ((("position" >= 0) AND ("position" <= 9)))` |
 | CHECK | `deload_temporary_plans_version_check` | `CHECK ((version >= 0))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
@@ -1913,7 +1913,7 @@ V61은 `user_workout_settings.rest_intervals`의 삽입 기본값을 변경하�
 | --- | --- |
 | 1 | `daily_training_assessments`, `workout_assessment_benchmarks`, `record_change_events`, `performed_sets`, `cardio_results`. 세션, 종목, 승인 요청 또는 일정의 참조를 먼저 제거한다. |
 | 2 | `session_weight_approval_requests.expected_approval_event_id`만 NULL로 변경한 후 `progress_change_events`와 `session_weight_approval_requests`를 차례로 삭제한다. 요청의 self-FK는 같은 세대의 행을 한 문장으로 삭제한다. 이어 `session_exercises`, `workout_sessions`를 삭제한다. |
-| 3 | `deload_weekly_assessments`, `deload_analysis_versions`, `deload_temporary_plans`, `deload_periods`. 주간 평가→epoch 및 분석→종료 기간 참조를 정리한다. 운동 세션의 임시 계획 참조는 앞 단계에서 제거된다. |
+| 3 | `deload_weekly_assessments`, `deload_analysis_versions`, `deload_temporary_plans`, `deload_routines`, `deload_periods`. 주간 평가→epoch 및 분석→종료 기간 참조를 정리한다. 운동 세션의 임시 계획 참조는 앞 단계에서 제거된다. |
 | 4 | `workout_calendar_control`, `weekly_schedule_versions`, `weekly_schedule_state`, `weekly_schedule_presets`, `routine_plan_history`, `routine_weight_placements`, `routine_cardio_placements`, `routines`. V60 가져오기 요청 정보는 루틴 행과 함께 삭제된다. |
 | 5 | `exercise_combination_memos`, 연쇄 삭제되는 `exercise_combination_memo_writers`, `user_workout_settings`. |
 
@@ -1974,3 +1974,14 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 ## 공개 체험 계정
 
 공개 체험 계정은 기존 사용자·인증 신원·세션과 운동 세대를 재사용한다. 공개 계정 식별, 기기별 운동 권한 및 접근 제한은 애플리케이션 정책이다. [세션 보안](../engineering/security-session.md#로그인-기기와-원격-종료) · [운동 세대 복원](../engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)
+
+## V71 디로딩 루틴과 날짜별 배정 분리
+
+| 테이블 | 구조 |
+|---|---|
+| `deload_routines` | `id` PK, `(user_id,data_generation,id)` UNIQUE, 계정·세대 FK, `content` JSONB, `retained` BOOLEAN, `version`, `created_at`, `updated_at` |
+| `deload_temporary_plans` | 기존 기간 소속·날짜·버전·초기/현재 계획을 유지한다. 계정·세대·`routine_id` FK를 추가한다. 루틴 정의 삭제는 `routine_id`만 비우며 과거 배정과 스냅샷을 보존한다. 1~10일에 배정할 수 있다. 날짜 변경은 기존 행의 논리 삭제와 새 배정으로 처리한다. |
+| `workout_sessions` | 날짜 계획의 복합 FK와 봉인된 START 스냅샷 유지. |
+| `deload_free_rest_days` | V71에서 제거. 배정 부재는 휴식이다. |
+
+V71은 기존 데이터의 소급 이관을 수행하지 않는다. [마이그레이션](../../src/main/resources/db/migration/V71__separate_deload_routines_and_assignments.sql)

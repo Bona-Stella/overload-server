@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Repository
 public class WorkoutSessionRepository {
@@ -28,17 +29,22 @@ public class WorkoutSessionRepository {
         return entityManager.createQuery("select s from WorkoutSession s where s.userId=:u and s.dataGeneration=:g and s.deloadPeriodId=:p and s.abandonedAt is null order by s.startedAt,s.id",WorkoutSession.class).setParameter("u",owner).setParameter("g",generation).setParameter("p",period).getResultList();
     }
 
-    /** Only the period cancellation transaction calls this, after locking the owner and verifying no active session. */
     @Transactional(transactionManager = "workoutTransactionManager", propagation = Propagation.MANDATORY)
     public boolean abandonClosedDeloadSessions(UUID owner, long generation, UUID period, Instant at) {
-        var closed = entityManager.createQuery("""
+        return abandonClosedDeloadSessions(owner, generation, period, null, at);
+    }
+
+    /** Called under the owner lock, with a date for schedule changes or the whole period for cancellation. */
+    @Transactional(transactionManager = "workoutTransactionManager", propagation = Propagation.MANDATORY)
+    public boolean abandonClosedDeloadSessions(UUID owner, long generation, UUID period, LocalDate date, Instant at) {
+        var query = entityManager.createQuery("""
                 select s from WorkoutSession s
                 where s.userId = :owner and s.dataGeneration = :generation and s.deloadPeriodId = :period
                   and s.status in ('FINISHED', 'AUTO_CLOSED') and s.abandonedAt is null
-                order by s.id
-                """, WorkoutSession.class)
-                .setParameter("owner", owner).setParameter("generation", generation).setParameter("period", period)
-                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
+                """ + (date == null ? "" : " and s.workoutDate = :date ") + " order by s.id", WorkoutSession.class)
+                .setParameter("owner", owner).setParameter("generation", generation).setParameter("period", period);
+        if (date != null) query.setParameter("date", date);
+        var closed = query.setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
         for (var session : closed) {
             if (session.firstDeloadActivityAt != null || session.version == Long.MAX_VALUE || at.isBefore(session.startedAt)) {
                 return false;
