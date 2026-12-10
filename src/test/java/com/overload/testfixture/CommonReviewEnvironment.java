@@ -1,7 +1,10 @@
 package com.overload.testfixture;
 
 import com.overload.overload_server.OverloadServerApplication;
+import com.overload.overload_server.account.InternalTestAccount;
+import com.overload.overload_server.auth.email.DeveloperReviewLoginFixture;
 import com.overload.overload_server.auth.email.EmailOtpService;
+import com.overload.overload_server.workoutsession.BaselineDeveloperReview;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -53,6 +56,11 @@ public final class CommonReviewEnvironment {
             var date = LocalDate.parse(config.get("date").asString());
             var scenarios = CommonReviewScenarios.select(config.get("scenarios").asString());
             var exerciseDemo = exerciseDemoProperties(config.path("exerciseDemo"));
+            var developerOtp = config.path("developerOtp");
+            var developerBaseline = !developerOtp.isMissingNode();
+            var email = developerBaseline ? InternalTestAccount.EMAIL : EMAIL;
+            require(!developerBaseline || developerOtp.asString().matches("[0-9]{6}")
+                    && scenarios.isEmpty() && exerciseDemo.isEmpty(), "Invalid dedicated developer review configuration");
             var directory = Path.of(args[0]);
             var pending = CommonReviewScenarios.pending(directory, scenarios);
             int port = config.get("databasePort").asInt();
@@ -84,6 +92,9 @@ public final class CommonReviewEnvironment {
                 if (!exerciseDemo.isEmpty()) {
                     context.getEnvironment().getPropertySources()
                             .addFirst(new MapPropertySource("commonReviewExerciseDemo", exerciseDemo));
+                }
+                if (developerBaseline) {
+                    DeveloperReviewLoginFixture.register((GenericApplicationContext) context, developerOtp.asString());
                 }
                 ((GenericApplicationContext) context).registerBean(HomeReviewEnvironment.ReviewClock.class,
                         () -> clock, definition -> definition.setPrimary(true));
@@ -117,16 +128,20 @@ public final class CommonReviewEnvironment {
                 var sender = app.getBean(EmailOtpFixtures.FakeSender.class);
                 var origin = "http://" + HOST + ":" + ((WebServerApplicationContext) app).getWebServer().getPort();
                 try {
-                    CommonReviewScenarios.apply(jdbc, clock, app.getBean(EmailOtpService.class), sender,
-                            (WebApplicationContext) app, directory, date, pending);
+                    if (developerBaseline) {
+                        BaselineDeveloperReview.initialize(app, date, config.path("initialized").asBoolean(), clock::at);
+                    } else {
+                        CommonReviewScenarios.apply(jdbc, clock, app.getBean(EmailOtpService.class), sender,
+                                (WebApplicationContext) app, directory, date, pending);
+                    }
                 } finally {
                     clock.live();
                     sender.messages.clear();
                 }
-                try (var control = new V22BrowserControl(sender, jdbc, identity(run, instance, pid, origin), EMAIL, controlKey)) {
+                try (var control = new V22BrowserControl(sender, jdbc, identity(run, instance, pid, origin), email, controlKey)) {
                     System.out.println("COMMON_REVIEW_READY " + JSON.writeValueAsString(Map.of(
                             "runId", run, "instanceId", instance, "backendPid", pid, "backendOrigin", origin,
-                            "browserControlOrigin", control.origin(), "reviewEmail", EMAIL,
+                            "browserControlOrigin", control.origin(), "reviewEmail", email,
                             "migrations", flyway.info().applied().length, "schema", flyway.info().current().getVersion().getVersion())));
                     input.readLine(); // The owning launcher closes stdin to stop this process.
                 }

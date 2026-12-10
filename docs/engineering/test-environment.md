@@ -29,6 +29,10 @@ N-04B 통합 검증 후 공통 4175를 V61과 최신 FRONT로 전환했다. 기�
 
 N-05B는 공통 V61 볼륨 백업을 일회용 PostgreSQL 18.6에 복원해 V62 전환을 먼저 검증했다. 기존 볼륨과 HMAC 서명 키를 재사용하고 FRONT·BACKEND를 함께 적용했으며, 기존 인증 신원·계정·운동 데이터 등 39개 테이블과 이전 Flyway 체크섬이 일치했다. PC/LAN 4175 HTTP와 신뢰 CA의 4176 HTTPS에서 Spring Health가 UP이다. 공통 Chromium은 회원 탈퇴 확인 취소까지만 실행했다. 실제 삭제는 격리 합성 계정에 적용했다. [공통 실행 기록](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#n05b-common-v62)
 
+### 2026-12-09 Mac developer 기준 이력
+
+Mac 공통 실행기의 `--developer-baseline` 옵션은 독립된 PostgreSQL 18.6 볼륨과 `common-review` 테스트 클래스패스를 사용한다. Flyway V69에서 기준일 2026-12-07의 원본 1판을 재생하고 `developer@overload.test`의 공식 검수 UUID, 카탈로그 운동 136개·제조사 41개, 루틴 12개, 계획일 78일, 수행 85건, 완료 1,225세트와 공식 승인 사건 152건을 확인했다. 기존 공통 볼륨은 보존했다. 이 검수 환경의 합성 인증과 운동 데이터는 로컬에서 준비했다. [기준 이력 원본](local-postgresql.md#phase-1-09-b-02-내부-계정-기준-이력-적용) · [Mac 실행 명령](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#developer-공식-기준-데이터-검수)
+
 <a id="m02-m03-common"></a>
 
 <a id="n03-common-v60"></a>

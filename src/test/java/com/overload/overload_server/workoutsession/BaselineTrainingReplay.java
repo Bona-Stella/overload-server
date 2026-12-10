@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static com.overload.overload_server.workoutsession.BaselineTrainingPlan.*;
 import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
@@ -36,11 +37,17 @@ final class BaselineTrainingReplay {
     private final BaselineTrainingPlan source;
     private final Account owner;
     private final UUID device;
+    private final Consumer<Instant> setTime;
 
     BaselineTrainingReplay(ApplicationContext context, BaselineTrainingPlan source, Account owner) {
+        this(context, source, owner, BaselineTrainingReplay::clock);
+    }
+
+    BaselineTrainingReplay(ApplicationContext context, BaselineTrainingPlan source, Account owner, Consumer<Instant> setTime) {
         this.context = context;
         this.source = source;
         this.owner = owner;
+        this.setTime = setTime;
         device = fixtureId(owner.id() + "/device");
     }
 
@@ -67,7 +74,7 @@ final class BaselineTrainingReplay {
         var firstSessions = new LinkedHashMap<String, Session>();
         plan.days().forEach(day -> day.sessions().forEach(s -> firstSessions.putIfAbsent(s.routine(), s)));
         var firstDate = plan.days().getFirst().date();
-        clock(firstDate.atStartOfDay(source.zone).toInstant());
+        setTime.accept(firstDate.atStartOfDay(source.zone).toInstant());
         for (var routine : source.routines.values()) {
             UUID routineId = fixtureId(owner.id() + "/" + generation + "/" + routine.name());
             var first = firstSessions.get(routine.name());
@@ -102,7 +109,7 @@ final class BaselineTrainingReplay {
                 var date = day.date();
                 var at = date.atTime(sample.hour(), sample.minute()).atZone(source.zone).toInstant();
                 var id = sessionId(plan.version(), day, sample);
-                clock(at);
+                setTime.accept(at);
                 var started = sessions.start(owner.id(), new WorkoutSessionRequests.Start(id, owner.dataGeneration(),
                         routineIds.get(sample.routine()), device, at, date, source.zone.getId())).session();
                 var facts = facts(started, sample);
@@ -114,7 +121,7 @@ final class BaselineTrainingReplay {
                     historical.lastWorkoutSyncedAt = facts.endedAt;
                     repository.flush();
                 }
-                clock(facts.endedAt);
+                setTime.accept(facts.endedAt);
                 var request = WorkoutSnapshotRequests.finish(BaselineTrainingPlan.JSON.writeValueAsString(Map.of(
                         "dataGeneration", Long.toString(owner.dataGeneration()), "editorDeviceId", device,
                         "writerEpoch", "0", "localRevision", "1", "snapshot", facts.state, "endedAt", facts.endedAt)));
@@ -135,7 +142,7 @@ final class BaselineTrainingReplay {
                 totalVolume = totalVolume.add(facts.volume);
             }
         }
-        clock(plan.today().atStartOfDay(source.zone).plusHours(12).toInstant());
+        setTime.accept(plan.today().atStartOfDay(source.zone).plusHours(12).toInstant());
         for (var e : routineIds.entrySet()) {
             var actual = routines.detail(owner.id(), e.getValue(), false).weightPlacements();
             var expected = source.routines.get(e.getKey()).weights();
