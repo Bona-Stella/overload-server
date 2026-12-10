@@ -18,7 +18,8 @@ final class DeloadPlanGenerator {
     static List<Option> options(Source source) {
         var choices = List.of(new Choice(Method.REST, Split.REST, List.of()), new Choice(Method.KEEP, Split.ORIGINAL, List.of()),
                 new Choice(Method.THREE, Split.PPL, List.of()), new Choice(Method.THREE, Split.EQUAL, List.of()),
-                new Choice(Method.TWO, Split.FRONT_BACK, List.of()), new Choice(Method.TWO, Split.EQUAL, List.of()));
+                new Choice(Method.TWO, Split.FRONT_BACK, List.of()), new Choice(Method.TWO, Split.EQUAL, List.of()),
+                new Choice(Method.FREE, Split.FREE, List.of()));
         return choices.stream().filter(choice -> allowed(source.days().size(), choice)).map(choice -> {
             var generated = generate(source, choice);
             return new Option(choice.method(), choice.split(), dates(source, choice), generated.ready(), generated.issues());
@@ -27,7 +28,7 @@ final class DeloadPlanGenerator {
     static Generated generate(Source source,Choice choice) {
         if(!allowed(source.days().size(),choice))throw DeloadPeriodFailure.invalid();
         var dates=dates(source,choice);var issues=new ArrayList<Issue>();
-        if(choice.method()==Method.REST)return new Generated(List.of(),List.of());
+        if(!choice.method().schedulesWorkouts())return new Generated(List.of(),List.of());
         var classes=new HashMap<UUID,Classification>();source.classifications().forEach(c->classes.put(c.id(),c));
         if(choice.method()==Method.KEEP) {
             var plans=new ArrayList<Plan>();
@@ -107,6 +108,7 @@ final class DeloadPlanGenerator {
     static boolean allowed(int n,Choice c) {
         return switch (c.method()) {
             case REST -> c.split() == Split.REST;
+            case FREE -> c.split() == Split.FREE;
             case KEEP -> n >= 1 && n <= 7 && c.split() == Split.ORIGINAL;
             case THREE -> n >= 4 && n <= 7 && Set.of(Split.PPL, Split.EQUAL).contains(c.split());
             case TWO -> n >= 3 && n <= 7 && Set.of(Split.FRONT_BACK, Split.EQUAL).contains(c.split());
@@ -115,7 +117,7 @@ final class DeloadPlanGenerator {
     static List<LocalDate> dates(Source source,Choice choice) {
         var proposed=new ArrayList<LocalDate>();
         switch(choice.method()) {
-            case REST -> { }
+            case FREE, REST -> { }
             case KEEP -> source.days().forEach(d->proposed.add(source.today().plusDays(Math.floorMod(d.weekday()-source.today().getDayOfWeek().getValue(),7))));
             case THREE -> {proposed.add(source.today());proposed.add(source.today().plusDays(2));proposed.add(source.today().plusDays(4));}
             case TWO -> {proposed.add(source.today());proposed.add(source.today().plusDays(3));}

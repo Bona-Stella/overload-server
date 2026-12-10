@@ -20,7 +20,8 @@ class DeloadPeriodRepository {
     }
     record Eligibility(boolean eligible,String timeZone,LocalDate today,boolean recentActual,boolean afterPreviousCompletion,boolean todayClear,boolean activeSessionClear,List<String> reasons,String revision){}
     record Stored(UUID id,UUID userId,String dataGeneration,String version,String status,Instant startedAt,LocalDate startDate,String timeZone,LocalDate recommendedEndDate,LocalDate maximumEndDate,Method method,Split split,String sourceHash,Source source,List<SavedPlan> plans,Method currentMethod,Split currentSplit,boolean hasActivity,
-                  Instant closedAt, LocalDate closedDate, String endReason, Instant processedAt, boolean returnedToGeneral){}
+                  Instant closedAt, LocalDate closedDate, String endReason, Instant processedAt, boolean returnedToGeneral,
+                  List<LocalDate> restDates){}
     record Lifecycle(UUID id, long version, String status, Instant startedAt, ZoneId zone,
                      LocalDate startDate, LocalDate maximumEndDate, UUID endRequestId, String endReason, Instant updatedAt) {
         Instant deadline() {
@@ -173,6 +174,7 @@ class DeloadPeriodRepository {
     private Stored stored(ResultSet r)throws SQLException {
         UUID id=r.getObject("id",UUID.class);
         var closedAt=instant(r,"closed_at");
+        var currentMethod=Method.valueOf(r.getString("current_method"));
         var plans=jdbc.query("""
             SELECT id,position,initial_plan::text,version,planned_date,current_plan::text,deleted_at
             FROM deload_temporary_plans WHERE period_id=? AND (? OR deleted_at IS NULL)
@@ -180,8 +182,10 @@ class DeloadPeriodRepository {
             """,(p,i)->new SavedPlan(p.getObject(1,UUID.class),p.getInt(2),JSON.readValue(p.getString(3),Plan.class),
                 p.getString(4),p.getObject(5,LocalDate.class),JSON.readValue(p.getString(6),DeloadTemporaryPlans.Content.class),instant(p,"deleted_at")),
             id,closedAt!=null);
-        return new Stored(id,r.getObject("user_id",UUID.class),r.getString("data_generation"),r.getString("version"),r.getString("status"),r.getTimestamp("started_at").toInstant(),r.getObject("start_date",LocalDate.class),r.getString("time_zone"),r.getObject("recommended_end_date",LocalDate.class),r.getObject("maximum_end_date",LocalDate.class),Method.valueOf(r.getString("method")),Split.valueOf(r.getString("split")),r.getString("source_hash"),JSON.readValue(r.getString("source_snapshot"),Source.class),List.copyOf(plans),Method.valueOf(r.getString("current_method")),Split.valueOf(r.getString("current_split")),hasActivity(id),
-            closedAt,r.getObject("closed_date",LocalDate.class),r.getString("end_reason"),closedAt==null?null:instant(r,"updated_at"),r.getBoolean("returned_to_general"));
+        var restDates=currentMethod==Method.FREE ? jdbc.queryForList(
+            "SELECT rest_date FROM deload_free_rest_days WHERE period_id=? ORDER BY rest_date",LocalDate.class,id) : List.<LocalDate>of();
+        return new Stored(id,r.getObject("user_id",UUID.class),r.getString("data_generation"),r.getString("version"),r.getString("status"),r.getTimestamp("started_at").toInstant(),r.getObject("start_date",LocalDate.class),r.getString("time_zone"),r.getObject("recommended_end_date",LocalDate.class),r.getObject("maximum_end_date",LocalDate.class),Method.valueOf(r.getString("method")),Split.valueOf(r.getString("split")),r.getString("source_hash"),JSON.readValue(r.getString("source_snapshot"),Source.class),List.copyOf(plans),currentMethod,Split.valueOf(r.getString("current_split")),hasActivity(id),
+            closedAt,r.getObject("closed_date",LocalDate.class),r.getString("end_reason"),closedAt==null?null:instant(r,"updated_at"),r.getBoolean("returned_to_general"),restDates);
     }
     Stored insert(UUID owner,long generation,UUID request,String requestHash,String sourceHash,Source source,Choice choice,Generated generated,Instant at) {
         UUID id=UUID.randomUUID();

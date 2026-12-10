@@ -99,7 +99,7 @@ owner FOR UPDATE·READ_COMMITTED에서 현재 세대→설정 존재→expectedV
 
 가입 계약에는 시간대가 없으므로 초기 ON·epoch 시각·초기0만 확정하고 timeZone=null을 허용한다. JVM 기본 시간대는 쓰지 않는다. 현재 일정의 고정 시간대가 있으면 그 값과 일치해야 한다.
 
-새 일반 START와 일정 저장은 기존 owner 잠금 트랜잭션에서 최초 분석 시간대를 함께 확정한다. 실패하면 설정 변경도 함께 rollback한다. 중복 START ACK는 초기화/시간대 변경을 반복하지 않는다. 이미 확정된 분석 시간대와 START의 여행/수행 문맥 시간대는 별개다. 후속 START의 startedTimeZone/workoutDate는 그대로 보존하고 분석 시간대를 덮지 않는다. 일정은 고정 분석 시간대와 충돌하면409다. 설정 쓰기·최초 START·일정 저장의 경쟁은 같은 owner 잠금으로 직렬화한다.
+새 일반 START와 일정 저장은 기존 owner 잠금 트랜잭션에서 최초 분석 시간대를 함께 확정한다. 실패하면 설정 변경도 함께 rollback한다. 중복 START ACK는 초기화/시간대 변경을 반복하지 않는다. 이미 확정된 분석 시간대와 START의 여행/수행 문맥 시간대는 별개다. 후속 START의 startedTimeZone/workoutDate는 그대로 보존하고 분석 시간대를 덮지 않는다. 일정은 고정 분석 시간대와 충돌하면409다. 설정 쓰기·최초 START·일정 저장의 경쟁은 같은 owner 잠금으로 직렬화한다. 직접 완료 당일 수동 복귀 후 일반 START는 허용되며, 해당 날짜의 분석 제외와 새 epoch 평가 시작 경계는 유지한다. [기간 계약](deload-periods.md#완료취소자동-종료--g5-3)
 
 ## 오류
 

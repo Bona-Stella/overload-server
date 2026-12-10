@@ -10,6 +10,7 @@ import static com.overload.overload_server.deload.DeloadPlan.*;
 final class DeloadPeriodRequests {
     private static final JsonMapper JSON=JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
     record Preview(long generation,UUID presetId,Choice choice){}
+    record MethodPreview(long generation,long version,Choice choice){}
     record Start(long generation,UUID requestId,String previewToken,UUID presetId,Choice choice){}
     record End(long generation, long expectedVersion, UUID requestId) {}
     record Notice(long generation, UUID requestId) {}
@@ -30,8 +31,37 @@ final class DeloadPeriodRequests {
     }
     static DeloadTemporaryPlans.Edit edit(String raw,UUID plan) {
         var b=parse(raw);fields(b,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements");
-        var values=new LinkedHashMap<String,Object>();values.put("id",plan);for(String field:List.of("dataGeneration","name","weightPlacements","cardioPlacements"))values.put(field,b.get(field));
-        return new DeloadTemporaryPlans.Edit(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),plan,com.overload.overload_server.routine.RoutineRequests.canonicalCreate(JSON.writeValueAsString(values)).orElseThrow(DeloadPeriodRequests::invalid));
+        return new DeloadTemporaryPlans.Edit(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),plan,content(b,plan));
+    }
+    static DeloadTemporaryPlans.Create create(String raw) {
+        var body = parse(raw);
+        if (body == null) throw invalid();
+        var copy = body.has("routineId");
+        if (copy) fields(body,"dataGeneration","expectedVersion","requestId","date","routineId");
+        else fields(body,"dataGeneration","expectedVersion","requestId","date","name","weightPlacements","cardioPlacements");
+        var request = id(text(body,"requestId"));
+        return new DeloadTemporaryPlans.Create(counter(body.get("dataGeneration")),counter(body.get("expectedVersion")),request,
+            date(text(body,"date")),copy?id(text(body,"routineId")):null,copy?null:content(body,request));
+    }
+    static DeloadTemporaryPlans.RestDay restDay(String raw, String day) {
+        var body=parse(raw);
+        fields(body,"dataGeneration","expectedVersion","requestId","rest");
+        if(!body.get("rest").isBoolean())throw invalid();
+        return new DeloadTemporaryPlans.RestDay(counter(body.get("dataGeneration")),counter(body.get("expectedVersion")),
+            id(text(body,"requestId")),date(day),body.get("rest").asBoolean());
+    }
+    private static com.overload.overload_server.routine.RoutineRequests.Create content(JsonNode body,UUID id) {
+        var values=new LinkedHashMap<String,Object>();
+        values.put("id",id);
+        for(String field:List.of("dataGeneration","name","weightPlacements","cardioPlacements"))values.put(field,body.get(field));
+        return com.overload.overload_server.routine.RoutineRequests.canonicalCreate(JSON.writeValueAsString(values)).orElseThrow(DeloadPeriodRequests::invalid);
+    }
+    private static LocalDate date(String text) {
+        try {
+            var date=LocalDate.parse(text);
+            if(!date.toString().equals(text))throw invalid();
+            return date;
+        } catch(DateTimeException bad) { throw invalid(); }
     }
     static DeloadTemporaryPlans.Move move(String raw,UUID plan) {
         var b=parse(raw);fields(b,"dataGeneration","expectedVersion","requestId","date","swapPlanId");
@@ -39,7 +69,20 @@ final class DeloadPeriodRequests {
         catch(DateTimeException bad){throw invalid();}
     }
     static DeloadTemporaryPlans.Remove remove(String raw,UUID plan) {var b=parse(raw);fields(b,"dataGeneration","expectedVersion","requestId");return new DeloadTemporaryPlans.Remove(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),plan);}
-    static DeloadTemporaryPlans.Change change(String raw) {var b=parse(raw);fields(b,"dataGeneration","expectedVersion","requestId","method","split","dates");return new DeloadTemporaryPlans.Change(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),choice(b));}
+    static DeloadTemporaryPlans.Change change(String raw) {
+        var b=parse(raw);
+        String token=null;
+        if(b!=null&&b.has("previewToken")) {
+            fields(b,"dataGeneration","expectedVersion","requestId","method","split","dates","previewToken");
+            token=text(b,"previewToken");
+            if(!token.matches("[0-9a-f]{64}"))throw invalid();
+        } else fields(b,"dataGeneration","expectedVersion","requestId","method","split","dates");
+        return new DeloadTemporaryPlans.Change(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),id(text(b,"requestId")),choice(b),token);
+    }
+    static MethodPreview methodPreview(String raw) {
+        var b=parse(raw);fields(b,"dataGeneration","expectedVersion","method","split","dates");
+        return new MethodPreview(counter(b.get("dataGeneration")),counter(b.get("expectedVersion")),choice(b));
+    }
     static UUID id(String text){try{var id=UUID.fromString(text);if(!id.toString().equalsIgnoreCase(text))throw invalid();return id;}catch(IllegalArgumentException bad){throw invalid();}}
     private static DeloadPeriodFailure invalid(){return DeloadPeriodFailure.invalid();}
     static Preview preview(String raw) {

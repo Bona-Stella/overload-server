@@ -6,8 +6,14 @@ import java.util.*;
 
 final class DeloadPlan {
     private DeloadPlan(){}
-    enum Method { KEEP, THREE, TWO, REST }
-    enum Split { ORIGINAL, PPL, FRONT_BACK, EQUAL, REST }
+    enum Method {
+        KEEP, THREE, TWO, FREE, REST;
+
+        boolean schedulesWorkouts() {
+            return this != FREE && this != REST;
+        }
+    }
+    enum Split { ORIGINAL, PPL, FRONT_BACK, EQUAL, FREE, REST }
     record Muscle(UUID id,String group,String name){}
     record Classification(UUID id, String name, String jointType, List<Muscle> primary,
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -20,8 +26,8 @@ final class DeloadPlan {
                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                   String scheduleVersion){}
     record Choice(Method method,Split split,List<LocalDate> dates){}
-    record Weight(int sourceWeekday,UUID sourceRoutineId,String sourceVersion,RoutineResponses.Weight original,String weightKg,int setCount,int minReps,int maxReps){}
-    record Cardio(int sourceWeekday,UUID sourceRoutineId,String sourceVersion,RoutineResponses.Cardio original,RoutineResponses.Plan target){}
+    record Weight(Integer sourceWeekday,UUID sourceRoutineId,String sourceVersion,RoutineResponses.Weight original,String weightKg,int setCount,int minReps,int maxReps){}
+    record Cardio(Integer sourceWeekday,UUID sourceRoutineId,String sourceVersion,RoutineResponses.Cardio original,RoutineResponses.Plan target){}
     record Plan(String label,LocalDate date,List<Weight> weights,List<Cardio> cardio){}
     record Issue(String code,UUID sourceId){}
     record Generated(List<Plan> plans,List<Issue> issues){boolean ready(){return issues.isEmpty();}}

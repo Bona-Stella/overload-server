@@ -113,6 +113,7 @@ public class SecurityConfiguration {
 								&& (request.getContextPath() + "/api/v1/health").equals(request.getRequestURI())))
 				.authorizeHttpRequests(authorize -> authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/api/v1/health").permitAll()
+						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/app-version").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/oauth2/authorization/google",
 								"/login/oauth2/code/google", "/auth/google/failure", "/auth/google/reauth/failure", "/auth/google/contact/failure", "/auth/google/link/failure").permitAll()

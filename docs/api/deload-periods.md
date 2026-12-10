@@ -44,9 +44,11 @@ reasons: RECENT_GENERAL_ACTIVITY_REQUIRED / POST_COMPLETION_ACTIVITY_REQUIRED / 
 {"dataGeneration":"0","presetId":"11111111-1111-4111-8111-111111111111","method":"THREE","split":"EQUAL","dates":[]}
 ```
 
-method: KEEP/THREE/TWO/REST, split: ORIGINAL/PPL/FRONT_BACK/EQUAL/REST. dates=[]면 추천 날짜를 사용한다. KEEP은 원본 요일을 시작일부터 첫7일에 대응시키며 THREE는 +0/+2/+4, TWO는 +0/+3이다. 사용자 날짜는 해당 방식의 슬롯 개수와 일치해야 하고, 서로 달라야 하며 시작일~+6 안에 있어야 한다. 배열 순서가 각 분할의 날짜 대응이다. REST의 날짜는 빈 배열이다.
+method: KEEP/THREE/TWO/FREE/REST, split: ORIGINAL/PPL/FRONT_BACK/EQUAL/FREE/REST. dates=[]면 편성 방식에서 추천 날짜를 사용한다. KEEP은 원본 요일을 시작일부터 첫7일에 대응시키며 THREE는 +0/+2/+4, TWO는 +0/+3이다. 사용자 날짜는 해당 방식의 슬롯 개수와 일치해야 하고, 서로 달라야 하며 시작일~+6 안에 있어야 한다. 배열 순서가 각 분할의 날짜 대응이다. FREE/FREE와 REST/REST는 빈 날짜 배열만 받는다.
 
-[DL-23](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#4-선택-가능한-디로딩-방식)에 따라 4일 이상에 KEEP/THREE/TWO/REST를 제공한다. 7일 KEEP은 일곱 요일의 원본 배치를 최초 7일에 대응시키고, 2일형과 3일형은 기존 분할·평균·상한 규칙을 사용한다. 3일은 KEEP/TWO/REST, 1~2일은 KEEP/REST, 0일은 REST다.
+[DL-23](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#4-선택-가능한-디로딩-방식)에 따라 주간 운동일 4일 이상은 KEEP/THREE/TWO, 3일은 KEEP/TWO, 1~2일은 KEEP 편성을 제공한다. 7일 KEEP은 일곱 요일의 원본 배치를 최초 7일에 대응시키고, 2일형과 3일형은 기존 분할·평균·상한 규칙을 사용한다. FREE와 REST는 주간 운동일 수와 관계없이 선택할 수 있다.
+
+시작과 방식 재선택의 옵션 목록은 `X-Overload-Capabilities: deload-free`를 보낸 앱에 FREE를 포함한다. 헤더를 보내지 않는 앱에는 기존 옵션을 제공한다. 실제 FREE 기간을 이전 방식으로 바꿔 표시할 수 없는 현재·상세·이력 응답은 해당 기능을 지원하지 않는 앱에 `409 APP_UPDATE_REQUIRED`를 반환한다. 저장된 기간과 권한은 동일하게 유지한다.
 
 preview 응답에는 source(프리셋 ID·내용 버전·배정 요일·루틴 Detail·승인 중량·표준 운동 PRIMARY/jointType), choice(정규화 날짜), generated(plans/issues), previewToken이 있다. plans의 weights/cardio는 original과 감량 target을 함께 담는다. 자격이 없어도 미리보기는 가능하며 시작 가능 여부를 성공한 것처럼 표시하지 않는다. issues가 있으면 해당 선택은 시작 불가다. options.available은 편성 가능 여부이며 네 자격/ACTIVE 기간 부재와는 별개다. 빈 운동일은 임시 계획으로 만들지 않으므로 선택 슬롯 수보다 실제 생성 계획이 적을 수 있고, 부족분을 새 운동으로 채우지 않는다.
 
@@ -100,8 +102,10 @@ G3는 기간 날짜에 새 MISS를 만들거나 기존 최초 MISS를 수정하�
 |---|---|
 | PUT /{period}/plans/{plan} | `name`, `weightPlacements`, `cardioPlacements`. 전체 현재 계획 교체. 기존 루틴 생성의 항목 형식과 단위 검증을 공유하며 여기서 `initialWeightKg`는 임시 목표 중량이다 |
 | PUT /{period}/plans/{plan}/date | `date`(ISO 로컬 날짜), `swapPlanId`(빈 날짜면 null). 날짜 이동 또는 두 계획의 원자 맞교환 |
-| DELETE /{period}/plans/{plan} | 계획을 논리 삭제. 삭제 날짜는 휴식이며 기간이나 다른 계획은 자동 변경하지 않는다 |
-| PUT /{period}/method | `method`, `split`, `dates`. 실제 수행 및 진행 세션이 없고 남은 날짜가 맞을 때 최초 source로 새 편성을 생성 |
+| DELETE /{period}/plans/{plan} | 계획을 논리 삭제. FREE에서 삭제 날짜는 미정으로, 기존 편성 방식에서는 휴식으로 표시한다 |
+| POST /{period}/plans | FREE 전용. `date`와 기존 루틴의 `routineId`, 또는 `date`와 새 계획의 `name`, `weightPlacements`, `cardioPlacements`를 보낸다 |
+| PUT /{period}/free-days/{date}/rest | FREE 전용. 운동이 없는 날짜에 `rest: true`로 휴식을 저장하고 `rest: false`로 미정으로 돌린다 |
+| PUT /{period}/method | `method`, `split`, `dates`, 미리보기에서 받은 `previewToken`. 실제 수행 및 진행 세션이 없을 때 불변 원본으로 남은 기간을 다시 편성한다. 미리보기 이전의 직접 요청 형식도 동일한 권한·날짜 검증을 적용한다. |
 
 모두 `dataGeneration`, `expectedVersion`, `requestId`가 공통 필수다. `expectedVersion`은 기간 `version`, START의 `expectedPlanVersion`은 선택한 계획의 `version`이다. 쿠키·CSRF·JSON·정확한 필드 집합을 확인한다. 서버가 현재 사용자/세대의 ACTIVE 기간과 소속 계획을 읽고 owner FOR UPDATE에서 START/쓰기와 직렬화한다. 변경된 계획 및 기간 버전을 증가시킨다. 마지막 변경의 동일 requestId·내용은 추가 쓰기 없이 현재 응답을 반환하고, 다른 내용은 DELOAD_REQUEST_CONFLICT다. 이후 변경이 이미 적용되었다면 오래된 expectedVersion을 거절해 중복 반영을 막는다. 별도 요청 영수증 목록은 없다.
 
@@ -111,7 +115,11 @@ G3는 기간 날짜에 새 MISS를 만들거나 기존 최초 MISS를 수정하�
 
 맞교환은 대상 날짜의 실제 소속 계획 ID와 `swapPlanId`가 일치해야 한다. 두 계획 모두 편집 가능해야 하며 두 날짜가 함께 저장되거나 모두 롤백된다. 오늘 다른 계획 선택은 현재 오늘 계획을 명시해 맞교환한다. 빈 날짜로의 이동과는 구분한다. 대상 날짜는 기간 시간대의 오늘 이후이며 시작일~+9 안이다. 이미 시작해 유효한 세션이 연결된 계획은 날짜·내용·삭제가 동결된다. 명시적으로 무수행 정리한 세션의 불변 InitialPlan은 남지만 해당 계획은 다시 수정/실행할 수 있다.
 
-자동 생성 날짜는 최초 7일이다. 첫 7일 중 방식 변경은 아직 실제 수행이 없고 유효 세션이 없어야 하며 선택한 슬롯 전체가 남은 최초 7일 범위에 들어가야 한다. 8~10일에는 기존 미수행 계획 이동·수정·삭제는 가능하며 새 자동 계획은 생성하지 않는다. 수행 전 REST 전환은 빈 계획만 남기며 새 계획을 만들지 않는다. 모든 계획이 삭제되어도 기간은 ACTIVE이고, 11일차에 이 API가 기간을 완료하지 않는다. 직접 편집에는 감량을 다시 적용하지 않는다. 신규 웨이트 배치는 [표준 카탈로그의 신규 선택 조건](standard-exercise-catalog.md)을 따른다. 같은 배치 ID와 표준 운동 UUID로 저장된 웨이트는 운동의 활성·검수 상태가 바뀌어도 편집·시작할 수 있다. V33 이후 새 유산소 배치는 공개 표준 운동과 활성 기록 설정을 함께 선택한다. 임시 계획에 이미 저장된 유산소는 당시 UUID·이름·측정 종류를 보존하며 설정이 바뀌어도 편집·시작할 수 있다.
+FREE는 계획과 `restDates`가 빈 상태로 시작한다. 배정된 계획은 `plans[].plannedDate`, 사용자가 지정한 휴식은 `restDates`로 조회한다. 양쪽에 없는 날짜는 미정이다. 오늘부터 최대 종료일까지 편집할 수 있으며 배정이 들어온 날짜의 휴식은 같은 트랜잭션에서 해제한다. 기존 루틴 배정은 같은 계정·세대의 현재 루틴을 읽어 임시 스냅샷을 만들고, 직접 구성은 공통 루틴 입력과 카탈로그 유효성 검사를 사용한다. 두 경우 모두 일반 루틴은 수정하지 않는다. REST는 빈 날짜를 휴식으로 취급하며 이 두 API에서 거절한다.
+
+방식 재선택의 `GET /{period}/method/options`는 현재 기간 ID·버전, 고정 시간대의 오늘, 마지막 편성일, 불변 원본 프리셋 ID·버전, 각 방식의 날짜 제안·가능 여부를 반환한다. `POST /{period}/method/preview`는 `dataGeneration`, `expectedVersion`, `method`, `split`, `dates`를 받아 불변 원본, 정규화된 선택, 웨이트·유산소 편성 및 `previewToken`을 돌려준다. 두 요청은 읽기 전용이다. 적용은 현재 버전과 날짜 및 수행·ACTIVE 세션 여부를 다시 확인한다. 토큰이 있으면 미리보기의 편성과 정확히 일치해야 하며 어긋나면 `409 DELOAD_PREVIEW_STALE`이다. 8~10일에도 새 자동 편성을 만들지 않는 FREE와 REST로 전환할 수 있다.
+
+자동 생성 날짜는 최초 7일이다. 첫 7일 중 방식 변경은 아직 실제 수행이 없고 ACTIVE 세션이 없어야 하며 선택한 슬롯 전체가 남은 최초 7일 범위에 들어가야 한다. 과거 날짜의 계획과 기간 경계를 보존한다. 수행 없이 닫힌 회차는 적용 트랜잭션에서 기존 무수행 정리 규격으로 처리한다. 8~10일에도 기존 미수행 계획 이동·수정·삭제와 FREE의 수동 배정이 가능하다. 모든 계획이 삭제되어도 기간은 ACTIVE이고, 11일차에 이 API가 기간을 완료하지 않는다. 직접 편집에는 감량을 다시 적용하지 않는다. 신규 웨이트 배치는 [표준 카탈로그의 신규 선택 조건](standard-exercise-catalog.md)을 따른다. 같은 배치 ID와 표준 운동 UUID로 저장된 웨이트는 운동의 활성·검수 상태가 바뀌어도 편집·시작할 수 있다. V33 이후 새 유산소 배치는 공개 표준 운동과 활성 기록 설정을 함께 선택한다. 임시 계획에 이미 저장된 유산소는 당시 UUID·이름·측정 종류를 보존하며 설정이 바뀌어도 편집·시작할 수 있다.
 
 추가 충돌 코드는 다음과 같다.
 
@@ -137,8 +145,8 @@ V27 기간·임시 계획·소속 FK 위에 V28이 가변 `current_plan`, 논리
 {"dataGeneration":"0","expectedVersion":"2","requestId":"00000000-0000-0000-0000-000000000001"}
 ```
 
-- **직접 완료.** 수행 유무와 무관하며 ACTIVE 운동이 남아 있으면 `409 ACTIVE_SESSION_EXISTS`다. 마감 전 직접 완료의 상태는 COMPLETED, `endReason=MANUAL_COMPLETION`이다. 완료 당일은 고정 시간대 기준 디로딩 휴식일이다. 새 일반 START는 서버 현재 시각과 요청의 실제 시작 시각을 기간의 고정 시간대로 검사한다. 다음 로컬 날짜부터 새 일반 START가 열린다.
-- **완료 당일 수동 복귀.** 전용 PUT은 세션·CSRF와 계정·세대 잠금을 적용한다. 같은 세대의 직접 완료 기간을 고정 시간대의 완료 당일에만 허용한다. 일반 및 공유 계정은 같은 계약을 사용한다. `current`는 해당일의 COMPLETED와 `returnedToGeneral=true`를 반환한다. 일반 관리 쓰기가 다시 열리고 새 START 및 당일 평가 제외는 유지한다. 종료 시간·버전, 기록, 분석 epoch, 활성 프리셋·순환을 갱신하지 않는다. 기간·날짜 불가 시 `409 DELOAD_RETURN_UNAVAILABLE`, 다른 세대는 `409 DATA_GENERATION_MISMATCH`다.
+- **직접 완료.** 수행 유무와 무관하며 ACTIVE 운동이 남아 있으면 `409 ACTIVE_SESSION_EXISTS`다. 마감 전 직접 완료의 상태는 COMPLETED, `endReason=MANUAL_COMPLETION`이다. 완료 당일은 고정 시간대 기준 디로딩 휴식일이다. 새 일반 START는 서버 현재 시각과 요청의 실제 시작 시각을 기간의 고정 시간대로 검사한다. 복귀가 확인되기 전에는 차단하며, 당일 수동 복귀에 성공하거나 다음 로컬 날짜가 되면 새 일반 START가 열린다.
+- **완료 당일 수동 복귀.** 전용 PUT은 세션·CSRF와 계정·세대 잠금을 적용한다. 같은 세대의 직접 완료 기간을 고정 시간대의 완료 당일에만 허용한다. 일반 및 공유 계정은 같은 계약을 사용한다. `current`는 해당일의 COMPLETED와 `returnedToGeneral=true`를 반환한다. 일반 관리 쓰기와 새 일반 START가 다시 열린다. 완료 시각 전의 START와 과거 보호 날짜의 START는 계속 차단한다. 복귀 뒤 허용되는 운동은 일반 세션이며 완료 당일의 평가 제외는 유지한다. 종료 시간·버전, 기록, 분석 epoch, 활성 프리셋·순환을 갱신하지 않는다. 기간·날짜 불가 시 `409 DELOAD_RETURN_UNAVAILABLE`, 다른 세대는 `409 DATA_GENERATION_MISMATCH`다.
 - **무수행 취소.** ACTIVE 운동이 없고 어느 연결 세션에도 영속 활동 표식이 없어야 한다. 취소는 CANCELLED 및 `endReason=USER_CANCELLED`로 즉시 일반 기능을 연다. 취소 전에 시작된 일반 요청으로 보호 기간의 기록을 만들 수 없다. 남은 연결 회차가 FINISHED/AUTO_CLOSED이고 모두 무수행이면 기간 취소 트랜잭션에서 기존 무수행 정리 표식을 남긴다. 종료 상태·시각·봉인 출처·기존 FINISH ACK를 보존한다. 진행 중 무수행 세션은 현재 편집 로그인에서 [명시적으로 정리](workout-sessions.md#무수행-세션-정리)해야 한다.
 - **자동 완료.** 7일은 권장 기간이다. 10일차 종료는 저장된 IANA 시간대의 11일차 첫 순간으로 계산한다. 기존 일별 검사 tick이 기간 종료 → 자동 순환 → G3 → G4 순으로 처리한다. `closedDate`는 10일차이고 `closedAt`은 그 날짜의 마지막 마이크로초다. `processedAt`은 실제 처리 시각이다. 마감 이후에도 ACTIVE 세션이 있으면 일반 START를 잠근 채 재시도한다. 기존 FINISH 또는 계정별 공통 AUTO_CLOSED(일반 24시간, 공개 10분) 이후에 종료할 수 있다. 지연으로 일반 접근이 잠겼던 11일차 이후의 온전한 날짜에도 소급 MISS를 만들지 않는다. 마감 이후 취소는 `DELOAD_AUTO_COMPLETION_DUE`다. 마감 이후 완료 요청으로 종료가 성립하는 경우도 서버는 자동 완료로 기록한다.
 

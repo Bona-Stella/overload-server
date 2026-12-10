@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V69](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V70](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1966,6 +1966,10 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 ## V69 디로딩 완료 당일 수동 복귀
 
 `deload_periods.returned_to_general`은 기본값 false인 불리언이다. 직접 완료한 기간에 한해 false에서 true로 변경할 수 있다. 완료 시각과 날짜, 기간 버전 및 기존 종료 필드는 불변이다. 복원·초기화는 기존 기간 삭제 경로를 사용한다. [V69](../../src/main/resources/db/migration/V69__deload_manual_return.sql)
+
+## V70 디로딩 자율 구성
+
+`deload_periods`의 최초·현재 방식 제약에 `FREE/FREE`를 추가한다. 자율 구성에서 임시 계획의 최초 배정은 최대 종료일까지 허용하며, 공통 임시 계획 위치는 0~9를 지원한다. `deload_free_rest_days`는 복합 기본 키 `(period_id, rest_date)`로 명시적으로 지정한 휴식만 보존한다. 기간을 물리 삭제할 때 FK로 같이 삭제한다. 자율 구성 빈 날짜는 계획과 휴식 행이 모두 없다. [V70](../../src/main/resources/db/migration/V70__add_free_deload_scheduling.sql)
 
 ## 공개 체험 계정
 

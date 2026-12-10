@@ -28,10 +28,15 @@ class DeloadPlanGeneratorTests {
         for(int n=0;n<=7;n++) {
             var days=new ArrayList<Day>();for(int d=1;d<=n;d++)days.add(day(d,List.of(),List.of()));
             var methods=DeloadPlanGenerator.options(source(days,List.of())).stream().map(Option::method).distinct().toList();
-            assertThat(methods).contains(Method.REST);assertThat(methods.contains(Method.KEEP)).isEqualTo(n>0);
+            assertThat(methods).contains(Method.FREE,Method.REST);assertThat(methods.contains(Method.KEEP)).isEqualTo(n>0);
             assertThat(methods.contains(Method.THREE)).isEqualTo(n>=4);assertThat(methods.contains(Method.TWO)).isEqualTo(n>=3);
         }
         assertThat(generate(source(List.of(),List.of()),Method.REST,Split.REST).plans()).isEmpty();
+        var empty=source(List.of(),List.of());
+        assertThat(generate(empty,Method.FREE,Split.FREE).plans()).isEmpty();
+        assertThatThrownBy(()->DeloadPlanGenerator.generate(empty,new Choice(Method.FREE,Split.FREE,List.of(today))))
+            .isInstanceOf(DeloadPeriodFailure.class);
+        assertThat(DeloadPlanGenerator.allowed(0,new Choice(Method.FREE,Split.REST,List.of()))).isFalse();
     }
     @Test void sevenDaySourceUsesTheSameKeepAndCompressedPlanning() {
         var weights = List.of(weight("PLATE","50",null,4,6,10), weight("STACK","50",null,4,6,10),

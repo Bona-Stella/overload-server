@@ -27,12 +27,13 @@ public class DeloadPeriods {
             """,Boolean.class,owner,generation,Timestamp.from(clock.instant()),honorManualReturn));
     }
     public boolean generalStartBlocked(UUID owner,long generation,Instant startedAt) {
-        if(generalTrainingDayBlocked(owner,generation))return true;
+        if(generalWriteBlocked(owner,generation))return true;
         return Boolean.TRUE.equals(jdbc.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM deload_periods p CROSS JOIN (SELECT ?::timestamptz AS started) s
               WHERE p.user_id=? AND p.data_generation=? AND (
                 p.status='COMPLETED' AND (
-                  (s.started AT TIME ZONE p.time_zone)::date BETWEEN p.start_date AND p.closed_date
+                  ((s.started AT TIME ZONE p.time_zone)::date BETWEEN p.start_date AND p.closed_date
+                    AND NOT (p.returned_to_general AND (s.started AT TIME ZONE p.time_zone)::date=p.closed_date AND s.started>=p.closed_at))
                   OR p.end_reason='AUTOMATIC_COMPLETION' AND s.started>=p.started_at AND s.started<p.updated_at)
                 OR p.status='CANCELLED' AND (
                   s.started<p.closed_at AND (s.started AT TIME ZONE p.time_zone)::date>=p.start_date)))

@@ -169,8 +169,85 @@ class DeloadPeriodIntegrationTests {
     @Test void restWithNoScheduleAndOffZeroWeeksIsAValidPeriod() {
         weight(2,4,1);var repository=app.getBean(DeloadAnalysisRepository.class);var state=repository.current(owner,0);repository.append(owner,0,state.change(false,"Asia/Seoul",EmailOtpFixtures.CLOCK.instant()));
         var period=start(rest()).period();assertThat(period.method()).isEqualTo(Method.REST);assertThat(period.plans()).isEmpty();
+        assertThat(period.restDates()).isEmpty();
         assertThat(period.recommendedEndDate()).isEqualTo(LocalDate.of(2026,11,14));assertThat(period.maximumEndDate()).isEqualTo(LocalDate.of(2026,11,17));
         assertThat(repository.current(owner,0).enabled()).isFalse();
+    }
+    @Test void freeSchedulingPersistsOnlyExplicitRestAndUserCreatedPlans() throws Exception {
+        weight(2,4,1);
+        var source=planRoutine();
+        schedule(source,1,3,5);
+        var before=originals();
+        var choice=new Choice(Method.FREE,Split.FREE,List.of());
+        var preview=preview(choice);
+        assertThat(preview.generated().plans()).isEmpty();
+        assertThat(preview.choice().dates()).isEmpty();
+        var period=service().start(owner,request(preview)).period();
+        assertThat(period.currentMethod()).isEqualTo(Method.FREE);
+        assertThat(period.plans()).isEmpty();
+        assertThat(period.restDates()).isEmpty();
+        var path=PATH+"/"+period.id();
+        var today=period.startDate();
+        var restDate=today.plusDays(2);
+        var extended=period.maximumEndDate();
+        var restBody=Map.of("dataGeneration","0","expectedVersion","0","requestId",UUID.randomUUID(),"rest",true);
+        ok(browser.send("PUT",path+"/free-days/"+restDate+"/rest",JSON.writeValueAsString(restBody),browser.csrf()));
+        assertThat(service().current(owner).period().restDates()).containsExactly(restDate);
+        var copyBody=Map.of("dataGeneration","0","expectedVersion","1","requestId",UUID.randomUUID(),"date",extended,"routineId",source);
+        var copied=ok(browser.send("POST",path+"/plans",JSON.writeValueAsString(copyBody),browser.csrf()));
+        assertThat(ok(browser.send("POST",path+"/plans",JSON.writeValueAsString(copyBody),browser.csrf()))).isEqualTo(copied);
+        var fetched=service().current(owner).period();
+        var copiedPlan=fetched.plans().getFirst();
+        assertThat(copiedPlan.plannedDate()).isEqualTo(extended);
+        assertThat(copiedPlan.plan().weights().getFirst().sourceRoutineId()).isEqualTo(source);
+        assertThat(copiedPlan.current().weights().getFirst().approvedWeightKg()).isNull();
+        var weight=copiedPlan.current().weights().getFirst();
+        var placement=new HashMap<String,Object>(Map.of("id",UUID.randomUUID(),"standardExerciseId",weight.standardExerciseId(),
+            "loadType","PLATE","setCount",2,"minReps",6,"maxReps",10,"initialWeightKg","30"));
+        placement.put("manufacturerId",null);
+        var manual=Map.of("dataGeneration","0","expectedVersion","2","requestId",UUID.randomUUID(),"date",today,
+            "name","My free workout","weightPlacements",List.of(placement),"cardioPlacements",List.of());
+        ok(browser.send("POST",path+"/plans",JSON.writeValueAsString(manual),browser.csrf()));
+        fetched=service().current(owner).period();
+        var manualPlan=fetched.plans().stream().filter(p->p.plannedDate().equals(today)).findFirst().orElseThrow();
+        assertThat(manualPlan.plan().weights().getFirst().sourceRoutineId()).isNull();
+        assertThat(manualPlan.current().weights().getFirst().initialWeightKg()).isEqualTo("30");
+        var occupied=Map.of("dataGeneration","0","expectedVersion","3","requestId",UUID.randomUUID(),"rest",true);
+        assertThat(browser.send("PUT",path+"/free-days/"+today+"/rest",JSON.writeValueAsString(occupied),browser.csrf()).statusCode()).isEqualTo(409);
+        var move=new HashMap<String,Object>(Map.of("dataGeneration","0","expectedVersion","3","requestId",UUID.randomUUID(),"date",restDate));
+        move.put("swapPlanId",null);
+        ok(browser.send("PUT",path+"/plans/"+copiedPlan.id()+"/date",JSON.writeValueAsString(move),browser.csrf()));
+        assertThat(service().current(owner).period().restDates()).isEmpty();
+        ok(browser.send("DELETE",path+"/plans/"+copiedPlan.id(),JSON.writeValueAsString(
+            Map.of("dataGeneration","0","expectedVersion","4","requestId",UUID.randomUUID())),browser.csrf()));
+        fetched=service().current(owner).period();
+        assertThat(fetched.plans()).extracting(DeloadPeriodRepository.SavedPlan::id).containsExactly(manualPlan.id());
+        assertThat(fetched.restDates()).isEmpty();
+        placement.put("setCount",3);
+        var edit=Map.of("dataGeneration","0","expectedVersion","5","requestId",UUID.randomUUID(),
+            "name","Edited free workout","weightPlacements",List.of(placement),"cardioPlacements",List.of());
+        ok(browser.send("PUT",path+"/plans/"+manualPlan.id(),JSON.writeValueAsString(edit),browser.csrf()));
+        var edited=service().current(owner).period().plans().getFirst();
+        assertThat(edited.current().weights().getFirst().setCount()).isEqualTo(3);
+        assertThat(edited.plan()).isEqualTo(manualPlan.plan());
+        assertThat(originals()).isEqualTo(before);
+        var session=Map.of("id",UUID.randomUUID(),"dataGeneration","0","planId",edited.id(),"expectedPlanVersion",edited.version(),
+            "editorDeviceId",UUID.randomUUID(),"startedAt",EmailOtpFixtures.CLOCK.instant(),"workoutDate",today,"startedTimeZone",period.timeZone());
+        var started=browser.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(session),browser.csrf());
+        assertThat(started.statusCode()).as(started.body()).isEqualTo(201);
+    }
+    @Test void onlyCapableClientsReceiveFreeOptionsAndPeriods() throws Exception {
+        weight(2,4,1);
+        assertThat(ok(browser.get(PATH+"/options")).get("options").toString()).doesNotContain("FREE");
+        assertThat(ok(browser.getFree(PATH+"/options")).get("options").toString()).contains("FREE");
+        var period=start(new Choice(Method.FREE,Split.FREE,List.of())).period();
+        var method=PATH+"/"+period.id()+"/method/options";
+        assertThat(ok(browser.get(method)).get("options").toString()).doesNotContain("FREE");
+        assertThat(ok(browser.getFree(method)).get("options").toString()).contains("FREE");
+        var legacy=browser.get(PATH+"/current");
+        assertThat(legacy.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(legacy.body()).get("code").asString()).isEqualTo("APP_UPDATE_REQUIRED");
+        assertThat(ok(browser.getFree(PATH+"/current")).get("period").get("currentMethod").asString()).isEqualTo("FREE");
     }
     @Test void oneDayKeepPreservesSourcesAndPersistsReducedImmutablePlan() {
         weight(2,4,1);UUID id=planRoutine();schedule(id,1);var before=originals();var choice=new Choice(Method.KEEP,Split.ORIGINAL,List.of());var p=preview(choice);
@@ -622,8 +699,9 @@ class DeloadPeriodIntegrationTests {
             assertThat(start(rest()).period().status()).isEqualTo("ACTIVE");
         }
         clock("2026-11-20T03:05:00Z");
-        assertThat(lifecycle().completeDuePeriods()).isEqualTo(2);
+        lifecycle().completeDuePeriods();
         for (var account : accounts) {
+            assertThat(service().current(account.id()).period()).isNull();
             var after = views.read(account.id());
             assertThat(after.displayWeeks()).isEqualTo(sixWeeks);
             assertThat(after.confirmedWeeks()).isNull();
@@ -671,7 +749,41 @@ class DeloadPeriodIntegrationTests {
         assertThat(browser.get("/api/v1/routines/"+id).statusCode()).isEqualTo(200);assertThat(originals()).isEqualTo(before);
         var state=app.getBean(DeloadAnalysisRepository.class).current(owner,0);app.getBean(DeloadAnalysisRepository.class).append(owner,0,state.change(false,"Asia/Seoul",EmailOtpFixtures.CLOCK.instant()));assertThat(service().current(owner).period().status()).isEqualTo("ACTIVE");
     }
-    @Test void sameDayReturnReopensManagementAcrossDevicesAndKeepsTrainingDayProtected() throws Exception {
+    @Test void methodPreviewSealsRemainingPlansWithoutChangingTheOriginalPeriod() throws Exception {
+        weight(2,1,1);
+        schedule(planRoutine(),1,2,3,4,5,6,7);
+        var period=start(new Choice(Method.KEEP,Split.ORIGINAL,List.of())).period();
+        var today=period.startDate().plusDays(2);
+        clock(today.atTime(12,0).atZone(ZoneId.of(period.timeZone())).toInstant().toString());
+        var past=period.plans().stream().filter(plan->plan.plannedDate().isBefore(today)).map(plan->plan.id()).toList();
+        var path=PATH+"/"+period.id()+"/method";
+        var options=ok(browser.get(path+"/options"));
+        assertThat(options.get("sourcePresetId").asString()).isEqualTo(period.source().presetId().toString());
+        assertThat(options.get("today").asString()).isEqualTo(today.toString());
+        var body=Map.of("dataGeneration","0","expectedVersion","0","method","KEEP","split","ORIGINAL","dates",List.of());
+        var preview=ok(browser.send("POST",path+"/preview",JSON.writeValueAsString(body),browser.csrf()));
+        assertThat(preview.get("generated").get("plans").size()).isEqualTo(5);
+        var apply=new HashMap<String,Object>(body);
+        apply.put("dates",preview.get("choice").get("dates"));
+        apply.put("requestId",UUID.randomUUID());
+        apply.put("previewToken","a".repeat(64));
+        assertThat(browser.send("PUT",path,JSON.writeValueAsString(apply),browser.csrf()).statusCode()).isEqualTo(409);
+        assertThat(service().current(owner).period().version()).isEqualTo("0");
+        apply.put("previewToken",preview.get("previewToken").asString());
+        var result=ok(browser.send("PUT",path,JSON.writeValueAsString(apply),browser.csrf()));
+        assertThat(ok(browser.send("PUT",path,JSON.writeValueAsString(apply),browser.csrf()))).isEqualTo(result);
+        var after=service().current(owner).period();
+        assertThat(after.id()).isEqualTo(period.id());
+        assertThat(after.source()).isEqualTo(period.source());
+        assertThat(after.startDate()).isEqualTo(period.startDate());
+        assertThat(after.recommendedEndDate()).isEqualTo(period.recommendedEndDate());
+        assertThat(after.maximumEndDate()).isEqualTo(period.maximumEndDate());
+        assertThat(after.plans().stream().filter(plan->plan.plannedDate().isBefore(today)).map(plan->plan.id()).toList()).containsExactlyElementsOf(past);
+        assertThat(JSON.<JsonNode>valueToTree(after.plans().stream().filter(plan->!plan.plannedDate().isBefore(today)).map(plan->plan.plan()).toList()))
+            .isEqualTo(preview.get("generated").get("plans"));
+    }
+
+    @Test void sameDayReturnReopensOrdinaryStartAcrossDevicesAndKeepsTrainingDayProtected() throws Exception {
         weight(2, 1, 1);
         var routine = planRoutine();
         schedule(routine, 1, 2, 3, 4, 5, 6, 7);
@@ -682,6 +794,12 @@ class DeloadPeriodIntegrationTests {
         var finish = new DeloadPeriodRequests.End(0, 0, UUID.randomUUID());
         var completed = lifecycle().end(owner, period.id(), finish, false).period();
         var date = completed.closedDate();
+        var sameDayId = UUID.randomUUID();
+        var device = UUID.randomUUID();
+        String startPath = "/api/v1/workout-sessions";
+        var sameDay = JSON.writeValueAsString(Map.of("id", sameDayId, "dataGeneration", "0", "routineId", routine,
+            "editorDeviceId", device, "startedAt", completed.closedAt().toString(), "workoutDate", date.toString(), "startedTimeZone", "Asia/Seoul"));
+        assertScheduleProtected(browser.send("POST", startPath, sameDay, browser.csrf()));
         var originals = originals();
         var scheduleBefore = weekly();
         var analysis = app.getBean(DeloadAnalysisRepository.class).current(owner, 0);
@@ -705,26 +823,40 @@ class DeloadPeriodIntegrationTests {
         assertThat(protection.stoppedDates(owner, 0, date, date.plusDays(2))).containsExactly(date);
         assertThat(protection.generalWriteBlocked(owner, 0)).isFalse();
         clock(completed.closedAt().plusSeconds(300).toString());
+        JsonNode sameDayStart;
         try (var other = new Browser()) {
             other.login(browser.email);
             assertThat(ok(other.get(PATH + "/current")).get("period")).isEqualTo(returned);
+            var started=other.send("POST", startPath, sameDay, other.csrf());
+            assertThat(started.statusCode()).as(started.body()).isIn(200, 201);
+            sameDayStart=JSON.readTree(started.body());
         }
+        assertThat(jdbc.queryForObject("SELECT deload_period_id IS NULL FROM workout_sessions WHERE id=?",Boolean.class,sameDayId)).isTrue();
+        var preCompletion=completed.closedAt().minusSeconds(1);
+        assertThat(protection.generalStartBlocked(owner,0,preCompletion)).isTrue();
+        var snapshot=(tools.jackson.databind.node.ObjectNode) sameDayStart.at("/snapshot/state");
+        var exercise=UUID.fromString(snapshot.at("/appliedPlan/weightExercises/0/sessionExerciseId").asString());
+        var set=new WorkoutSnapshotData.SetValue(UUID.randomUUID(),exercise,1,"60",8,completed.closedAt().plusSeconds(120),
+            new WorkoutSnapshotData.Context("INITIAL_APPROVED",null),null,"PLATE");
+        snapshot.set("performedSets",JSON.valueToTree(List.of(set)));
+        var finishWorkout=Map.of("dataGeneration","0","editorDeviceId",device,"writerEpoch","0","localRevision","1",
+            "snapshot",snapshot,"endedAt",completed.closedAt().plusSeconds(300).toString());
+        ok(browser.send("POST",startPath+"/"+sameDayId+"/finish",JSON.writeValueAsString(finishWorkout),browser.csrf()));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=?",Integer.class,sameDayId)).isEqualTo(1);
         var tomorrow = date.plusDays(1).atTime(12, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant();
-        var device = UUID.randomUUID();
-        String startPath = "/api/v1/workout-sessions";
-        var sameDay = JSON.writeValueAsString(Map.of("id", UUID.randomUUID(), "dataGeneration", "0", "routineId", routine,
-            "editorDeviceId", device, "startedAt", completed.closedAt().toString(), "workoutDate", date.toString(), "startedTimeZone", "Asia/Seoul"));
-        assertScheduleProtected(browser.send("POST", startPath, sameDay, browser.csrf()));
         var next = JSON.writeValueAsString(Map.of("id", UUID.randomUUID(), "dataGeneration", "0", "routineId", routine,
             "editorDeviceId", device, "startedAt", tomorrow.toString(), "workoutDate", date.plusDays(1).toString(), "startedTimeZone", "Asia/Seoul"));
-        assertThat(protection.generalStartBlocked(owner, 0, tomorrow)).isTrue();
         clock(tomorrow.toString());
         assertThat(ok(browser.get(PATH + "/current")).get("period").isNull()).isTrue();
         assertThat(browser.send("PUT", path, body, browser.csrf()).statusCode()).isEqualTo(409);
-        assertThat(protection.generalStartBlocked(owner, 0, completed.closedAt())).isTrue();
+        assertThat(protection.generalStartBlocked(owner, 0, preCompletion)).isTrue();
         app.getBean(com.overload.overload_server.statistics.DailyTrainingReviewService.class).reviewBatch();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND workout_date=?",
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND workout_date=? AND first_missed_at IS NOT NULL",
             Integer.class, owner, date)).isZero();
+        var reviewedWeek = g4.calculate(owner, 0, analysis.epoch(), monday);
+        assertThat(reviewedWeek.days()).isEqualTo(expectedWeek.days());
+        assertThat(reviewedWeek.e()).isEqualTo(expectedWeek.e());
+        assertThat(reviewedWeek.n()).isEqualTo(expectedWeek.n());
         assertThat(browser.send("POST", startPath, next, browser.csrf()).statusCode()).isIn(200, 201);
     }
 
@@ -1099,6 +1231,11 @@ class DeloadPeriodIntegrationTests {
         }
         String csrf()throws Exception{return JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString();}
         HttpResponse<String> get(String path)throws Exception{return send("GET",path,null,null);}
+        HttpResponse<String> getFree(String path)throws Exception {
+            var uri=URI.create("http://127.0.0.1:"+((WebServerApplicationContext)app).getWebServer().getPort()+path);
+            return client.send(HttpRequest.newBuilder(uri).header("X-Overload-Capabilities","deload-free").GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        }
         HttpResponse<String> send(String method,String path,String body,String token)throws Exception {
             var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+((WebServerApplicationContext)app).getWebServer().getPort()+path)).timeout(Duration.ofSeconds(15));
             if(token!=null)request.header("X-CSRF-TOKEN",token);if(body!=null)request.header("Content-Type","application/json");
