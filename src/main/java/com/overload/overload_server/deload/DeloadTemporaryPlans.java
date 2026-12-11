@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.*;
 import tools.jackson.databind.JsonNode;
 import java.sql.Timestamp;
 import java.time.*;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import static com.overload.overload_server.deload.DeloadPlan.*;
 
@@ -18,10 +17,10 @@ import static com.overload.overload_server.deload.DeloadPlan.*;
 @Service
 @Transactional(transactionManager="workoutTransactionManager",readOnly=true,isolation=Isolation.REPEATABLE_READ)
 public class DeloadTemporaryPlans {
-    public record Content(String label,List<RoutineResponses.Weight> weights,List<RoutineResponses.Cardio> cardio) { }
+    public record Content(String label,List<RoutineResponses.Weight> weights,List<RoutineResponses.Cardio> cardio,String tag) { }
     public record Executable(UUID periodId,UUID planId,String version,LocalDate date,String timeZone,Content content,JsonNode initialSource) { }
     record Write(long generation, long version, UUID request) { }
-    record Create(Write write, UUID sourceRoutineId, RoutineRequests.Create content, boolean automatic) { }
+    record Create(Write write, List<UUID> sourceRoutineIds, RoutineRequests.Create content, boolean automatic) { }
     record Edit(Write write, UUID routine, RoutineRequests.Create content) { }
     record Retain(Write write, UUID routine, boolean retained) { }
     record Assignment(LocalDate date, UUID routineId) { }
@@ -72,13 +71,16 @@ public class DeloadTemporaryPlans {
         var period = lock(owner, write.generation(), id);
         var hash = DeloadPeriodService.hash(List.of("CREATE_ROUTINE", input));
         if (retry(period, write, hash)) return view(owner, write.generation());
-        if (input.sourceRoutineId() == null) {
-            var content = requestedContent(input.content(), new Content("", List.of(), List.of()));
+        if (input.sourceRoutineIds().isEmpty()) {
+            var content = requestedContent(input.content(), new Content("", List.of(), List.of(), null));
             periods.insertRoutine(owner, write.generation(), content, !input.automatic(), clock.instant());
         } else {
-            var source = routines.planForWorkoutStart(owner, write.generation(), input.sourceRoutineId())
-                .orElseThrow(() -> DeloadPeriodFailure.conflict("DELOAD_SOURCE_ROUTINE_NOT_AVAILABLE"));
-            periods.insertRecommendedRoutine(owner, write.generation(), DeloadPlanGenerator.reducedRoutine(source), clock.instant());
+            var now = clock.instant();
+            for (UUID sourceId : input.sourceRoutineIds()) {
+                var source = routines.planForWorkoutStart(owner, write.generation(), sourceId)
+                    .orElseThrow(() -> DeloadPeriodFailure.conflict("DELOAD_SOURCE_ROUTINE_NOT_AVAILABLE"));
+                periods.insertRecommendedRoutine(owner, write.generation(), DeloadPlanGenerator.reducedRoutine(source), now);
+            }
         }
         finish(period, write.request(), hash);
         return view(owner, write.generation());
@@ -151,7 +153,7 @@ public class DeloadTemporaryPlans {
             }
         }
         if (weights.isEmpty() && cardio.isEmpty()) throw DeloadPeriodFailure.invalid();
-        return validateWeights(new Content(r.name(),weights,cardio),priorContent.weights());
+        return validateWeights(new Content(r.name(),weights,cardio,r.tag()),priorContent.weights());
     }
     @Transactional(transactionManager="workoutTransactionManager",isolation=Isolation.READ_COMMITTED,readOnly=false)
     Object schedule(UUID owner, UUID id, Schedule input) {
@@ -162,8 +164,12 @@ public class DeloadTemporaryPlans {
         if (periods.activeWorkout(owner, write.generation())) throw DeloadPeriodFailure.conflict("ACTIVE_SESSION_EXISTS");
         var frozen = performedDates(id);
         var at = clock.instant();
+        var today = at.atZone(ZoneId.of(period.zone())).toLocalDate();
+        var end = scheduleEnd(period, today);
         for (var assignment : input.assignments()) {
-            validDate(period, assignment.date());
+            if (assignment.date().isBefore(today) || assignment.date().isBefore(period.start()) || assignment.date().isAfter(end)) {
+                throw DeloadPeriodFailure.conflict("DELOAD_DATE_CONFLICT");
+            }
             if (frozen.contains(assignment.date())) throw DeloadPeriodFailure.conflict("DELOAD_PLAN_FROZEN");
             clearAssignment(owner, write.generation(), period, assignment.date(), at);
             if (assignment.routineId() != null) {
@@ -224,9 +230,13 @@ public class DeloadTemporaryPlans {
     }
 
     private List<LocalDate> availableDates(Period period, LocalDate today) {
-        var end = period.start().plusDays(today.isAfter(period.start().plusDays(6)) ? 9 : 6);
         var frozen = performedDates(period.id());
-        return today.datesUntil(end.plusDays(1)).filter(date -> !frozen.contains(date)).toList();
+        return today.datesUntil(scheduleEnd(period, today).plusDays(1)).filter(date -> !frozen.contains(date)).toList();
+    }
+
+    private static LocalDate scheduleEnd(Period period, LocalDate today) {
+        var recommendedEnd = period.start().plusDays(6);
+        return today.isAfter(recommendedEnd) ? period.start().plusDays(9) : recommendedEnd;
     }
 
     private static LocalDate originalDate(Source source, Day day) {
@@ -290,7 +300,6 @@ public class DeloadTemporaryPlans {
     private void unstarted(Item item){if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE deload_plan_id=? AND abandoned_at IS NULL)",Boolean.class,item.id())))throw DeloadPeriodFailure.conflict("DELOAD_PLAN_FROZEN");if(item.version()==Long.MAX_VALUE)throw DeloadPeriodFailure.conflict("WRITE_CONFLICT");}
     private void active(Period p){if(!p.status().equals("ACTIVE"))throw DeloadPeriodFailure.conflict("DELOAD_PERIOD_NOT_ACTIVE");}
     private LocalDate today(Period p){return clock.instant().atZone(ZoneId.of(p.zone())).toLocalDate();}
-    private void validDate(Period p,LocalDate date){if(date.isBefore(today(p))||date.isBefore(p.start())||date.isAfter(p.start().plusDays(9)))throw DeloadPeriodFailure.conflict("DELOAD_DATE_CONFLICT");}
     private boolean retry(Period period, Write write, String hash) {
         return retry(period, write.version(), write.request(), hash);
     }
@@ -328,7 +337,7 @@ public class DeloadTemporaryPlans {
             }
             weights.add(new RoutineResponses.Weight(w.id(),w.standardExerciseId(),definition.name(),w.manufacturerId(),w.loadType(),w.setCount(),w.minReps(),w.maxReps(),w.initialWeightKg(),w.approvedWeightKg(),null,definition.loadSemantics()));
         }
-        return new Content(value.label(),List.copyOf(weights),value.cardio());
+        return new Content(value.label(),List.copyOf(weights),value.cardio(),value.tag());
     }
     private static String marks(int count){return String.join(",",Collections.nCopies(count,"?"));}
 }

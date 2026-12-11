@@ -31,25 +31,27 @@ final class DeloadPeriodRequests {
     }
     static DeloadTemporaryPlans.Edit edit(String raw, UUID routine) {
         var body = parse(raw);
-        fields(body,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements");
+        routineFields(body, false);
         return new DeloadTemporaryPlans.Edit(write(body), routine, content(body, routine));
     }
 
     static DeloadTemporaryPlans.Create create(String raw) {
         var body = parse(raw);
         var write = write(body);
-        if (body.has("sourceRoutineId")) {
-            fields(body,"dataGeneration","expectedVersion","requestId","sourceRoutineId");
-            return new DeloadTemporaryPlans.Create(write, id(text(body,"sourceRoutineId")), null, true);
+        if (body.has("sourceRoutineIds")) {
+            fields(body,"dataGeneration","expectedVersion","requestId","sourceRoutineIds");
+            var sources = body.get("sourceRoutineIds");
+            if (!sources.isArray() || sources.isEmpty()) throw invalid();
+            var ids = new LinkedHashSet<UUID>();
+            for (var source : sources) {
+                if (!source.isString() || !ids.add(id(source.asString()))) throw invalid();
+            }
+            return new DeloadTemporaryPlans.Create(write, List.copyOf(ids), null, true);
         }
         boolean automatic = body.has("automatic");
-        if (automatic) {
-            fields(body,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements","automatic");
-            if (!body.get("automatic").isBoolean()) throw invalid();
-        } else {
-            fields(body,"dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements");
-        }
-        return new DeloadTemporaryPlans.Create(write, null, content(body,write.request()),
+        routineFields(body, automatic);
+        if (automatic && !body.get("automatic").isBoolean()) throw invalid();
+        return new DeloadTemporaryPlans.Create(write, List.of(), content(body,write.request()),
             automatic && body.get("automatic").asBoolean());
     }
 
@@ -91,7 +93,14 @@ final class DeloadPeriodRequests {
         var values=new LinkedHashMap<String,Object>();
         values.put("id",id);
         for(String field:List.of("dataGeneration","name","weightPlacements","cardioPlacements"))values.put(field,body.get(field));
+        if (body.has("tag")) values.put("tag",body.get("tag"));
         return com.overload.overload_server.routine.RoutineRequests.canonicalCreate(JSON.writeValueAsString(values)).orElseThrow(DeloadPeriodRequests::invalid);
+    }
+    private static void routineFields(JsonNode body, boolean automatic) {
+        var names = new ArrayList<>(List.of("dataGeneration","expectedVersion","requestId","name","weightPlacements","cardioPlacements"));
+        if (automatic) names.add("automatic");
+        if (body.has("tag")) names.add("tag");
+        fields(body,names.toArray(String[]::new));
     }
     private static LocalDate date(String text) {
         try {

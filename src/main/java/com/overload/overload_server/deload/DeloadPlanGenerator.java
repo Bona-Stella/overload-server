@@ -39,7 +39,7 @@ final class DeloadPlanGenerator {
             for(int i=0;i<source.days().size();i++) {
                 var day=source.days().get(i);var r=day.routine();var weights=r.weightPlacements().stream().map(w->reduce(day.weekday(),r,w)).toList();
                 var cardio=r.cardioPlacements().stream().map(c->reduceCardio(day.weekday(),r,c,issues)).filter(Objects::nonNull).toList();
-                if(!weights.isEmpty()||!cardio.isEmpty())plans.add(new Plan(r.name(),dates.get(i),weights,cardio));
+                if(!weights.isEmpty()||!cardio.isEmpty())plans.add(new Plan(r.name(),dates.get(i),weights,cardio,r.tag()));
             }
             return new Generated(List.copyOf(plans),List.copyOf(issues));
         }
@@ -105,7 +105,8 @@ final class DeloadPlanGenerator {
             var cardio=new ArrayList<Cardio>();if(wanted>0&&cardioSlots.subList(0,wanted).contains(i)) {
                 var d=cardioDays.getFirst();var c=reduceCardio(d.weekday(),d.routine(),d.routine().cardioPlacements().getFirst(),issues);if(c!=null)cardio.add(c);
             }
-            if(!weights.isEmpty()||!cardio.isEmpty())plans.add(new Plan(labels.get(i),dates.get(i),List.copyOf(weights),List.copyOf(cardio)));
+            if(!weights.isEmpty()||!cardio.isEmpty())plans.add(new Plan(labels.get(i),dates.get(i),List.copyOf(weights),List.copyOf(cardio),
+                choice.split() == Split.EQUAL ? null : labels.get(i)));
         }
         return new Generated(List.copyOf(plans),List.copyOf(issues));
     }
@@ -138,7 +139,7 @@ final class DeloadPlanGenerator {
             .map(placement -> reduceCardio(null, routine, placement, issues)).filter(Objects::nonNull).toList();
         if ((!issues.isEmpty()) || (weights.isEmpty() && cardio.isEmpty()))
             throw DeloadPeriodFailure.conflict("DELOAD_PLAN_REQUIRES_POLICY");
-        return new Plan(routine.name(), null, weights, cardio);
+        return new Plan(routine.name(), null, weights, cardio, routine.tag());
     }
 
     private static Weight reduce(int day,RoutineResponses.Detail r,RoutineResponses.Weight w){return reduce(day,r.id(),r.version(),w);}

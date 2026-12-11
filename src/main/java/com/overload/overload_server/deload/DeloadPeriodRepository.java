@@ -241,8 +241,8 @@ class DeloadPeriodRepository {
         var id = UUID.randomUUID();
         jdbc.update("""
             INSERT INTO deload_routines(id,user_id,data_generation,content,retained,created_at,updated_at)
-            VALUES (?,?,?,deload_initial_content(?::jsonb),false,?,?)
-            """, id, owner, generation, JSON.writeValueAsString(plan), Timestamp.from(at), Timestamp.from(at));
+            VALUES (?,?,?,deload_initial_content(?::jsonb) || jsonb_build_object('tag',?::text),false,?,?)
+            """, id, owner, generation, JSON.writeValueAsString(plan), plan.tag(), Timestamp.from(at), Timestamp.from(at));
         return id;
     }
 

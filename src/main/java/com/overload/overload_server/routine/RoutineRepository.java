@@ -93,7 +93,7 @@ public class RoutineRepository {
 				definitions.get(p.standardExerciseId).getName(), p.manufacturerId, p.loadType, p.setCount, p.minReps, p.maxReps,
 				RoutineResponses.decimal(p.initialWeight), RoutineResponses.decimal(p.approvedWeight), null)).toList();
 		return Optional.of(new RoutineResponses.Detail(owner, Long.toString(generation), id, Long.toString(routine.version),
-				routine.name, result, cardio.stream().map(RoutineResponses::cardio).toList()));
+				routine.name, result, cardio.stream().map(RoutineResponses::cardio).toList(), routine.tag, routine.createdAt));
 	}
 
 	long generation(UUID owner, boolean lock) {

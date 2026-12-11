@@ -130,7 +130,7 @@ class DeloadPeriodIntegrationTests {
             """,standard);
         jdbc.update("INSERT INTO exercise_muscle(standard_exercise_id,muscle_id,role,primary_order) VALUES (?,?,'PRIMARY',1)",standard,muscle);
         UUID id=UUID.randomUUID();var w=new RoutineRequests.Weight(RoutineRequests.Mode.NEW,UUID.randomUUID(),standard,null,"PLATE",3,6,10,new BigDecimal("60"));
-        app.getBean(RoutineService.class).create(owner,new RoutineRequests.Create(id,0,"immutable source",List.of(w),List.of()));return id;
+        app.getBean(RoutineService.class).create(owner,new RoutineRequests.Create(id,0,"immutable source",List.of(w),List.of(),"PUSH"));return id;
     }
     void assertScheduleProtected(java.net.http.HttpResponse<String> response) {
         assertThat(response.statusCode()).as(response.body()).isEqualTo(409);
@@ -183,20 +183,22 @@ class DeloadPeriodIntegrationTests {
         var path = PATH + "/" + period.id();
         var today = period.startDate();
         assertThat(period.plans()).isEmpty();
-        deloadWrite("POST",path+"/routines",Map.of("sourceRoutineId",source));
+        deloadWrite("POST",path+"/routines",Map.of("sourceRoutineIds",List.of(source)));
         var imported = service().current(owner).period().routines().getFirst();
         assertThat(imported.retained()).isFalse();
+        assertThat(imported.content().tag()).isEqualTo("PUSH");
         var weight = imported.content().weights().getFirst();
         assertThat(weight.initialWeightKg()).isEqualTo("50");
         assertThat(weight.setCount()).isEqualTo(2);
         var placement = new HashMap<String,Object>(Map.of("id",UUID.randomUUID(),"standardExerciseId",weight.standardExerciseId(),
             "loadType","PLATE","setCount",2,"minReps",6,"maxReps",10,"initialWeightKg","30"));
         placement.put("manufacturerId",null);
-        var content = Map.of("name","My routine","weightPlacements",List.of(placement),"cardioPlacements",List.of());
+        var content = new HashMap<>(Map.of("name","My routine","weightPlacements",List.of(placement),"cardioPlacements",List.of(),"tag","PULL"));
         deloadWrite("POST",path+"/routines",content);
         var manual = service().current(owner).period().routines().stream().filter(value -> value.retained()).findFirst().orElseThrow();
+        assertThat(manual.content().tag()).isEqualTo("PULL");
         assertThat(service().current(owner).period().plans()).isEmpty();
-        var dates = List.of(today, today.plusDays(1), period.maximumEndDate());
+        var dates = List.of(today, today.plusDays(1), period.recommendedEndDate());
         deloadWrite("PUT",path+"/schedule",Map.of("assignments",dates.stream()
             .map(date -> Map.of("date",date,"routineId",manual.id())).toList()));
         var before = service().current(owner).period().plans();
@@ -205,9 +207,12 @@ class DeloadPeriodIntegrationTests {
         deloadWrite("PUT",retention,Map.of("retained",false));
         assertThat(service().current(owner).period().plans()).isEqualTo(before);
         placement.put("setCount",3);
+        content.put("tag", "LEGS");
         deloadWrite("PUT",path+"/routines/"+manual.id(),content);
         var edited = service().current(owner).period();
         assertThat(edited.routines()).noneMatch(DeloadPeriodRepository.SavedRoutine::retained);
+        assertThat(edited.routines()).filteredOn(routine -> routine.id().equals(manual.id())).singleElement()
+            .satisfies(routine -> assertThat(routine.content().tag()).isEqualTo("LEGS"));
         assertThat(edited.plans()).allSatisfy(plan -> assertThat(plan.current().weights().getFirst().setCount()).isEqualTo(3));
         assertThat(edited.plans().getFirst().plan()).isEqualTo(before.getFirst().plan());
         deloadWrite("PUT",retention,Map.of("retained",true));
@@ -228,6 +233,49 @@ class DeloadPeriodIntegrationTests {
         assertThat(afterDelete.plans().getFirst().current()).isEqualTo(assigned.current());
     }
 
+    @Test void extensionBeginsUnassignedAndKeepsExplicitAssignmentsAcrossDays() throws Exception {
+        weight(2,4,1);
+        schedule(planRoutine(),1,3,5);
+        var period = start(new Choice(Method.KEEP,Split.ORIGINAL,List.of())).period();
+        var routine = period.routines().getFirst();
+        var path = PATH + "/" + period.id();
+        var day8 = period.recommendedEndDate().plusDays(1);
+        var day9 = day8.plusDays(1);
+        var assignment = Map.of("date",day9,"routineId",routine.id());
+        var zone = ZoneId.of(period.timeZone());
+        deloadWrite("PUT",path+"/routines/"+routine.id()+"/retention",Map.of("retained",true));
+        DeloadScenarioClock.set(day8.atStartOfDay(zone).toInstant().minusSeconds(1));
+        var day7View = service().current(owner).period();
+        var premature = Map.of("dataGeneration","0","expectedVersion",day7View.version(),"requestId",UUID.randomUUID(),
+            "assignments",List.of(Map.of("date",period.recommendedEndDate(),"routineId",routine.id()),assignment));
+        var rejected = browser.send("PUT",path+"/schedule",JSON.writeValueAsString(premature),browser.csrf());
+        assertThat(rejected.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(rejected.body()).get("code").asString()).isEqualTo("DELOAD_DATE_CONFLICT");
+        assertThat(service().current(owner).period()).isEqualTo(day7View);
+
+        DeloadScenarioClock.set(day8.atStartOfDay(zone).toInstant());
+        var extension = service().current(owner).period();
+        assertThat(extension.plans()).isEqualTo(day7View.plans()).allMatch(plan -> plan.plannedDate().isBefore(day8));
+        assertThat(extension.routines()).isEqualTo(day7View.routines()).anyMatch(DeloadPeriodRepository.SavedRoutine::retained);
+        var stored = deloadWrite("PUT",path+"/schedule",Map.of("assignments",List.of(assignment))).get("period");
+        assertThat(stored.get("plans").size()).isEqualTo(day7View.plans().size()+1);
+        assertThat(service().current(owner).period().plans()).filteredOn(plan -> !plan.plannedDate().isBefore(day8))
+            .singleElement().satisfies(plan -> {
+                assertThat(plan.plannedDate()).isEqualTo(day9);
+                assertThat(plan.routineId()).isEqualTo(routine.id());
+            });
+        for (var date : List.of(day9,period.maximumEndDate())) {
+            DeloadScenarioClock.set(date.atStartOfDay(zone).toInstant());
+            assertThat(ok(browser.get(PATH+"/current")).get("period")).isEqualTo(stored);
+        }
+        var past = Map.of("dataGeneration","0","expectedVersion",stored.get("version").asString(),"requestId",UUID.randomUUID(),
+            "assignments",List.of(assignment));
+        var protectedDate = browser.send("PUT",path+"/schedule",JSON.writeValueAsString(past),browser.csrf());
+        assertThat(protectedDate.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(protectedDate.body()).get("code").asString()).isEqualTo("DELOAD_DATE_CONFLICT");
+        assertThat(ok(browser.get(PATH+"/current")).get("period")).isEqualTo(stored);
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
     void keptRoutinesSurviveCompletionAndCancellationWithoutCopyingAssignments(boolean cancel) throws Exception {
@@ -236,6 +284,7 @@ class DeloadPeriodIntegrationTests {
         schedule(source,1,3,5);
         var first = start(new Choice(Method.KEEP,Split.ORIGINAL,List.of())).period();
         var retained = first.routines().getFirst();
+        assertThat(retained.content().tag()).isEqualTo("PUSH");
         var path = PATH+"/"+first.id();
         deloadWrite("PUT",path+"/routines/"+retained.id()+"/retention",Map.of("retained",true));
         deloadWrite("POST",path+(cancel ? "/cancel" : "/complete"),Map.of());
@@ -251,6 +300,53 @@ class DeloadPeriodIntegrationTests {
         assertThat(service().detail(owner, first.id()).period().plans())
             .extracting(DeloadPeriodRepository.SavedPlan::plan)
             .containsExactlyElementsOf(first.plans().stream().map(DeloadPeriodRepository.SavedPlan::plan).toList());
+    }
+
+    @Test void importsSeveralSourcesInOneVersionAndRollsBackWhenAnySourceIsUnavailable() throws Exception {
+        weight(2,4,1);
+        var first = planRoutine();
+        var second = planRoutine();
+        schedule(first,1,3,5);
+        var originals = originals();
+        var period = start(new Choice(Method.KEEP, Split.ORIGINAL, List.of())).period();
+        var path = PATH + "/" + period.id() + "/routines";
+        var body = new LinkedHashMap<String,Object>(Map.of("dataGeneration","0", "expectedVersion",period.version(),
+            "requestId",UUID.randomUUID(), "sourceRoutineIds",List.of(first,UUID.randomUUID())));
+        var invalid = browser.send("POST",path,JSON.writeValueAsString(body),browser.csrf());
+        assertThat(invalid.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(invalid.body()).get("code").asString()).isEqualTo("DELOAD_SOURCE_ROUTINE_NOT_AVAILABLE");
+        assertThat(service().current(owner).period()).isEqualTo(period);
+
+        body.put("sourceRoutineIds",List.of(first,second));
+        var input = JSON.writeValueAsString(body);
+        var response = ok(browser.send("POST",path,input,browser.csrf()));
+        var imported = service().current(owner).period();
+        assertThat(Long.parseLong(imported.version())).isEqualTo(Long.parseLong(period.version())+1);
+        assertThat(ok(browser.send("POST",path,input,browser.csrf()))).isEqualTo(response);
+        assertThat(imported.plans()).isEqualTo(period.plans());
+        assertThat(imported.routines()).containsAll(period.routines());
+        var added = imported.routines().stream().filter(routine -> !period.routines().contains(routine)).toList();
+        assertThat(added).hasSize(2).allSatisfy(routine -> {
+            assertThat(routine.retained()).isFalse();
+            assertThat(routine.content().label()).isEqualTo("immutable source");
+            assertThat(routine.content().weights().getFirst().initialWeightKg()).isEqualTo("50");
+            assertThat(routine.content().weights().getFirst().setCount()).isEqualTo(2);
+        });
+
+        body.put("requestId",UUID.randomUUID());
+        body.put("sourceRoutineIds",List.of(first));
+        var stale = browser.send("POST",path,JSON.writeValueAsString(body),browser.csrf());
+        assertThat(JSON.readTree(stale.body()).get("code").asString()).isEqualTo("DELOAD_PERIOD_VERSION_CONFLICT");
+        body.put("expectedVersion",imported.version());
+        body.put("dataGeneration","1");
+        var wrongGeneration = browser.send("POST",path,JSON.writeValueAsString(body),browser.csrf());
+        assertThat(JSON.readTree(wrongGeneration.body()).get("code").asString()).isEqualTo("DATA_GENERATION_MISMATCH");
+        deloadWrite("POST",path,Map.of("sourceRoutineIds",List.of(first)));
+        var repeated = service().current(owner).period();
+        assertThat(repeated.routines()).hasSize(imported.routines().size()+1).containsAll(imported.routines());
+        assertThat(repeated.routines()).extracting(DeloadPeriodRepository.SavedRoutine::id).doesNotHaveDuplicates();
+        assertThat(repeated.plans()).isEqualTo(period.plans());
+        assertThat(originals()).isEqualTo(originals);
     }
 
     JsonNode deloadWrite(String method, String path, Map<String,?> fields) throws Exception {

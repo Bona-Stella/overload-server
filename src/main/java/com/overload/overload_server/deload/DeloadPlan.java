@@ -28,7 +28,10 @@ final class DeloadPlan {
     record Choice(Method method,Split split,List<LocalDate> dates){}
     record Weight(Integer sourceWeekday,UUID sourceRoutineId,String sourceVersion,RoutineResponses.Weight original,String weightKg,int setCount,int minReps,int maxReps){}
     record Cardio(Integer sourceWeekday,UUID sourceRoutineId,String sourceVersion,RoutineResponses.Cardio original,RoutineResponses.Plan target){}
-    record Plan(String label,LocalDate date,List<Weight> weights,List<Cardio> cardio){}
+    record Plan(String label,LocalDate date,List<Weight> weights,List<Cardio> cardio,
+                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String tag) {
+        Plan(String label,LocalDate date,List<Weight> weights,List<Cardio> cardio) { this(label,date,weights,cardio,null); }
+    }
     record Issue(String code,UUID sourceId){}
     record Generated(List<Plan> plans,List<Issue> issues){boolean ready(){return issues.isEmpty();}}
     record Option(Method method,Split split,List<LocalDate> suggestedDates,boolean available,List<Issue> issues){}

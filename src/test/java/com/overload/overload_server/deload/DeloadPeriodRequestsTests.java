@@ -5,6 +5,19 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
 class DeloadPeriodRequestsTests {
+    @Test void importRequiresDistinctSourceIdsAndRejectsTheOldSingleField() {
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var fields = "{\"dataGeneration\":\"0\",\"expectedVersion\":\"0\",\"requestId\":\"" + UUID.randomUUID() + "\",\"sourceRoutineIds\":";
+        assertThat(DeloadPeriodRequests.create(fields + "[\"" + first + "\",\"" + second + "\"]}").sourceRoutineIds())
+            .containsExactly(first, second);
+        for (var list : List.of("[]", "null", "[null]", "[\"not-a-uuid\"]", "[\"" + first + "\",\"" + first + "\"]")) {
+            assertThatThrownBy(() -> DeloadPeriodRequests.create(fields + list + "}")).isInstanceOf(DeloadPeriodFailure.class);
+        }
+        assertThatThrownBy(() -> DeloadPeriodRequests.create(fields.replace("sourceRoutineIds", "sourceRoutineId") + "\"" + first + "\"}"))
+            .isInstanceOf(DeloadPeriodFailure.class);
+    }
+
     final String valid="{\"dataGeneration\":\"0\",\"method\":\"REST\",\"split\":\"REST\",\"dates\":[]}";
     @Test void strictPreviewRejectsOwnershipNumbersDuplicateKeysTrailingJsonAndInvalidDates() {
         assertThat(DeloadPeriodRequests.preview(valid).generation()).isZero();

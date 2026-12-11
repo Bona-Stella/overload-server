@@ -104,16 +104,22 @@ ACTIVE의 `period.routines`는 계정·운동 세대의 디로딩 루틴 정의 
 
 | 메서드 및 경로 | 본문 필드와 동작 |
 |---|---|
-| POST /routines | `name,weightPlacements,cardioPlacements`로 날짜 없는 루틴을 만든다. 직접 생성은 보관, 자동 폼 입력은 선택 필드 `automatic=true`로 미보관. `sourceRoutineId`만 보낸 생성은 일반 루틴을 감량해 새 미보관 루틴으로 추가한다. |
+| POST /routines | `name,weightPlacements,cardioPlacements`와 선택 필드 `tag`로 날짜 없는 루틴을 만든다. 직접 생성은 보관, 자동 폼 입력은 선택 필드 `automatic=true`로 미보관한다. 일반 루틴 불러오기는 공통 필드와 `sourceRoutineIds` 배열로 요청한다. |
 | PUT /routines/{routine} | `name,weightPlacements,cardioPlacements`로 내용을 교체한다. 보관 상태는 유지하며 아직 시작하지 않은 오늘 이후 배정에만 목표를 반영한다. |
 | PUT /routines/{routine}/retention | `retained` 불리언으로 보관 여부만 저장한다. |
 | DELETE /routines/{routine} | 루틴과 아직 시작하지 않은 오늘 이후 배정을 목록에서 제거한다. 과거 또는 이미 시작한 배정과 세션은 보존한다. |
-| PUT /schedule | `assignments:[{date,routineId}]`로 명시된 날짜만 원자적으로 변경한다. `routineId=null`은 휴식, 동일 루틴의 복수 날짜 배정은 허용한다. 과거와 영속 수행 날짜를 보호하며 ACTIVE 운동 세션 중에는 거절한다. 날짜 범위는 오늘부터 최대 종료일까지다. |
+| PUT /schedule | `assignments:[{date,routineId}]`로 명시된 날짜만 원자적으로 변경한다. `routineId=null`은 휴식, 동일 루틴의 복수 날짜 배정은 허용한다. 과거와 영속 수행 날짜를 보호하며 ACTIVE 운동 세션 중에는 거절한다. 기간 시간대의 오늘부터 1~7일차에는 권장 종료일까지, 8~10일차에는 최대 종료일까지 변경할 수 있다. 이 범위를 벗어나면 `DELOAD_DATE_CONFLICT`를 반환한다. |
 | GET /method/options | 현재 기간·버전과 원본, 오늘, `availableDates`, 옵션의 추천 날짜·가능 여부를 반환한다. |
 | POST /method/preview | `dataGeneration,expectedVersion,method,split,dates`를 받아 현재 보호 날짜를 기준으로 새 편성과 `previewToken`을 반환한다. 읽기 전용이다. |
 | PUT /method | `method,split,dates,previewToken`으로 적용한다. 기존 루틴을 유지하고 새 추천은 새 ID의 미보관 루틴으로 추가한다. 변경 가능한 날짜만 재배정한다. |
 
+`sourceRoutineIds`는 중복 없는 일반 루틴 UUID 한 개 이상이다. 서버는 같은 계정·운동 세대의 원본 각각에 기존 감량을 적용하고 원본의 태그를 복사해 새 UUID의 미보관·미배정 루틴을 만든다. 원본 하나라도 사용할 수 없으면 전체를 롤백한다. 성공하면 기간 버전을 한 번 올리고 최신 기간 전체를 반환한다. 같은 `requestId`와 본문의 재시도는 기존 요청 보호를 적용한다. 새 `requestId`를 사용하는 다음 요청에서는 같은 이름과 원본도 각각 새 루틴으로 추가할 수 있다.
+
+직접 생성·편집은 [공통 루틴 태그](routine-management.md)의 값과 `null`을 사용한다. 태그는 루틴 정의의 `content.tag`에 저장되며 보관한 정의와 함께 이어진다. KEEP은 원본의 태그를, PPL과 전면·후면은 확정된 분할을 사용한다. 균등 분할의 A/B/C에는 새 분류를 부여하지 않는다. 기존 태그가 없는 정의는 미선택으로 표시한다.
+
 FREE와 REST는 모두 자동 추천·배정 없이 시작한다. 배정이 없는 날짜는 휴식으로 계산한다. 방식은 시작 이후 루틴 관리나 START 권한을 제한하지 않는다. 기간 첫 7일의 재편성은 권장 종료일까지, 8~10일차는 최대 종료일까지 계산한다. 원본 주간 일정 자격과 남은 배정 가능 날짜 수를 함께 검사한다. 이전 실제 수행은 분할 운동 횟수에서 차감하지 않는다. 진행 세션은 `DELOAD_METHOD_FROZEN`, 부족한 날짜는 `DELOAD_INSUFFICIENT_DATES`, 보호 날짜의 배정 수정은 `DELOAD_PLAN_FROZEN`을 반환할 수 있다. 교체 날짜의 무수행 종료는 봉인 출처·종료 사실을 유지한 채 기존 무수행 정리 규칙을 사용한다.
+
+연장 기간은 날짜별 배정이 없는 휴식 상태로 시작한다. 권장 기간의 기존 배정과 루틴 정의·보관 상태는 보존한다. 사용자가 연장 날짜에 저장한 배정은 이후 조회와 날짜 경계에서도 유지한다.
 
 ## 저장과 후속 책임
 

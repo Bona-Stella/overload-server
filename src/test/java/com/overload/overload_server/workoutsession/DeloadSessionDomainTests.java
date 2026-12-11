@@ -14,7 +14,7 @@ class DeloadSessionDomainTests {
     @Test void normalInitialPlanRetainsItsOldJsonShapeAndDeloadHasExplicitNonRoutineOrigin() {
         var normal=new InitialPlan(2,UUID.randomUUID(),"normal","0",List.of(),List.of());assertThat(json.readTree(normal.json()).has("deloadOrigin")).isFalse();
         var w=new RoutineResponses.Weight(UUID.randomUUID(),UUID.randomUUID(),"lift",null,"PLATE",2,5,8,"50",null,null);
-        var content=new DeloadTemporaryPlans.Content("temporary",List.of(w),List.of());
+        var content=new DeloadTemporaryPlans.Content("temporary",List.of(w),List.of(),null);
         var source=new DeloadTemporaryPlans.Executable(UUID.randomUUID(),UUID.randomUUID(),"4",LocalDate.of(2026,11,8),"Asia/Seoul",content,json.readTree("{\"sourceRoutineIds\":[\"one\",\"two\"]}"));
         var initial=InitialPlan.deload(source);assertThat(initial.routineId()).isNull();assertThat(initial.weightExercises().getFirst().initialWeightKg()).isEqualTo("50");assertThat(initial.weightExercises().getFirst().approvedWeightKg()).isNull();
         assertThat(initial.deloadOrigin().get("initialSource").get("sourceRoutineIds").size()).isEqualTo(2);assertThat(initial.weightExercises().getFirst().sessionExerciseId()).isNotEqualTo(w.id());
