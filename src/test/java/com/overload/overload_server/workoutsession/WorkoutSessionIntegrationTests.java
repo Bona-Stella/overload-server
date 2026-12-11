@@ -3107,7 +3107,8 @@ class WorkoutSessionIntegrationTests {
                     .isEqualTo(analysis.get("recorded_at"));
 
             assertThat(jdbc.queryForMap("SELECT id,nickname,created_at,updated_at FROM users WHERE id=?", owner.id())).isEqualTo(account);
-            assertThat(jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id())).isEqualTo(identities);
+            assertThat(jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id()))
+                    .usingRecursiveComparison().isEqualTo(identities);
             assertThat(jdbc.queryForMap("SELECT to_jsonb(contact) FROM user_reauthentication_emails contact WHERE user_id=?", owner.id())).isEqualTo(contact);
             assertThat(jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise)).isEqualTo(catalog);
             assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_usage WHERE user_id=?", owner.id())).isEqualTo(usage);

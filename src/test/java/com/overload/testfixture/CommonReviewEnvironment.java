@@ -119,6 +119,7 @@ public final class CommonReviewEnvironment {
                     "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(otpKey), "--OTP_EMAIL_ENABLED=false",
                     "--EMAIL_AES_KEY=" + config.path("emailAesKey").asString(),
                     "--EMAIL_SEARCH_HMAC_KEY=" + config.path("emailSearchKey").asString(),
+                    "--OVERLOAD_APP_LATEST_VERSION=" + config.path("appLatestVersion").asText("0.1.0"),
                     "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                     "--logging.level.root=WARN", "--spring.main.banner-mode=off", "--spring.main.log-startup-info=false")) {
                 var jdbc = app.getBean(JdbcTemplate.class);

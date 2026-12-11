@@ -38,7 +38,7 @@ class AppVersionController {
     record VersionPolicy(String latestVersion, String minimumSupportedVersion, boolean updateRequired) { }
 
     private record Version(BigInteger major, BigInteger minor, BigInteger patch) implements Comparable<Version> {
-        private static final Pattern FORMAT = Pattern.compile("(0|[1-9][0-9]{0,15})\\.(0|[1-9][0-9]{0,15})\\.(0|[1-9][0-9]{0,15})");
+        private static final Pattern FORMAT = Pattern.compile("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
 
         static Version parse(String value) {
             if (value == null) return null;

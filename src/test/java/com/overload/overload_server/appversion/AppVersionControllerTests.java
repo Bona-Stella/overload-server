@@ -12,6 +12,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import com.overload.overload_server.security.AuthDeviceSessions;
 import com.overload.overload_server.security.SecurityConfiguration;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -40,5 +41,11 @@ class AppVersionControllerTests {
     @Test void rejectsAnInvalidReleaseConfiguration() {
         assertThatThrownBy(() -> new AppVersionController("0.1.0", "0.2.0")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new AppVersionController("0.01.0", "0.1.0")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void comparesPatchNumbersWithoutADigitLimit() {
+        var controller = new AppVersionController("0.2.100000000000000000001", "0.2.100000000000000000000");
+        assertThat(controller.read("0.2.99999999999999999999").getBody().updateRequired()).isTrue();
+        assertThat(controller.read("0.2.100000000000000000000").getBody().updateRequired()).isFalse();
     }
 }
