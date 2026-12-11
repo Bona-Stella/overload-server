@@ -36,7 +36,9 @@ eligibility는 eligible/timeZone/today/recentActual/afterPreviousCompletion/toda
 
 실제 수행은 미삭제 세션의 미삭제 WEIGHT performed_set 또는 미삭제 COMPLETED cardio_result의 active_ms>0이다. START만 있음·무수행 종료·SKIPPED·논리 삭제·명시적 디로딩 소속은 인정하지 않는다. 유산소 목표 완료율과 실제 활동 존재는 별개다. 현재 분석 시간대의 오늘과 저장된 운동 날짜를 사용하며 168시간으로 환산하지 않는다.
 
-reasons: RECENT_GENERAL_ACTIVITY_REQUIRED / POST_COMPLETION_ACTIVITY_REQUIRED / TODAY_GENERAL_ACTIVITY / ACTIVE_GENERAL_SESSION / AWAITING_TIME_ZONE. revision은 자격 증거의 서버 해시이며 클라이언트가 직접 지정하지 않는다.
+reasons: RECENT_GENERAL_ACTIVITY_REQUIRED / POST_COMPLETION_ACTIVITY_REQUIRED / TODAY_GENERAL_ACTIVITY / ACTIVE_GENERAL_SESSION / AWAITING_TIME_ZONE / DELOAD_COMPLETED_TODAY. revision은 자격 증거의 서버 해시이며 클라이언트가 직접 지정하지 않는다.
+
+기간의 고정 시간대 기준 완료 당일에는 자격 조회와 미리보기가 `DELOAD_COMPLETED_TODAY`와 `eligible=false`를 반환한다. 같은 날 일반 모드로 수동 복귀해도 새 디로딩 시작은 `409 DELOAD_COMPLETED_TODAY`를 반환하며, 일반 운동의 START 허용 여부는 복귀 계약을 따른다.
 
 ## 미리보기와 시작
 
@@ -135,6 +137,8 @@ V71은 독립 `deload_routines`와 기존 날짜 배정의 소속 FK를 추가�
 - **완료 당일 수동 복귀.** 전용 PUT은 세션·CSRF와 계정·세대 잠금을 적용한다. 같은 세대의 직접 완료 기간을 고정 시간대의 완료 당일에만 허용한다. 일반 및 공유 계정은 같은 계약을 사용한다. `current`는 해당일의 COMPLETED와 `returnedToGeneral=true`를 반환한다. 일반 관리 쓰기와 새 일반 START가 다시 열린다. 완료 시각 전의 START와 과거 보호 날짜의 START는 계속 차단한다. 복귀 뒤 허용되는 운동은 일반 세션이며 완료 당일의 평가 제외는 유지한다. 종료 시간·버전, 기록, 분석 epoch, 활성 프리셋·순환을 갱신하지 않는다. 기간·날짜 불가 시 `409 DELOAD_RETURN_UNAVAILABLE`, 다른 세대는 `409 DATA_GENERATION_MISMATCH`다.
 - **무수행 취소.** ACTIVE 운동이 없고 어느 연결 세션에도 영속 활동 표식이 없어야 한다. 취소는 CANCELLED 및 `endReason=USER_CANCELLED`로 즉시 일반 기능을 연다. 취소 전에 시작된 일반 요청으로 보호 기간의 기록을 만들 수 없다. 남은 연결 회차가 FINISHED/AUTO_CLOSED이고 모두 무수행이면 기간 취소 트랜잭션에서 기존 무수행 정리 표식을 남긴다. 종료 상태·시각·봉인 출처·기존 FINISH ACK를 보존한다. 진행 중 무수행 세션은 현재 편집 로그인에서 [명시적으로 정리](workout-sessions.md#무수행-세션-정리)해야 한다.
 - **자동 완료.** 7일은 권장 기간이다. 10일차 종료는 저장된 IANA 시간대의 11일차 첫 순간으로 계산한다. 기존 일별 검사 tick이 기간 종료 → 자동 순환 → G3 → G4 순으로 처리한다. `closedDate`는 10일차이고 `closedAt`은 그 날짜의 마지막 마이크로초다. `processedAt`은 실제 처리 시각이다. 마감 이후에도 ACTIVE 세션이 있으면 일반 START를 잠근 채 재시도한다. 기존 FINISH 또는 계정별 공통 AUTO_CLOSED(일반 24시간, 공개 10분) 이후에 종료할 수 있다. 지연으로 일반 접근이 잠겼던 11일차 이후의 온전한 날짜에도 소급 MISS를 만들지 않는다. 마감 이후 취소는 `DELOAD_AUTO_COMPLETION_DUE`다. 마감 이후 완료 요청으로 종료가 성립하는 경우도 서버는 자동 완료로 기록한다.
+
+수동 복귀가 확인된 기간은 일반 주간 Overview에서 시작일부터 완료일까지 `REST`로 반환한다. 복귀 당일 사용자가 시작한 일반 운동은 세션과 수행 기록에 보존한다.
 
 성공은 current와 같은 형식으로 해당 기간을 반환한다. 상세의 `closedAt`, `closedDate`, `endReason`, `processedAt`은 ACTIVE에서 null이다. 이전 스키마에서 이미 종료된 기간은 근거 없는 종료 사유를 채우지 않는다. 종료된 상세는 삭제한 임시 계획의 `deletedAt`과 원본도 제공한다. 종료 상태에서는 임시 계획의 편집 및 새 디로딩 START가 차단된다. 기존 세션의 고정 FINISH ACK는 기존 세션 계약을 따른다. 명시적 기록 복구 경로는 공통 폐기 대상이다.
 

@@ -678,8 +678,14 @@ class DeloadPeriodIntegrationTests {
             assertThat(completed.recommendationReady()).isFalse();
             lifecycle().returnToGeneral(owner, period.id(), 0);
             assertThat(views.read(owner)).isEqualTo(completed);
-            var sameDay = request(preview(rest()));
-            conflict(() -> service().start(owner, sameDay), "DELOAD_ACTIVE_PERIOD");
+            var sameDay = service().eligibility(owner);
+            assertThat(sameDay.activePeriod()).isFalse();
+            assertThat(sameDay.eligibility().eligible()).isFalse();
+            assertThat(sameDay.eligibility().reasons()).containsExactly("DELOAD_COMPLETED_TODAY");
+            var preview = preview(rest());
+            assertThat(preview.eligibility()).isEqualTo(sameDay.eligibility());
+            var blockedStart = request(preview);
+            conflict(() -> service().start(owner, blockedStart), "DELOAD_COMPLETED_TODAY");
         }
         clock("2026-11-09T03:05:00Z");
         for (var account : accounts) {
@@ -800,6 +806,7 @@ class DeloadPeriodIntegrationTests {
         schedule(routine, 1, 2, 3, 4, 5, 6, 7);
         var period = start(rest()).period();
         var path = PATH + "/" + period.id() + "/return-to-general";
+        clock(period.startedAt().plus(java.time.Duration.ofDays(2)).toString());
         var body = "{\"dataGeneration\":\"0\"}";
         assertThat(browser.send("PUT", path, body, browser.csrf()).statusCode()).isEqualTo(409);
         var finish = new DeloadPeriodRequests.End(0, 0, UUID.randomUUID());
@@ -824,8 +831,9 @@ class DeloadPeriodIntegrationTests {
         assertThat(lifecycle().end(owner, period.id(), finish, false).period().closedAt()).isEqualTo(completed.closedAt());
         assertThat(originals()).isEqualTo(originals);
         assertThat(weekly()).isEqualTo(scheduleBefore);
-        var overview = ok(browser.get("/api/v1/statistics/overview?fromDate=" + date + "&toDateExclusive=" + date.plusDays(1)));
-        assertThat(overview.get("plannedDays").get(0).get("status").asString()).isEqualTo("REST");
+        var overview = ok(browser.get("/api/v1/statistics/overview?fromDate=" + period.startDate() + "&toDateExclusive=" + date.plusDays(1)));
+        assertThat(overview.get("plannedDays").size()).isEqualTo(3);
+        assertThat(overview.get("plannedDays")).allSatisfy(day -> assertThat(day.get("status").asString()).isEqualTo("REST"));
         assertThat(overview.get("statistics").get("plannedWorkoutDays").asInt()).isZero();
         assertThat(app.getBean(DeloadAnalysisRepository.class).current(owner, 0)).isEqualTo(analysis);
         assertThat(g4.calculate(owner, 0, analysis.epoch(), monday)).usingRecursiveComparison()

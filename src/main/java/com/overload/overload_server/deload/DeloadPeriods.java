@@ -54,9 +54,14 @@ public class DeloadPeriods {
     }
     public Set<LocalDate> returnedRestDates(UUID owner, long generation, LocalDate from, LocalDate end) {
         return Set.copyOf(jdbc.query("""
-            SELECT closed_date FROM deload_periods
-            WHERE user_id=? AND data_generation=? AND returned_to_general AND closed_date>=? AND closed_date<?
-            """, (row, index) -> row.getObject(1, LocalDate.class), owner, generation, from, end));
+            SELECT p.start_date + days.offset_days
+            FROM deload_periods p
+            CROSS JOIN LATERAL generate_series(
+                greatest(p.start_date, ?::date) - p.start_date,
+                least(p.closed_date, ?::date - 1) - p.start_date
+            ) AS days(offset_days)
+            WHERE p.user_id=? AND p.data_generation=? AND p.returned_to_general
+            """, (row, index) -> row.getObject(1, LocalDate.class), from, end, owner, generation));
     }
     record Protection(Instant normalStartAt) {
         boolean allows(Instant startedAt) {

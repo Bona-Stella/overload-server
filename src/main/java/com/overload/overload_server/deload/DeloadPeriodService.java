@@ -67,7 +67,8 @@ class DeloadPeriodService {
         var previous=data.request(owner,request.generation(),request.requestId());
         if(previous.isPresent()){if(!previous.get().hash().equals(requestHash))throw DeloadPeriodFailure.conflict("DELOAD_REQUEST_CONFLICT");return new Current(owner,Long.toString(request.generation()),previous.get().period());}
         var at=now();
-        if(data.current(owner,request.generation(),at).isPresent())throw DeloadPeriodFailure.conflict("DELOAD_ACTIVE_PERIOD");
+        var periodBlock = data.startBlock(owner, request.generation(), at);
+        if(periodBlock != null)throw DeloadPeriodFailure.conflict(periodBlock);
         var p=checkPreview(owner,request,at);
         if(!p.eligibility().eligible())throw DeloadPeriodFailure.conflict("DELOAD_NOT_ELIGIBLE");
         if(!p.previewToken().equals(request.previewToken()))throw DeloadPeriodFailure.conflict("DELOAD_PREVIEW_STALE");

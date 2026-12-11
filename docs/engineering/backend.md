@@ -1049,6 +1049,8 @@ CD 후 현재 정정은 웨이트·유산소 복수 수정과 삭제를 단일 P
 
 **2026-12-11 · 디로딩 루틴과 일정.** V71은 계정·운동 세대의 디로딩 루틴 정의를 분리하고 날짜별 배정 스냅샷과 세션의 기존 FK를 유지한다. 직접 생성·일반 루틴 감량 불러오기·보관·배정 변경은 기간 버전과 동일 요청 보호를 공유한다. 미배정은 휴식이며, 재선택은 변경 가능한 날짜에만 적용한다. 디로딩 단위 94건과 일회용 PostgreSQL의 기간·세션·마이그레이션 검사 107건을 통과했다. [기간과 루틴 API](../api/deload-periods.md) · [Flyway V71](../../src/main/resources/db/migration/V71__separate_deload_routines_and_assignments.sql)
 
+Windows 전용 검수 DB `overload_catalog_dev`의 V70 백업과 명시 휴식 0건, 진행 기간·세션 0건을 확인한 뒤 V71을 적용했다. 루틴, 세션, 수행 세트, 유산소 결과, 디로딩 기간·날짜별 계획의 적용 전후 지문은 일치했다. PC 4175·15184와 LAN HTTPS 4176에서 새 PWA와 Spring Health `UP`을 확인했다.
+
 **2026-12-10 · 디로딩 자율 구성.** V70의 `FREE/FREE`와 명시 휴식 날짜를 도입했다. 기간·계정·운동 세대·버전 잠금을 공유하며 빈 날짜의 루틴 복사, 임시 루틴 생성과 휴식 지정을 저장한다. 직접 만든 계획에는 원본 루틴 출처가 없고 운동 START에서 기존 임시 계획 스냅샷을 사용한다. 서버 단위 검사 20건과 일회용 PostgreSQL 통합 검사 3건을 통과했다. 기존 전용 검수 DB의 V69 백업을 확인한 뒤 V70을 적용하고 Spring Health `UP`을 확인했다. [기간 API](../api/deload-periods.md)
 
 - [G4 분석](../api/deload-analysis.md)은 신규 기본 ON, 설정·epoch·독립 후보·주별 확정·과거 정정 재계산과 조회를 구현했습니다. [G3 일별 검사와 일정 이력](../api/weekly-schedule.md)은 G4 ON/OFF와 독립입니다.

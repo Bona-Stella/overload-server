@@ -59,7 +59,11 @@ class DeloadPeriodRepository {
         if (!testAccount && !after) reasons.add("POST_COMPLETION_ACTIVITY_REQUIRED");
         if (!todayClear) reasons.add("TODAY_GENERAL_ACTIVITY");
         if (!active.isEmpty()) reasons.add("ACTIVE_GENERAL_SESSION");
-        String revision=DeloadPeriodService.hash(Arrays.asList(today,actual,active,revisions,completed));
+        boolean completedToday = "DELOAD_COMPLETED_TODAY".equals(startBlock(owner, generation, now));
+        if (completedToday) reasons.add("DELOAD_COMPLETED_TODAY");
+        var evidence = new ArrayList<>(Arrays.asList(today, actual, active, revisions, completed));
+        if (completedToday) evidence.add("DELOAD_COMPLETED_TODAY");
+        String revision=DeloadPeriodService.hash(evidence);
         return new Eligibility(reasons.isEmpty(),zone,today,recent,after,todayClear,active.isEmpty(),List.copyOf(reasons),revision);
     }
     private static Instant instant(ResultSet row,String column)throws SQLException {var at=row.getTimestamp(column);return at==null?null:at.toInstant();}
@@ -86,12 +90,17 @@ class DeloadPeriodRepository {
                 days,List.copyOf(classes),null);
     }
     Optional<Stored> active(UUID owner,long generation){return jdbc.query("SELECT * FROM deload_periods WHERE user_id=? AND data_generation=? AND status='ACTIVE'",(r,i)->stored(r),owner,generation).stream().findFirst();}
-    Optional<Stored> current(UUID owner, long generation, Instant now) {
-        return jdbc.query("""
-            SELECT * FROM deload_periods WHERE user_id=? AND data_generation=? AND
+    private static final String CURRENT_PERIOD = """
+            FROM deload_periods WHERE user_id=? AND data_generation=? AND
               (status='ACTIVE' OR status='COMPLETED' AND closed_date=(?::timestamptz AT TIME ZONE time_zone)::date)
             ORDER BY started_at DESC LIMIT 1
-            """,(r,i)->stored(r),owner,generation,Timestamp.from(now)).stream().findFirst();
+            """;
+    Optional<Stored> current(UUID owner, long generation, Instant now) {
+        return jdbc.query("SELECT * " + CURRENT_PERIOD,(r,i)->stored(r),owner,generation,Timestamp.from(now)).stream().findFirst();
+    }
+    String startBlock(UUID owner, long generation, Instant now) {
+        return jdbc.queryForList("SELECT status " + CURRENT_PERIOD,String.class,owner,generation,Timestamp.from(now))
+            .stream().findFirst().map(status -> status.equals("ACTIVE") ? "DELOAD_ACTIVE_PERIOD" : "DELOAD_COMPLETED_TODAY").orElse(null);
     }
     Stored detail(UUID owner, long generation, UUID period) {
         return jdbc.query("SELECT * FROM deload_periods WHERE user_id=? AND data_generation=? AND id=?",
