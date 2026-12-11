@@ -52,15 +52,24 @@ public class EmailOtpService {
 	record LoginChallenge(UUID challengeId, boolean localCode) { }
 
 	public Account verify(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce) {
-		return verifyLogin(inputEmail,issuanceId,code,remoteIp,browserNonce).account();
+		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce).account();
 	}
 
 	VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce) {
+		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce, () -> { });
+	}
+
+	VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce, String sessionId) {
+		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce, () -> challenges.lockLoginSession(sessionId));
+	}
+
+	private VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce,
+			Runnable validateBrowser) {
 		var email = normalizeEmail(inputEmail);
 		var fixedCode = localLogin.codeFor(email, remoteIp);
 		var context = login(email, browserNonce, fixedCode);
 		var browserClaim = OtpCrypto.identifier("browser", browserNonce);
-		var proofOfLogin = challenges.consume(context, issuanceId, code, remoteIp, () -> { }, LoginProof::new, browserClaim);
+		var proofOfLogin = challenges.consume(context, issuanceId, code, remoteIp, validateBrowser, LoginProof::new, browserClaim);
 		try {
 			var identity = VerifiedIdentity.email(context.email());
 			if (fixedCode != null) {

@@ -33,6 +33,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -77,7 +78,7 @@ class EmailOtpIntegrationTests {
 						"--spring.datasource.username=" + POSTGRES.getUsername(),
 						"--spring.datasource.password=" + POSTGRES.getPassword(),
 						"--OTP_HMAC_KEY=" + HMAC_KEY, "--OTP_EMAIL_ENABLED=false", "--server.address=127.0.0.1",
-						"--server.port=0", "--spring.session.jdbc.cleanup-cron=-");
+						"--server.port=0", "--spring.session.jdbc.cleanup-cron=-", "--overload.auth.cleanup.cron=-");
 		jdbc = application.getBean(JdbcTemplate.class);
 		com.overload.testfixture.MixedPersistenceAssertions.verify(application);
 		service = application.getBean(EmailOtpService.class);
@@ -568,12 +569,148 @@ class EmailOtpIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT state FROM email_otp_challenges", String.class)).isEqualTo("CONSUMED");
 		assertThat(get("/__otp_test__/me").statusCode()).isEqualTo(401);
 		assertThat(post("verify", verification(message), csrf).statusCode()).isEqualTo(401);
+		CLOCK.advance(Duration.ofMinutes(5));
+		cleanup();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_login_claims", Integer.class)).isOne();
+		var blocked = post("request", Map.of("email", "b@example.com"), csrf);
+		var blockedMessage = sender.messages.get(UUID.fromString(JSON.readTree(blocked.body()).get("challengeId").asString()));
+		assertThat(post("verify", verification(blockedMessage), csrf).statusCode()).isEqualTo(401);
 		assertThat(send("POST", "/api/v1/auth/logout", Map.of(), csrf, null).statusCode()).isEqualTo(204);
+		cleanup();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_login_claims", Integer.class)).isZero();
+		assertThat(jdbc.queryForList("SELECT id FROM email_otp_challenges", UUID.class)).containsExactly(blockedMessage.issuanceId());
 		CLOCK.advance(Duration.ofSeconds(60));
 		var freshCsrf = token(); var retry = post("request", Map.of("email", "a@example.com"), freshCsrf);
 		var fresh = sender.messages.get(UUID.fromString(JSON.readTree(retry.body()).get("challengeId").asString()));
 		assertThat(post("verify", verification(fresh), freshCsrf).statusCode()).isEqualTo(204);
 		assertCounts(1, 1, 0, 1);
+	}
+
+	@Test
+	void cleanupAtExpiryKeepsLiveOtpAndAuthenticatedSessionAndIsRepeatable() throws Exception {
+		var expired = issue("expired@example.com", "expired-ip", "expired-browser");
+		var csrf = token();
+		var requested = post("request", Map.of("email", "consumed@example.com"), csrf);
+		var consumed = sender.messages.get(UUID.fromString(JSON.readTree(requested.body()).get("challengeId").asString()));
+		assertThat(post("verify", verification(consumed), csrf).statusCode()).isEqualTo(204);
+		CLOCK.advance(Duration.ofMinutes(5).minusMillis(1));
+		var live = issue("live@example.com", "live-ip", "live-browser");
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT id FROM email_otp_challenges", UUID.class))
+				.containsExactlyInAnyOrder(expired.issuanceId(), consumed.issuanceId(), live.issuanceId());
+		CLOCK.advance(Duration.ofMillis(1));
+		cleanup();
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT id FROM email_otp_challenges", UUID.class)).containsExactly(live.issuanceId());
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_login_claims", Integer.class)).isZero();
+		assertThat(jdbc.queryForList("SELECT active_challenge_id FROM email_otp_limits WHERE active_challenge_id IS NOT NULL", UUID.class))
+				.containsExactly(live.issuanceId());
+		assertThat(get("/api/v1/auth/session").statusCode()).isEqualTo(200);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reauthentication_emails", Integer.class)).isOne();
+		verify(live, "live-ip", "live-browser");
+	}
+
+	@Test
+	void cleanupPreservesLiveRateAndFailureBudgetsUntilTheirWindowsEnd() {
+		cleanup();
+		var expiredIp = seedRate("request-ip", "old-ip", 20, Duration.ofHours(1));
+		var expiredEmail = seedRate("request-email", "old@example.com", 5, Duration.ofHours(1));
+		var activeIp = seedRate("request-ip", "blocked-ip", 20, Duration.ofHours(1).minusMillis(1));
+		var activeEmail = seedRate("request-email", "blocked@example.com", 5, Duration.ofHours(1).minusMillis(1));
+		var recentVerify = seedRate("verify-ip", "verify-ip", 100, Duration.ofMinutes(15));
+		var failureKey = OtpCrypto.identifier("email", "failed@example.com");
+		var cooldownKey = OtpCrypto.identifier("email", "cooldown@example.com");
+		jdbc.update("INSERT INTO email_otp_limits (email_key, purpose, failed_attempts, failure_window_end) VALUES (?, 'LOGIN', 5, ?)",
+				failureKey, Timestamp.from(CLOCK.instant().plusMillis(1)));
+		jdbc.update("""
+				INSERT INTO email_otp_limits (email_key, purpose, last_issued_at, failure_window_end)
+				VALUES (?, 'LOGIN', ?, ?)
+				""", cooldownKey, Timestamp.from(CLOCK.instant().minus(OtpChallenges.RESEND_DELAY).plusMillis(1)),
+				Timestamp.from(CLOCK.instant()));
+
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT bucket_key FROM email_otp_rate_limits", String.class))
+				.containsExactlyInAnyOrder(activeIp, activeEmail, recentVerify).doesNotContain(expiredIp, expiredEmail);
+		assertThat(jdbc.queryForList("SELECT email_key FROM email_otp_limits", String.class)).containsExactlyInAnyOrder(failureKey, cooldownKey);
+		assertLimited(() -> issue("new@example.com", "blocked-ip", "browser"));
+		assertLimited(() -> issue("blocked@example.com", "fresh-ip", "browser"));
+		assertLimited(() -> issue("failed@example.com", "fresh-ip", "browser"));
+		CLOCK.advance(Duration.ofMillis(1));
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT bucket_key FROM email_otp_rate_limits", String.class)).doesNotContain(activeIp, activeEmail);
+		assertThat(jdbc.queryForList("SELECT email_key FROM email_otp_limits", String.class)).doesNotContain(failureKey, cooldownKey);
+	}
+
+	@Test
+	void productionProfileSchedulesCleanupWithoutTheWorkoutJobs() throws Exception {
+		var expiredIp = seedRate("request-ip", "schedule-fixture", 20, Duration.ofDays(2));
+		try (var production = new SpringApplicationBuilder(OverloadServerApplication.class)
+				.web(WebApplicationType.SERVLET).run("--spring.profiles.active=production",
+						"--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+						"--spring.datasource.username=" + POSTGRES.getUsername(),
+						"--spring.datasource.password=" + POSTGRES.getPassword(),
+						"--server.address=127.0.0.1", "--server.port=0", "--spring.session.jdbc.cleanup-cron=-",
+						"--overload.workout.review.enabled=false", "--overload.workout.expiry.enabled=false",
+						"--overload.auth.cleanup.cron=*/1 * * * * *", "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false")) {
+			assertThat(production.getBean(TemporaryAuthCleanupJob.class)).isNotNull();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (jdbc.queryForList("SELECT bucket_key FROM email_otp_rate_limits", String.class).contains(expiredIp)
+					&& System.nanoTime() < deadline) {
+				Thread.sleep(100);
+			}
+			assertThat(jdbc.queryForList("SELECT bucket_key FROM email_otp_rate_limits", String.class)).doesNotContain(expiredIp);
+		}
+	}
+
+	@Test
+	void cleanupSkipsLockedOtpAndRollsBackOnFailureWithoutBlockingLogin() throws Exception {
+		var expired = issue("locked@example.com", "locked-ip", "locked-browser");
+		CLOCK.advance(Duration.ofMinutes(5));
+		var transaction = new TransactionTemplate(application.getBean(PlatformTransactionManager.class));
+		var acquired = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		try (var executor = Executors.newSingleThreadExecutor()) {
+			var locked = executor.submit(() -> transaction.executeWithoutResult(status -> {
+				jdbc.queryForObject("SELECT id FROM email_otp_challenges WHERE id = ? FOR UPDATE", UUID.class, expired.issuanceId());
+				acquired.countDown();
+				await(release);
+			}));
+			try {
+				await(acquired);
+				cleanup();
+				assertThat(jdbc.queryForList("SELECT id FROM email_otp_challenges", UUID.class)).containsExactly(expired.issuanceId());
+			} finally { release.countDown(); }
+			locked.get(15, TimeUnit.SECONDS);
+		}
+		jdbc.execute("""
+				CREATE FUNCTION otp_cleanup_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN RAISE EXCEPTION 'private cleanup failure details'; END $$
+				""");
+		jdbc.execute("CREATE TRIGGER otp_cleanup_test_fail BEFORE DELETE ON email_otp_challenges FOR EACH ROW EXECUTE FUNCTION otp_cleanup_test_fail()");
+		try {
+			cleanup();
+			assertThat(jdbc.queryForList("SELECT active_challenge_id FROM email_otp_limits", UUID.class)).containsExactly(expired.issuanceId());
+			var csrf = token();
+			var requested = post("request", Map.of("email", "separate@example.com"), csrf);
+			assertThat(requested.statusCode()).isEqualTo(202);
+			var valid = sender.messages.get(UUID.fromString(JSON.readTree(requested.body()).get("challengeId").asString()));
+			assertThat(post("verify", verification(valid), csrf).statusCode()).isEqualTo(204);
+		} finally {
+			jdbc.execute("DROP TRIGGER otp_cleanup_test_fail ON email_otp_challenges");
+			jdbc.execute("DROP FUNCTION otp_cleanup_test_fail()");
+		}
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT id FROM email_otp_challenges", UUID.class)).doesNotContain(expired.issuanceId());
+	}
+
+	private static void cleanup() {
+		application.getBean(TemporaryAuthCleanupJob.class).cleanExpired();
+	}
+
+	private static String seedRate(String scope, String value, int hits, Duration age) {
+		var key = OtpCrypto.identifier(scope, value);
+		jdbc.update("INSERT INTO email_otp_rate_limits VALUES (?, 'LOGIN', ?, ?)", key, Timestamp.from(CLOCK.instant().minus(age)), hits);
+		return key;
 	}
 
 	@Test
@@ -597,8 +734,10 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void schemaHasDurableConstraintsAndIndexesAndMigrationIsNotRepeated() {
-		assertThat(application.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("69");
-		assertThat(application.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
+		var flyway = application.getBean(Flyway.class);
+		assertThat(flyway.info().applied()).anySatisfy(migration ->
+				assertThat(migration.getScript()).isEqualTo("V4__create_email_otp.sql"));
+		assertThat(flyway.migrate().migrationsExecuted).isZero();
 		assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'email_otp_challenges'", String.class))
 				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index");
 		assertThatThrownBy(() -> jdbc.update("INSERT INTO email_otp_rate_limits VALUES (?, 'LINK', CURRENT_TIMESTAMP, 0)", "0".repeat(64)))

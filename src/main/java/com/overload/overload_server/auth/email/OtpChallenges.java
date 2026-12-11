@@ -18,6 +18,8 @@ import java.util.function.LongSupplier;
 
 /** Shared challenge mechanics only. Account provisioning belongs solely to the LOGIN caller. */
 final class OtpChallenges {
+	static final Duration REQUEST_WINDOW = Duration.ofHours(1);
+	static final Duration RESEND_DELAY = Duration.ofSeconds(60);
 	private final EmailOtpRepository repository;
 	private final TransactionTemplate transaction;
 	private final OtpCrypto crypto;
@@ -44,13 +46,13 @@ final class OtpChallenges {
 			validateContext.run();
 			long loginGeneration = context.purpose() == OtpPurpose.LOGIN ? lockLoginGeneration.getAsLong() : 0;
 			var now = now();
-			long ip = repository.rate(context.purpose(), "request-ip", remoteIp, 20, Duration.ofHours(1), now);
-			long email = repository.rate(context.purpose(), "request-email", context.rateRecipient(), 5, Duration.ofHours(1), now);
+			long ip = repository.rate(context.purpose(), "request-ip", remoteIp, 20, REQUEST_WINDOW, now);
+			long email = repository.rate(context.purpose(), "request-email", context.rateRecipient(), 5, REQUEST_WINDOW, now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
 			long retry = Math.max(ip, email);
 			if (guard.failures() >= 5) { retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.failureWindowEnd())); }
-			if (guard.lastIssuedAt() != null && now.isBefore(guard.lastIssuedAt().plusSeconds(60))) {
-				retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.lastIssuedAt().plusSeconds(60)));
+			if (guard.lastIssuedAt() != null && now.isBefore(guard.lastIssuedAt().plus(RESEND_DELAY))) {
+				retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.lastIssuedAt().plus(RESEND_DELAY)));
 			}
 			if (retry > 0) { return new Reservation(null, retry); }
 			var id = UUID.randomUUID(); var code = crypto.newCode();
@@ -138,6 +140,7 @@ final class OtpChallenges {
 	}
 
 	void releaseLogin(UUID id) { transaction.executeWithoutResult(status -> repository.releaseBrowser(id)); }
+	void lockLoginSession(String sessionId) { repository.lockLoginSession(sessionId); }
 	private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MILLIS); }
 	private static void requireNoTransaction() {
 		if (TransactionSynchronizationManager.isActualTransactionActive()) { throw new IllegalStateException("OTP orchestration must run outside database transactions"); }

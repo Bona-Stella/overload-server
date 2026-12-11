@@ -121,6 +121,16 @@ public class ReauthenticationEmails {
 		return Map.of("status","REQUIRED");
 	}
 	public void cancel(UUID user) { transaction.executeWithoutResult(status->{lockUser(user);jdbc.update("UPDATE reauth_email_candidates SET expires_at=LEAST(expires_at,?) WHERE user_id=? AND consumed_at IS NULL",Timestamp.from(clock.instant()),user);}); }
+	int deleteFinishedCandidates(Instant now) {
+		return jdbc.update("""
+				WITH finished AS (
+				    SELECT c.id FROM reauth_email_candidates c JOIN users u ON u.id = c.user_id
+				    WHERE c.expires_at <= ? OR c.consumed_at <= ? OR c.invalidated_at <= ?
+				    FOR UPDATE OF u, c SKIP LOCKED
+				)
+				DELETE FROM reauth_email_candidates c USING finished f WHERE c.id = f.id
+				""", Timestamp.from(now), Timestamp.from(now), Timestamp.from(now));
+	}
 	static String binding(SessionReauthentication.Snapshot snapshot,UUID reference) {
 		var m=snapshot.metadata();
 		return OtpCrypto.identifier("reauth-session",String.join("\n",snapshot.userId().toString(),reference.toString(),snapshot.sessionId(),m.loginStartedAt().toString(),m.absoluteExpiresAt().toString(),m.reauthenticatedAt().toString()));

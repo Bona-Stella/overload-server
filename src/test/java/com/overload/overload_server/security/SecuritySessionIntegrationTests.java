@@ -196,12 +196,13 @@ class SecuritySessionIntegrationTests {
 	void persistedSessionSurvivesServerRestart() throws Exception {
 		login();
 		var id = sessionId();
+		var migrationHistory = jdbc.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
 		application.close();
 		application = startApplication(true, false);
 		jdbc = application.getBean(JdbcTemplate.class);
 		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
 		assertThat(sessionId()).isEqualTo(id);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class)).isEqualTo(68);
+		assertThat(jdbc.queryForList("SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank")).isEqualTo(migrationHistory);
 	}
 
 	@Test

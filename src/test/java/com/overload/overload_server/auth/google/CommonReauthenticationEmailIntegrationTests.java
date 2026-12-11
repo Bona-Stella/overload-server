@@ -15,6 +15,9 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.config.CronTask;
+import org.springframework.scheduling.config.ScheduledTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.testcontainers.junit.jupiter.Container;
@@ -69,6 +72,52 @@ class CommonReauthenticationEmailIntegrationTests {
 	}
 	@AfterEach void close(){GoogleReauthenticationFixtures.reset();browser.close();}
 	@AfterAll static void stop(){if(app!=null)app.close();if(provider!=null)provider.close();}
+
+	@Test
+	void cleanupRemovesExpiredCancelledAndConsumedCandidatesButKeepsLiveEnrollment() throws Exception {
+		googleLogin(browser);
+		var cancelled = candidate(browser);
+		assertThat(post(browser, ENROLL + "cancel", Map.of(), csrf(browser)).statusCode()).isEqualTo(204);
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT id FROM reauth_email_candidates", UUID.class)).doesNotContain(cancelled);
+
+		var expired = candidate(browser);
+		CLOCK.advance(Duration.ofMinutes(5));
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT id FROM reauth_email_candidates", UUID.class)).doesNotContain(expired);
+
+		var live = candidate(browser);
+		var message = issue(browser, ENROLL + "request", Map.of("candidateId", live));
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT id FROM reauth_email_candidates", UUID.class)).containsExactly(live);
+		assertThat(verify(browser, ENROLL + "verify", enrollment(live, message)).statusCode()).isEqualTo(204);
+		cleanup();
+		assertThat(jdbc.queryForList("SELECT id FROM reauth_email_candidates", UUID.class)).isEmpty();
+		assertThat(status(browser).get("status").asString()).isEqualTo("VERIFIED");
+		assertThat(get(browser, "/api/v1/auth/session").statusCode()).isEqualTo(200);
+	}
+
+	@Test
+	void cleanupExpiresOnlyTheAbandonedGoogleAttemptAndKeepsTheSession() throws Exception {
+		googleLogin(browser);
+		var expired = providerFlow(start(browser, GoogleContactSecurity.START, googleIdentity(browser), csrf(browser), null));
+		var originalCookie = browser.cookie();
+		cleanup();
+		assertThat(count("SELECT count(*) FROM spring_session_attributes WHERE attribute_name LIKE '%GoogleContactRequests.pending'")).isOne();
+		CLOCK.advance(GoogleAuthenticationTime.REQUEST_TTL);
+		cleanup();
+		assertThat(count("SELECT count(*) FROM spring_session_attributes WHERE attribute_name LIKE '%GoogleContactRequests.pending'")).isZero();
+		assertFailure(complete(browser, expired));
+		assertThat(browser.cookie()).isEqualTo(originalCookie);
+		assertThat(candidate(browser)).isNotNull();
+	}
+
+	private static void cleanup() {
+		app.getBean(ScheduledTaskHolder.class).getScheduledTasks().stream()
+				.map(ScheduledTask::getTask)
+				.filter(task -> task instanceof CronTask cron && cron.getExpression().equals("0 30 3 * * *"))
+				.findFirst().orElseThrow().getRunnable().run();
+	}
 
 	@Test void emailLoginOwnershipProofRegistersContactWithoutDuplicateSendingAndCommonReauthPreservesDeadline() throws Exception {
 		String email="email-owner@example.test";emailLogin(browser,email);

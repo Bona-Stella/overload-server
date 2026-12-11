@@ -4,6 +4,7 @@ import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.security.VerifiedSessionLogin;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +21,7 @@ import java.util.UUID;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class EmailOtpController {
 
-	private static final String BROWSER_NONCE = EmailOtpController.class.getName() + ".browserNonce";
+	static final String BROWSER_NONCE = EmailOtpController.class.getName() + ".browserNonce";
 	private final EmailOtpService otp;
 	private final VerifiedSessionLogin sessions;
 	private final com.overload.overload_server.auth.identity.LoginAvailability availability;
@@ -35,7 +36,7 @@ public class EmailOtpController {
 	ResponseEntity<Map<String, Object>> request(@RequestBody Request body, HttpServletRequest request) {
 		requireEnabled();
 		requireAnonymous();
-		var challenge = otp.requestLogin(body.email(), request.getRemoteAddr(), browserNonce(request));
+		var challenge = otp.requestLogin(body.email(), request.getRemoteAddr(), browserNonce(request.getSession()));
 		return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
 				.body(challenge.localCode()
 						? Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId(), "localCode", true)
@@ -47,7 +48,9 @@ public class EmailOtpController {
 		requireEnabled();
 		requireAnonymous();
 		if (body.deviceId() == null) throw new OtpFailure(400, "INVALID_REQUEST");
-		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), request.getRemoteAddr(), browserNonce(request));
+		var browser = request.getSession();
+		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), request.getRemoteAddr(),
+				browserNonce(browser), browser.getId());
 		try {
 			var owner = verified.account().id();
 			sessions.establish(request, response, owner, PublicDemoAccount.is(owner) ? UUID.randomUUID() : body.deviceId(), verified.proof());
@@ -65,8 +68,7 @@ public class EmailOtpController {
 		}
 	}
 
-	private static String browserNonce(HttpServletRequest request) {
-		var session = request.getSession();
+	private static String browserNonce(HttpSession session) {
 		synchronized (session) {
 			var nonce = session.getAttribute(BROWSER_NONCE);
 			if (!(nonce instanceof String)) {

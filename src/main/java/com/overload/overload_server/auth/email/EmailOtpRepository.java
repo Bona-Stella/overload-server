@@ -1,9 +1,14 @@
 package com.overload.overload_server.auth.email;
 
+import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,14 +18,19 @@ final class EmailOtpRepository {
 
 	long rate(OtpPurpose purpose, String scope, String value, int limit, Duration window, Instant now) {
 		var key = OtpCrypto.identifier(scope, value);
-		jdbc.update("""
-				INSERT INTO email_otp_rate_limits (bucket_key, purpose, window_started_at, hits)
-				VALUES (?, ?, ?, 0) ON CONFLICT DO NOTHING
-				""", key, purpose.name(), Timestamp.from(now));
-		var state = jdbc.queryForMap("""
-				SELECT window_started_at, hits FROM email_otp_rate_limits
-				WHERE bucket_key = ? AND purpose = ? FOR UPDATE
-				""", key, purpose.name());
+		List<Map<String, Object>> rows;
+		do {
+			jdbc.update("""
+					INSERT INTO email_otp_rate_limits (bucket_key, purpose, window_started_at, hits)
+					VALUES (?, ?, ?, 0) ON CONFLICT DO NOTHING
+					""", key, purpose.name(), Timestamp.from(now));
+			rows = jdbc.queryForList("""
+					SELECT window_started_at, hits FROM email_otp_rate_limits
+					WHERE bucket_key = ? AND purpose = ? FOR UPDATE
+					""", key, purpose.name());
+			// An expired row can be removed between the insert conflict and the row lock.
+		} while (rows.isEmpty());
+		var state = rows.getFirst();
 		var started = ((Timestamp) state.get("window_started_at")).toInstant();
 		int hits = (Integer) state.get("hits");
 		if (!now.isBefore(started.plus(window))) { started = now; hits = 0; }
@@ -32,16 +42,20 @@ final class EmailOtpRepository {
 	}
 
 	Guard lock(OtpPurpose purpose, String emailKey, Instant now) {
-		jdbc.update("""
-				INSERT INTO email_otp_limits (email_key, purpose, failure_window_end)
-				VALUES (?, ?, ?) ON CONFLICT DO NOTHING
-				""", emailKey, purpose.name(), Timestamp.from(now.plus(Duration.ofMinutes(30))));
-		var guard = jdbc.queryForObject("""
-				SELECT active_challenge_id, last_issued_at, failed_attempts, failure_window_end
-				FROM email_otp_limits WHERE email_key = ? AND purpose = ? FOR UPDATE
-				""", (row, index) -> new Guard(row.getObject(1, UUID.class),
-				row.getTimestamp(2) == null ? null : row.getTimestamp(2).toInstant(), row.getInt(3), row.getTimestamp(4).toInstant()),
-				emailKey, purpose.name());
+		List<Guard> rows;
+		do {
+			jdbc.update("""
+					INSERT INTO email_otp_limits (email_key, purpose, failure_window_end)
+					VALUES (?, ?, ?) ON CONFLICT DO NOTHING
+					""", emailKey, purpose.name(), Timestamp.from(now.plus(Duration.ofMinutes(30))));
+			rows = jdbc.query("""
+					SELECT active_challenge_id, last_issued_at, failed_attempts, failure_window_end
+					FROM email_otp_limits WHERE email_key = ? AND purpose = ? FOR UPDATE
+					""", (row, index) -> new Guard(row.getObject(1, UUID.class),
+					row.getTimestamp(2) == null ? null : row.getTimestamp(2).toInstant(), row.getInt(3), row.getTimestamp(4).toInstant()),
+					emailKey, purpose.name());
+		} while (rows.isEmpty());
+		var guard = rows.getFirst();
 		if (!now.isBefore(guard.failureWindowEnd())) {
 			jdbc.update("""
 					UPDATE email_otp_limits SET failed_attempts = 0, failure_window_end = ? WHERE email_key = ? AND purpose = ?
@@ -113,7 +127,83 @@ final class EmailOtpRepository {
 				""", bindingHash, Timestamp.from(now), id) == 1;
 	}
 	void releaseBrowser(UUID id) { jdbc.update("DELETE FROM email_otp_login_claims WHERE challenge_id = ?", id); }
+
+	void lockLoginSession(String sessionId) {
+		// A request that already holds the old HTTP session cannot claim a login after that session is deleted.
+		if (jdbc.queryForList("""
+				SELECT primary_id FROM spring_session
+				WHERE session_id = ? AND principal_name IS NULL AND expiry_time > ? FOR KEY SHARE
+				""", String.class, sessionId, System.currentTimeMillis()).isEmpty()) {
+			throw new OtpFailure(401, "OTP_INVALID");
+		}
+	}
+
+	int deleteExpiredChallenges(Instant now) {
+		var expired = jdbc.queryForList("""
+				SELECT c.id
+				FROM email_otp_challenges c
+				JOIN email_otp_limits l USING (email_key, purpose)
+				WHERE c.expires_at <= ?
+				FOR UPDATE OF l, c SKIP LOCKED
+				""", UUID.class, Timestamp.from(now));
+		if (expired.isEmpty()) return 0;
+
+		// Re-read after locking the OTP guards so a claim committed just before a lock is visible.
+		var ids = expired.toArray(UUID[]::new);
+		var claims = jdbc.query("""
+				SELECT challenge_id, binding_hash FROM email_otp_login_claims WHERE challenge_id = ANY (?)
+				""", (row, index) -> new LoginClaim(row.getObject(1, UUID.class), row.getString(2)), (Object) ids);
+		var liveClaims = new HashSet<String>();
+		if (!claims.isEmpty()) {
+			// Claims may outlive their OTP while the anonymous session can still complete or recover a login.
+			var deserializer = new DeserializingConverter();
+			jdbc.query("SELECT attribute_bytes FROM spring_session_attributes WHERE attribute_name = ?", row -> {
+				if (!(deserializer.convert(row.getBytes(1)) instanceof String nonce)) {
+					throw new IllegalStateException("Invalid OTP browser binding");
+				}
+				liveClaims.add(OtpCrypto.identifier("browser", nonce));
+			}, EmailOtpController.BROWSER_NONCE);
+		}
+		var protectedIds = new HashSet<UUID>();
+		for (var claim : claims) {
+			if (liveClaims.contains(claim.binding())) protectedIds.add(claim.challengeId());
+		}
+		ids = Arrays.stream(ids).filter(id -> !protectedIds.contains(id)).toArray(UUID[]::new);
+		if (ids.length == 0) return 0;
+		jdbc.update("UPDATE email_otp_limits SET active_challenge_id = NULL WHERE active_challenge_id = ANY (?)", (Object) ids);
+		jdbc.update("DELETE FROM email_otp_login_claims WHERE challenge_id = ANY (?)", (Object) ids);
+		return jdbc.update("DELETE FROM email_otp_challenges WHERE id = ANY (?)", (Object) ids);
+	}
+
+	int deleteExpiredLimits(Instant now) {
+		return jdbc.update("""
+				WITH expired AS (
+				    SELECT l.email_key, l.purpose FROM email_otp_limits l
+				    WHERE l.failure_window_end <= ? AND (l.last_issued_at IS NULL OR l.last_issued_at <= ?)
+				    AND l.active_challenge_id IS NULL
+				    AND NOT EXISTS (SELECT 1 FROM email_otp_challenges c
+				                    WHERE c.email_key = l.email_key AND c.purpose = l.purpose)
+				    FOR UPDATE OF l SKIP LOCKED
+				)
+				DELETE FROM email_otp_limits l USING expired e
+				WHERE l.email_key = e.email_key AND l.purpose = e.purpose
+				""", Timestamp.from(now), Timestamp.from(now.minus(OtpChallenges.RESEND_DELAY)));
+	}
+
+	int deleteExpiredRateLimits(Instant now) {
+		// The hashed key hides the scope. Use the longest window to preserve every request and verification budget.
+		return jdbc.update("""
+				WITH expired AS (
+				    SELECT bucket_key, purpose FROM email_otp_rate_limits
+				    WHERE window_started_at <= ? FOR UPDATE SKIP LOCKED
+				)
+				DELETE FROM email_otp_rate_limits l USING expired e
+				WHERE l.bucket_key = e.bucket_key AND l.purpose = e.purpose
+				""", Timestamp.from(now.minus(OtpChallenges.REQUEST_WINDOW)));
+	}
+
 	static long secondsUntil(Instant now, Instant until) { return Math.max(1, (Duration.between(now, until).toMillis() + 999) / 1000); }
+	private record LoginClaim(UUID challengeId, String binding) { }
 	record Guard(UUID activeId, Instant lastIssuedAt, int failures, Instant failureWindowEnd) { }
 	record Challenge(String state, Instant expiresAt, String bindingHash, byte[] verifier, int failures, UUID userId, UUID identityId, UUID contactId, long loginGeneration) {
 		@Override public String toString() { return "Challenge[redacted]"; }

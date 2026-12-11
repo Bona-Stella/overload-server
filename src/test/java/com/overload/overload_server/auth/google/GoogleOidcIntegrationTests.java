@@ -177,7 +177,11 @@ class GoogleOidcIntegrationTests {
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='google' AND issuer='https://accounts.google.com'")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM routines")).isZero();
-		assertThat(count("SELECT count(*) FROM user_workout_settings WHERE (rest_intervals #>> '{0,seconds}')::int=180 AND (rest_intervals #>> '{2,seconds}')::int=120 AND (rest_intervals #>> '{3,seconds}')::int=90")).isEqualTo(1);
+		assertThat(count("""
+				SELECT count(*) FROM user_workout_settings WHERE jsonb_array_length(rest_intervals) = 4
+				    AND (rest_intervals #>> '{0,seconds}')::int = 210 AND (rest_intervals #>> '{1,seconds}')::int = 180
+				    AND (rest_intervals #>> '{2,seconds}')::int = 120 AND (rest_intervals #>> '{3,seconds}')::int = 90
+				""")).isEqualTo(1);
 		var status = get(browser, "/api/v1/auth/session");
 		assertThat(status.statusCode()).isEqualTo(200);
 		assertThat(JSON.readTree(status.body()).size()).isEqualTo(1);

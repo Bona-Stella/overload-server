@@ -4,6 +4,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import java.time.Instant;
 import java.util.UUID;
 
 @Component @ConditionalOnWebApplication(type=ConditionalOnWebApplication.Type.SERVLET)
@@ -24,6 +25,28 @@ public class GooglePendingInvalidation {
                 jdbc.update("DELETE FROM spring_session_attributes WHERE session_primary_id=? AND attribute_name=? AND attribute_bytes=?",row.primary(),row.name(),row.bytes());
             }
         }
+    }
+
+    public int deleteExpired(Instant now) {
+        var attempts = jdbc.query("""
+                SELECT session_primary_id, attribute_name, attribute_bytes FROM spring_session_attributes
+                WHERE attribute_name IN (?, ?, ?) FOR UPDATE SKIP LOCKED
+                """, (row, index) -> new Attribute(row.getString(1), row.getString(2), row.getBytes(3)),
+                GoogleContactRequests.class.getName() + ".pending",
+                GoogleReauthenticationRequests.class.getName() + ".pending",
+                GoogleLinkRequests.class.getName() + ".pending");
+        var deserializer = new DeserializingConverter();
+        int deleted = 0;
+        for (var attempt : attempts) {
+            if (deserializer.convert(attempt.bytes()) instanceof GoogleBoundRequests.Pending pending
+                    && !now.isBefore(pending.startedAt().plus(GoogleAuthenticationTime.REQUEST_TTL))) {
+                deleted += jdbc.update("""
+                        DELETE FROM spring_session_attributes
+                        WHERE session_primary_id = ? AND attribute_name = ?
+                        """, attempt.primary(), attempt.name());
+            }
+        }
+        return deleted;
     }
     private record Attribute(String primary,String name,byte[] bytes){ }
 }
