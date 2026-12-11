@@ -17,15 +17,6 @@ class AccountIdentityRepository {
 				(row, index) -> new AccountIdentityService.Summary(row.getObject(1, UUID.class), row.getString(2)), owner);
 	}
 
-	Optional<AccountIdentityService.EmailIdentity> email(UUID owner, UUID identity, boolean lock) {
-		return jdbc.query("""
-				SELECT id, subject FROM auth_identities
-				WHERE user_id = ? AND id = ? AND provider = 'email' AND issuer = 'overload:email'
-				""" + (lock ? " FOR SHARE" : ""),
-				(row, index) -> new AccountIdentityService.EmailIdentity(row.getObject(1, UUID.class), row.getString(2)),
-				owner, identity).stream().findFirst();
-	}
-
 	Optional<AccountIdentityService.GoogleIdentity> google(UUID owner, UUID identity, boolean lock) {
 		return jdbc.query("""
 				SELECT id, issuer, subject FROM auth_identities

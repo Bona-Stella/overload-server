@@ -291,7 +291,7 @@ class CommonReauthenticationEmailIntegrationTests {
 			assertThat(verify(other,REAUTH+"verify",Map.of("challengeId",b.issuanceId(),"code",b.code())).statusCode()).isEqualTo(204);
 			assertThat(verify(browser,REAUTH+"verify",Map.of("challengeId",a.issuanceId(),"code",a.code())).statusCode()).isEqualTo(204);
 			assertThat(count("SELECT count(*) FROM users")).isEqualTo(3);assertThat(count("SELECT count(*) FROM user_reauthentication_emails")).isEqualTo(3);
-			assertThat(count("SELECT count(DISTINCT email) FROM user_reauthentication_emails")).isEqualTo(1);
+			assertThat(count("SELECT count(DISTINCT email_lookup) FROM user_reauthentication_emails")).isEqualTo(1);
 		}
 	}
 
@@ -306,7 +306,7 @@ class CommonReauthenticationEmailIntegrationTests {
 		assertThat(post(browser,REAUTH+"request",Map.of(),csrf(browser)).statusCode()).isEqualTo(429);assertThat(sender.messages.size()).isEqualTo(sent+1);
 		provider.email="changed-google-email@example.test";
 		assertFailure(start(browser,GoogleContactSecurity.START,googleIdentity(browser),csrf(browser),null));
-		assertThat(jdbc.queryForObject("SELECT email FROM user_reauthentication_emails WHERE user_id=?",String.class,owner).equals(first)).isTrue();
+		assertThat(jdbc.queryForObject("SELECT email_lookup FROM user_reauthentication_emails WHERE user_id=?",String.class,owner).equals(app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(first))).isTrue();
 	}
 
 	@ParameterizedTest @ValueSource(strings={"contact","session"})
@@ -362,7 +362,7 @@ class CommonReauthenticationEmailIntegrationTests {
 		assertThat(get(browser,"/api/v1/auth/session").statusCode()).isEqualTo(401);
 	}
 
-	private UUID linkFixtureEmail(UUID user,String email){var id=UUID.randomUUID();jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'email','overload:email',?)",id,user,email);return id;}
+	private UUID linkFixtureEmail(UUID user,String email){var id=UUID.randomUUID();EmailOtpFixtures.insertEmailIdentity(jdbc, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class), id, user, email);return id;}
 	private void enroll(Browser current)throws Exception{var candidate=candidate(current);var message=issue(current,ENROLL+"request",Map.of("candidateId",candidate));assertThat(verify(current,ENROLL+"verify",enrollment(candidate,message)).statusCode()).isEqualTo(204);}
 	private UUID candidate(Browser current)throws Exception{
 		var flow=providerFlow(start(current,GoogleContactSecurity.START,googleIdentity(current),csrf(current),null));

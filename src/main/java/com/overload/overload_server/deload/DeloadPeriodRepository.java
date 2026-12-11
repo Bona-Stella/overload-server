@@ -1,5 +1,6 @@
 package com.overload.overload_server.deload;
 
+import com.overload.overload_server.account.AccountTiers;
 import com.overload.overload_server.routine.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -53,14 +54,14 @@ class DeloadPeriodRepository {
         boolean after=completed==null||actual.stream().anyMatch(r->(r.get(3)!=null&&((Instant)r.get(3)).isAfter(completed.at())||r.get(4)!=null&&((Instant)r.get(4)).isAfter(completed.at())));
         var active=jdbc.queryForList("SELECT id FROM workout_sessions WHERE user_id=? AND data_generation=? AND status='ACTIVE' AND deload_period_id IS NULL ORDER BY id",UUID.class,owner,generation);
         var revisions=jdbc.queryForList("SELECT workout_date,revision FROM daily_training_assessments WHERE user_id=? AND data_generation=? AND workout_date>=? AND workout_date<=? ORDER BY workout_date",owner,generation,today.minusDays(7),today);
-        boolean testAccount = DeloadReviewAccounts.contains(owner);
+        boolean testAccount = AccountTiers.isTest(owner);
         var reasons = new ArrayList<String>();
         if (!testAccount && !recent) reasons.add("RECENT_GENERAL_ACTIVITY_REQUIRED");
         if (!testAccount && !after) reasons.add("POST_COMPLETION_ACTIVITY_REQUIRED");
-        if (!todayClear) reasons.add("TODAY_GENERAL_ACTIVITY");
+        if (!testAccount && !todayClear) reasons.add("TODAY_GENERAL_ACTIVITY");
         if (!active.isEmpty()) reasons.add("ACTIVE_GENERAL_SESSION");
         boolean completedToday = "DELOAD_COMPLETED_TODAY".equals(startBlock(owner, generation, now));
-        if (completedToday) reasons.add("DELOAD_COMPLETED_TODAY");
+        if (!testAccount && completedToday) reasons.add("DELOAD_COMPLETED_TODAY");
         var evidence = new ArrayList<>(Arrays.asList(today, actual, active, revisions, completed));
         if (completedToday) evidence.add("DELOAD_COMPLETED_TODAY");
         String revision=DeloadPeriodService.hash(evidence);
@@ -93,7 +94,7 @@ class DeloadPeriodRepository {
     private static final String CURRENT_PERIOD = """
             FROM deload_periods WHERE user_id=? AND data_generation=? AND
               (status='ACTIVE' OR status='COMPLETED' AND closed_date=(?::timestamptz AT TIME ZONE time_zone)::date)
-            ORDER BY started_at DESC LIMIT 1
+            ORDER BY (status='ACTIVE') DESC, closed_at DESC NULLS LAST, started_at DESC, id DESC LIMIT 1
             """;
     Optional<Stored> current(UUID owner, long generation, Instant now) {
         return jdbc.query("SELECT * " + CURRENT_PERIOD,(r,i)->stored(r),owner,generation,Timestamp.from(now)).stream().findFirst();

@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V71](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V73](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -70,7 +70,8 @@
 | `user_id` | `uuid` | NO | — | FK | 소유 계정 ID. |
 | `provider` | `text` | NO | — | — | 인증 공급자 코드. |
 | `issuer` | `text` | NO | — | — | 발급자 식별자. |
-| `subject` | `text` | NO | — | — | 발급자가 부여한 계정 식별자. |
+| `subject` | `text` | NO | — | — | Google은 sub, EMAIL은 정규화 이메일의 HMAC-SHA-256 64자리 hex. |
+| `email_ciphertext` | `bytea` | YES | — | — | EMAIL에 필수이며 Google에서 NULL. 키 교체 시 로그인 주소 검색값을 재생성한다. |
 | `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
 
 | 종류 | 제약조건 | 정의 |
@@ -100,7 +101,9 @@
 | --- | --- | --- | --- | --- | --- |
 | `user_id` | `uuid` | NO | — | PK, FK | 소유 계정 ID. |
 | `id` | `uuid` | NO | — | UK | 행 식별자. |
-| `email` | `text` | NO | — | — | 재인증 이메일 주소. |
+| `email_lookup` | `text` | NO | — | — | 정규화 이메일의 검색 HMAC. |
+| `email_ciphertext` | `bytea` | NO | — | — | 버전·nonce·AES-256-GCM 암호문과 태그. |
+| `masked_email` | `text` | NO | — | — | 계정 조회에 제공하는 표시값. |
 | `status` | `text` | NO | `'VERIFIED'::text` | — | 행의 수명주기 상태. |
 | `verified_at` | `timestamp with time zone` | NO | — | — | 연락처 검증 시각. |
 | `verification_source` | `text` | NO | — | — | 연락처 검증 경로. |
@@ -111,7 +114,6 @@
 | FK | `user_reauthentication_emails_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
 | UNIQUE | `user_reauthentication_emails_id_key` | `UNIQUE (id)` |
 | UNIQUE | `user_reauthentication_emails_user_id_id_key` | `UNIQUE (user_id, id)` |
-| CHECK | `user_reauthentication_emails_email_check` | `CHECK ((email <> ''::text))` |
 | CHECK | `user_reauthentication_emails_status_check` | `CHECK ((status = 'VERIFIED'::text))` |
 | CHECK | `user_reauthentication_emails_verification_source_check` | `CHECK ((verification_source = ANY (ARRAY['HISTORICAL_OTP'::text, 'EMAIL_LOGIN_OTP'::text, 'GOOGLE_EMAIL_OTP'::text])))` |
 
@@ -133,7 +135,9 @@ Google 연결에 귀속된 재인증 이메일 등록 후보. 사용·만료·�
 | `user_id` | `uuid` | NO | — | FK | 소유 계정 ID. |
 | `google_identity_id` | `uuid` | YES | — | FK | 현재 Google 인증 식별자 ID. |
 | `google_subject` | `text` | NO | — | — | 검증 시점의 Google 주체 값. |
-| `email` | `text` | NO | — | — | 재인증 이메일 주소. |
+| `email_lookup` | `text` | NO | — | — | 정규화 이메일의 검색 HMAC. |
+| `email_ciphertext` | `bytea` | NO | — | — | 버전·nonce·AES-256-GCM 암호문과 태그. |
+| `masked_email` | `text` | NO | — | — | 계정 조회에 제공하는 표시값. |
 | `binding_hash` | `character(64)` | NO | — | — | 요청이 묶인 브라우저 바인딩 해시. |
 | `expires_at` | `timestamp with time zone` | NO | — | — | 만료 시각. |
 | `consumed_at` | `timestamp with time zone` | YES | — | — | 사용된 시각. |
@@ -147,7 +151,6 @@ Google 연결에 귀속된 재인증 이메일 등록 후보. 사용·만료·�
 | FK | `reauth_email_candidates_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
 | UNIQUE | `reauth_email_candidates_user_id_id_key` | `UNIQUE (user_id, id)` |
 | CHECK | `reauth_email_candidates_check` | `CHECK ((((google_identity_id IS NOT NULL) AND (retired_google_identity_id IS NULL)) OR ((google_identity_id IS NULL) AND (retired_google_identity_id IS NOT NULL) AND (invalidated_at IS NOT NULL))))` |
-| CHECK | `reauth_email_candidates_email_check` | `CHECK ((email <> ''::text))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -221,6 +224,12 @@ OTP 발급·검증·한도, Spring Session과 로그인 기기 멤버십을 저�
 
 [`email_otp_limits`](#email_otp_limits) · [`email_otp_challenges`](#email_otp_challenges) · [`email_otp_login_claims`](#email_otp_login_claims) · [`email_otp_rate_limits`](#email_otp_rate_limits) · [`spring_session`](#spring_session) · [`spring_session_attributes`](#spring_session_attributes) · [`auth_device_sessions`](#auth_device_sessions)
 
+### `email_key_configuration`
+
+V72는 단일 행의 `singleton` (BOOLEAN PK)과 `key_check` (BYTEA)를 추가한다. 키에 바인딩된
+암호문으로 외부 비밀의 일치를 확인한다. 키 자체는 DB에 저장하지 않는다. 기존 EMAIL·연락처·후보·OTP
+제한 자료가 있는 DB는 V72 적용 시 중단한다. [V72](../../src/main/resources/db/migration/V72__protect_authentication_email_addresses.sql)
+
 ### `email_otp_limits`
 
 이메일·목적별 활성 챌린지, 발급 간격과 실패 윈도우를 관리한다.
@@ -250,6 +259,8 @@ OTP 발급·검증·한도, Spring Session과 로그인 기기 멤버십을 저�
 ### `email_otp_challenges`
 
 이메일 OTP 챌린지와 검증 수명주기. 재인증에는 현재 연락처·인증 식별자와 퇴역 식별자를 구분한다.
+V72에서 수신 주소 컬럼과 LOGIN 수신자 인덱스를 제거했다. 기존 `(email_key, purpose, id)`
+유일 인덱스로 HMAC 기반 로그인 주소를 찾는다.
 
 근거 [V4](../../src/main/resources/db/migration/V4__create_email_otp.sql) · [V5](../../src/main/resources/db/migration/V5__add_email_reauthentication.sql) · [V6](../../src/main/resources/db/migration/V6__add_reauthentication_emails.sql) · [V7](../../src/main/resources/db/migration/V7__preserve_retired_email_otp_identity_references.sql) · [V8](../../src/main/resources/db/migration/V8__preserve_google_unlink_references.sql)
 
@@ -258,7 +269,6 @@ OTP 발급·검증·한도, Spring Session과 로그인 기기 멤버십을 저�
 | `id` | `uuid` | NO | — | PK | 행 식별자. |
 | `email_key` | `character(64)` | NO | — | FK | 정규화된 이메일 제한 키. |
 | `purpose` | `text` | NO | — | FK | OTP 또는 요청 한도 목적. |
-| `recipient` | `text` | NO | — | — | OTP 발송 주소. |
 | `binding_hash` | `character(64)` | NO | — | — | 요청이 묶인 브라우저 바인딩 해시. |
 | `verifier` | `bytea` | NO | — | — | OTP 검증에 쓰는 값. |
 | `failed_attempts` | `integer` | NO | `0` | — | 검증 실패 횟수. |
@@ -285,7 +295,6 @@ OTP 발급·검증·한도, Spring Session과 로그인 기기 멤버십을 저�
 | CHECK | `email_otp_challenges_check2` | `CHECK (((state <> 'ACTIVE'::text) OR (accepted_at IS NOT NULL)))` |
 | CHECK | `email_otp_challenges_failed_attempts_check` | `CHECK (((failed_attempts >= 0) AND (failed_attempts <= 5)))` |
 | CHECK | `email_otp_challenges_purpose_check` | `CHECK ((purpose = ANY (ARRAY['LOGIN'::text, 'REAUTH'::text, 'CONTACT_ENROLL'::text])))` |
-| CHECK | `email_otp_challenges_recipient_check` | `CHECK ((recipient <> ''::text))` |
 | CHECK | `email_otp_challenges_state_check` | `CHECK ((state = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text, 'FAILED'::text, 'REVOKED'::text, 'CONSUMED'::text])))` |
 | CHECK | `email_otp_challenges_verifier_check` | `CHECK ((octet_length(verifier) = 32))` |
 | CHECK | `email_otp_reauth_binding_check` | `CHECK ((((purpose = 'LOGIN'::text) AND (reauth_user_id IS NULL) AND (reauth_identity_id IS NULL) AND (reauth_contact_id IS NULL) AND (retired_reauth_identity_id IS NULL)) OR ((purpose = 'REAUTH'::text) AND (reauth_user_id IS NOT NULL) AND (((reauth_identity_id IS NOT NULL) AND (reauth_contact_id IS NULL) AND (retired_reauth_identity_id IS NULL)) OR ((reauth_identity_id IS NULL) AND (reauth_contact_id IS NOT NULL) AND (retired_reauth_identity_id IS NULL)) OR ((reauth_identity_id IS NULL) AND (reauth_contact_id IS NULL) AND (retired_reauth_identity_id IS NOT NULL)))) OR ((purpose = 'CONTACT_ENROLL'::text) AND (reauth_user_id IS NOT NULL) AND (reauth_contact_id IS NULL) AND (((reauth_identity_id IS NOT NULL) AND (retired_reauth_identity_id IS NULL)) OR ((reauth_identity_id IS NULL) AND (retired_reauth_identity_id IS NOT NULL))))))` |
@@ -653,7 +662,7 @@ V32는 기존 PRIMARY의 순서만 근육 UUID 오름차순으로 채운다. 관
 
 ### `exercise_video_access`
 
-회원별 시연 영상 허용 행이다. 계정 삭제에 연쇄되며 허용 행이 없는 회원에게 시연을 제공하지 않는다. V54는 V35의 허용 행을 보존하면서 테이블과 제약 이름을 바꿨다. [영상 API](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesdemo-video) · [권한 관리 SQL](../../deploy/local/exercise-video-access.sql)
+일반 계정의 PLUS를 나타내는 회원별 시연 영상 허용 행이다. FK는 계정 삭제에 연쇄된다. 예약 TEST UUID가 우선하며 다른 계정에는 행 유무로 PLUS·FREE를 판정한다. 별도 등급 컬럼과 인덱스는 없다. V54는 V35의 허용 행을 보존하면서 테이블과 제약 이름을 바꿨다. [영상 API](../api/standard-exercise-catalog.md#get-apiv1standard-exercisesdemo-video) · [권한 관리 SQL](../../deploy/local/exercise-video-access.sql)
 
 근거 [V54](../../src/main/resources/db/migration/V54__rename_exercise_video_access.sql)
 
@@ -1985,3 +1994,7 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 | `deload_free_rest_days` | V71에서 제거. 배정 부재는 휴식이다. |
 
 V71은 기존 데이터의 소급 이관을 수행하지 않는다. [마이그레이션](../../src/main/resources/db/migration/V71__separate_deload_routines_and_assignments.sql)
+
+## V73 지연된 디로딩 취소의 운동 기록 보호
+
+V73은 기존 `deload_stopped_through(deload_periods)` 함수에 TEST의 마감 후 무수행 취소를 반영한다. 기존 `closed_date`와 `updated_at`으로 종료된 날짜와 실제 접근이 다시 열린 시각을 구분한다. 테이블·컬럼·인덱스·표준 데이터 정의는 기존과 같다. [V73](../../src/main/resources/db/migration/V73__preserve_delayed_deload_cancellation_protection.sql)

@@ -61,8 +61,7 @@ class DeloadAnalysisIntegrationTests {
     }
     @Test void reentryPreservesInitialEpochAndUserSelectedOff()throws Exception {
         node(put("0",false,"Asia/Seoul"));var before=jdbc.queryForList("SELECT * FROM deload_analysis_versions WHERE user_id=?",owner);
-        String email=jdbc.queryForObject("SELECT subject FROM auth_identities WHERE user_id=?",String.class,owner);
-        assertThat(app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email),"ignored").id()).isEqualTo(owner);
+        assertThat(app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(browser.email),"ignored").id()).isEqualTo(owner);
         assertThat(jdbc.queryForList("SELECT * FROM deload_analysis_versions WHERE user_id=?",owner)).isEqualTo(before);
     }
     @Test void zoneBindingOffReactivationNoopAndLostAcknowledgement()throws Exception {
@@ -166,8 +165,10 @@ class DeloadAnalysisIntegrationTests {
     void error(HttpResponse<String> response,int status,String code)throws Exception {assertThat(response.statusCode()).as(response.body()).isEqualTo(status);assertThat(JSON.readTree(response.body()).get("code").asString()).isEqualTo(code);}
     static class Browser implements AutoCloseable {
         final HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        String email;
         void login()throws Exception {
-            String token=csrf(),email=UUID.randomUUID()+"@example.test";
+            String token=csrf();
+            email=UUID.randomUUID()+"@example.test";
             var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);

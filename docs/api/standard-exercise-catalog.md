@@ -159,14 +159,15 @@ V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장
 
 ## GET /api/v1/standard-exercises/demo-video
 
-공통 검수에서 사용한 ExerciseDB V2 고정 대상 PoC 경로다. 서버의 명시적 대상 설정이 필요하며 현재 기본 대상은 비어 있다. 앱의 UUID별 조회는 [아래 계약](#standard-exercise-demo-by-id)을 사용한다. 두 API 모두 쿼리와 본문 없이 호출하며 로그인 계정의 `exercise_video_access` 허용 행, 활성화·무료 플랜 확인 플래그와 유효한 서버 자격 증명을 확인한다. 권한과 일·월 사용량은 로그인 계정 UUID 단위다. 시간대는 Asia/Seoul이며 기본값은 하루 20회·월 200회다. 허용된 외부 호출 시도를 먼저 별도 트랜잭션으로 확정하므로 이후 공급자 오류도 사용량에 포함된다. 공급자 호출 후 URL을 반환하기 전에 허용 행을 다시 확인한다.
+공통 검수에서 사용한 ExerciseDB V2 고정 대상 PoC 경로다. 서버의 명시적 대상 설정이 필요하며 현재 기본 대상은 비어 있다. 앱의 UUID별 조회는 [아래 계약](#standard-exercise-demo-by-id)을 사용한다. 두 API 모두 쿼리와 본문 없이 호출하며 `AccountTiers`에서 로그인 계정이 PLUS인지 먼저 확인한 후 기존 활성화·무료 플랜 확인 플래그와 유효한 서버 자격 증명을 검증한다. 권한과 일·월 사용량은 로그인 계정 UUID 단위다. 시간대는 Asia/Seoul이며 기본값은 하루 20회·월 200회다. 허용된 외부 호출 시도를 먼저 별도 트랜잭션으로 확정하므로 이후 공급자 오류도 사용량에 포함된다. 공급자 조회 후 URL 반환 직전에 PLUS 권한을 다시 확인한다.
 
 | HTTP | 응답 |
 | --- | --- |
 | 200 | `{userId,videoUrl}`. 서버가 승인한 HTTPS CDN 호스트·MP4 경로에 한해 반환한다. |
-| 204 | 본문 없음. 비활성·미허용·잘못된 환경 설정 등으로 영상 미제공. |
+| 204 | PLUS에 대해 본문 없음. 비활성·잘못된 환경 설정 등으로 영상 미제공. |
 | 400 | `INVALID_REQUEST`. query·GET body. |
 | 401 | `AUTHENTICATION_REQUIRED`. 로그인 없음·만료. |
+| 403 | `EXERCISE_VIDEO_PLUS_REQUIRED`. TEST·FREE 또는 발급 직전 권한 회수. 영상 URL과 메타데이터 없이 반환한다. |
 | 405 | `METHOD_NOT_ALLOWED`. GET 이외 요청. |
 | 429 | `EXERCISE_VIDEO_LIMIT`과 `Retry-After`(초). 계정 제한으로 외부 호출하지 않음. |
 | 429 | `EXERCISE_VIDEO_PROVIDER_LIMIT`. 공급자 429. |
@@ -182,6 +183,14 @@ V32의 `CARDIO`, `HOLD_DURATION`, `UNSPECIFIED`는 표준 카탈로그에 저장
 `id`는 공개 표준 운동 UUID다. 200 응답은 `{userId, standardExerciseId, videoUrl, demoExerciseName, fallback}`이다. `standardExerciseId`는 요청한 UUID다. `demoExerciseName`에는 실제로 시연한 표준 운동의 표시명을, `fallback`에는 대체 영상 여부를 반환한다. 공개 운동 상세 응답과 영상 사용량은 독립적이다.
 
 명시적으로 승인한 정확 일치 영상이 우선이다. 해당 매핑이 없으면 같은 PPL의 공개 대표 운동 중 두 UUID로 안정적으로 고른 한 종목을 사용한다. 같은 판본과 승인 후보 목록에서 결과가 유지된다. 없는 UUID, 비공개 운동, 같은 PPL의 대표 영상이 없는 운동은 204다. PPL 없이 정확 일치 매핑이 없는 운동도 204다. Basic 검색 매핑은 매번 공급자 검색과 상세를 조회하며, 이름이 일치하는 ID가 하나이고 상세 장비가 기대 조건과 같을 때만 최신 URL을 제공한다. 이 두 외부 호출은 앱의 계정별 영상 요청 한 건에 해당한다. 외부 응답이 실패하면 위 오류를 반환한다. 기존 권한·한도·CDN 검증과 `no-store`를 그대로 적용한다. [승인 매핑 운영](../engineering/standard-exercise-handoff.md#대표-영상-매핑)
+
+### PLUS 수동 지정 및 해제
+
+1. 대상 계정이 인증된 브라우저의 `GET /api/v1/auth/session`에서 `userId`를 확인한다. 관리자가 대상 DB에서 `SELECT id FROM users WHERE id = '<확인한 UUID>'::uuid;`로 계정을 확인한다.
+2. 승인된 DB와 권한을 사용해 기존 [psql 스크립트](../../deploy/local/exercise-video-access.sql)를 `-X -v user_id=<확인한 UUID> -v grant_access=true -f deploy/local/exercise-video-access.sql`로 실행한다. 회수는 `grant_access=false`다. 스크립트가 트랜잭션에서 현재 행과 변경 결과를 출력한다. TEST에는 부여가 거절된다.
+3. 같은 브라우저에서 세션 조회와 영상 요청을 다시 확인한다. 부여나 회수는 DB 트랜잭션 커밋 후 새 요청에 반영된다. 이미 반환된 CDN 주소의 만료는 공급자가 제어한다.
+
+스크립트의 핵심 SQL은 `INSERT INTO exercise_video_access(user_id) VALUES ($1) ON CONFLICT DO NOTHING`, 회수는 `DELETE FROM exercise_video_access WHERE user_id = $1`이다. 승인된 계정 UUID를 사용한다. 운영 권한 변경은 운영 절차를 통해 처리한다.
 
 ## 일반 운동 UI의 표준 운동·장비 분리 — 2026-11-13
 

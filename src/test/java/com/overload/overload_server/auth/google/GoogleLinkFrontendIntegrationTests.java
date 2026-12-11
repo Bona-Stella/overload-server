@@ -78,7 +78,7 @@ class GoogleLinkFrontendIntegrationTests {
         if(fault.equals("wrong-state"))callback=URI.create(base+GoogleLinkSecurity.CALLBACK+"?code=invalid&state=invalid");
         if(fault.equals("pending-expired"))EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(5));
         if(fault.equals("proof-expired"))EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
-        if(fault.equals("proof-replaced")){EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(1));setProof(new EmailOwnershipProof(original.userId(),original.sessionId(),original.contactId(),original.emailHash(),EmailOtpFixtures.CLOCK.instant(),original.source()));}
+        if(fault.equals("proof-replaced")){EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(1));setProof(new EmailOwnershipProof(original.userId(),original.sessionId(),original.contactId(),original.emailLookup(),EmailOtpFixtures.CLOCK.instant(),original.source()));}
         assertReturn(get(callback.toString()),FAILURE);assertThat(metadata()).isEqualTo(before);assertThat(business()).isEqualTo(data);
         assertThat(JSON.readTree(get("/api/v1/auth/identities").body()).get("identities").size()).isEqualTo(1);assertNoTokens();
     }
@@ -124,7 +124,7 @@ class GoogleLinkFrontendIntegrationTests {
     SessionMetadata metadata(){return session().getAttribute(SessionMetadata.ATTRIBUTE);}
     EmailOwnershipProof proof(){return session().getAttribute(EmailOwnershipProof.ATTRIBUTE);}
     void setProof(EmailOwnershipProof proof){Session s=session();if(proof==null)s.removeAttribute(EmailOwnershipProof.ATTRIBUTE);else s.setAttribute(EmailOwnershipProof.ATTRIBUTE,proof);app.getBean(SessionRepository.class).save(s);}
-    Object business(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT * FROM user_reauthentication_emails ORDER BY user_id"));}
+    Object business(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot ORDER BY user_id"));}
     void assertNoTokens(){for(var raw:jdbc.queryForList("SELECT attribute_bytes FROM spring_session_attributes",byte[].class))assertThat(new String(raw,StandardCharsets.ISO_8859_1)).doesNotContain("OidcUser","OidcIdToken","OAuth2AccessToken","OAuth2AuthorizedClient");}
     static void assertReturn(HttpResponse<String> response,String target){assertThat(response.statusCode()).isEqualTo(302);assertThat(response.headers().firstValue("Location")).contains(target);}
 }

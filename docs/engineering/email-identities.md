@@ -15,7 +15,7 @@ EMAIL identity를 만들지 않는다. 현재 principal 소유 계정에 대한 
 | 필드 | 서버 검증 |
 |---|---|
 | userId / sessionId | 현재 principal 및 현재 저장된 원본 세션과 일치 |
-| contactId / emailHash | 현재 VERIFIED 대표 연락처 UUID와 정규화 주소 SHA-256에 일치 |
+| contactId / emailLookup | 현재 VERIFIED 대표 연락처 UUID와 정규화 주소의 검색 HMAC-SHA-256에 일치 |
 | verifiedAt | 실제 OTP 소비 시각, 미래 거부, 현재부터 10분 이하(정확 경계 포함) |
 | source | EMAIL_LOGIN / EMAIL_REAUTH / CONTACT_ENROLL 중 검증된 호출 경로 |
 

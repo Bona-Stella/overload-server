@@ -1,5 +1,7 @@
 package com.overload.overload_server.catalog;
 
+import com.overload.overload_server.account.AccountTiers;
+
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -128,11 +130,12 @@ class ExerciseVideoQuotaIntegrationTests {
     void attemptsAreCommittedBeforeTheProviderAndRemainAfterFailedOrLostResponses() throws Exception {
         var quota = quota(Clock.fixed(Instant.parse("2026-12-12T14:00:00Z"), ZoneOffset.UTC));
         var http = mock(HttpClient.class);
-        var service = new ExerciseDemoVideoService(jdbc, quota, true, "test-key", "exr_Test", http);
-        assertThat(service.videoUrl(user)).isNull();
+        var service = new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, true, "test-key", "exr_Test", http);
+        assertThatThrownBy(() -> service.videoUrl(user)).isInstanceOfSatisfying(
+                ExerciseDemoVideoService.VideoFailure.class, failure -> assertThat(failure.status).isEqualTo(403));
         assertThat(counts(user)).isEmpty();
         jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", user);
-        assertThat(new ExerciseDemoVideoService(jdbc, quota, false, "test-key", "exr_Test", http).videoUrl(user)).isNull();
+        assertThat(new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, false, "test-key", "exr_Test", http).videoUrl(user)).isNull();
         assertThat(counts(user)).isEmpty();
         verifyNoInteractions(http);
         when(http.send(any(), any())).thenAnswer(call -> {

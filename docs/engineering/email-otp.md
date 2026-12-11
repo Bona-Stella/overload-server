@@ -69,22 +69,23 @@ SecureRandom의 `nextInt(1_000_000)`으로 균등 생성한다. 유효 **5분**,
 | 이메일+LOGIN 오답 누적 | 5회 / 30분, 재전송 후에도 유지 |
 | 개별 발급 오답 | 최대 5회, 관찰 기간이 바뀌어도 복구되지 않음 |
 
-고정 창이며 제한/쿨다운으로 거절된 요청도 트래픽 시도로 센다. PostgreSQL에 저장하므로 재시작으로
-초기화되지 않는다. 출발 IP는 Servlet getRemoteAddr이며 `server.forward-headers-strategy=none`으로
-X-Forwarded-For를 신뢰하지 않는다. 개발 Vite proxy 뒤 기기들은 IP 제한을 공유할 수 있다.
-실제 프록시 신뢰·원본 IP 처리는 별도 배포 검토가 필요하며 전체 origin CORS 허용은 없다.
+고정 창 제한은 PostgreSQL에 저장하므로 재시작으로 초기화되지 않는다. IP 예산이 먼저 소진된
+요청은 해당 IP 버킷 검사 뒤 즉시 429를 반환하고 이메일 버킷·가드와 챌린지 작업을 생략한다.
+직접 접속은 연결 IP를 사용한다. Caddy에서 전달한 검증 IP는 `AUTH_TRUSTED_PROXY_IPS`에 명시된
+연결에서만 적용한다. [배포 프록시 계약](auth-deployment.md#tls와-프록시)
 
 ## V4·상태·잠금
 
 V1~V3는 불변이다. V4는 네 테이블만 추가한다:
 
 - email_otp_limits: 이메일 식별 해시+목적 PK, 현재 발급 포인터·발급 시각·오답·실패 창.
-- email_otp_challenges: 발급 UUID·목적·수신 주소·브라우저 nonce 해시·32바이트 HMAC verifier·오답·상태·시각.
+- email_otp_challenges: 발급 UUID·목적·이메일 제한 HMAC·브라우저 nonce 해시·32바이트 HMAC verifier·오답·상태·시각. V72부터 수신 주소를 저장하지 않는다.
 - email_otp_rate_limits: 용도별 식별 해시+LOGIN PK, 창 시작·요청 횟수.
 - email_otp_login_claims: 브라우저 nonce 해시 PK·발급 UNIQUE/FK, 같은 익명 브라우저의 병렬 소비 제한.
 
 현재 포인터는 같은 이메일/목적 발급만 참조하는 복합 FK다. 상태·오답·시각·목적 CHECK와 만료 인덱스가 있다.
-IP/이메일 버킷 SHA-256은 식별용이며 OTP verifier의 대체가 아니다.
+IP 버킷은 SHA-256 식별값을 쓴다. 이메일 버킷과 가드는 검색용 HMAC에서 목적별로 파생하고
+OTP 검증값은 독립 OTP 키로 계산한다. 재인증에서 이메일 원문이 필요한 시점은 실제 발송 준비 단계다.
 
 발급은 짧은 DB 트랜잭션에서 IP→이메일 버킷→이메일 목적 행을 같은 순서로 잠그고, 이전 코드 폐기·
 PENDING/HMAC/쿨다운을 커밋한다. **열린 쓰기 트랜잭션 없이** 메일을 보낸 뒤 다시 이메일 행을 잠근다.

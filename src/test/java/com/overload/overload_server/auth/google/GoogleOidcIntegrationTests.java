@@ -184,7 +184,8 @@ class GoogleOidcIntegrationTests {
 				""")).isEqualTo(1);
 		var status = get(browser, "/api/v1/auth/session");
 		assertThat(status.statusCode()).isEqualTo(200);
-		assertThat(JSON.readTree(status.body()).size()).isEqualTo(1);
+		assertThat(JSON.readTree(status.body()).size()).isEqualTo(2);
+		assertThat(JSON.readTree(status.body()).path("tier").asString()).isEqualTo("FREE");
 		assertThat(status.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
 		var stored = stored(browser);
 		var context = (SecurityContext) stored.getAttribute("SPRING_SECURITY_CONTEXT");

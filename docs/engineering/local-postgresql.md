@@ -52,7 +52,7 @@ Windows에서는 기존 Compose 파일을 프로젝트 `overload-catalog-dev`와
 
 ### Spring·카탈로그·기준 이력
 
-Windows는 [전용 Spring 기동과 요청 추적](#phase-1-08-a-전용-앱-제공과-연결-추적), macOS는 아래 셸 명령을 사용한다. Windows의 Wrapper는 `.\gradlew.bat`, Mac은 실행 비트가 없는 Wrapper를 `sh gradlew`로 실행한다. 빈 전용 DB는 Spring 시작 때 Flyway가 적용된다. Health와 DB의 실제 Flyway V69를 확인한 뒤 카탈로그를 준비한다.
+Windows는 [전용 Spring 기동과 요청 추적](#phase-1-08-a-전용-앱-제공과-연결-추적), macOS는 아래 셸 명령을 사용한다. Windows의 Wrapper는 `.\gradlew.bat`, Mac은 실행 비트가 없는 Wrapper를 `sh gradlew`로 실행한다. 빈 전용 DB는 Spring 시작 때 Flyway가 적용된다. Health와 [현재 Flyway 버전](../database/schema.md)을 확인한 뒤 카탈로그를 준비한다.
 
 ```bash
 sh gradlew --no-daemon bootJar
@@ -80,7 +80,7 @@ java -jar build/libs/overload-server-0.0.1-SNAPSHOT.jar --spring.profiles.active
 계정과 데이터 적재는 다음 경로를 사용한다.
 
 - **공개 계정**은 [수동 복원 명령](#phase-1-09-c-공개-체험-계정)의 `--expect-generation=0`으로 빈 환경에 생성하고 같은 트랜잭션에서 기준 이력을 적용할 수 있다. 해당 호스트에 허용된 경우 별도 고정 코드를 비공개로 설정한 뒤 Spring을 기동하거나 재기동한다.
-- **내부 개발 계정**의 현재 고정 OTP와 `apply-catalog-dev`는 지정 UUID에 연결된 기존 이메일 신원을 요구한다. 적용 명령은 지정 대표 연락처의 `LOCAL_TEST` 증명 출처도 확인한다. 빈 Mac DB에서 이 내부 계정을 초기 구성하는 공식 명령은 없다. 승인된 기존 신원이 준비된 환경에서만 [내부 계정 절차](#phase-1-09-b-02-내부-계정-기준-이력-적용)를 사용한다. 영상은 신원 준비에 더해 기존 접근 권한 및 승인된 공급자 설정을 확인한다.
+- **내부 개발 계정**의 현재 고정 OTP와 `apply-catalog-dev`는 지정 UUID에 연결된 기존 이메일 신원을 요구한다. 적용 명령은 지정 대표 연락처의 `LOCAL_TEST` 증명 출처도 확인한다. 빈 Mac DB에서 이 내부 계정을 초기 구성하는 공식 명령은 없다. 승인된 기존 신원이 준비된 환경에서만 [내부 계정 절차](#phase-1-09-b-02-내부-계정-기준-이력-적용)를 사용한다. 이 TEST 계정은 디로딩 검수에 사용한다. 영상은 승인된 공급자 설정과 별도의 일반 PLUS 검수 계정을 사용한다.
 - **일회 검증**은 날짜를 지정할 수 있는 [`validate`, `plan`, `apply-isolated`](#phase-1-09-b-기준-운동-이력-생성-및-격리-적용)를 사용한다. 실제 적용 모드는 한국 시간의 오늘만 받는다. 이전 날짜를 비교할 때는 계획 또는 격리 재생을 사용한다.
 
 ### PWA와 iPhone HTTPS
@@ -128,7 +128,7 @@ Mac의 현재 사설 LAN IPv4를 확인한다. 전용 [TLS 릴레이](../../../o
 
 Backend는 단일 `local` 프로필, `OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev`, 서버 및 요청 원격 주소 `127.0.0.1`, 전용 `overload_catalog_dev` 연결, 지정 이메일과 기존 사용자 UUID를 확인한다. 설정 변경 후 Backend를 다시 시작한다. PWA `http://127.0.0.1:15184/`에서 기존 6자리 OTP 화면을 사용한다. PHASE 1-06부터 로그인과 대표 테스트 이메일 재인증은 같은 고정 코드를 사용하며 메일 발송, 일반 발급 카운터와 재발급 대기시간을 적용하지 않는다. 목적별 챌린지, 오답 보호, 세션 보안과 민감 작업의 최종 확인은 유지한다. 기존 지정 계정은 로그인 시 검증용 대표 연락처를 등록하고 민감 작업 전에 별도의 재인증으로 `LOCAL_TEST` 증명을 발급받는다. 이 증명의 범위는 지정 테스트 이메일이다. [이메일 OTP 계약](email-otp.md#지정-카탈로그-개발-계정의-공통-이메일-otp)
 
-영상 권한은 첫 로그인 후 전용 DB에서 이메일 신원과 회원 UUID를 확인하고 아래 SQL로 별도 부여한다. macOS에서는 같은 `docker exec -i` 명령에 `< deploy/local/exercise-video-access.sql`을 사용한다. 새 DB의 회원 UUID는 첫 로그인 결과에서 확인한다.
+영상 검수는 일반 검수 계정에 PLUS를 부여해 진행한다. 첫 로그인 후 세션의 UUID와 대상 DB의 회원을 확인하고 아래 SQL을 실행한다. 예약 developer·demo는 TEST이므로 영상용 PLUS 부여가 거절된다. macOS에서는 같은 `docker exec -i` 명령에 `< deploy/local/exercise-video-access.sql`을 사용한다. 새 DB의 회원 UUID는 첫 로그인 결과에서 확인한다.
 
 ```powershell
 Get-Content -Raw deploy/local/exercise-video-access.sql | docker exec -i overload-catalog-dev-postgres-1 psql -X -U overload_catalog_dev -d overload_catalog_dev -v user_id=<확인한-회원-UUID> -v grant_access=true
@@ -382,7 +382,7 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 목표는 [Flyway V69](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
+일반 개발용 Compose는 `postgres:18.6-alpine`과 전용 named volume을 사용한다. 현행 소스 기준은 [Flyway V73](../database/schema.md)이며 공통 검수 4175는 별도의 기존 컨테이너·볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
 - Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
 - 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.

@@ -1,5 +1,9 @@
 package com.overload.overload_server.catalog;
 
+import com.overload.overload_server.account.AccountTiers;
+import com.overload.overload_server.account.InternalTestAccount;
+import com.overload.overload_server.account.PublicDemoAccount;
+
 import com.overload.overload_server.security.SessionPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,7 +54,7 @@ class ExerciseDemoVideoTests {
         var noSplit = published(repository, "플랭크", null);
         var mapping = Map.of(exact.getId(), EXERCISE_ID, anotherPush.getId(), "exr_AnotherPush", pull.getId(), "exr_Pull");
         when(repository.findAllById(mapping.keySet())).thenReturn(List.of(pull, anotherPush, exact), List.of(exact, pull, anotherPush));
-        var videos = new ExerciseDemoVideoService(jdbc, quota, true, "test-key", EXERCISE_ID, repository, mapping, http);
+        var videos = new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, true, "test-key", EXERCISE_ID, repository, mapping, http);
         when(http.send(any(), any())).thenAnswer(call -> {
             HttpRequest request = call.getArgument(0);
             var path = request.uri().getPath();
@@ -70,7 +74,9 @@ class ExerciseDemoVideoTests {
         assertThat(videos.video(member, legs.getId())).isNull();
         assertThat(videos.video(member, noSplit.getId())).isNull();
         assertThat(videos.video(member, UUID.randomUUID())).isNull();
-        assertThat(videos.video(other, exact.getId())).isNull();
+        assertThatExceptionOfType(ExerciseDemoVideoService.VideoFailure.class)
+                .isThrownBy(() -> videos.video(other, exact.getId()))
+                .satisfies(failure -> assertThat(failure.status).isEqualTo(403));
         verify(quota, times(3)).reserve(member);
         verifyNoMoreInteractions(quota);
     }
@@ -79,7 +85,7 @@ class ExerciseDemoVideoTests {
     void liveSearchRequiresUniqueNameAndVerifiesEquipmentBeforeReturningFreshVideo() throws Exception {
         var repository = mock(StandardExerciseRepository.class);
         var exercise = published(repository, "벤치 프레스", StandardExercise.PplSplit.PUSH);
-        var videos = new ExerciseDemoVideoService(jdbc, quota, true, "test-key", "", repository,
+        var videos = new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, true, "test-key", "", repository,
                 Map.of(exercise.getId(), "bench press|barbell"), http);
         var gear = new java.util.concurrent.atomic.AtomicReference<>("Barbell");
         var unique = new java.util.concurrent.atomic.AtomicBoolean(true);
@@ -124,10 +130,14 @@ class ExerciseDemoVideoTests {
 
     @Test
     void disabledAndIncompleteConfigurationNeverCallTheProvider() {
-        assertThat(new ExerciseDemoVideoService(jdbc, quota, false, "test-key", EXERCISE_ID, http).videoUrl(member)).isNull();
-        assertThat(new ExerciseDemoVideoService(jdbc, quota, true, "", EXERCISE_ID, http).videoUrl(member)).isNull();
-        assertThat(new ExerciseDemoVideoService(jdbc, quota, true, "test-key", "", http).videoUrl(member)).isNull();
-        assertThat(service().videoUrl(other)).isNull();
+        assertThat(new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, false, "test-key", EXERCISE_ID, http).videoUrl(member)).isNull();
+        assertThat(new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, true, "", EXERCISE_ID, http).videoUrl(member)).isNull();
+        assertThat(new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, true, "test-key", "", http).videoUrl(member)).isNull();
+        for (var denied : List.of(other, InternalTestAccount.ID, PublicDemoAccount.ID)) {
+            assertThatExceptionOfType(ExerciseDemoVideoService.VideoFailure.class)
+                    .isThrownBy(() -> service().videoUrl(denied))
+                    .satisfies(failure -> assertThat(failure.code).isEqualTo("EXERCISE_VIDEO_PLUS_REQUIRED"));
+        }
         verifyNoInteractions(quota, http);
     }
 
@@ -141,7 +151,8 @@ class ExerciseDemoVideoTests {
         assertThat(videos.videoUrl(member)).isEqualTo(updated);
         when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, member))
                 .thenReturn(false);
-        assertThat(videos.videoUrl(member)).isNull();
+        assertThatExceptionOfType(ExerciseDemoVideoService.VideoFailure.class)
+                .isThrownBy(() -> videos.videoUrl(member)).satisfies(failure -> assertThat(failure.status).isEqualTo(403));
         var sent = ArgumentCaptor.forClass(HttpRequest.class);
         verify(http, times(2)).send(sent.capture(), any());
         assertThat(sent.getAllValues()).allSatisfy(request -> {
@@ -158,7 +169,8 @@ class ExerciseDemoVideoTests {
         when(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, member))
                 .thenReturn(true, false);
         respond(200, response(EXERCISE_ID, VIDEO));
-        assertThat(service().videoUrl(member)).isNull();
+        assertThatExceptionOfType(ExerciseDemoVideoService.VideoFailure.class)
+                .isThrownBy(() -> service().videoUrl(member)).satisfies(failure -> assertThat(failure.status).isEqualTo(403));
         verify(http).send(any(), any());
     }
 
@@ -244,7 +256,7 @@ class ExerciseDemoVideoTests {
     }
 
     private ExerciseDemoVideoService service() {
-        return new ExerciseDemoVideoService(jdbc, quota, true, "test-key", EXERCISE_ID, http);
+        return new ExerciseDemoVideoService(new AccountTiers(jdbc), quota, true, "test-key", EXERCISE_ID, http);
     }
 
     private void fails(ExerciseDemoVideoService service, int status) {

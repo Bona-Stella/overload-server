@@ -656,7 +656,10 @@ class DeloadPeriodIntegrationTests {
         var at=date.atTime(13,0).atZone(ZoneId.of("Asia/Seoul")).toInstant();
         jdbc.update("INSERT INTO deload_periods(id,user_id,data_generation,request_id,request_hash,source_hash,started_at,start_date,time_zone,status,version,method,split,source_snapshot,closed_at,closed_date,updated_at) VALUES (?,?,0,?,?,?, ?,?,'Asia/Seoul','COMPLETED',1,'REST','REST','{}',?,?,?)",UUID.randomUUID(),owner,UUID.randomUUID(),"a".repeat(64),"b".repeat(64),Timestamp.from(at.minus(Duration.ofDays(2))),date.minusDays(2),Timestamp.from(at),date,Timestamp.from(at));
     }
-    @Test void bothReviewAccountsKeepSameDayProtectionWithOrWithoutPostCompletionActivity() {
+    @Test void testTierCanRestartSameDayAndCancelLateWithWorkoutProtection() {
+        var regular = owner;
+        weight(2, 1, 1);
+        var free = start(rest()).period();
         var tx = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
         var accounts = tx.execute(status -> List.of(BaselineAccountFixture.provisionInternal(app),
             BaselineAccountFixture.lockPublicDemo(app, 0)));
@@ -666,6 +669,7 @@ class DeloadPeriodIntegrationTests {
         assertThat(views.read(owner).displayWeeks()).isNull();
         for (var account : accounts) {
             owner = account.id();
+            clock("2026-11-08T03:00:00Z");
             DeloadScenarioClock.bindNewAccount(analysis, owner);
             assertThat(views.read(owner).displayWeeks()).isEqualTo(sixWeeks);
             var period = start(rest()).period();
@@ -676,16 +680,23 @@ class DeloadPeriodIntegrationTests {
             assertThat(completed.confirmedWeeks()).isNull();
             assertThat(completed.epoch()).isNotEqualTo("0");
             assertThat(completed.recommendationReady()).isFalse();
-            lifecycle().returnToGeneral(owner, period.id(), 0);
-            assertThat(views.read(owner)).isEqualTo(completed);
             var sameDay = service().eligibility(owner);
             assertThat(sameDay.activePeriod()).isFalse();
-            assertThat(sameDay.eligibility().eligible()).isFalse();
-            assertThat(sameDay.eligibility().reasons()).containsExactly("DELOAD_COMPLETED_TODAY");
+            assertThat(sameDay.eligibility().eligible()).isTrue();
+            assertThat(sameDay.eligibility().reasons()).isEmpty();
             var preview = preview(rest());
             assertThat(preview.eligibility()).isEqualTo(sameDay.eligibility());
-            var blockedStart = request(preview);
-            conflict(() -> service().start(owner, blockedStart), "DELOAD_COMPLETED_TODAY");
+            var restart = service().start(owner, request(preview)).period();
+            assertThat(restart.id()).isNotEqualTo(period.id());
+            assertThat(service().current(owner).period().id()).isEqualTo(restart.id());
+            conflict(() -> start(rest()), "DELOAD_ACTIVE_PERIOD");
+            clock("2026-11-08T03:00:01Z");
+            lifecycle().end(owner, restart.id(), new DeloadPeriodRequests.End(0, 0, UUID.randomUUID()), false);
+            lifecycle().returnToGeneral(owner, restart.id(), 0);
+            assertThat(service().current(owner).period().id()).isEqualTo(restart.id());
+            assertThat(app.getBean(DeloadPeriods.class).generalWriteBlocked(owner, 0)).isFalse();
+            assertThat(app.getBean(DeloadPeriods.class).generalStartBlocked(owner, 0, EmailOtpFixtures.CLOCK.instant())).isFalse();
+            assertThat(service().detail(owner, period.id()).period().returnedToGeneral()).isFalse();
         }
         clock("2026-11-09T03:05:00Z");
         for (var account : accounts) {
@@ -696,9 +707,10 @@ class DeloadPeriodIntegrationTests {
             weight(7, 1, 1);
             var today = service().eligibility(owner).eligibility();
             assertThat(today.afterPreviousCompletion()).isTrue();
-            assertThat(today.reasons()).containsExactly("TODAY_GENERAL_ACTIVITY");
-            var blocked = request(preview(rest()));
-            conflict(() -> service().start(owner, blocked), "DELOAD_NOT_ELIGIBLE");
+            assertThat(today.todayClear()).isFalse();
+            assertThat(today.reasons()).isEmpty();
+            var sameDay = start(rest()).period();
+            lifecycle().end(owner, sameDay.id(), new DeloadPeriodRequests.End(0, 0, UUID.randomUUID()), true);
         }
         clock("2026-11-10T03:05:00Z");
         for (var account : accounts) {
@@ -713,9 +725,26 @@ class DeloadPeriodIntegrationTests {
             lifecycle().end(owner, restarted.id(), new DeloadPeriodRequests.End(0, 0, UUID.randomUUID()), true);
             assertThat(views.read(owner).epoch()).isEqualTo(epoch);
             assertThat(views.read(owner).displayWeeks()).isEqualTo(sixWeeks);
-            assertThat(start(rest()).period().status()).isEqualTo("ACTIVE");
+            var withoutDates = start(new Choice(Method.FREE, Split.FREE, List.of())).period();
+            assertThat(withoutDates.status()).isEqualTo("ACTIVE");
+            assertThat(withoutDates.plans()).isEmpty();
         }
-        clock("2026-11-20T03:05:00Z");
+        owner = accounts.getFirst().id();
+        var test = service().current(owner).period();
+        clock("2026-11-22T03:05:00Z");
+        conflict(() -> lifecycle().end(regular, free.id(), endRequest(free), true), "DELOAD_AUTO_COMPLETION_DUE");
+        jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", regular);
+        conflict(() -> lifecycle().end(regular, free.id(), endRequest(free), true), "DELOAD_AUTO_COMPLETION_DUE");
+        jdbc.update("DELETE FROM exercise_video_access WHERE user_id=?", regular);
+        var cancelled = lifecycle().end(owner, test.id(), endRequest(test), true).period();
+        assertThat(cancelled.status()).isEqualTo("CANCELLED");
+        assertThat(cancelled.closedDate()).isEqualTo(test.maximumEndDate());
+        var protection = app.getBean(DeloadPeriods.class);
+        assertThat(protection.stoppedDates(owner, 0, LocalDate.parse("2026-11-20"), LocalDate.parse("2026-11-23")))
+            .containsExactlyInAnyOrder(LocalDate.parse("2026-11-20"), LocalDate.parse("2026-11-21"));
+        assertThat(protection.generalStartBlocked(owner, 0, Instant.parse("2026-11-21T03:00:00Z"))).isTrue();
+        assertThat(protection.generalStartBlocked(owner, 0, EmailOtpFixtures.CLOCK.instant())).isFalse();
+
         lifecycle().completeDuePeriods();
         for (var account : accounts) {
             assertThat(service().current(account.id()).period()).isNull();

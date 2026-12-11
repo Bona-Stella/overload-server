@@ -137,8 +137,8 @@ class EmailOtpIntegrationTests {
 		var accounts = application.getBean(AccountProvisioningService.class);
 		var existing = accounts.provision(VerifiedIdentity.email(email), null);
 		var manager = application.getBean(PlatformTransactionManager.class);
-		var local = new EmailOtpService(jdbc, manager, crypto, sender, accounts, CLOCK, new LocalCatalogLogin(testCode, existing.id()));
-		var emailBucket = OtpCrypto.identifier("request-email", email);
+		var local = new EmailOtpService(jdbc, manager, crypto, sender, accounts, CLOCK, new LocalCatalogLogin(testCode, existing.id()), protection());
+		var emailBucket = protection().digest("request-email", protection().lookup(email));
 		var ipBucket = OtpCrypto.identifier("request-ip", ip);
 		var start = java.sql.Timestamp.from(CLOCK.instant());
 		jdbc.update("""
@@ -161,7 +161,7 @@ class EmailOtpIntegrationTests {
 		assertThat(verified.account().id()).isEqualTo(existing.id());
 		assertThat(jdbc.queryForObject("select verification_source from user_reauthentication_emails where user_id = ?", String.class,
 				verified.account().id())).isEqualTo("LOCAL_TEST");
-		assertThat(new ReauthenticationEmails(jdbc, manager, CLOCK, LocalCatalogLogin.disabled()).contact(existing.id())).isEmpty();
+		assertThat(new ReauthenticationEmails(jdbc, manager, CLOCK, LocalCatalogLogin.disabled(), protection()).contact(existing.id())).isEmpty();
 		var nextNonce = UUID.randomUUID().toString();
 		var next = local.request(email, ip, nextNonce);
 		assertThat(local.verifyLogin(email, next, testCode, ip, nextNonce).account().id()).isEqualTo(verified.account().id());
@@ -319,7 +319,7 @@ class EmailOtpIntegrationTests {
 		var message = issue("a@example.com", "ip", "browser");
 		assertInvalid(() -> wrong(message, "ip", "browser"));
 		var rotated = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class),
-				new OtpCrypto(OtpCryptoTests.randomKey()), sender, application.getBean(AccountProvisioningService.class), CLOCK);
+				new OtpCrypto(OtpCryptoTests.randomKey()), sender, application.getBean(AccountProvisioningService.class), CLOCK, protection());
 		assertInvalid(() -> rotated.verify(message.recipient(), message.issuanceId(), message.code(), "ip", "browser"));
 		assertThat(jdbc.queryForObject("SELECT failed_attempts FROM email_otp_limits", Integer.class)).isEqualTo(2);
 	}
@@ -515,7 +515,7 @@ class EmailOtpIntegrationTests {
 		assertThatThrownBy(() -> issue("a@example.com", "ip", "browser")).isInstanceOf(OtpFailure.class).hasMessage("OTP_UNAVAILABLE");
 		assertThat(sender.messages).isEmpty();
 		var weak = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class), new OtpCrypto(""), sender,
-				application.getBean(AccountProvisioningService.class), CLOCK);
+				application.getBean(AccountProvisioningService.class), CLOCK, protection());
 		assertThatThrownBy(() -> weak.verify("a@example.com", UUID.randomUUID(), "000000", "ip", "browser"))
 				.isInstanceOf(OtpFailure.class).hasMessage("OTP_UNAVAILABLE");
 		assertThatThrownBy(() -> new TransactionTemplate(application.getBean(PlatformTransactionManager.class))
@@ -530,7 +530,7 @@ class EmailOtpIntegrationTests {
 			@Override public int nextInt(int bound) { return 7; }
 		});
 		var leading = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class), crypto,
-				sender, application.getBean(AccountProvisioningService.class), CLOCK);
+				sender, application.getBean(AccountProvisioningService.class), CLOCK, protection());
 		var id = leading.request("a@example.com", "ip", "browser");
 		var message = sender.messages.get(id);
 		assertThat(message.code().length()).isEqualTo(6);
@@ -562,7 +562,7 @@ class EmailOtpIntegrationTests {
 		org.mockito.Mockito.doThrow(new EmailOtpFixtures.SimulatedCrash()).when(interruptedAccounts)
 				.provisionForLogin(org.mockito.ArgumentMatchers.any(VerifiedIdentity.class), org.mockito.ArgumentMatchers.anyLong());
 		var interrupted = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class),
-				new OtpCrypto(HMAC_KEY), sender, interruptedAccounts, CLOCK);
+				new OtpCrypto(HMAC_KEY), sender, interruptedAccounts, CLOCK, protection());
 		assertThatThrownBy(() -> interrupted.verify(message.recipient(), message.issuanceId(), message.code(), "ip", nonce))
 				.isInstanceOf(EmailOtpFixtures.SimulatedCrash.class);
 		assertCounts(0, 0, 0, 0);
@@ -618,8 +618,8 @@ class EmailOtpIntegrationTests {
 		var activeIp = seedRate("request-ip", "blocked-ip", 20, Duration.ofHours(1).minusMillis(1));
 		var activeEmail = seedRate("request-email", "blocked@example.com", 5, Duration.ofHours(1).minusMillis(1));
 		var recentVerify = seedRate("verify-ip", "verify-ip", 100, Duration.ofMinutes(15));
-		var failureKey = OtpCrypto.identifier("email", "failed@example.com");
-		var cooldownKey = OtpCrypto.identifier("email", "cooldown@example.com");
+		var failureKey = protection().lookup("failed@example.com");
+		var cooldownKey = protection().lookup("cooldown@example.com");
 		jdbc.update("INSERT INTO email_otp_limits (email_key, purpose, failed_attempts, failure_window_end) VALUES (?, 'LOGIN', 5, ?)",
 				failureKey, Timestamp.from(CLOCK.instant().plusMillis(1)));
 		jdbc.update("""
@@ -707,8 +707,10 @@ class EmailOtpIntegrationTests {
 		application.getBean(TemporaryAuthCleanupJob.class).cleanExpired();
 	}
 
+	private static EmailProtection protection() { return application.getBean(EmailProtection.class); }
+
 	private static String seedRate(String scope, String value, int hits, Duration age) {
-		var key = OtpCrypto.identifier(scope, value);
+		var key = scope.endsWith("-email") ? protection().digest(scope, protection().lookup(value)) : OtpCrypto.identifier(scope, value);
 		jdbc.update("INSERT INTO email_otp_rate_limits VALUES (?, 'LOGIN', ?, ?)", key, Timestamp.from(CLOCK.instant().minus(age)), hits);
 		return key;
 	}
@@ -739,9 +741,70 @@ class EmailOtpIntegrationTests {
 				assertThat(migration.getScript()).isEqualTo("V4__create_email_otp.sql"));
 		assertThat(flyway.migrate().migrationsExecuted).isZero();
 		assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'email_otp_challenges'", String.class))
-				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index");
+				.contains("email_otp_challenges_pkey", "email_otp_challenges_expiry_index")
+				.doesNotContain("email_otp_challenges_login_recipient_index");
+		assertThat(jdbc.queryForList("""
+				SELECT column_name FROM information_schema.columns
+				WHERE table_name IN ('email_otp_challenges', 'reauth_email_candidates', 'user_reauthentication_emails')
+				AND column_name IN ('recipient', 'email')
+				""", String.class)).isEmpty();
 		assertThatThrownBy(() -> jdbc.update("INSERT INTO email_otp_rate_limits VALUES (?, 'LINK', CURRENT_TIMESTAMP, 0)", "0".repeat(64)))
 				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void exhaustedIpDoesNotTouchAnEmailGuardOrBudget() {
+		var ip = "192.0.2.20";
+		seedRate("request-ip", ip, 20, Duration.ZERO);
+		assertLimited(() -> service.request("new@example.test", ip, "new-browser"));
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_limits", Integer.class)).isZero();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_rate_limits", Integer.class)).isOne();
+		assertThat(sender.messages).isEmpty();
+
+		var message = issue("active@example.test", "192.0.2.21", "active-browser");
+		seedRate("verify-ip", ip, 100, Duration.ZERO);
+		assertLimited(() -> verify(message, ip, "active-browser"));
+		assertThat(jdbc.queryForObject("SELECT failed_attempts FROM email_otp_challenges WHERE id = ?",
+				Integer.class, message.issuanceId())).isZero();
+		assertThat(jdbc.queryForList("SELECT bucket_key FROM email_otp_rate_limits", String.class))
+				.doesNotContain(protection().digest("verify-email", protection().lookup(message.recipient())));
+		verify(message, "192.0.2.21", "active-browser");
+	}
+
+	@Test
+	void rotatesSearchAndAesKeysOnlyAfterLiveAuthenticationWindowsClose() {
+		var email = "protected@example.test";
+		var message = issue(email, "rotation-ip", "rotation-browser");
+		var user = verify(message, "rotation-ip", "rotation-browser").id();
+		var original = protection();
+		var replacement = new EmailProtection(OtpCryptoTests.randomKey(), OtpCryptoTests.randomKey(), 2, HMAC_KEY);
+		var manager = application.getBean(PlatformTransactionManager.class);
+		var oldCheck = jdbc.queryForObject("SELECT key_check FROM email_key_configuration", byte[].class);
+		assertThatThrownBy(() -> EmailKeyConfiguration.verify(replacement, oldCheck)).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> EmailKeyRotation.rotate(jdbc, manager, original, replacement, CLOCK.instant()))
+				.isInstanceOf(IllegalStateException.class);
+		var oldLookup = original.lookup(email);
+		assertThat(jdbc.queryForObject("SELECT subject FROM auth_identities WHERE user_id = ?", String.class, user)).isEqualTo(oldLookup);
+		var before = jdbc.queryForObject("SELECT email_ciphertext FROM auth_identities WHERE user_id = ?", byte[].class, user);
+		assertThat(original.decrypt(before, oldLookup)).isEqualTo(email);
+		CLOCK.advance(Duration.ofHours(1));
+		try {
+			assertThat(EmailKeyRotation.rotate(jdbc, manager, original, replacement, CLOCK.instant())).isEqualTo(2);
+			var reindexed = replacement.lookup(email);
+			assertThat(reindexed).isNotEqualTo(oldLookup);
+			assertThat(jdbc.queryForObject("SELECT subject FROM auth_identities WHERE user_id = ?", String.class, user)).isEqualTo(reindexed);
+			assertThat(jdbc.queryForObject("SELECT email_lookup FROM user_reauthentication_emails WHERE user_id = ?", String.class, user))
+					.isEqualTo(reindexed);
+			var updated = jdbc.queryForObject("SELECT email_ciphertext FROM auth_identities WHERE user_id = ?", byte[].class, user);
+			assertThat(replacement.decrypt(updated, reindexed)).isEqualTo(email);
+			var check = jdbc.queryForObject("SELECT key_check FROM email_key_configuration", byte[].class);
+			assertThatThrownBy(() -> EmailKeyConfiguration.verify(original, check)).isInstanceOf(IllegalStateException.class);
+			EmailKeyConfiguration.verify(replacement, check);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges", Integer.class)).isZero();
+		} finally {
+			// Restore the fixture's key validation row for the following isolated cases.
+			jdbc.update("UPDATE email_key_configuration SET key_check = ? WHERE singleton", oldCheck);
+		}
 	}
 
 	private OtpEmailSender.Message issue(String email, String ip, String browser) {

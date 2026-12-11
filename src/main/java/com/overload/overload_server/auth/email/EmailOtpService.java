@@ -11,6 +11,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import java.time.Clock;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 public class EmailOtpService {
 	private final OtpChallenges challenges;
@@ -18,18 +19,21 @@ public class EmailOtpService {
 	private final ReauthenticationEmails contacts;
 	private final LocalCatalogLogin localLogin;
 	private final OtpCrypto crypto;
+	private final EmailProtection protection;
 
 	EmailOtpService(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender,
-			AccountProvisioningService accounts, Clock clock) {
-		this(jdbc, manager, crypto, sender, accounts, clock, LocalCatalogLogin.disabled());
+			AccountProvisioningService accounts, Clock clock, EmailProtection protection) {
+		this(jdbc, manager, crypto, sender, accounts, clock, LocalCatalogLogin.disabled(), protection);
 	}
 
 	EmailOtpService(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender,
-			AccountProvisioningService accounts, Clock clock, LocalCatalogLogin localLogin) {
-		this.challenges = new OtpChallenges(jdbc, manager, crypto, sender, clock, accounts::lockLoginGeneration); this.accounts = accounts;
-		this.contacts = new ReauthenticationEmails(jdbc, manager, clock, localLogin);
+			AccountProvisioningService accounts, Clock clock, LocalCatalogLogin localLogin, EmailProtection protection) {
+		this.challenges = new OtpChallenges(jdbc, manager, crypto, sender, clock, accounts::lockLoginGeneration, protection);
+		this.accounts = accounts;
+		this.contacts = new ReauthenticationEmails(jdbc, manager, clock, localLogin, protection);
 		this.localLogin = localLogin;
 		this.crypto = crypto;
+		this.protection = protection;
 	}
 
 	public UUID request(String inputEmail, String remoteIp, String browserNonce) {
@@ -40,11 +44,11 @@ public class EmailOtpService {
 		var email = normalizeEmail(inputEmail);
 		var fixedCode = localLogin.codeFor(email, remoteIp);
 		var context = login(email, browserNonce, fixedCode);
-		return issue(context, remoteIp, fixedCode, () -> { });
+		return issue(context, remoteIp, fixedCode, () -> { }, () -> email);
 	}
 
-	LoginChallenge issue(OtpChallenges.Context context, String remoteIp, String fixedCode, Runnable validate) {
-		var id = fixedCode == null ? challenges.request(context, remoteIp, validate)
+	LoginChallenge issue(OtpChallenges.Context context, String remoteIp, String fixedCode, Runnable validate, Supplier<String> recipient) {
+		var id = fixedCode == null ? challenges.request(context, remoteIp, validate, recipient)
 				: challenges.requestLocal(context, fixedCode, validate, now -> { });
 		return new LoginChallenge(id, context.localLogin());
 	}
@@ -71,17 +75,17 @@ public class EmailOtpService {
 		var browserClaim = OtpCrypto.identifier("browser", browserNonce);
 		var proofOfLogin = challenges.consume(context, issuanceId, code, remoteIp, validateBrowser, LoginProof::new, browserClaim);
 		try {
-			var identity = VerifiedIdentity.email(context.email());
+			var identity = VerifiedIdentity.email(email);
 			if (fixedCode != null) {
 				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner(email));
-				if (!PublicDemoAccount.is(account.id())) contacts.registerLocalContact(account.id(), context.email(), proofOfLogin.at());
+				if (!PublicDemoAccount.is(account.id())) contacts.registerLocalContact(account.id(), email, proofOfLogin.at());
 				return new VerifiedLogin(account, null);
 			}
 			var account = accounts.provisionForLogin(identity, proofOfLogin.generation());
 			var provedAt = proofOfLogin.at();
-			var contact=contacts.verifiedEmailLogin(account.id(),context.email(),provedAt);
-			var proof=contact.email().equals(context.email())
-					? EmailOwnershipProof.verified(contact.id(),contact.email(),provedAt,EmailOwnershipProof.Source.EMAIL_LOGIN) : null;
+			var contact=contacts.verifiedEmailLogin(account.id(),email,provedAt);
+			var proof=contact.lookup().equals(context.lookup())
+					? EmailOwnershipProof.verified(contact.id(),contact.lookup(),provedAt,EmailOwnershipProof.Source.EMAIL_LOGIN) : null;
 			return new VerifiedLogin(account,proof);
 		}
 		catch (AccountProvisioningService.LoginAttemptSuperseded superseded) {
@@ -97,8 +101,8 @@ public class EmailOtpService {
 	}
 
 	OtpChallenges challenges() { return challenges; }
-	String contactCode(UUID owner, String email, String remoteIp) {
-		return localLogin.codeFor(owner, email, remoteIp);
+	String contactCode(UUID owner, String lookup, String remoteIp) {
+		return localLogin.codeFor(owner, lookup, remoteIp, protection);
 	}
 
 	String localBinding(String ordinaryBinding, UUID reference, String code) {
@@ -109,7 +113,7 @@ public class EmailOtpService {
 		// Separate the challenge from ordinary email proof, including after a code change.
 		var binding = fixedCode == null ? OtpCrypto.identifier("browser", nonce)
 				: HexFormat.of().formatHex(crypto.verifier("local-catalog-browser", UUID.fromString(nonce), fixedCode));
-		return new OtpChallenges.Context(OtpPurpose.LOGIN, email, binding, null, null, null, fixedCode != null);
+		return challenges.context(OtpPurpose.LOGIN, protection.lookup(email), binding, null, null, null, fixedCode != null);
 	}
 
 	private static String normalizeEmail(String email) {

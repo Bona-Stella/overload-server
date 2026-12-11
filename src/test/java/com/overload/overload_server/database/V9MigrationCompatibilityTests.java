@@ -37,9 +37,10 @@ class V9MigrationCompatibilityTests {
 		var jdbc = new JdbcTemplate(new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
 		var owner = UUID.randomUUID(); long generation = 9_007_199_254_740_993L;
 		var first = UUID.randomUUID(); var second = UUID.randomUUID();
-		var identity = VerifiedIdentity.email("v8-preserved@example.test");
+		var identity = VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER, "v8-preserved-subject");
 		jdbc.update("INSERT INTO users(id,data_generation,nickname,created_at,updated_at) VALUES (?,?,'legacy','2026-10-01T00:00:00.123456Z','2026-10-02T00:00:00.654321Z')", owner, generation);
-		jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'email','overload:email','v8-preserved@example.test')", UUID.randomUUID(), owner);
+		jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google',?,?)",
+                UUID.randomUUID(), owner, identity.issuer(), identity.subject());
 		for (var id : java.util.List.of(first, second)) {
 			jdbc.update("INSERT INTO exercise_definitions(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,?,'  同名 벤치 Ω  ','2026-10-01T00:00:00.123456Z','2026-10-02T00:00:00.654321Z')", id, owner, generation);
 		}
@@ -55,7 +56,7 @@ class V9MigrationCompatibilityTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_definitions WHERE user_id=? AND deleted_at IS NOT NULL", Integer.class, owner)).isZero();
 		assertThat(jdbc.queryForList("SELECT id,user_id,data_generation,name,created_at,updated_at FROM exercise_definitions ORDER BY id"))
 				.isEqualTo(exercises);
-		// V9 preserved both synthetic exercises. Remove the fixtures before booting through V52.
+		// V9 preserved both synthetic exercises. Remove the retired definitions before booting the current schema.
 		assertThat(jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", owner)).isEqualTo(2);
 		try (var app = new SpringApplicationBuilder(OverloadServerApplication.class).web(WebApplicationType.NONE)
 				.run("--spring.profiles.active=integration", "--spring.datasource.url=" + postgres.getJdbcUrl(),
@@ -63,7 +64,7 @@ class V9MigrationCompatibilityTests {
 						"--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false", "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
 			MixedPersistenceAssertions.verify(app);
 			var flyway = app.getBean(Flyway.class);
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("69");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("73");
 			assertThat(Arrays.stream(flyway.info().applied()).limit(8).map(value -> value.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(jdbc.queryForList("SELECT * FROM users ORDER BY id")).isEqualTo(users);
 			assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id")).isEqualTo(identities);

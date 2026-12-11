@@ -18,10 +18,15 @@ public class EmailReauthenticationService {
 	private final SessionReauthentication sessions;
 	private final ReauthenticationEmails contacts;
 	private final EmailOtpService login;
+	private final EmailProtection protection;
+	private final OtpClientAddress clientAddress;
 
-	public EmailReauthenticationService(EmailOtpService login, AccountIdentityService identities, SessionReauthentication sessions, ReauthenticationEmails contacts) {
+	public EmailReauthenticationService(EmailOtpService login, AccountIdentityService identities, SessionReauthentication sessions,
+			ReauthenticationEmails contacts, EmailProtection protection, OtpClientAddress clientAddress) {
 		this.challenges = login.challenges(); this.identities = identities; this.sessions = sessions; this.contacts=contacts;
 		this.login = login;
+		this.protection = protection;
+		this.clientAddress = clientAddress;
 	}
 
 	public EmailOtpService.LoginChallenge request(UUID user, HttpServletRequest request) {
@@ -29,17 +34,18 @@ public class EmailReauthenticationService {
 		var contact = contact(user);
 		var fixedCode = fixedCode(contact, user, request);
 		var context = context(snapshot, contact, fixedCode);
-		return login.issue(context, request.getRemoteAddr(), fixedCode, () -> validate(context, snapshot));
+		return login.issue(context, clientAddress.resolve(request), fixedCode, () -> validate(context, snapshot),
+				() -> protection.decrypt(contact.ciphertext(), contact.lookup()));
 	}
 
 	public void verify(UUID user, UUID challenge, String code, HttpServletRequest request, HttpServletResponse response) {
 		var snapshot = sessions.capture(request, user);
 		var contact = contact(user);
 		var context = context(snapshot, contact, fixedCode(contact, user, request));
-		var rotation = challenges.consume(context, challenge, code, request.getRemoteAddr(),
+		var rotation = challenges.consume(context, challenge, code, clientAddress.resolve(request),
 				() -> validate(context, snapshot), (now, ignored) -> {
 					var source = context.localLogin() ? EmailOwnershipProof.Source.LOCAL_TEST : EmailOwnershipProof.Source.EMAIL_REAUTH;
-					var updated = sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(context.contactId(),context.email(),now,source));
+					var updated = sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(context.contactId(),context.lookup(),now,source));
 					sessions.validateRotation(updated);
 					return updated;
 				});
@@ -52,7 +58,7 @@ public class EmailReauthenticationService {
 
 	private String fixedCode(ReauthenticationEmails.Contact contact, UUID user, HttpServletRequest request) {
 		if (!contact.localTest()) return null;
-		var fixedCode = login.contactCode(user, contact.email(), request.getRemoteAddr());
+		var fixedCode = login.contactCode(user, contact.lookup(), clientAddress.resolve(request));
 		if (fixedCode == null) throw new OtpFailure(409, "REAUTH_EMAIL_REQUIRED");
 		return fixedCode;
 	}
@@ -60,13 +66,13 @@ public class EmailReauthenticationService {
 	private OtpChallenges.Context context(SessionReauthentication.Snapshot snapshot, ReauthenticationEmails.Contact contact, String fixedCode) {
 		var binding = ReauthenticationEmails.binding(snapshot, contact.id());
 		if (fixedCode != null) binding = login.localBinding(binding, contact.id(), fixedCode);
-		return new OtpChallenges.Context(OtpPurpose.REAUTH,contact.email(),binding,snapshot.userId(),null,contact.id(),fixedCode != null);
+		return challenges.context(OtpPurpose.REAUTH,contact.lookup(),binding,snapshot.userId(),null,contact.id(),fixedCode != null);
 	}
 
 	private void validate(OtpChallenges.Context context, SessionReauthentication.Snapshot snapshot) {
 		contacts.lockUser(snapshot.userId());
 		var contact=contacts.contact(snapshot.userId()).orElseThrow(()->new OtpFailure(409,"REAUTH_EMAIL_REQUIRED"));
-		if(!contact.id().equals(context.contactId())||!contact.email().equals(context.email())){throw new SessionReauthentication.SessionChanged();}
+		if(!contact.id().equals(context.contactId())||!contact.lookup().equals(context.lookup())){throw new SessionReauthentication.SessionChanged();}
 		sessions.validate(snapshot);
 	}
 
@@ -76,16 +82,17 @@ public class EmailReauthenticationService {
 	}
 	public UUID enrollRequest(UUID user,UUID candidateId,HttpServletRequest request) {
 		var snapshot=sessions.capture(request,user);var candidate=contacts.candidate(snapshot,candidateId);
-		var context=new OtpChallenges.Context(OtpPurpose.CONTACT_ENROLL,candidate.email(),candidate.binding(),user,candidate.identity());
-		return challenges.request(context,request.getRemoteAddr(),()->validateCandidate(snapshot,candidate),now->contacts.reservedCandidate(snapshot,candidate.id(),now));
+		var context=challenges.context(OtpPurpose.CONTACT_ENROLL,candidate.lookup(),candidate.binding(),user,candidate.identity(),null,false);
+		return challenges.request(context,clientAddress.resolve(request),()->validateCandidate(snapshot,candidate),now->contacts.reservedCandidate(snapshot,candidate.id(),now),
+				() -> protection.decrypt(candidate.ciphertext(), candidate.lookup()));
 	}
 	public void enrollVerify(UUID user,UUID candidateId,UUID challenge,String code,HttpServletRequest request,HttpServletResponse response) {
 		var snapshot=sessions.capture(request,user);var candidate=contacts.candidate(snapshot,candidateId);
-		var context=new OtpChallenges.Context(OtpPurpose.CONTACT_ENROLL,candidate.email(),candidate.binding(),user,candidate.identity());
-		var rotation=challenges.consume(context,challenge,code,request.getRemoteAddr(),()->validateCandidate(snapshot,candidate),(now, ignored)->{
+		var context=challenges.context(OtpPurpose.CONTACT_ENROLL,candidate.lookup(),candidate.binding(),user,candidate.identity(),null,false);
+		var rotation=challenges.consume(context,challenge,code,clientAddress.resolve(request),()->validateCandidate(snapshot,candidate),(now, ignored)->{
 			contacts.registerCandidate(snapshot,candidate,now);
 			var contact=contacts.contact(user).orElseThrow(SessionReauthentication.SessionChanged::new);
-			var updated=sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(contact.id(),contact.email(),now,EmailOwnershipProof.Source.CONTACT_ENROLL));sessions.validateRotation(updated);return updated;
+			var updated=sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(contact.id(),contact.lookup(),now,EmailOwnershipProof.Source.CONTACT_ENROLL));sessions.validateRotation(updated);return updated;
 		});
 		sessions.complete(request,response,rotation);
 	}

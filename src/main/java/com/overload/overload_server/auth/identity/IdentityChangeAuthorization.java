@@ -34,7 +34,7 @@ public class IdentityChangeAuthorization {
         var proof = authorized.proof();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
             @Override public void beforeCommit(boolean readOnly){
-                if(!proof.equals(sessions.requireEmailOwnership(snapshot,contact.id(),contact.email()))){throw new com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired();}
+                if(!proof.equals(sessions.requireEmailOwnership(snapshot,contact.id(),contact.lookup()))){throw new com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired();}
             }
         });
         return authorized;
@@ -44,7 +44,7 @@ public class IdentityChangeAuthorization {
     public Authorized validateRecentEmailOwnership(SessionReauthentication.Snapshot snapshot) {
         var contact = contacts.contact(snapshot.userId())
                 .orElseThrow(() -> new IdentityChangeFailure(409, "REAUTH_EMAIL_REQUIRED"));
-        return new Authorized(contact, sessions.requireEmailOwnership(snapshot, contact.id(), contact.email()));
+        return new Authorized(contact, sessions.requireEmailOwnership(snapshot, contact.id(), contact.lookup()));
     }
 
     public record Authorized(ReauthenticationEmails.Contact contact,EmailOwnershipProof proof){

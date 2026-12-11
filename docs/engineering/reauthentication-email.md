@@ -7,7 +7,8 @@
 ## 계정과 연락처의 구분
 
 `user_reauthentication_emails`는 `user_id` PK/FK로 사용자당 최대 한 행만 가진다.
-`id` UUID, 정규화된 `email`, VERIFIED 전용 `status`, `verified_at`, `verification_source`를 저장한다.
+`id` UUID, 주소 암호문·검색 HMAC·표시 마스크, VERIFIED 전용 `status`, `verified_at`,
+`verification_source`를 저장한다.
 주소에는 계정 간 UNIQUE 제약이 없다. 동일 주소라도 UUID별 연락처·OTP·세션은 분리된다.
 대표 이메일과 실제 OTP를 검증한 세션에서는 별도 [EMAIL 로그인 수단 연결·해제](email-identities.md)를
 명시 요청할 수 있다. 연락처 등록 자체는 로그인 identity를 생성하지 않는다.
@@ -20,7 +21,9 @@
 
 미검증 주소는 `reauth_email_candidates`에만 저장한다. 후보 UUID·사용자·기존 Google identity·검증된 sub·주소·
 원본 세션 snapshot 해시·만료·소비 시각을 저장하며 VERIFIED 연락처 조회/재인증에는 사용할 수 없다.
-후보 FK는 `(user_id,google_identity_id)`로 같은 소유자를 강제한다. 응답은 주소 첫 글자와 `***@***`만 노출한다.
+후보 FK는 `(user_id,google_identity_id)`로 같은 소유자를 강제한다. 연락처와 후보는 V72에서
+암호문·검색 HMAC·표시값으로 저장한다. 응답의 `maskedEmail`은 `d•••@g•••.com` 형식이다.
+아이디·도메인 첫 글자, 마지막 도메인 라벨과 각 영역에 점 세 개를 표시한다.
 토큰, 쿠키, 원문 issuer/sub 또는 원문 이메일을 연락처 조회 응답에 싣지 않는다.
 
 ## EMAIL 가입자와 과거 데이터

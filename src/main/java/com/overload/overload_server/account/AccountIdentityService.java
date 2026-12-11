@@ -13,7 +13,6 @@ public class AccountIdentityService {
 	AccountIdentityService(AccountIdentityRepository repository) { this.repository = repository; }
 
 	public List<Summary> list(UUID owner) { return repository.list(owner); }
-	public Optional<EmailIdentity> email(UUID owner, UUID identity, boolean lock) { return repository.email(owner, identity, lock); }
 	public Optional<GoogleIdentity> google(UUID owner, UUID identity, boolean lock) { return repository.google(owner, identity, lock); }
 
 	public record GoogleIdentity(UUID id, String issuer, String subject) {
@@ -22,8 +21,5 @@ public class AccountIdentityService {
 
 	public record Summary(UUID id, String provider) {
 		@Override public String toString() { return "IdentitySummary[redacted]"; }
-	}
-	public record EmailIdentity(UUID id, String email) {
-		@Override public String toString() { return "EmailIdentity[redacted]"; }
 	}
 }

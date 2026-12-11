@@ -1,5 +1,7 @@
 package com.overload.overload_server.deload;
 
+import com.overload.overload_server.account.AccountTiers;
+
 import com.overload.overload_server.routine.WeeklyScheduleRotation;
 import com.overload.overload_server.workoutsession.WorkoutSessionRepository;
 import org.slf4j.Logger;
@@ -60,7 +62,7 @@ public class DeloadPeriodLifecycle {
                 if(period.version()!=request.expectedVersion())throw conflict("DELOAD_PERIOD_VERSION_CONFLICT");
                 var at=now();
                 boolean overdue=!at.isBefore(period.deadline());
-                if(cancel&&overdue)throw conflict("DELOAD_AUTO_COMPLETION_DUE");
+                if(cancel&&overdue&&!AccountTiers.isTest(owner))throw conflict("DELOAD_AUTO_COMPLETION_DUE");
                 requireNoActiveWorkout(owner,generation);
                 if(cancel) {
                     if(periods.hasActivity(id))throw conflict("DELOAD_ACTIVITY_RECORDED");
@@ -114,11 +116,12 @@ public class DeloadPeriodLifecycle {
         if(period.version()==Long.MAX_VALUE||at.isBefore(period.updatedAt()))throw conflict("WRITE_CONFLICT");
         boolean automatic=AUTOMATIC.equals(reason);
         boolean cancelled=CANCELLED.equals(reason);
-        var closedAt=automatic?period.deadline().minus(1,ChronoUnit.MICROS):at;
+        boolean windowEnded = !at.isBefore(period.deadline());
+        var closedAt=windowEnded?period.deadline().minus(1,ChronoUnit.MICROS):at;
         var processedDate=at.atZone(period.zone()).toLocalDate();
-        var closedDate=automatic?period.maximumEndDate():processedDate;
+        var closedDate=windowEnded?period.maximumEndDate():processedDate;
         periods.end(owner,generation,period,request,cancelled?"CANCELLED":"COMPLETED",reason,closedAt,closedDate,at);
-        weekly.invalidateProtection(owner,generation,period.startDate(),automatic?processedDate.minusDays(1):closedDate,at);
+        weekly.invalidateProtection(owner,generation,period.startDate(),windowEnded?processedDate.minusDays(1):closedDate,at);
         if(!cancelled)analysis.resetAfterCompletion(owner,generation,period.id(),closedAt,at);
         var returnDate = cancelled || automatic ? processedDate : closedDate.plusDays(1);
         rotation.resumeAfterDeload(owner,generation,returnDate,period.zone());

@@ -4,6 +4,7 @@ import com.overload.overload_server.security.SessionReauthentication.SessionChan
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import com.overload.overload_server.deload.DeloadAnalysisRepository;
+import com.overload.overload_server.auth.email.EmailProtection;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -13,10 +14,12 @@ class AccountRepository {
 
 	private final JdbcTemplate jdbc;
 	private final DeloadAnalysisRepository analysis;
+	private final EmailProtection emails;
 
-	AccountRepository(JdbcTemplate jdbc, DeloadAnalysisRepository analysis) {
+	AccountRepository(JdbcTemplate jdbc, DeloadAnalysisRepository analysis, EmailProtection emails) {
 		this.jdbc = jdbc;
 		this.analysis = analysis;
+		this.emails = emails;
 	}
 
 	long loginGeneration() {
@@ -32,6 +35,7 @@ class AccountRepository {
 	}
 
 	Optional<Account> findByIdentity(VerifiedIdentity identity, Long attemptGeneration) {
+		var subject = identity.provider() == VerifiedIdentity.Provider.EMAIL ? emails.lookup(identity.subject()) : identity.subject();
 		var result=jdbc.query("""
 				SELECT u.id, u.data_generation, u.nickname
 				FROM users u JOIN auth_identities a ON a.user_id = u.id
@@ -39,13 +43,13 @@ class AccountRepository {
 				FOR UPDATE OF u
 				""", (row, index) -> new Account(row.getObject("id", UUID.class),
 				row.getLong("data_generation"), row.getString("nickname")),
-				identity.provider().databaseValue(), identity.issuer(), identity.subject()).stream().findFirst();
+				identity.provider().databaseValue(), identity.issuer(), subject).stream().findFirst();
 		// A SELECT waiting for the user lock may have seen a credential deleted by unlink.
 		// Re-read its ownership in this READ COMMITTED transaction after the lock was acquired.
 		return result.flatMap(account -> jdbc.queryForList("""
 				SELECT login_generation FROM auth_identities
 				WHERE user_id = ? AND provider = ? AND issuer = ? AND subject = ? FOR SHARE
-				""", Long.class, account.id(), identity.provider().databaseValue(), identity.issuer(), identity.subject())
+				""", Long.class, account.id(), identity.provider().databaseValue(), identity.issuer(), subject)
 				.stream().findFirst().map(credentialGeneration -> {
 					if (attemptGeneration != null && credentialGeneration > attemptGeneration) {
 						throw new AccountProvisioningService.LoginAttemptSuperseded();
@@ -67,12 +71,14 @@ class AccountRepository {
 	}
 
 	boolean claimIdentity(Account account, VerifiedIdentity identity, long loginGeneration) {
+		boolean email = identity.provider() == VerifiedIdentity.Provider.EMAIL;
+		var subject = email ? emails.lookup(identity.subject()) : identity.subject();
 		return jdbc.update("""
-				INSERT INTO auth_identities (id, user_id, provider, issuer, subject, login_generation)
-				VALUES (?, ?, ?, ?, ?, ?)
+				INSERT INTO auth_identities (id, user_id, provider, issuer, subject, login_generation, email_ciphertext)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT ON CONSTRAINT auth_identities_credential_unique DO NOTHING
 				""", UUID.randomUUID(), account.id(), identity.provider().databaseValue(),
-				identity.issuer(), identity.subject(), loginGeneration) == 1;
+				identity.issuer(), subject, loginGeneration, email ? emails.encrypt(identity.subject(), subject) : null) == 1;
 	}
 
 	Optional<Long> lockWorkoutGeneration(UUID userId) {

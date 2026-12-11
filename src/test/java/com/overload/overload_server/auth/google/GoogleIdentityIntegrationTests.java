@@ -92,10 +92,10 @@ class GoogleIdentityIntegrationTests {
     }
 
     @Test void linkUsesSubjectNotEmailAndNeverReplacesRepresentativeOrAddsEmailLogin() throws Exception {
-        googleLogin(browser);enroll(browser);var owner=metadata(browser).userId();var data=business();var contact=jdbc.queryForMap("SELECT * FROM user_reauthentication_emails WHERE user_id=?",owner);
+        googleLogin(browser);enroll(browser);var owner=metadata(browser).userId();var data=business();var contact=jdbc.queryForMap("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot WHERE user_id=?",owner);
         provider.subject="second-google-sub";provider.email="different-display@example.test";provider.emailVerified=null;
         assertSuccess(callback(browser,begin(browser)));
-        assertThat(business()).isEqualTo(data);assertThat(jdbc.queryForMap("SELECT * FROM user_reauthentication_emails WHERE user_id=?",owner)).isEqualTo(contact);
+        assertThat(business()).isEqualTo(data);assertThat(jdbc.queryForMap("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot WHERE user_id=?",owner)).isEqualTo(contact);
         assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='email'")).isZero();assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='google'")).isEqualTo(2);
     }
 
@@ -242,13 +242,13 @@ class GoogleIdentityIntegrationTests {
     @ParameterizedTest @ValueSource(strings={"INSERT","DELETE"})
     void sqlErrorsRollbackIdentityAndHistoryAndKeepOriginalSession(String operation)throws Exception{
         googleLogin(browser);enroll(browser);post(browser,ELINK,Map.of());var id=googleIdentity(browser);var data=business();var evidence=proof(browser);var before=metadata(browser);
-        var candidates=jdbc.queryForList("SELECT * FROM reauth_email_candidates ORDER BY id");
+        var candidates=jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM reauth_email_candidates snapshot ORDER BY id");
         jdbc.execute("CREATE OR REPLACE FUNCTION identity_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated Google identity fault' USING ERRCODE='23514'; END $$");
         jdbc.execute("CREATE TRIGGER identity_fail BEFORE "+operation+" ON auth_identities FOR EACH ROW EXECUTE FUNCTION identity_fail()");
         if(operation.equals("INSERT")){provider.subject="unclaimed-sub";assertError(callback(browser,begin(browser)),503,"IDENTITY_CHANGE_UNAVAILABLE");}
         else{assertError(post(browser,UNLINK,Map.of("identityId",id)),503,"IDENTITY_CHANGE_UNAVAILABLE");}
         assertThat(business()).isEqualTo(data);assertThat(metadata(browser)).isEqualTo(before);assertThat(proof(browser)).isEqualTo(evidence);
-        assertThat(jdbc.queryForList("SELECT * FROM reauth_email_candidates ORDER BY id")).isEqualTo(candidates);assertThat(googleIdentity(browser)).isEqualTo(id);
+        assertThat(jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM reauth_email_candidates snapshot ORDER BY id")).isEqualTo(candidates);assertThat(googleIdentity(browser)).isEqualTo(id);
     }
 
     @Test void restartPreservesPendingOriginalSessionAndExactEmailProof() throws Exception {
@@ -269,7 +269,7 @@ class GoogleIdentityIntegrationTests {
     @ParameterizedTest @ValueSource(strings={"pending","candidate","exchange"})
     void unlinkInvalidatesOtherSessionContactFlowsAndPreservesTheirHistory(String phase)throws Exception{
         googleLogin(browser);var user=metadata(browser).userId();var identity=googleIdentity(browser);
-        jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'email','overload:email','legacy@example.test')",UUID.randomUUID(),user);
+        EmailOtpFixtures.insertEmailIdentity(jdbc, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class), user, "legacy@example.test");
         var request=HttpRequest.newBuilder(URI.create(base+"/oauth2/contact/google")).header("Content-Type","application/x-www-form-urlencoded").header("X-CSRF-TOKEN",csrf(browser)).POST(HttpRequest.BodyPublishers.ofString("identityId="+identity)).build();
         var flow=flow(browser.client.send(request,HttpResponse.BodyHandlers.ofString()));
         UUID candidate=null;OtpEmailSender.Message message=null;
@@ -322,7 +322,7 @@ class GoogleIdentityIntegrationTests {
         var contact=JSON.readTree(get(browser,REAUTH+"contact").body());var id=UUID.fromString(contact.get("candidate").get("id").asString());
         var message=issue(browser,REAUTH+"registration/request",Map.of("candidateId",id));assertThat(post(browser,REAUTH+"registration/verify",Map.of("candidateId",id,"challengeId",message.issuanceId(),"code",message.code())).statusCode()).isEqualTo(204);
         provider.subject="new-sub";var flow=begin(browser);var old=proof(browser);CLOCK.advance(Duration.ofSeconds(1));
-        setProof(browser,new EmailOwnershipProof(old.userId(),old.sessionId(),old.contactId(),old.emailHash(),CLOCK.instant(),old.source()));
+        setProof(browser,new EmailOwnershipProof(old.userId(),old.sessionId(),old.contactId(),old.emailLookup(),CLOCK.instant(),old.source()));
         assertError(callback(browser,flow),403,"EMAIL_OWNERSHIP_PROOF_REQUIRED");assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='google'")).isEqualTo(1);
     }
 

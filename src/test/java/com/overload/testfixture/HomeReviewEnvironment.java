@@ -42,6 +42,7 @@ public final class HomeReviewEnvironment {
             var clock = environment.context().getBean(ReviewClock.class);
             var jdbc = environment.context().getBean(JdbcTemplate.class);
             var sender = environment.context().getBean(EmailOtpFixtures.FakeSender.class);
+            var protection = environment.context().getBean(com.overload.overload_server.auth.email.EmailProtection.class);
             var today = LocalDate.now(ZONE);
             String email = "home-" + run.toString().substring(0, 8) + "@example.test";
             String origin = environment.evidence().get("backendOrigin").toString();
@@ -57,7 +58,7 @@ public final class HomeReviewEnvironment {
                             || !run.toString().equals(exchange.getRequestHeaders().getFirst("X-Review-Run"))) {
                         exchange.sendResponseHeaders(403, -1); return;
                     }
-                    var activeIds = jdbc.queryForList("SELECT id FROM email_otp_challenges WHERE recipient=? AND purpose='LOGIN' AND state='ACTIVE' AND expires_at>? ORDER BY issued_at DESC LIMIT 1",UUID.class,email,java.sql.Timestamp.from(clock.instant()));
+                    var activeIds = jdbc.queryForList("SELECT id FROM email_otp_challenges WHERE email_key=? AND purpose='LOGIN' AND state='ACTIVE' AND expires_at>? ORDER BY issued_at DESC LIMIT 1",UUID.class,protection.lookup(email),java.sql.Timestamp.from(clock.instant()));
                     var messages = activeIds.stream().map(sender.messages::get).filter(Objects::nonNull).map(m -> Map.of("challengeId",m.issuanceId().toString(),"code",m.code())).toList();
                     var bytes = JSON.writeValueAsString(Map.of("email",email,"messages",messages)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type","application/json");

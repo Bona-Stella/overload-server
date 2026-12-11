@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("69");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("73");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -1024,10 +1024,28 @@ class CatalogIntegrationTests {
         try (var anonymous = new Browser()) {
             error(anonymous.get(path), 401, "AUTHENTICATION_REQUIRED");
         }
-        var disabled = browser.get(path);
-        assertThat(disabled.statusCode()).isEqualTo(204);
-        assertThat(disabled.body()).isEmpty();
-        assertThat(disabled.headers().firstValue("Cache-Control")).contains("no-store");
+        var sessionPath = "/api/v1/auth/session";
+        var general = success(browser.get(sessionPath));
+        assertThat(general.path("tier").asString()).isEqualTo("FREE");
+        assertThat(success(browser.get(sessionPath + "?tier=PLUS")).path("tier").asString()).isEqualTo("FREE");
+        var member = UUID.fromString(general.path("userId").asString());
+        String exercisePath = detailPath(id(1)) + "/demo-video";
+        error(browser.get(path), 403, "EXERCISE_VIDEO_PLUS_REQUIRED");
+        error(browser.get(exercisePath), 403, "EXERCISE_VIDEO_PLUS_REQUIRED");
+        jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", member);
+        try {
+            assertThat(success(browser.get(sessionPath)).path("tier").asString()).isEqualTo("PLUS");
+            for (var endpoint : List.of(path, exercisePath)) {
+                var disabled = browser.get(endpoint);
+                assertThat(disabled.statusCode()).isEqualTo(204);
+                assertThat(disabled.body()).isEmpty();
+                assertThat(disabled.headers().firstValue("Cache-Control")).contains("no-store");
+            }
+        } finally {
+            jdbc.update("DELETE FROM exercise_video_access WHERE user_id = ?", member);
+        }
+        assertThat(success(browser.get(sessionPath)).path("tier").asString()).isEqualTo("FREE");
+        error(browser.get(exercisePath), 403, "EXERCISE_VIDEO_PLUS_REQUIRED");
         error(browser.get(path + "?exerciseId=exr_Test"), 400, "INVALID_REQUEST");
         error(browser.send("GET", path, "{}", null), 400, "INVALID_REQUEST");
         assertThat(browser.send("HEAD", path, null, null).statusCode()).isEqualTo(405);

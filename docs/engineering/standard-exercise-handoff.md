@@ -27,7 +27,7 @@ V32 도입 당시의 근육 40종은 V45에서 32종으로 정리됐다. 현행 
 - 원본 1,500건은 ExerciseDB V1 검수 대기 자료다. 가져오기 미리보기와 일회용 DB 저장 검증은 `exerciseDbIntake`를 사용한다. 원본과 가공 초안을 분리하고, 같은 원본의 재실행은 기존 초안과 연결을 보존한다. 개발자가 검수한 연결만 기존 표준 UUID에 추가하거나 새 표준 운동을 만든다. 새 운동은 두 검수가 미완료다. [원본 가져오기와 내부 검수](../api/standard-exercise-catalog.md#데이터-등록-경계)
 - 내부 서비스로 검수할 때는 현재 판본으로 저장하고, 근력 운동을 근육 검수 완료로 바꾸기 전에 활성 PRIMARY와 순서를 확인한다. 승인된 직접 SQL을 사용할 때도 같은 공개·검수·참조 규칙을 적용한다.
 - 일반 공개와 신규 선택에는 카탈로그 API의 기록 방식별 조건을 적용한다. 저장된 루틴·세션의 참조는 각각의 API 계약에 따른다. [공개·선택 계약](../api/standard-exercise-catalog.md#일반-카탈로그와-유산소-선택)
-- 영상 권한은 운동 정보 조회와 독립적인 회원 UUID 허용 목록이다. 시연은 기본 비활성이며 정식 배포 범위는 별도 확정 대상이다.
+- 영상 권한은 운동 정보 조회와 독립적이며 기존 회원 UUID 허용 행이 PLUS를 나타낸다. TEST UUID가 우선한다. 영상 공급자 설정은 기본 비활성이다.
 
 ## 실제 DB 적용 상태
 
@@ -222,7 +222,7 @@ V64의 단일 WALKING/STAIRS 활동 `ca000000-0000-4000-8000-000000000009`를 �
 
 ## 시연 영상 운영 범위
 
-서버 기본값은 비활성이다. 과거 공통 검수 PoC 실행기 `start --port 4175 --exercise-demo`는 Backend의 Git 제외 파일 `.env.exercise-demo.local`에서 `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY`를 읽었다. 현재 고정 하이 로우 기본 ID가 제거되어 이 실행기의 키 설정만으로는 영상이 열리지 않는다. 전용 개발 DB는 [PHASE 1-05 설정](local-postgresql.md#phase-1-05-local-account)을 사용한다. 활성화에는 `ENABLED`, `CONFIRMED_FREE_PLAN`, 서버 전용 `RAPIDAPI_KEY`, 허용 행과 승인 매핑이 필요하다. `DAILY_LIMIT`(기본 20)과 `MONTHLY_LIMIT`(기본 200)는 서버 설정이다. 키와 시연 설정 파일은 로컬 비밀 파일에 두고 Git·클라이언트 번들·로그에 포함하지 않는다. 관리 SQL은 승인된 DB와 회원 UUID에만 적용하며 권한 테이블은 V54 이름을 사용한다. [공통 실행기](../../../overload-pwa/scripts/review/COMMON-REVIEW.md) · [권한 부여·회수 SQL](../../deploy/local/exercise-video-access.sql) · [서버 설정](../../src/main/resources/application.yaml)
+서버 기본값은 비활성이다. 현행 영상 API는 PLUS 계정만 허용하며 TEST는 예약 계정 전용 디로딩 검수 등급이다. [등급 지정·회수](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) 과거 공통 검수 PoC 실행기 `start --port 4175 --exercise-demo`는 Backend의 Git 제외 파일 `.env.exercise-demo.local`에서 `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY`를 읽었다. 현재 고정 하이 로우 기본 ID가 제거되어 이 실행기의 키 설정만으로는 영상이 열리지 않는다. 전용 개발 DB는 [PHASE 1-05 설정](local-postgresql.md#phase-1-05-local-account)을 사용한다. 활성화에는 `ENABLED`, `CONFIRMED_FREE_PLAN`, 서버 전용 `RAPIDAPI_KEY`, 허용 행과 승인 매핑이 필요하다. `DAILY_LIMIT`(기본 20)과 `MONTHLY_LIMIT`(기본 200)는 서버 설정이다. 키와 시연 설정 파일은 로컬 비밀 파일에 두고 Git·클라이언트 번들·로그에 포함하지 않는다. 관리 SQL은 승인된 DB와 회원 UUID에만 적용하며 권한 테이블은 V54 이름을 사용한다. [공통 실행기](../../../overload-pwa/scripts/review/COMMON-REVIEW.md) · [권한 부여·회수 SQL](../../deploy/local/exercise-video-access.sql) · [서버 설정](../../src/main/resources/application.yaml)
 
 공개 운동 상세의 사용 방법과 근육 정보는 영상 사용량에 영향을 받지 않는다. 재생 주소를 제공하는 V2 PoC와 V1 원본 검수는 독립적이다. V35의 로컬 GIF/Nginx 설정, 내부 권한 HTTP와 브라우저 전송 테스트는 삭제됐다. 실제 운영의 동영상 권리·요금제·공급자 사용 범위와 HTTPS·캐시 정책은 배포 전에 별도로 확정한다.
 

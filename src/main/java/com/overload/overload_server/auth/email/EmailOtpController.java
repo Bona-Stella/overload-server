@@ -24,19 +24,22 @@ public class EmailOtpController {
 	static final String BROWSER_NONCE = EmailOtpController.class.getName() + ".browserNonce";
 	private final EmailOtpService otp;
 	private final VerifiedSessionLogin sessions;
+	private final OtpClientAddress clientAddress;
 	private final com.overload.overload_server.auth.identity.LoginAvailability availability;
 
-	EmailOtpController(EmailOtpService otp, VerifiedSessionLogin sessions,com.overload.overload_server.auth.identity.LoginAvailability availability) {
+	EmailOtpController(EmailOtpService otp, VerifiedSessionLogin sessions,
+			com.overload.overload_server.auth.identity.LoginAvailability availability, OtpClientAddress clientAddress) {
 		this.otp = otp;
 		this.sessions = sessions;
 		this.availability=availability;
+		this.clientAddress=clientAddress;
 	}
 
 	@PostMapping("/api/v1/auth/email-otp/request")
 	ResponseEntity<Map<String, Object>> request(@RequestBody Request body, HttpServletRequest request) {
 		requireEnabled();
 		requireAnonymous();
-		var challenge = otp.requestLogin(body.email(), request.getRemoteAddr(), browserNonce(request.getSession()));
+		var challenge = otp.requestLogin(body.email(), clientAddress.resolve(request), browserNonce(request.getSession()));
 		return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
 				.body(challenge.localCode()
 						? Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId(), "localCode", true)
@@ -49,7 +52,7 @@ public class EmailOtpController {
 		requireAnonymous();
 		if (body.deviceId() == null) throw new OtpFailure(400, "INVALID_REQUEST");
 		var browser = request.getSession();
-		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), request.getRemoteAddr(),
+		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), clientAddress.resolve(request),
 				browserNonce(browser), browser.getId());
 		try {
 			var owner = verified.account().id();

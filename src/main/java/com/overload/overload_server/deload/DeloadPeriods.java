@@ -21,9 +21,11 @@ public class DeloadPeriods {
     }
     private boolean currentProtection(UUID owner, long generation, boolean honorManualReturn) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-            SELECT EXISTS(SELECT 1 FROM deload_periods WHERE user_id=? AND data_generation=?
-              AND (status='ACTIVE' OR status='COMPLETED' AND closed_date=(?::timestamptz AT TIME ZONE time_zone)::date
-                AND (NOT ? OR NOT returned_to_general)))
+            SELECT EXISTS(SELECT 1 FROM deload_periods p WHERE p.user_id=? AND p.data_generation=?
+              AND (p.status='ACTIVE' OR p.status='COMPLETED' AND p.closed_date=(?::timestamptz AT TIME ZONE p.time_zone)::date
+                AND (NOT ? OR NOT EXISTS (
+                    SELECT 1 FROM deload_periods r WHERE r.user_id=p.user_id AND r.data_generation=p.data_generation
+                      AND r.closed_date=p.closed_date AND r.closed_at>=p.closed_at AND r.returned_to_general))))
             """,Boolean.class,owner,generation,Timestamp.from(clock.instant()),honorManualReturn));
     }
     public boolean generalStartBlocked(UUID owner,long generation,Instant startedAt) {
@@ -33,10 +35,12 @@ public class DeloadPeriods {
               WHERE p.user_id=? AND p.data_generation=? AND (
                 p.status='COMPLETED' AND (
                   ((s.started AT TIME ZONE p.time_zone)::date BETWEEN p.start_date AND p.closed_date
-                    AND NOT (p.returned_to_general AND (s.started AT TIME ZONE p.time_zone)::date=p.closed_date AND s.started>=p.closed_at))
+                    AND NOT ((s.started AT TIME ZONE p.time_zone)::date=p.closed_date AND EXISTS (
+                      SELECT 1 FROM deload_periods r WHERE r.user_id=p.user_id AND r.data_generation=p.data_generation
+                        AND r.closed_date=p.closed_date AND r.closed_at BETWEEN p.closed_at AND s.started AND r.returned_to_general)))
                   OR p.end_reason='AUTOMATIC_COMPLETION' AND s.started>=p.started_at AND s.started<p.updated_at)
                 OR p.status='CANCELLED' AND (
-                  s.started<p.closed_at AND (s.started AT TIME ZONE p.time_zone)::date>=p.start_date)))
+                  s.started<p.updated_at AND (s.started AT TIME ZONE p.time_zone)::date>=p.start_date)))
             """,Boolean.class,Timestamp.from(startedAt),owner,generation));
     }
     public Optional<LocalDate> firstActiveOverlap(UUID owner,long generation,LocalDate from,LocalDate end) {
@@ -60,7 +64,10 @@ public class DeloadPeriods {
                 greatest(p.start_date, ?::date) - p.start_date,
                 least(p.closed_date, ?::date - 1) - p.start_date
             ) AS days(offset_days)
-            WHERE p.user_id=? AND p.data_generation=? AND p.returned_to_general
+            WHERE p.user_id=? AND p.data_generation=? AND p.status='COMPLETED' AND EXISTS (
+                SELECT 1 FROM deload_periods r WHERE r.user_id=p.user_id AND r.data_generation=p.data_generation
+                  AND r.closed_date=p.closed_date AND r.closed_at>=p.closed_at AND r.returned_to_general
+            )
             """, (row, index) -> row.getObject(1, LocalDate.class), from, end, owner, generation));
     }
     record Protection(Instant normalStartAt) {
@@ -82,7 +89,7 @@ public class DeloadPeriods {
                 var first=r.getObject("start_date",LocalDate.class);
                 var last=r.getObject("stopped_through",LocalDate.class);
                 var reopened=switch(r.getString("status")) {
-                    case "CANCELLED" -> r.getTimestamp("closed_at").toInstant();
+                    case "CANCELLED" -> r.getTimestamp("updated_at").toInstant();
                     case "COMPLETED" -> "AUTOMATIC_COMPLETION".equals(r.getString("end_reason"))
                         ?r.getTimestamp("updated_at").toInstant()
                         :r.getObject("closed_date",LocalDate.class).plusDays(1).atStartOfDay(ZoneId.of(r.getString("time_zone"))).toInstant();

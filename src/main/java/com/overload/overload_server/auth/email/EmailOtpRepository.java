@@ -16,8 +16,7 @@ final class EmailOtpRepository {
 	private final JdbcTemplate jdbc;
 	EmailOtpRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-	long rate(OtpPurpose purpose, String scope, String value, int limit, Duration window, Instant now) {
-		var key = OtpCrypto.identifier(scope, value);
+	long rate(OtpPurpose purpose, String key, int limit, Duration window, Instant now) {
 		List<Map<String, Object>> rows;
 		do {
 			jdbc.update("""
@@ -34,11 +33,11 @@ final class EmailOtpRepository {
 		var started = ((Timestamp) state.get("window_started_at")).toInstant();
 		int hits = (Integer) state.get("hits");
 		if (!now.isBefore(started.plus(window))) { started = now; hits = 0; }
-		long retry = hits >= limit ? secondsUntil(now, started.plus(window)) : 0;
+		if (hits >= limit) return secondsUntil(now, started.plus(window));
 		jdbc.update("""
 				UPDATE email_otp_rate_limits SET window_started_at = ?, hits = ? WHERE bucket_key = ? AND purpose = ?
-				""", Timestamp.from(started), Math.min(limit, hits + 1), key, purpose.name());
-		return retry;
+				""", Timestamp.from(started), hits + 1, key, purpose.name());
+		return 0;
 	}
 
 	Guard lock(OtpPurpose purpose, String emailKey, Instant now) {
@@ -72,9 +71,9 @@ final class EmailOtpRepository {
 				""", context.emailKey(), context.purpose().name());
 		jdbc.update("""
 				INSERT INTO email_otp_challenges
-				(id, email_key, purpose, recipient, binding_hash, verifier, state, issued_at, expires_at, reauth_user_id, reauth_identity_id, reauth_contact_id, login_generation)
-				VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
-				""", id, context.emailKey(), context.purpose().name(), context.email(), context.bindingHash(), verifier,
+				(id, email_key, purpose, binding_hash, verifier, state, issued_at, expires_at, reauth_user_id, reauth_identity_id, reauth_contact_id, login_generation)
+				VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
+				""", id, context.emailKey(), context.purpose().name(), context.bindingHash(), verifier,
 				Timestamp.from(now), Timestamp.from(now.plusSeconds(300)), context.userId(), context.identityId(), context.contactId(), loginGeneration);
 		jdbc.update("""
 				UPDATE email_otp_limits SET active_challenge_id = ?, last_issued_at = ? WHERE email_key = ? AND purpose = ?

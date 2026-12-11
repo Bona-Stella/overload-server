@@ -14,7 +14,7 @@ erDiagram
     direction LR
     users ||..o{ auth_identities : "인증 식별자"
     users ||..o| user_workout_settings : "휴식 설정"
-    users ||--o| exercise_video_access : "시연 영상 허용 (CASCADE)"
+    users ||--o| exercise_video_access : "PLUS 시연 영상 허용 (CASCADE)"
     users ||--o| exercise_video_usage : "일·월 호출 시도 (CASCADE)"
     users ||..o{ auth_device_sessions : "로그인 기기 (CASCADE)"
     spring_session ||..o| auth_device_sessions : "세션 멤버십 (CASCADE)"
@@ -57,6 +57,13 @@ erDiagram
 ### 1. 계정·인증·휴식 설정
 
 데이터 세대가 필요한 참조는 `users(id, data_generation)`을 사용한다. `user_reauthentication_emails`와 `reauth_email_candidates`의 직접 계정 FK에 삭제 연쇄가 있다.
+
+예약 developer·demo UUID는 TEST로 판정한다. 다른 계정에 `exercise_video_access` 행이 있으면 PLUS, 없으면 FREE다. V73은 디로딩 날짜 보호 함수만 변경한다.
+
+V72의 EMAIL 인증 식별자는 기존 유일 키의 `subject`에 검색 HMAC, `email_ciphertext`에 암호문을
+저장한다. 연락처와 후보에는 검색값·암호문·표시 마스크를 둔다. OTP에는 수신 주소의 HMAC으로
+파생한 제한 키만 두고 수신 주소를 보존하지 않는다. `email_key_configuration`의 키 확인 암호문은
+단일 행이며 다른 테이블에 FK가 없다. [스키마](schema.md#email_key_configuration)
 
 ```mermaid
 erDiagram

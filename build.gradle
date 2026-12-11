@@ -54,6 +54,26 @@ tasks.named('check') {
 	dependsOn tasks.named('integrationTest')
 }
 
+tasks.withType(Test).configureEach {
+	// Every test JVM uses its own synthetic email keys. Product runs must supply external secrets.
+	doFirst {
+		def random = new java.security.SecureRandom()
+		['EMAIL_AES_KEY', 'EMAIL_SEARCH_HMAC_KEY'].each { name ->
+			byte[] key = new byte[32]
+			random.nextBytes(key)
+			systemProperty name, Base64.encoder.encodeToString(key)
+		}
+	}
+}
+
+tasks.register('rotateEmailKeys', JavaExec) {
+	description = 'Rotates email storage keys and rebuilds search keys on an offline database.'
+	group = 'application'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'com.overload.overload_server.auth.email.EmailKeyRotation'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
 tasks.register('exerciseDbIntake', JavaExec) {
 	description = 'Validates the ExerciseDB V1 file. --store-isolated verifies writes in a new disposable PostgreSQL.'
 	group = 'verification'

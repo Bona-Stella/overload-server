@@ -3046,7 +3046,7 @@ class WorkoutSessionIntegrationTests {
                     json(Map.of("executionEnvironment", "STANDALONE")), secondDevice.csrf()).statusCode()).isEqualTo(204);
             var currentDevices = jdbc.queryForList("SELECT * FROM auth_device_sessions WHERE user_id=? ORDER BY device_id", owner.id());
             var identities = jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id());
-            var contact = jdbc.queryForMap("SELECT * FROM user_reauthentication_emails WHERE user_id=?", owner.id());
+            var contact = jdbc.queryForMap("SELECT to_jsonb(contact) FROM user_reauthentication_emails contact WHERE user_id=?", owner.id());
             var account = jdbc.queryForMap("SELECT id,nickname,created_at,updated_at FROM users WHERE id=?", owner.id());
             var catalog = jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise);
             var usage = jdbc.queryForMap("SELECT * FROM exercise_video_usage WHERE user_id=?", owner.id());
@@ -3108,7 +3108,7 @@ class WorkoutSessionIntegrationTests {
 
             assertThat(jdbc.queryForMap("SELECT id,nickname,created_at,updated_at FROM users WHERE id=?", owner.id())).isEqualTo(account);
             assertThat(jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id())).isEqualTo(identities);
-            assertThat(jdbc.queryForMap("SELECT * FROM user_reauthentication_emails WHERE user_id=?", owner.id())).isEqualTo(contact);
+            assertThat(jdbc.queryForMap("SELECT to_jsonb(contact) FROM user_reauthentication_emails contact WHERE user_id=?", owner.id())).isEqualTo(contact);
             assertThat(jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise)).isEqualTo(catalog);
             assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_usage WHERE user_id=?", owner.id())).isEqualTo(usage);
             assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_access WHERE user_id=?", owner.id())).isEqualTo(access);
@@ -3297,9 +3297,12 @@ class WorkoutSessionIntegrationTests {
                 googleId, owner.id(), UUID.randomUUID().toString());
         jdbc.update("INSERT INTO google_identity_change_versions VALUES (?,1)", owner.id());
         jdbc.update("""
-                INSERT INTO reauth_email_candidates(id,user_id,google_identity_id,google_subject,email,binding_hash,expires_at)
-                VALUES (?,?,?,'synthetic',?,repeat('a',64),CURRENT_TIMESTAMP + INTERVAL '5 minutes')
-                """, UUID.randomUUID(), owner.id(), googleId, email);
+                INSERT INTO reauth_email_candidates(id,user_id,google_identity_id,google_subject,email_lookup,
+                    email_ciphertext,masked_email,binding_hash,expires_at)
+                SELECT ?,user_id,?,'synthetic',email_lookup,email_ciphertext,masked_email,repeat('a',64),
+                    CURRENT_TIMESTAMP + INTERVAL '5 minutes'
+                FROM user_reauthentication_emails WHERE user_id=?
+                """, UUID.randomUUID(), googleId, owner.id());
         jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", owner.id());
         jdbc.update("INSERT INTO exercise_video_usage(user_id,usage_date,daily_attempts,monthly_attempts) VALUES (?,CURRENT_DATE,2,3)", owner.id());
         var contactChallenge = browser.send("POST", "/api/v1/auth/reauth/email/request", "{}", csrf);
@@ -3352,9 +3355,9 @@ class WorkoutSessionIntegrationTests {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session_attributes WHERE session_primary_id=?", Long.class, primary)).isZero();
             }
             assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?", Long.class, owner.id().toString())).isZero();
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE reauth_user_id=? OR (purpose='LOGIN' AND recipient=?)",
-                    Long.class, owner.id(), email)).isZero();
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE recipient=?", Long.class, otherEmail)).isOne();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE reauth_user_id=? OR (purpose='LOGIN' AND email_key=?)",
+                    Long.class, owner.id(), app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(email))).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE email_key=?", Long.class, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(otherEmail))).isOne();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_limits WHERE purpose='LOGIN' AND active_challenge_id IS NULL",
                     Long.class)).isPositive();
             error(pending.verifyLogin(email, oldIssuance, oldToken, UUID.randomUUID()), 401, "OTP_INVALID");
@@ -3421,7 +3424,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT generation FROM account_login_boundary", Long.class)).isEqualTo(generation);
         assertThat(jdbc.queryForList("SELECT primary_id FROM spring_session WHERE principal_name=?", String.class, owner.id().toString()))
                 .isEqualTo(sessions);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE recipient=?", Long.class, email)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges WHERE email_key=?", Long.class, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(email))).isEqualTo(2);
         assertThat(withdraw(browser, csrf, "0").statusCode()).isEqualTo(204);
     }
 

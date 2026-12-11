@@ -523,11 +523,14 @@ class DeloadSessionIntegrationTests {
         rejected(browser.send("POST", PATH, JSON.writeValueAsString(denied), browser.csrf()), "DELOAD_NOT_ELIGIBLE");
         try (var developer = new Browser()) {
             developer.loginFixed(InternalTestAccount.EMAIL, FIXTURE_INTERNAL_CODE);
+            assertThat(ok(developer.get("/api/v1/auth/session")).path("tier").asString()).isEqualTo("TEST");
+            var deniedVideo = developer.get("/api/v1/standard-exercises/demo-video");
+            assertThat(deniedVideo.statusCode()).isEqualTo(403);
+            assertThat(JSON.readTree(deniedVideo.body()).path("code").asString()).isEqualTo("EXERCISE_VIDEO_PLUS_REQUIRED");
             var first = startWithoutActivity(developer, choice, true);
             var path = PATH + "/" + first.get("id").asString() + "/complete";
             var command = Map.of("dataGeneration", "0", "expectedVersion", first.get("version").asString(), "requestId", UUID.randomUUID());
             assertThat(ok(developer.send("POST", path, JSON.writeValueAsString(command), developer.csrf())).at("/period/status").asString()).isEqualTo("COMPLETED");
-            clock("2026-11-09T03:00:00Z");
             startWithoutActivity(developer, choice, false);
         }
     }
@@ -557,6 +560,9 @@ class DeloadSessionIntegrationTests {
         try (var writer = new Browser(); var other = new Browser()) {
             var device = writer.loginAsPublicDemo();
             assertThat(other.loginAsPublicDemo()).isNotEqualTo(device);
+            var deniedVideo = writer.get("/api/v1/standard-exercises/" + UUID.randomUUID() + "/demo-video");
+            assertThat(deniedVideo.statusCode()).isEqualTo(403);
+            assertThat(JSON.readTree(deniedVideo.body()).path("code").asString()).isEqualTo("EXERCISE_VIDEO_PLUS_REQUIRED");
             var fresh = ok(writer.get(PATH + "/eligibility")).get("eligibility");
             assertThat(fresh.get("recentActual").asBoolean()).isFalse();
             assertThat(fresh.get("eligible").asBoolean()).isTrue();
@@ -780,6 +786,7 @@ class DeloadSessionIntegrationTests {
             loginFixed(PublicDemoAccount.EMAIL, FIXTURE_DEMO_CODE);
             var session = JSON.readTree(get("/api/v1/auth/session").body());
             assertThat(session.get("publicDemo").asBoolean()).isTrue();
+            assertThat(session.path("tier").asString()).isEqualTo("TEST");
             return UUID.fromString(session.get("deviceId").asString());
         }
         String csrf()throws Exception{return JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString();}

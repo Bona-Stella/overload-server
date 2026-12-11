@@ -22,6 +22,22 @@ import java.util.function.Consumer;
 @TestConfiguration(proxyBeanMethods = false)
 public class EmailOtpFixtures {
 
+	public static java.util.UUID insertEmailIdentity(JdbcTemplate jdbc,
+			com.overload.overload_server.auth.email.EmailProtection protection, java.util.UUID user, String email) {
+		return insertEmailIdentity(jdbc, protection, java.util.UUID.randomUUID(), user, email);
+	}
+
+	public static java.util.UUID insertEmailIdentity(JdbcTemplate jdbc,
+			com.overload.overload_server.auth.email.EmailProtection protection, java.util.UUID id, java.util.UUID user, String email) {
+		var normalized = com.overload.overload_server.account.VerifiedIdentity.email(email).subject();
+		var lookup = protection.lookup(normalized);
+		jdbc.update("""
+				INSERT INTO auth_identities(id,user_id,provider,issuer,subject,email_ciphertext)
+				VALUES (?,?,'email','overload:email',?,?)
+				""", id, user, lookup, protection.encrypt(normalized, lookup));
+		return id;
+	}
+
 	public static final SecurityFixtures.MutableClock CLOCK = new SecurityFixtures.MutableClock();
 
 	@Bean

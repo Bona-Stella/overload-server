@@ -38,16 +38,16 @@ public class EmailOtpConfiguration {
 
 	@Bean
 	ReauthenticationEmails reauthenticationEmails(JdbcTemplate jdbc, PlatformTransactionManager manager, Clock clock,
-			LocalCatalogLogin local) {
-		return new ReauthenticationEmails(jdbc, manager, clock, local);
+			LocalCatalogLogin local, EmailProtection protection) {
+		return new ReauthenticationEmails(jdbc, manager, clock, local, protection);
 	}
 
 	@Bean
 	EmailOtpService emailOtpService(JdbcTemplate jdbc, PlatformTransactionManager manager,
 			@Value("${OTP_HMAC_KEY:}") String key, OtpEmailSender sender,
-			AccountProvisioningService accounts, Clock clock, LocalCatalogLogin local) {
+			AccountProvisioningService accounts, Clock clock, LocalCatalogLogin local, EmailProtection protection) {
 		var crypto = new OtpCrypto(key);
-		return new EmailOtpService(jdbc, manager, crypto, sender, accounts, clock, local);
+		return new EmailOtpService(jdbc, manager, crypto, sender, accounts, clock, local, protection);
 	}
 
 }

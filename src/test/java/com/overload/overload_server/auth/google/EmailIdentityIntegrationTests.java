@@ -119,12 +119,12 @@ class EmailIdentityIntegrationTests {
 
     @Test void loginThroughALegacyEmailDifferentFromTheRepresentativeDoesNotMintContactProof() throws Exception {
         String first="representative@example.test",second="legacy-login@example.test";emailLogin(browser,first);var user=metadata(browser).userId();
-        jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'email','overload:email',?)",UUID.randomUUID(),user,second);
+        EmailOtpFixtures.insertEmailIdentity(jdbc, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class), UUID.randomUUID(), user, second);
         try(var other=new Browser()){
             emailLogin(other,second);assertThat(metadata(other).userId().equals(user)).isTrue();assertThat(proof(other)).isNull();
             assertError(post(other,LINK,Map.of()),403,"EMAIL_OWNERSHIP_PROOF_REQUIRED");
         }
-        assertThat(jdbc.queryForObject("SELECT email FROM user_reauthentication_emails WHERE user_id=?",String.class,user).equals(first)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT email_lookup FROM user_reauthentication_emails WHERE user_id=?",String.class,user).equals(app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(first))).isTrue();
     }
 
     @ParameterizedTest @ValueSource(booleans={false,true})
@@ -132,10 +132,10 @@ class EmailIdentityIntegrationTests {
         googleLogin(browser);enroll(browser);post(browser,LINK,Map.of());var user=metadata(browser).userId();var identity=emailIdentity(browser);var challenge=UUID.randomUUID();var guard="e".repeat(64);
         jdbc.update("INSERT INTO email_otp_limits(email_key,purpose,failure_window_end) VALUES (?,'REAUTH',CURRENT_TIMESTAMP+INTERVAL '30 minutes')",guard);
         jdbc.update("""
-                INSERT INTO email_otp_challenges(id,email_key,purpose,recipient,binding_hash,verifier,state,issued_at,expires_at,accepted_at,consumed_at,reauth_user_id,reauth_identity_id)
-                VALUES (?,?,'REAUTH',?,?,?,'CONSUMED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+INTERVAL '5 minutes',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?,?)
-                """,challenge,guard,provider.email,guard,new byte[32],user,identity);
-        var history=jdbc.queryForMap("SELECT state,encode(verifier,'hex') AS verifier,consumed_at,recipient,reauth_user_id FROM email_otp_challenges WHERE id=?",challenge);
+                INSERT INTO email_otp_challenges(id,email_key,purpose,binding_hash,verifier,state,issued_at,expires_at,accepted_at,consumed_at,reauth_user_id,reauth_identity_id)
+                VALUES (?,?,'REAUTH',?,?,'CONSUMED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+INTERVAL '5 minutes',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?,?)
+                """,challenge,guard,guard,new byte[32],user,identity);
+        var history=jdbc.queryForMap("SELECT state,encode(verifier,'hex') AS verifier,consumed_at,reauth_user_id FROM email_otp_challenges WHERE id=?",challenge);
         if(failFirst){
             jdbc.execute("CREATE OR REPLACE FUNCTION identity_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated identity rollback fault' USING ERRCODE='23514'; END $$");
             jdbc.execute("CREATE TRIGGER identity_fail BEFORE DELETE ON auth_identities FOR EACH ROW EXECUTE FUNCTION identity_fail()");
@@ -145,7 +145,7 @@ class EmailIdentityIntegrationTests {
             jdbc.execute("DROP TRIGGER identity_fail ON auth_identities");
         }
         assertThat(post(browser,UNLINK,Map.of("identityId",identity)).statusCode()).isEqualTo(204);
-        assertThat(jdbc.queryForMap("SELECT state,encode(verifier,'hex') AS verifier,consumed_at,recipient,reauth_user_id FROM email_otp_challenges WHERE id=?",challenge)).isEqualTo(history);
+        assertThat(jdbc.queryForMap("SELECT state,encode(verifier,'hex') AS verifier,consumed_at,reauth_user_id FROM email_otp_challenges WHERE id=?",challenge)).isEqualTo(history);
         assertThat(jdbc.queryForObject("SELECT retired_reauth_identity_id FROM email_otp_challenges WHERE id=?",UUID.class,challenge)).isEqualTo(identity);
         assertThat(jdbc.queryForObject("SELECT reauth_identity_id FROM email_otp_challenges WHERE id=?",UUID.class,challenge)).isNull();
     }
@@ -205,7 +205,7 @@ class EmailIdentityIntegrationTests {
     void malformedOrMismatchedProofFailsClosed(String fault) throws Exception {
         googleLogin(browser);enroll(browser);var p=proof(browser);
         var changed=new EmailOwnershipProof(p.userId(),p.sessionId(),fault.equals("wrong-contact")?UUID.randomUUID():p.contactId(),
-                fault.equals("wrong-address")?"0".repeat(64):p.emailHash(),fault.equals("future")?CLOCK.instant().plusSeconds(1):p.verifiedAt(),fault.equals("unknown-source")?null:p.source());
+                fault.equals("wrong-address")?"0".repeat(64):p.emailLookup(),fault.equals("future")?CLOCK.instant().plusSeconds(1):p.verifiedAt(),fault.equals("unknown-source")?null:p.source());
         setProof(browser,changed);assertError(post(browser,LINK,Map.of()),403,"EMAIL_OWNERSHIP_PROOF_REQUIRED");
     }
 
@@ -279,12 +279,12 @@ class EmailIdentityIntegrationTests {
     @ParameterizedTest @ValueSource(strings={"INSERT","DELETE"})
     void identityWriteErrorsRollbackAndPreserveSessionAndData(String operation) throws Exception {
         googleLogin(browser);enroll(browser);if(operation.equals("DELETE")){post(browser,LINK,Map.of());}
-        var before=metadata(browser);var evidence=proof(browser);var data=business();var identities=jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id");
+        var before=metadata(browser);var evidence=proof(browser);var data=business();var identities=jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM auth_identities snapshot ORDER BY id");
         jdbc.execute("CREATE OR REPLACE FUNCTION identity_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated identity fault' USING ERRCODE='23514'; END $$");
         jdbc.execute("CREATE TRIGGER identity_fail BEFORE "+operation+" ON auth_identities FOR EACH ROW EXECUTE FUNCTION identity_fail()");
         var result=operation.equals("INSERT")?post(browser,LINK,Map.of()):post(browser,UNLINK,Map.of("identityId",emailIdentity(browser)));
         assertThat(result.statusCode()).isEqualTo(503);assertThat(metadata(browser)).isEqualTo(before);assertThat(proof(browser)).isEqualTo(evidence);
-        assertThat(business()).isEqualTo(data);assertThat(jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id")).isEqualTo(identities);
+        assertThat(business()).isEqualTo(data);assertThat(jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM auth_identities snapshot ORDER BY id")).isEqualTo(identities);
         jdbc.execute("DROP TRIGGER identity_fail ON auth_identities");
         if(operation.equals("INSERT")){assertThat(post(browser,LINK,Map.of()).statusCode()).isEqualTo(201);}
         else{assertThat(post(browser,UNLINK,Map.of("identityId",emailIdentity(browser))).statusCode()).isEqualTo(204);}

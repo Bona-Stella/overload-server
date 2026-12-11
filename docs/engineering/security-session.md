@@ -29,6 +29,25 @@ N-05B는 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 �
 
 운영 로그는 최소화하고 백업은 장애 복구에 제한한다. 복구 시 삭제된 계정·데이터가 재유입되지 않는 원칙을 적용한다. 백업 보존 기간, 운영 복원 절차, 운영 지원 절차, 외부 서비스 처리와 법적 보존 범위는 배포 단계에서 결정한다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#n05a-account-withdrawal)
 
+## 이메일 저장과 신뢰 프록시
+
+V72는 EMAIL 신원의 검색에 HMAC-SHA-256을 사용하고, 신원·대표 연락처·등록 후보의 주소를
+AES-256-GCM으로 저장한다. 재인증 소유 증명은 연락처 UUID와 주소 검색 HMAC으로 검증한다.
+OAuth의 Google issuer와 sub, OTP 검증용 독립 키, 최대 90일 JDBC 세션과 10분 재인증 정책은
+계속 적용한다. [스키마](../database/schema.md#auth_identities) · [비밀과 프록시 운영](auth-deployment.md)
+
+## 계정 등급과 기능 권한
+
+| 등급 | 서버 판정 | 기능 |
+| --- | --- | --- |
+| TEST | `InternalTestAccount.ID`, `PublicDemoAccount.ID` | 디로딩 검수 자격 예외 |
+| FREE | 그 외의 계정에 영상 허용 행 없음. 신규 일반 계정의 기본값 | 일반 서비스 |
+| PLUS | 그 외의 계정에 `exercise_video_access` 행 존재 | 일반 서비스와 동작 시연 |
+
+`AccountTiers`는 예약 UUID를 먼저 확인한다. `GET /api/v1/auth/session`과 영상 API는 요청마다 현재 등급을 읽는다. 등급은 세션에 저장하지 않으며 변경용 HTTP API는 없다. PWA는 확인된 세션 값으로 설정의 계정 요약과 영상 접근 UI를 표시한다. OTP, Google 로그인, 재인증, 기기 세션과 공개 체험의 나머지 접근 제한은 각각 기존 정책을 적용한다.
+
+[PLUS SQL 운영](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [디로딩 자격](../api/deload-periods.md#시작-자격) · [서버 구현](../../src/main/java/com/overload/overload_server/account/AccountTiers.java)
+
 ## 임시 인증 데이터 정리
 
 백엔드의 `TemporaryAuthCleanupJob`이 운영 프로필을 포함한 Servlet 실행에서 매일 서버 현지 시각
@@ -49,7 +68,7 @@ Google CONTACT·LINK·재인증의 미완료 요청은 기존 5분 만료 이후
 | GET /api/v1/health | 기존 200 / 정확히 `{"status":"UP"}` |
 | POST /api/v1/health | 기존 405; 이 정확한 경로·메서드만 CSRF 검사 제외, 상태 변경 없음 |
 | GET /api/v1/auth/csrf | 익명/인증 사용자 모두 200, no-store JSON `{headerName, token}` |
-| GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId}`, 공유 공개 계정은 `{userId,publicDemo:true,deviceId}`; 익명 401 |
+| GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId,tier}`, 공유 공개 계정은 `{userId,tier:"TEST",publicDemo:true,deviceId}`. 익명 401 |
 | DELETE /api/v1/account | 계정·세대 및 최근 대표 이메일 소유 증명 확인, 삭제 커밋 후 204. [계약](../api/account-withdrawal.md) |
 | POST /api/v1/auth/logout | 유효한 CSRF 필요, 세션 무효화 후 204 |
 | POST /api/v1/auth/email-otp/request, /api/v1/auth/email-otp/verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |

@@ -291,7 +291,7 @@ class GoogleReauthenticationIntegrationTests {
 		login(browser); var user=metadata(browser).userId();
 		// An already-linked identity is fixture data only. No production linking endpoint or automatic merge.
 		var emailIdentity=UUID.randomUUID(); String email="linked-fixture@example.test";
-		jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'email','overload:email',?)",emailIdentity,user,email);
+		EmailOtpFixtures.insertEmailIdentity(jdbc, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class), emailIdentity, user, email);
 		var googleIdentity=identity;
 		try(var emailProof=new Browser()){otpLogin(emailProof,email);}
 		identity=googleIdentity;
@@ -396,7 +396,7 @@ class GoogleReauthenticationIntegrationTests {
 	private static Session stored(Browser current){return app.getBean(SessionRepository.class).findById(current.cookie());}
 	private static SessionMetadata metadata(Browser current){var session=stored(current); assertThat(session!=null).isTrue();return session.getAttribute(SessionMetadata.ATTRIBUTE);}
 	private long count(String sql){return jdbc.queryForObject(sql,Long.class);}
-	private Object data(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
+	private Object data(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM auth_identities snapshot ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
 	private Map<String,String> attributes(Browser current){return jdbc.query("SELECT attribute_name,encode(attribute_bytes,'hex') FROM spring_session_attributes WHERE session_primary_id=(SELECT primary_id FROM spring_session WHERE session_id=?) AND attribute_name NOT LIKE '%GoogleReauthenticationRequests%'",rs->{var result=new HashMap<String,String>();while(rs.next()){result.put(rs.getString(1),rs.getString(2));}return result;},current.cookie());}
 	private void attribute(String id,String name,Object value){jdbc.update("UPDATE spring_session_attributes SET attribute_bytes=? WHERE attribute_name=? AND session_primary_id=(SELECT primary_id FROM spring_session WHERE session_id=?)",new SerializingConverter().convert(value),name,id);}
 	private boolean success(HttpResponse<String> response){return response.statusCode()==302&&response.headers().firstValue("Location").orElse("").equals("/api/v1/auth/session");}

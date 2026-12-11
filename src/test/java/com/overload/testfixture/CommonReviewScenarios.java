@@ -71,7 +71,8 @@ final class CommonReviewScenarios {
                       EmailOtpFixtures.FakeSender sender, WebApplicationContext app, Path directory,
                       LocalDate date, List<String> pending) throws Exception {
         if (pending.isEmpty()) return;
-        UUID user = sampleUser(jdbc, clock, otp, sender, date);
+        var protection = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class);
+        UUID user = sampleUser(jdbc, clock, otp, sender, date, protection.lookup(EMAIL));
         // Only the fixture thread uses this principal. Browser login still goes through the normal filters and OTP.
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(new SessionPrincipal(user), null, List.of()));
@@ -111,14 +112,14 @@ final class CommonReviewScenarios {
     }
 
     private static UUID sampleUser(JdbcTemplate jdbc, HomeReviewEnvironment.ReviewClock clock, EmailOtpService otp,
-                                   EmailOtpFixtures.FakeSender sender, LocalDate date) {
+                                   EmailOtpFixtures.FakeSender sender, LocalDate date, String lookup) {
         var existing = jdbc.queryForList("SELECT user_id FROM auth_identities WHERE provider='email' AND issuer='overload:email' AND subject=?",
-                UUID.class, EMAIL);
+                UUID.class, lookup);
         if (jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) != existing.size()) {
             throw new IllegalStateException("Refused seed: only the synthetic review account can be present");
         }
         if (!existing.isEmpty()) return existing.getFirst();
-        var lastIssue = jdbc.queryForObject("SELECT max(issued_at) FROM email_otp_challenges WHERE recipient=?", OffsetDateTime.class, EMAIL);
+        var lastIssue = jdbc.queryForObject("SELECT max(issued_at) FROM email_otp_challenges WHERE purpose='LOGIN' AND email_key=?", OffsetDateTime.class, lookup);
         if (lastIssue != null) clock.at(lastIssue.toInstant().plusSeconds(3600));
         if (!clock.instant().isBefore(date.minusDays(14).atTime(9, 0).atZone(ZONE).toInstant())) {
             throw new IllegalStateException("Synthetic account provisioning window exhausted");

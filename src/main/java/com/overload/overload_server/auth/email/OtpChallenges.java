@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /** Shared challenge mechanics only. Account provisioning belongs solely to the LOGIN caller. */
 final class OtpChallenges {
@@ -26,39 +27,47 @@ final class OtpChallenges {
 	private final OtpEmailSender sender;
 	private final Clock clock;
 	private final LongSupplier lockLoginGeneration;
+	private final EmailProtection protection;
 
 	OtpChallenges(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender, Clock clock,
-			LongSupplier lockLoginGeneration) {
+			LongSupplier lockLoginGeneration, EmailProtection protection) {
 		repository = new EmailOtpRepository(jdbc); transaction = new TransactionTemplate(manager);
 		transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 		this.crypto = crypto; this.sender = sender; this.clock = clock;
 		this.lockLoginGeneration = lockLoginGeneration;
+		this.protection = protection;
 	}
 
-	UUID request(Context context, String remoteIp, Runnable validateContext) {
-		return request(context,remoteIp,validateContext,now->{ });
+	UUID request(Context context, String remoteIp, Runnable validateContext, Supplier<String> recipient) {
+		return request(context,remoteIp,validateContext,now->{ },recipient);
 	}
 	boolean ready(){return crypto.ready()&&sender.ready();}
-	UUID request(Context context,String remoteIp,Runnable validateContext,java.util.function.Consumer<Instant> reserved) {
+	UUID request(Context context,String remoteIp,Runnable validateContext,java.util.function.Consumer<Instant> reserved,
+			Supplier<String> recipient) {
 		requireNoTransaction();
 		if (!ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
 		var reservation = transaction.execute(status -> {
+			long ip = repository.rate(context.purpose(), OtpCrypto.identifier("request-ip", remoteIp), 20, REQUEST_WINDOW, now());
+			if (ip > 0) return new Reservation(null, ip);
 			validateContext.run();
 			long loginGeneration = context.purpose() == OtpPurpose.LOGIN ? lockLoginGeneration.getAsLong() : 0;
 			var now = now();
-			long ip = repository.rate(context.purpose(), "request-ip", remoteIp, 20, REQUEST_WINDOW, now);
-			long email = repository.rate(context.purpose(), "request-email", context.rateRecipient(), 5, REQUEST_WINDOW, now);
+			long email = repository.rate(context.purpose(), protection.digest("request-email", context.emailKey()), 5, REQUEST_WINDOW, now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
-			long retry = Math.max(ip, email);
+			long retry = email;
 			if (guard.failures() >= 5) { retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.failureWindowEnd())); }
 			if (guard.lastIssuedAt() != null && now.isBefore(guard.lastIssuedAt().plus(RESEND_DELAY))) {
 				retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.lastIssuedAt().plus(RESEND_DELAY)));
 			}
 			if (retry > 0) { return new Reservation(null, retry); }
 			var id = UUID.randomUUID(); var code = crypto.newCode();
-			repository.reserve(id, context, crypto.verifier(context.purpose(), context.email(), id, code, context.bindingHash()), now, loginGeneration);
+			repository.reserve(id, context, crypto.verifier(context.purpose(), context.lookup(), id, code, context.bindingHash()), now, loginGeneration);
 			reserved.accept(now);
-			return new Reservation(new OtpEmailSender.Message(id, context.email(), code, context.purpose()), 0);
+			try {
+				return new Reservation(new OtpEmailSender.Message(id, recipient.get(), code, context.purpose()), 0);
+			} catch (IllegalStateException unavailable) {
+				throw new OtpFailure(503, "OTP_UNAVAILABLE");
+			}
 		});
 		if (reservation.retryAfter() > 0) { throw new OtpFailure(429, "OTP_RATE_LIMITED", reservation.retryAfter()); }
 		try { sender.send(reservation.message()); }
@@ -87,7 +96,7 @@ final class OtpChallenges {
 			var now = now();
 			repository.lock(context.purpose(), context.emailKey(), now);
 			var id = UUID.randomUUID();
-			repository.reserve(id, context, crypto.verifier(context.purpose(), context.email(), id, code,
+			repository.reserve(id, context, crypto.verifier(context.purpose(), context.lookup(), id, code,
 					context.bindingHash()), now, loginGeneration);
 			reserved.accept(now);
 			if (!repository.activate(id, context, now)) throw new OtpFailure(503, "OTP_UNAVAILABLE");
@@ -105,18 +114,19 @@ final class OtpChallenges {
 		if (id == null || code == null || !code.matches("[0-9]{6}")) { throw new OtpFailure(400, "INVALID_REQUEST"); }
 		if (!crypto.ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
 		var result = transaction.execute(status -> {
+			long ip = repository.rate(context.purpose(), OtpCrypto.identifier(context.verificationScope("verify-ip"), remoteIp),
+					100, Duration.ofMinutes(15), now());
+			if (ip > 0) return new Outcome<T>(null, ip, false);
 			// Bound OTP shares the account-first order with withdrawal and identity changes.
 			validateContext.run();
 			var now = now();
-			long ip = repository.rate(context.purpose(), context.verificationScope("verify-ip"), remoteIp,
-					100, Duration.ofMinutes(15), now);
-			long email = repository.rate(context.purpose(), context.verificationScope("verify-email"), context.rateRecipient(),
+			long email = repository.rate(context.purpose(), protection.digest(context.verificationScope("verify-email"), context.emailKey()),
 					20, Duration.ofMinutes(15), now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
 			var challenge = repository.challenge(id, context);
-			boolean matches = MessageDigest.isEqual(crypto.verifier(context.purpose(), context.email(), id, code, context.bindingHash()),
+			boolean matches = MessageDigest.isEqual(crypto.verifier(context.purpose(), context.lookup(), id, code, context.bindingHash()),
 					challenge.map(EmailOtpRepository.Challenge::verifier).orElseGet(() -> new byte[32]));
-			long retry = Math.max(ip, email);
+			long retry = email;
 			if (guard.failures() >= 5) { retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.failureWindowEnd())); }
 			if (challenge.isPresent() && challenge.get().failures() >= 5 && now.isBefore(challenge.get().expiresAt())) {
 				retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, challenge.get().expiresAt()));
@@ -145,14 +155,17 @@ final class OtpChallenges {
 	private static void requireNoTransaction() {
 		if (TransactionSynchronizationManager.isActualTransactionActive()) { throw new IllegalStateException("OTP orchestration must run outside database transactions"); }
 	}
-	record Context(OtpPurpose purpose, String email, String bindingHash, UUID userId, UUID identityId, UUID contactId,
+	Context context(OtpPurpose purpose, String lookup, String bindingHash, UUID userId, UUID identityId, UUID contactId,
 			boolean localLogin) {
-		Context(OtpPurpose purpose, String email, String bindingHash, UUID userId, UUID identityId) { this(purpose,email,bindingHash,userId,identityId,null); }
-		Context(OtpPurpose purpose, String email, String bindingHash, UUID userId, UUID identityId, UUID contactId) {
-			this(purpose, email, bindingHash, userId, identityId, contactId, false);
-		}
-		String rateRecipient() { return purpose == OtpPurpose.LOGIN ? email : userId + "\n" + email; }
-		String emailKey() { return OtpCrypto.identifier(localLogin ? "local-catalog-email" : "email", rateRecipient()); }
+		return new Context(purpose, lookup, emailKey(protection, lookup, userId, localLogin), bindingHash,
+				userId, identityId, contactId, localLogin);
+	}
+	static String emailKey(EmailProtection protection, String lookup, UUID userId, boolean localLogin) {
+		if (userId == null && !localLogin) return lookup;
+		return protection.digest(localLogin ? "local-catalog-email" : "email-guard", userId + "\n" + lookup);
+	}
+	record Context(OtpPurpose purpose, String lookup, String emailKey, String bindingHash, UUID userId, UUID identityId,
+			UUID contactId, boolean localLogin) {
 		String verificationScope(String scope) { return localLogin ? "local-catalog-" + scope : scope; }
 		@Override public String toString() { return "OtpContext[redacted]"; }
 	}

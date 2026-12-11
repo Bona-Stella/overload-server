@@ -1,5 +1,6 @@
 package com.overload.overload_server.security;
 
+import com.overload.overload_server.account.AccountTiers;
 import com.overload.overload_server.account.PublicDemoAccount;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
@@ -23,19 +24,22 @@ import java.util.UUID;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AuthSessionController {
 	private final AuthDeviceSessions devices;
+	private final AccountTiers tiers;
 
-	AuthSessionController(AuthDeviceSessions devices) {
+	AuthSessionController(AuthDeviceSessions devices, AccountTiers tiers) {
 		this.devices = devices;
+		this.tiers = tiers;
 	}
 
 	@GetMapping("/api/v1/auth/session")
 	ResponseEntity<Map<String, Object>> session(@AuthenticationPrincipal SessionPrincipal principal, HttpServletRequest request) {
 		var user = principal.userId();
-		if (!PublicDemoAccount.is(user)) return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("userId", user));
+		var tier = tiers.forUser(user);
+		if (!PublicDemoAccount.is(user)) return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("userId", user, "tier", tier));
 		var device = devices.currentDevice(user, request.getSession(false).getId());
 		if (device == null) throw new SessionReauthentication.SessionChanged();
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-				.body(Map.of("userId", user, "publicDemo", true, "deviceId", device));
+				.body(Map.of("userId", user, "tier", tier, "publicDemo", true, "deviceId", device));
 	}
 
 	@GetMapping("/api/v1/auth/devices")

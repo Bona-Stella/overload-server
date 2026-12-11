@@ -2,6 +2,9 @@
 
 ## DELETE /api/v1/account
 
+V72에서 LOGIN 챌린지는 계정의 EMAIL 검색 HMAC으로 찾아 삭제한다. 계정에 귀속된 재인증·등록 OTP는
+계정 UUID로 찾으며, 다른 계정과 공유할 수 있는 LOGIN·IP 제한은 기존 만료 기준을 적용한다.
+
 현재 로그인한 Overload 계정과 계정 소유 데이터를 즉시 삭제한다. ACTIVE와 논리 삭제된 서버 기록도 포함한다. 운동 종료나 미전송 자료의 선행 동기화는 필요 없다. 일반 로그아웃과 [전체 운동 데이터 초기화](workout-reset.md)는 각자의 보호 정책을 적용한다. [제품 정책](../../../overload-pwa/docs/product/requirements.md#104-삭제전체-초기화와-실사용-전환)
 
 현재 `SESSION` 쿠키, `X-CSRF-TOKEN`, `Content-Type: application/json`을 사용한다. 선택적 내보내기와 현재 세션에서의 대표 이메일 확인이 끝나면 사용자가 최종 확인한 계정·세대 값을 보내야 한다. 현재 계정 UUID는 `GET /api/v1/auth/session` 또는 `GET /api/v1/workout-settings`에서 확인하고, 세대는 운동 설정에서 확인한다.

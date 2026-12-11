@@ -40,12 +40,12 @@ public class EmailIdentityService {
             var contact=authorize(snapshot);
             var id=UUID.randomUUID();
             int inserted=jdbc.update("""
-                    INSERT INTO auth_identities(id,user_id,provider,issuer,subject,login_generation)
-                    VALUES (?,?,'email','overload:email',?,?)
+                    INSERT INTO auth_identities(id,user_id,provider,issuer,subject,login_generation,email_ciphertext)
+                    VALUES (?,?,'email','overload:email',?,?,?)
                     ON CONFLICT ON CONSTRAINT auth_identities_credential_unique DO NOTHING
-                    """,id,user,contact.email(),generation);
+                    """,id,user,contact.lookup(),generation,contact.ciphertext());
             var rows=jdbc.query("SELECT id,user_id FROM auth_identities WHERE provider='email' AND issuer='overload:email' AND subject=?",
-                    (row,index)->new Owner(row.getObject(1,UUID.class),row.getObject(2,UUID.class)),contact.email());
+                    (row,index)->new Owner(row.getObject(1,UUID.class),row.getObject(2,UUID.class)),contact.lookup());
             if(rows.size()!=1){throw new org.springframework.dao.DataAccessResourceFailureException("Identity write could not be confirmed");}
             var owner=rows.getFirst();
             if(!owner.user().equals(user)){throw new OtpFailure(409,"IDENTITY_ALREADY_OWNED");}

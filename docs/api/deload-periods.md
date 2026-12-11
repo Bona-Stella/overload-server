@@ -14,7 +14,7 @@ G4/G5 도입 계약과 2026-12-08 PHASE 2-03의 [제품 v1.8](../../../overload-
 | GET /api/v1/deload-periods/options?presetId={UUID} | 선택 원본의 ID·버전 및 method/split/suggestedDates/available/issues. 생략 시 현재 활성 프리셋 사용 |
 | POST /api/v1/deload-periods/preview | 자격·불변 출처·선택 날짜·편성 결과·previewToken |
 | POST /api/v1/deload-periods | 자격/출처 재검증 후 ACTIVE 기간과 최초 임시 계획 원자 생성 |
-| GET /api/v1/deload-periods/current | userId/dataGeneration/period. ACTIVE 또는 고정 시간대 기준 완료 당일의 COMPLETED를 반환한다. 그 밖에는 period=null이다. |
+| GET /api/v1/deload-periods/current | userId/dataGeneration/period. ACTIVE를 우선 반환하고 활성 기간이 없으면 고정 시간대 기준 완료 당일의 COMPLETED를 반환한다. 그 밖에는 period=null이다. |
 | GET /api/v1/deload-periods/{period} | 현재 세대의 기간 상세. 다른 사용자·세대의 기간이나 없는 ID는 404. |
 | GET /api/v1/deload-periods/history?offset=0 | 종료 이력 요약 최대 50개를 closedAt과 ID 내림차순으로 반환한다. 응답에 userId, dataGeneration, periods, nextOffset이 있다. |
 | POST /api/v1/deload-periods/{period}/complete | 직접 완료 또는 마감 경과 시 자동 완료와 같은 경계로 종료. |
@@ -32,13 +32,13 @@ eligibility는 eligible/timeZone/today/recentActual/afterPreviousCompletion/toda
 3. 오늘의 실제 일반 수행 없음.
 4. ACTIVE 일반 세션 없음. 수행 없는 ACTIVE도 차단한다.
 
-예약된 내부 검수 및 공개 체험 계정의 UUID 두 개에는 1과 2를 요구하지 않는다. `recentActual`·`afterPreviousCompletion`은 실제 증거를 그대로 반환하고 `eligible`과 `reasons`에만 이 예외를 반영한다. 자격 조회·미리보기·시작 재검증에 같은 판정을 사용한다. 3과 4, 고정 시간대, 완료 당일 및 활성 기간 중복 차단, 요청·버전·계정·세대 보호는 계속 적용된다. 8주 추천은 [분석 API](deload-analysis.md)에서 다룬다.
+서버가 예약 developer·demo UUID로 판정한 TEST에는 1~3과 완료 당일 재시작 제한을 적용하지 않는다. `recentActual`, `afterPreviousCompletion`, `todayClear`는 실제 증거를 반환하며 `eligible`과 `reasons`가 예외를 반영한다. 자격 조회·미리보기·시작 재검증에 같은 판정을 사용한다. 자율 구성과 완전 휴식은 배정일 없이 시작할 수 있다. 날짜가 포함된 계획의 입력·기간 검증, 고정 시간대, 진행 운동·활성 기간 중복 차단, 요청·버전·계정·세대 보호는 공통으로 적용한다. 8주 추천은 [분석 API](deload-analysis.md)에서 다룬다.
 
 실제 수행은 미삭제 세션의 미삭제 WEIGHT performed_set 또는 미삭제 COMPLETED cardio_result의 active_ms>0이다. START만 있음·무수행 종료·SKIPPED·논리 삭제·명시적 디로딩 소속은 인정하지 않는다. 유산소 목표 완료율과 실제 활동 존재는 별개다. 현재 분석 시간대의 오늘과 저장된 운동 날짜를 사용하며 168시간으로 환산하지 않는다.
 
 reasons: RECENT_GENERAL_ACTIVITY_REQUIRED / POST_COMPLETION_ACTIVITY_REQUIRED / TODAY_GENERAL_ACTIVITY / ACTIVE_GENERAL_SESSION / AWAITING_TIME_ZONE / DELOAD_COMPLETED_TODAY. revision은 자격 증거의 서버 해시이며 클라이언트가 직접 지정하지 않는다.
 
-기간의 고정 시간대 기준 완료 당일에는 자격 조회와 미리보기가 `DELOAD_COMPLETED_TODAY`와 `eligible=false`를 반환한다. 같은 날 일반 모드로 수동 복귀해도 새 디로딩 시작은 `409 DELOAD_COMPLETED_TODAY`를 반환하며, 일반 운동의 START 허용 여부는 복귀 계약을 따른다.
+FREE와 PLUS에서 기간의 고정 시간대 기준 완료 당일에는 자격 조회와 미리보기가 `DELOAD_COMPLETED_TODAY`와 `eligible=false`를 반환한다. 같은 날 일반 모드로 수동 복귀해도 새 디로딩 시작은 `409 DELOAD_COMPLETED_TODAY`를 반환하며, 일반 운동의 START 허용 여부는 복귀 계약을 따른다.
 
 ## 미리보기와 시작
 
@@ -136,7 +136,7 @@ V71은 독립 `deload_routines`와 기존 날짜 배정의 소속 FK를 추가�
 - **직접 완료.** 수행 유무와 무관하며 ACTIVE 운동이 남아 있으면 `409 ACTIVE_SESSION_EXISTS`다. 마감 전 직접 완료의 상태는 COMPLETED, `endReason=MANUAL_COMPLETION`이다. 완료 당일은 고정 시간대 기준 디로딩 휴식일이다. 새 일반 START는 서버 현재 시각과 요청의 실제 시작 시각을 기간의 고정 시간대로 검사한다. 복귀가 확인되기 전에는 차단하며, 당일 수동 복귀에 성공하거나 다음 로컬 날짜가 되면 새 일반 START가 열린다.
 - **완료 당일 수동 복귀.** 전용 PUT은 세션·CSRF와 계정·세대 잠금을 적용한다. 같은 세대의 직접 완료 기간을 고정 시간대의 완료 당일에만 허용한다. 일반 및 공유 계정은 같은 계약을 사용한다. `current`는 해당일의 COMPLETED와 `returnedToGeneral=true`를 반환한다. 일반 관리 쓰기와 새 일반 START가 다시 열린다. 완료 시각 전의 START와 과거 보호 날짜의 START는 계속 차단한다. 복귀 뒤 허용되는 운동은 일반 세션이며 완료 당일의 평가 제외는 유지한다. 종료 시간·버전, 기록, 분석 epoch, 활성 프리셋·순환을 갱신하지 않는다. 기간·날짜 불가 시 `409 DELOAD_RETURN_UNAVAILABLE`, 다른 세대는 `409 DATA_GENERATION_MISMATCH`다.
 - **무수행 취소.** ACTIVE 운동이 없고 어느 연결 세션에도 영속 활동 표식이 없어야 한다. 취소는 CANCELLED 및 `endReason=USER_CANCELLED`로 즉시 일반 기능을 연다. 취소 전에 시작된 일반 요청으로 보호 기간의 기록을 만들 수 없다. 남은 연결 회차가 FINISHED/AUTO_CLOSED이고 모두 무수행이면 기간 취소 트랜잭션에서 기존 무수행 정리 표식을 남긴다. 종료 상태·시각·봉인 출처·기존 FINISH ACK를 보존한다. 진행 중 무수행 세션은 현재 편집 로그인에서 [명시적으로 정리](workout-sessions.md#무수행-세션-정리)해야 한다.
-- **자동 완료.** 7일은 권장 기간이다. 10일차 종료는 저장된 IANA 시간대의 11일차 첫 순간으로 계산한다. 기존 일별 검사 tick이 기간 종료 → 자동 순환 → G3 → G4 순으로 처리한다. `closedDate`는 10일차이고 `closedAt`은 그 날짜의 마지막 마이크로초다. `processedAt`은 실제 처리 시각이다. 마감 이후에도 ACTIVE 세션이 있으면 일반 START를 잠근 채 재시도한다. 기존 FINISH 또는 계정별 공통 AUTO_CLOSED(일반 24시간, 공개 10분) 이후에 종료할 수 있다. 지연으로 일반 접근이 잠겼던 11일차 이후의 온전한 날짜에도 소급 MISS를 만들지 않는다. 마감 이후 취소는 `DELOAD_AUTO_COMPLETION_DUE`다. 마감 이후 완료 요청으로 종료가 성립하는 경우도 서버는 자동 완료로 기록한다.
+- **자동 완료.** 7일은 권장 기간이다. 10일차 종료는 저장된 IANA 시간대의 11일차 첫 순간으로 계산한다. 기존 일별 검사 tick이 기간 종료 → 자동 순환 → G3 → G4 순으로 처리한다. `closedDate`는 10일차이고 `closedAt`은 그 날짜의 마지막 마이크로초다. `processedAt`은 실제 처리 시각이다. 마감 이후에도 ACTIVE 세션이 있으면 일반 START를 잠근 채 재시도한다. 기존 FINISH 또는 계정별 공통 AUTO_CLOSED(일반 24시간, 공개 10분) 이후에 종료할 수 있다. 지연으로 일반 접근이 잠겼던 11일차 이후의 온전한 날짜에도 소급 MISS를 만들지 않는다. FREE·PLUS의 마감 이후 취소는 `DELOAD_AUTO_COMPLETION_DUE`다. 마감 후에도 ACTIVE인 TEST 기간은 진행 중인 운동과 실제 수행이 없을 때 취소할 수 있다. V73은 이때 기간의 마감 날짜와 실제 처리 시각을 구분하고, 일반 접근이 잠겼던 날짜와 시작 시각을 보호한다. 마감 이후 완료 요청으로 종료가 성립하는 경우도 서버는 자동 완료로 기록한다.
 
 수동 복귀가 확인된 기간은 일반 주간 Overview에서 시작일부터 완료일까지 `REST`로 반환한다. 복귀 당일 사용자가 시작한 일반 운동은 세션과 수행 기록에 보존한다.
 

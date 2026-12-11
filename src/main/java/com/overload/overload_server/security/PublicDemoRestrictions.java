@@ -35,7 +35,6 @@ final class PublicDemoRestrictions extends OncePerRequestFilter {
                 || path.startsWith("/api/v1/auth/reauth/")
                 || path.equals("/api/v1/account/workout-reset")
                 || (method.equals("DELETE") && path.startsWith("/api/v1/") && !DELOAD_ROUTINE.matcher(path).matches())
-                || (path.startsWith("/api/v1/standard-exercises/") && path.endsWith("/demo-video"))
                 || (path.startsWith("/api/v1/workout-sessions/")
                     && (path.endsWith("/takeover") || path.endsWith("/abandon")
                         && !(method.equals("POST") && DELOAD_ABANDON.matcher(path).matches())));

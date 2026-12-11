@@ -24,12 +24,13 @@ public final class BaselineDeveloperReview {
     public static void initialize(ConfigurableApplicationContext app, LocalDate date, boolean initialized,
                                   Consumer<Instant> setTime) {
         var jdbc = app.getBean(JdbcTemplate.class);
+        var lookup = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(InternalTestAccount.EMAIL);
         var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
         transaction.executeWithoutResult(status -> {
             if (Boolean.TRUE.equals(jdbc.queryForObject("""
                     SELECT EXISTS (SELECT 1 FROM auth_identities
                       WHERE user_id=? AND provider='email' AND issuer='overload:email' AND subject=?)
-                    """, Boolean.class, InternalTestAccount.ID, InternalTestAccount.EMAIL))) {
+                    """, Boolean.class, InternalTestAccount.ID, lookup))) {
                 return;
             }
             if (initialized || Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM users)", Boolean.class))) {

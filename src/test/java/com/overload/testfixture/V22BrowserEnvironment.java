@@ -124,7 +124,12 @@ public final class V22BrowserEnvironment implements AutoCloseable {
 
         var key = new byte[32]; new SecureRandom().nextBytes(key);
         byte[] routineFileKey = new byte[32];
-        new SecureRandom().nextBytes(routineFileKey);
+        byte[] emailAesKey = new byte[32];
+        byte[] emailSearchKey = new byte[32];
+        var random = new SecureRandom();
+        random.nextBytes(routineFileKey);
+        random.nextBytes(emailAesKey);
+        random.nextBytes(emailSearchKey);
         app = new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class)
                 .sources(additionalSources)
                 .initializers(context -> {
@@ -147,6 +152,8 @@ public final class V22BrowserEnvironment implements AutoCloseable {
                         "--spring.datasource.url=" + jdbcUrl, "--spring.datasource.username=" + postgres.getUsername(),
                         "--spring.datasource.password=" + postgres.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
                         "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key),
+                        "--EMAIL_AES_KEY=" + Base64.getEncoder().encodeToString(emailAesKey),
+                        "--EMAIL_SEARCH_HMAC_KEY=" + Base64.getEncoder().encodeToString(emailSearchKey),
                         "--ROUTINE_SHARE_HMAC_KEY=" + Base64.getEncoder().encodeToString(routineFileKey), "--OTP_EMAIL_ENABLED=false",
                         "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=OFF", "--spring.main.banner-mode=off", "--spring.main.log-startup-info=false");
@@ -157,7 +164,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         }
         app.getBean(Flyway.class).validate();
         var versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 69).mapToObj(Integer::toString).toList()), "V1 through V69 required");
+        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 73).mapToObj(Integer::toString).toList()), "V1 through V73 required");
         require(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class) == 0, "Failed migration");
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 0, "Fresh users required");
         for (var table : List.of("spring_session", "spring_session_attributes", "routine_plan_history", "weekly_schedule_versions")) {

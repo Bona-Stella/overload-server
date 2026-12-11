@@ -1,5 +1,6 @@
 package com.overload.overload_server.deload;
 
+import com.overload.overload_server.account.AccountTiers;
 import com.overload.overload_server.routine.WeeklyScheduleRotation;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.ObjectProvider;
@@ -68,7 +69,8 @@ class DeloadPeriodService {
         if(previous.isPresent()){if(!previous.get().hash().equals(requestHash))throw DeloadPeriodFailure.conflict("DELOAD_REQUEST_CONFLICT");return new Current(owner,Long.toString(request.generation()),previous.get().period());}
         var at=now();
         var periodBlock = data.startBlock(owner, request.generation(), at);
-        if(periodBlock != null)throw DeloadPeriodFailure.conflict(periodBlock);
+        if (periodBlock != null && !(AccountTiers.isTest(owner) && periodBlock.equals("DELOAD_COMPLETED_TODAY")))
+            throw DeloadPeriodFailure.conflict(periodBlock);
         var p=checkPreview(owner,request,at);
         if(!p.eligibility().eligible())throw DeloadPeriodFailure.conflict("DELOAD_NOT_ELIGIBLE");
         if(!p.previewToken().equals(request.previewToken()))throw DeloadPeriodFailure.conflict("DELOAD_PREVIEW_STALE");

@@ -1,6 +1,8 @@
 package com.overload.overload_server.account;
 
 import com.overload.overload_server.OverloadServerApplication;
+import com.overload.overload_server.auth.email.EmailProtection;
+import com.overload.testfixture.EmailOtpFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -79,14 +81,15 @@ class AccountProvisioningIntegrationTests {
 				SELECT table_name FROM information_schema.tables
 				WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
 				""", String.class)).containsExactly(
-				"auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
-				"deload_analysis_versions", "deload_periods", "deload_temporary_plans", "deload_weekly_assessments", "email_otp_challenges",
+				"account_login_boundary", "auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
+				"deload_analysis_versions", "deload_periods", "deload_routines", "deload_temporary_plans", "deload_weekly_assessments", "email_key_configuration", "email_otp_challenges",
 				"email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers",
 				"exercise_combination_memos", "exercise_db_v1_candidate", "exercise_muscle", "exercise_source", "exercise_video_access", "exercise_video_usage",
 				"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets",
 				"progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history",
 				"routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session",
-				"spring_session_attributes", "standard_exercise", "user_reauthentication_emails", "user_workout_settings", "users",
+				"spring_session_attributes", "standard_exercise", "user_manufacturer_preferences", "user_reauthentication_emails",
+				"user_selected_manufacturers", "user_workout_settings", "users",
 				"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 				"workout_sessions");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_versions",Integer.class)).isZero();
@@ -121,10 +124,7 @@ class AccountProvisioningIntegrationTests {
 		var userId = UUID.randomUUID();
 		var routineId = UUID.randomUUID();
 		jdbc.update("INSERT INTO users (id, data_generation, nickname) VALUES (?, 7, '기존 계정')", userId);
-		jdbc.update("""
-				INSERT INTO auth_identities (id, user_id, provider, issuer, subject)
-				VALUES (?, ?, 'email', 'overload:email', 'existing@example.com')
-				""", UUID.randomUUID(), userId);
+		EmailOtpFixtures.insertEmailIdentity(jdbc, context.getBean(EmailProtection.class), userId, "existing@example.com");
 		jdbc.update("INSERT INTO routines (id, user_id, data_generation, name, created_at, updated_at) VALUES (?, ?, 7, '개인 루틴', now(), now())",
 				routineId, userId);
 		jdbc.update("""
@@ -254,6 +254,8 @@ class AccountProvisioningIntegrationTests {
 	void databaseRejectsDuplicateCredentialsInvalidProvidersAndInvalidSettings() {
 		var first = service.provision(VerifiedIdentity.email("first@example.com"), null);
 		var second = service.provision(VerifiedIdentity.email("second@example.com"), null);
+		assertThatThrownBy(() -> EmailOtpFixtures.insertEmailIdentity(jdbc, context.getBean(EmailProtection.class),
+				second.id(), "first@EXAMPLE.COM")).isInstanceOf(DataIntegrityViolationException.class);
 		for (var values : List.of(
 				new String[]{"email", "overload:email", "first@example.com"},
 				new String[]{"unsupported", "issuer", "subject"},

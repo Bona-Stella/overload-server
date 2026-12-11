@@ -4,7 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.overload.overload_server.account.AccountTiers;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 import tools.jackson.core.JacksonException;
@@ -40,7 +40,7 @@ class ExerciseDemoVideoService {
     private static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
     private static final UUID REVIEW_HIGH_ROW = UUID.fromString("2d04629b-b651-811b-8e66-3d56102988a8");
 
-    private final JdbcTemplate jdbc;
+    private final AccountTiers tiers;
     private final ExerciseVideoQuota quota;
     private final StandardExerciseRepository exercises;
     private final Map<UUID, String> representatives;
@@ -50,26 +50,26 @@ class ExerciseDemoVideoService {
     private final boolean enabled;
 
     @Autowired
-    ExerciseDemoVideoService(JdbcTemplate jdbc, ExerciseVideoQuota quota, StandardExerciseRepository exercises,
+    ExerciseDemoVideoService(AccountTiers tiers, ExerciseVideoQuota quota, StandardExerciseRepository exercises,
                              @Value("${overload.exercise-demo.enabled}") boolean enabled,
                              @Value("${overload.exercise-demo.confirmed-free-plan}") boolean confirmedFreePlan,
                              @Value("${overload.exercise-demo.rapidapi-key}") String apiKey,
                              @Value("${overload.exercise-demo.exercise-id}") String exerciseId,
                              @Value("${overload.exercise-demo.representatives}") String representatives) {
-        this(jdbc, quota, enabled && confirmedFreePlan, apiKey, exerciseId, exercises, parseRepresentatives(representatives),
+        this(tiers, quota, enabled && confirmedFreePlan, apiKey, exerciseId, exercises, parseRepresentatives(representatives),
                 HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
                         .connectTimeout(Duration.ofSeconds(2)).build());
     }
 
-    ExerciseDemoVideoService(JdbcTemplate jdbc, ExerciseVideoQuota quota, boolean enabled, String apiKey,
+    ExerciseDemoVideoService(AccountTiers tiers, ExerciseVideoQuota quota, boolean enabled, String apiKey,
                              String exerciseId, HttpClient client) {
-        this(jdbc, quota, enabled, apiKey, exerciseId, null, Map.of(), client);
+        this(tiers, quota, enabled, apiKey, exerciseId, null, Map.of(), client);
     }
 
-    ExerciseDemoVideoService(JdbcTemplate jdbc, ExerciseVideoQuota quota, boolean enabled, String apiKey,
+    ExerciseDemoVideoService(AccountTiers tiers, ExerciseVideoQuota quota, boolean enabled, String apiKey,
                              String exerciseId, StandardExerciseRepository exercises, Map<UUID, String> representatives,
                              HttpClient client) {
-        this.jdbc = jdbc;
+        this.tiers = tiers;
         this.quota = quota;
         this.client = client;
         this.apiKey = apiKey;
@@ -112,7 +112,8 @@ class ExerciseDemoVideoService {
 
     private <T> T forMember(UUID userId, Supplier<T> action) {
         try {
-            return enabled && API_KEY.matcher(apiKey).matches() && memberAllowed(userId) ? action.get() : null;
+            requirePlus(userId);
+            return enabled && API_KEY.matcher(apiKey).matches() ? action.get() : null;
         } catch (DataAccessException | TransactionException exception) {
             throw new VideoFailure(503);
         }
@@ -125,13 +126,15 @@ class ExerciseDemoVideoService {
             var retryAfter = quota.reserve(userId);
             if (retryAfter > 0) throw new VideoFailure(429, "EXERCISE_VIDEO_LIMIT", retryAfter);
             var exerciseId = search == null ? target : findExerciseId(search);
-            if (exerciseId == null || (search != null && !memberAllowed(userId))) return null;
+            if (exerciseId == null) return null;
+            if (search != null) requirePlus(userId);
             var data = providerData("/" + exerciseId);
             if (!exerciseId.equals(data.path("exerciseId").asString())) throw new VideoFailure(502);
             if (search != null && !search.matchesDetail(data)) return null;
             var video = data.path("videoUrl");
             if (!video.isString() || !validVideoUrl(video.asString())) throw new VideoFailure(502);
-            return memberAllowed(userId) ? video.asString() : null;
+            requirePlus(userId);
+            return video.asString();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new VideoFailure(502);
@@ -185,9 +188,10 @@ class ExerciseDemoVideoService {
         throw new IllegalStateException("Invalid exercise demo representative mapping");
     }
 
-    private boolean memberAllowed(UUID userId) {
-        return Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id = ?)", Boolean.class, userId));
+    private void requirePlus(UUID userId) {
+        if (tiers.forUser(userId) != AccountTiers.Tier.PLUS) {
+            throw new VideoFailure(403, "EXERCISE_VIDEO_PLUS_REQUIRED", 0);
+        }
     }
 
     private static boolean validVideoUrl(String value) {

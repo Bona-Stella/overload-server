@@ -1,5 +1,6 @@
 package com.overload.overload_server.account;
 
+import com.overload.overload_server.auth.email.EmailProtection;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -25,8 +26,8 @@ public final class BaselineAccountFixture {
         var account = app.getBean(AccountRepository.class).findByIdentity(VerifiedIdentity.email(email), null).orElseThrow();
         if (!account.id().equals(id) || !Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM user_reauthentication_emails
-                    WHERE user_id=? AND email=? AND verification_source='LOCAL_TEST')
-                """, Boolean.class, id, email))) {
+                    WHERE user_id=? AND email_lookup=? AND verification_source='LOCAL_TEST')
+                """, Boolean.class, id, app.getBean(EmailProtection.class).lookup(email)))) {
             throw new IllegalArgumentException("The selected account does not match the designated local test identity");
         }
         return account;

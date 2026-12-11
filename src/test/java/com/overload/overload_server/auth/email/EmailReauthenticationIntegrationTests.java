@@ -241,7 +241,7 @@ class EmailReauthenticationIntegrationTests {
 	@Test void leadingZeroIsVerifiedAsAStringAndNeverStoredPlaintext() throws Exception {
 		login(browser, "owner@example.test"); var message = issue(browser); String code = "000007";
 		var hash = jdbc.queryForObject("SELECT binding_hash FROM email_otp_challenges WHERE id=?", String.class, message.issuanceId());
-		var verifier = new OtpCrypto(HMAC).verifier(OtpPurpose.REAUTH, message.recipient(), message.issuanceId(), code, hash);
+		var verifier = new OtpCrypto(HMAC).verifier(OtpPurpose.REAUTH, app.getBean(EmailProtection.class).lookup(message.recipient()), message.issuanceId(), code, hash);
 		jdbc.update("UPDATE email_otp_challenges SET verifier=? WHERE id=?", verifier, message.issuanceId());
 		assertThat(verify(browser, message.issuanceId(), code).statusCode()).isEqualTo(204);
 		assertThat(new EmailReauthenticationController.Verification(message.issuanceId(), code).toString().contains(code)).isFalse();
@@ -441,7 +441,7 @@ class EmailReauthenticationIntegrationTests {
 
 	@Test void representativeChangeDuringDeliveryCannotActivateProof() throws Exception {
 		login(browser,"owner@example.test");var owner=metadata(browser).userId();var original=metadata(browser);
-		sender.action=message->jdbc.update("UPDATE user_reauthentication_emails SET email='changed@example.test' WHERE user_id=?",owner);
+		sender.action=message->changeRepresentative(owner);
 		assertThat(request(browser).statusCode()).isEqualTo(401);sender.action=null;
 		assertThat(count("SELECT count(*) FROM email_otp_challenges WHERE purpose='REAUTH' AND state='ACTIVE'")).isZero();
 		assertThat(metadata(browser)).isEqualTo(original);
@@ -449,11 +449,34 @@ class EmailReauthenticationIntegrationTests {
 
 	@Test void changedRepresentativeCannotConsumePreviouslyIssuedProof() throws Exception {
 		login(browser,"owner@example.test");var message=issue(browser);var original=metadata(browser);
-		jdbc.update("UPDATE user_reauthentication_emails SET email='changed@example.test' WHERE user_id=?",original.userId());
+		changeRepresentative(original.userId());
 		assertThat(verify(browser,message.issuanceId(),message.code()).statusCode()).isEqualTo(401);
 		assertThat(state(message)).isEqualTo("ACTIVE");assertThat(metadata(browser)).isEqualTo(original);
 	}
 
+	@Test void corruptContactCiphertextDoesNotSendMailOrLeaveAChallenge() throws Exception {
+		login(browser,"owner@example.test");
+		var owner = metadata(browser).userId();
+		jdbc.update("""
+				UPDATE user_reauthentication_emails
+				SET email_ciphertext = set_byte(email_ciphertext, octet_length(email_ciphertext) - 1,
+					get_byte(email_ciphertext, octet_length(email_ciphertext) - 1) # 1)
+				WHERE user_id = ?
+				""", owner);
+		var issued = sender.messages.size();
+		assertThat(request(browser).statusCode()).isEqualTo(503);
+		assertThat(sender.messages).hasSize(issued);
+		assertThat(count("SELECT count(*) FROM email_otp_challenges WHERE purpose='REAUTH'")).isZero();
+		assertThat(browser.get("/api/v1/auth/session").statusCode()).isEqualTo(200);
+	}
+
+	private void changeRepresentative(UUID user) {
+		var protection = app.getBean(EmailProtection.class);
+		var email = "changed@example.test";
+		var lookup = protection.lookup(email);
+		jdbc.update("UPDATE user_reauthentication_emails SET email_lookup=?,email_ciphertext=?,masked_email=? WHERE user_id=?",
+				lookup, protection.encrypt(email, lookup), ReauthenticationEmails.mask(email), user);
+	}
 	private static String reauth(String suffix) { return "/api/v1/auth/reauth/email/" + suffix; }
 	private static String wrong(String code) { return (code.startsWith("0") ? "1" : "0") + code.substring(1); }
 	private HttpResponse<String> request(Browser current) throws Exception { return current.post(reauth("request"), Map.of(), current.csrf()); }
@@ -480,7 +503,7 @@ class EmailReauthenticationIntegrationTests {
 	private static String state(OtpEmailSender.Message message) { return jdbc.queryForObject("SELECT state FROM email_otp_challenges WHERE id=?", String.class, message.issuanceId()); }
 	private static int count(String sql) { return jdbc.queryForObject(sql, Integer.class); }
 	private static Object snapshotData() {
-		return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"), jdbc.queryForList("SELECT * FROM auth_identities ORDER BY id"),
+		return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"), jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM auth_identities snapshot ORDER BY id"),
 				jdbc.queryForList("SELECT * FROM routines ORDER BY id"), jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));
 	}
 	private static void writeAttribute(String session, String name, Object value) {

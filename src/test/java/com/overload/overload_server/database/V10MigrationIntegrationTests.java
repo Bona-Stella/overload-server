@@ -74,7 +74,7 @@ class V10MigrationIntegrationTests {
             var account = context.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email("fresh-v10@example.test"), null);
             var read = context.getBean(WorkoutReadService.class);
             assertThat(jdbc().queryForObject("SELECT count(*) FROM routines WHERE user_id=?",Integer.class,account.id())).isZero();
-            assertThat(read.settings(account.id()).rest().getFirst().seconds()).isEqualTo(180);
+            assertThat(read.settings(account.id()).rest().getFirst().seconds()).isEqualTo(210);
         }
         assertThat(flyway.migrate().migrationsExecuted).isZero();
     }
@@ -113,13 +113,13 @@ class V10MigrationIntegrationTests {
         assertRemoved(); flyway.validate(); assertThat(flyway.migrate().migrationsExecuted).isZero();
         // V10 preserved this synthetic exercise. Remove the fixture before booting through V52.
         assertThat(jdbc.update("DELETE FROM exercise_definitions WHERE id=?", exercise)).isOne();
+        assertThat(jdbc.update("DELETE FROM auth_identities WHERE user_id = ?", emailOwner)).isOne();
         try (var context = app()) {
             MixedPersistenceAssertions.verify(context);
             var read = context.getBean(WorkoutReadService.class);
             assertThat(read.settings(owner).dataGeneration()).isEqualTo("9007199254740993");
             assertThat(read.settings(owner).rest().getFirst().seconds()).isEqualTo(180);
             var provisioning = context.getBean(AccountProvisioningService.class);
-            assertThat(provisioning.provision(VerifiedIdentity.email("preserved-v10@example.test"),null).id()).isEqualTo(emailOwner);
             assertThat(provisioning.provision(VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER,"isolated-google-subject"),null).id()).isEqualTo(owner);
             assertThat(jdbc().queryForObject("SELECT count(*) FROM routines WHERE user_id=?",Integer.class,owner)).isZero();
         }

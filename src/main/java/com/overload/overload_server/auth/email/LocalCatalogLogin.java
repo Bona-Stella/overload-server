@@ -38,6 +38,9 @@ public final class LocalCatalogLogin {
                 || !env.getProperty("spring.datasource.url", "").matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/" + DATABASE)) {
             return disabled();
         }
+        if (!env.getProperty("AUTH_TRUSTED_PROXY_IPS", "").isBlank()) {
+            throw new IllegalStateException("Fixed OTP requires direct local address handling");
+        }
         var code = internal ? env.getProperty("OVERLOAD_LOCAL_CATALOG_LOGIN_CODE", "") : null;
         var demoCode = demo ? env.getProperty("OVERLOAD_PUBLIC_DEMO_LOGIN_CODE", "") : null;
         if ((internal && !code.matches("[0-9]{6}")) || (demo && (!demoCode.matches("[0-9]{6}")
@@ -64,7 +67,11 @@ public final class LocalCatalogLogin {
         return code != null && owner.equals(user) && EMAIL.equals(email);
     }
 
-    String codeFor(UUID user, String email, String remoteIp) {
-        return allowsProof(user, email) ? codeFor(email, remoteIp) : null;
+    public boolean allowsProof(UUID user, String lookup, EmailProtection protection) {
+        return code != null && owner.equals(user) && protection.lookup(EMAIL).equals(lookup);
+    }
+
+    String codeFor(UUID user, String lookup, String remoteIp, EmailProtection protection) {
+        return allowsProof(user, lookup, protection) ? codeFor(EMAIL, remoteIp) : null;
     }
 }

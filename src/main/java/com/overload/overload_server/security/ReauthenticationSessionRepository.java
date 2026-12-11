@@ -1,6 +1,7 @@
 package com.overload.overload_server.security;
 
 import com.overload.overload_server.auth.email.LocalCatalogLogin;
+import com.overload.overload_server.auth.email.EmailProtection;
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.core.serializer.support.SerializingConverter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -21,12 +22,14 @@ public class ReauthenticationSessionRepository {
 	private final SessionPolicy policy;
 	private final AuthDeviceSessions devices;
 	private final LocalCatalogLogin local;
+	private final EmailProtection protection;
 
-	public ReauthenticationSessionRepository(JdbcTemplate jdbc, SessionPolicy policy, AuthDeviceSessions devices, LocalCatalogLogin local) {
+	public ReauthenticationSessionRepository(JdbcTemplate jdbc, SessionPolicy policy, AuthDeviceSessions devices, LocalCatalogLogin local, EmailProtection protection) {
 		this.jdbc = jdbc;
 		this.policy = policy;
 		this.devices = devices;
 		this.local = local;
+		this.protection = protection;
 	}
 
 	public void validate(SessionReauthentication.Snapshot expected) {
@@ -44,11 +47,11 @@ public class ReauthenticationSessionRepository {
 		if(!java.util.Objects.equals(rotation.emailProof(),read(rotation.sessionId(),false).proof())){throw new SessionReauthentication.SessionChanged();}
 	}
 
-	public EmailOwnershipProof requireEmailOwnership(SessionReauthentication.Snapshot expected,UUID contact,String email) {
+	public EmailOwnershipProof requireEmailOwnership(SessionReauthentication.Snapshot expected,UUID contact,String lookup) {
 		var stored=locked(expected);
 		if(!(stored.proof() instanceof EmailOwnershipProof proof)
-				|| !proof.matches(expected.userId(),expected.sessionId(),contact,email,policy.now())
-				|| (proof.source() == EmailOwnershipProof.Source.LOCAL_TEST && !local.allowsProof(expected.userId(), email))){
+				|| !proof.matches(expected.userId(),expected.sessionId(),contact,lookup,policy.now())
+				|| (proof.source() == EmailOwnershipProof.Source.LOCAL_TEST && !local.allowsProof(expected.userId(), lookup, protection))){
 			throw new EmailProofRequired();
 		}
 		return proof;
@@ -69,9 +72,9 @@ public class ReauthenticationSessionRepository {
 	}
 
 	private boolean validContact(EmailOwnershipProof proof,String session) {
-		return jdbc.query("SELECT id,email FROM user_reauthentication_emails WHERE user_id=? AND status='VERIFIED'",
+		return jdbc.query("SELECT id,email_lookup FROM user_reauthentication_emails WHERE user_id=? AND status='VERIFIED'",
 				(row,index)->proof.matches(proof.userId(),session,row.getObject(1,UUID.class),row.getString(2),policy.now())
-						&& (proof.source() != EmailOwnershipProof.Source.LOCAL_TEST || local.allowsProof(proof.userId(),row.getString(2))),
+						&& (proof.source() != EmailOwnershipProof.Source.LOCAL_TEST || local.allowsProof(proof.userId(),row.getString(2),protection)),
 				proof.userId()).stream().anyMatch(Boolean.TRUE::equals);
 	}
 

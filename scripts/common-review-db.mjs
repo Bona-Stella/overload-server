@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
@@ -12,9 +12,10 @@ const mount = '/var/lib/postgresql'
 const reviewEmail = 'overload-review@example.invalid'
 const otpIdentifier = (scope, value) => createHash('sha256').update(scope + '\0' + value).digest('hex')
 
-function prepareReviewOtp(docker, containerId, cluster) {
-  const emailKey = otpIdentifier('email', reviewEmail)
-  const emailBucket = otpIdentifier('request-email', reviewEmail)
+function prepareReviewOtp(docker, containerId, cluster, searchKey) {
+  const emailDigest = (scope, value) => createHmac('sha256', Buffer.from(searchKey, 'base64')).update(scope + '\0' + value).digest('hex')
+  const emailKey = emailDigest('email-identity', reviewEmail)
+  const emailBucket = emailDigest('request-email', emailKey)
   const loopbackBucket = otpIdentifier('request-ip', '127.0.0.1')
   docker(['exec', containerId, 'psql', '-Xq', '-v', 'ON_ERROR_STOP=1', '-U', user, '-d', database, '-c', `BEGIN;
 DO $$
@@ -23,7 +24,7 @@ BEGIN
     OR (SELECT system_identifier::text FROM pg_control_system()) <> '${cluster}'
     OR NOT EXISTS (
       SELECT 1 FROM auth_identities
-      WHERE provider = 'email' AND issuer = 'overload:email' AND subject = '${reviewEmail}'
+      WHERE provider = 'email' AND issuer = 'overload:email' AND subject = '${emailKey}'
     )
   THEN RAISE EXCEPTION 'Dedicated common review login required';
   END IF;
@@ -66,12 +67,16 @@ export async function openReviewDatabase(docker, directory) {
     state = JSON.parse(await readFile(descriptor, 'utf8'))
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
-    state = { id: randomUUID(), password: randomBytes(32).toString('hex') }
+    state = { id: randomUUID(), password: randomBytes(32).toString('hex'),
+      emailAesKey: randomBytes(32).toString('base64'), emailSearchKey: randomBytes(32).toString('base64') }
     await writeFile(descriptor, JSON.stringify(state), { flag: 'wx', mode: 0o600 })
   }
-  const { id, password } = state
+  const { id, password, emailAesKey, emailSearchKey } = state
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) || !/^[0-9a-f]{64}$/.test(password)) {
     throw new Error('Invalid local review database descriptor.')
+  }
+  if (![emailAesKey, emailSearchKey].every(value => typeof value === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(value))) {
+    throw new Error('Select a fresh V72 review database. This review descriptor predates protected email storage.')
   }
   const name = 'overload-common-review-' + id
   const identity = label + '=' + id
@@ -134,8 +139,8 @@ export async function openReviewDatabase(docker, directory) {
       if (/^[0-9]+$/.test(cluster ?? '')) {
         if (previousCluster && cluster !== previousCluster) throw new Error('PostgreSQL cluster identity changed.')
         if (!previousCluster) await writeFile(clusterPath, cluster, { flag: 'wx', mode: 0o600 })
-        return { port, password, cluster, stop,
-          prepareOtpRequest: () => prepareReviewOtp(docker, container.Id, cluster) }
+        return { port, password, cluster, stop, emailAesKey, emailSearchKey,
+          prepareOtpRequest: () => prepareReviewOtp(docker, container.Id, cluster, emailSearchKey) }
       }
       await setTimeout(1000)
     }
