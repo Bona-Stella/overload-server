@@ -134,6 +134,14 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 
 현재 실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 적용 이력을 서버 체크아웃의 마이그레이션 목록과 순서까지 비교하고, 영상 테이블과 제거한 함수의 상태를 대조한다. 현재 체크아웃에는 V73까지 있다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
+<a id="work08-isolated-sessions"></a>
+
+### 로그인·기기 집중 검증과 세션 정리
+
+공통 PC·LAN HTTPS의 자동 확인은 PWA의 `npm run review:common -- smoke`로 공개 상태와 정적 배포 산출물을 조회한다. 인증이 필요한 집중 검증은 새 V22 실행의 합성 계정과 일회용 DB에서 수행한다. PWA 루트에서 `node tests/fixtures/verify-work08-sessions.mjs <run-id> 3086 - dist`를 실행한다. Worker 교체까지 확인하려면 마지막 두 인자에 기존에 검증된 이전·현재 정적 산출물 디렉터리를 각각 지정한다. 별도의 프로덕션 빌드 없이 기존 산출물을 재사용할 수 있다.
+
+V22 드라이버는 해당 브라우저로 발급된 세션을 메모리에서만 추적한다. 종료 전에 현재 브라우저의 소유 세션을 앱의 정상 로그아웃으로 종료하고, 발급했던 세션들이 실제 인증에 사용할 수 없는지 확인한다. 미전송 운동·미확정 요청, 앱 종료, 연결 실패 등으로 확인할 수 없으면 현재 브라우저 프로세스는 닫되 프로필을 보존하고 정리 실패를 보고한다. 보존 홈 환경과 기존 사용자 계정을 자동 로그인·로그아웃 대상에 포함하지 않는다. 일회용 검증의 DB 종료는 테스트가 소유한 컨테이너에만 적용한다. [공통 검수 계정 사용](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#자동-검수와-로그인-세션) · [WORK 08 집중 검증](../../../overload-pwa/docs/engineering/reports/WORK08-PHASE-A-SESSION-AUDIT.md#work08-phase-b)
+
 ## 확인한 이전 실행 결과
 
 | 확인한 이력 | 결과 |
