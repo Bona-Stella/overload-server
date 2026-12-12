@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 public final class GrowthResponse {
-    public record Exercise(UUID standardExerciseId, String name, List<String> aliases, String regionCode,
+    public record Exercise(UUID standardExerciseId, String name, List<String> aliases, String regionCode, String primaryMuscleName,
                            Instant lastApprovalAt) { }
     public record Point(UUID id, UUID placementId, String routineName, String previousWeightKg, String approvedWeightKg,
                         Instant occurredAt, Instant recordedAt, String source, UUID sessionId) { }

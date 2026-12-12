@@ -285,7 +285,7 @@ class StatisticsIntegrationTests {
                 UPDATE deload_temporary_plans
                 SET current_plan=jsonb_build_object('label','Deload training','weights',jsonb_build_array(
                     jsonb_build_object('id',?::text,'standardExerciseId',?::text,'exerciseName','historical standard',
-                        'setCount',3,'minReps',6,'maxReps',10,'initialWeightKg','40','approvedWeightKg','40')), 'cardio','[]'::jsonb)
+                        'setCount',3,'minReps',6,'maxReps',10,'initialWeightKg','40','approvedWeightKg',null)), 'cardio','[]'::jsonb)
                 WHERE id=?
                 """, UUID.randomUUID(), standard, planId);
         var deload = seed(owner, "FINISHED", false, "2026-11-01T14:30:00Z", "2026-11-01", periodId, planId, null, false, standard);
@@ -321,6 +321,7 @@ class StatisticsIntegrationTests {
         assertThat(deloadView.at("/statistics/summary/volumeLoadKg").asString()).isEqualTo("2140");
         assertThat(deloadView.at("/statistics/summary/plannedSets").asString()).isEqualTo("3");
         assertThat(deloadView.at("/plannedDays/6/plan/id").asString()).isEqualTo(planId.toString());
+        assertThat(deloadView.at("/plannedDays/6/plan/weightPlacements/0/approvedWeightKg").isNull()).isTrue();
         assertThat(deloadView.at("/plannedDays/6/achievement/selectedSessionId").asString()).isEqualTo(deload.session().toString());
 
         String candidates = "/api/v1/statistics/performed-exercises?kind=WEIGHT&q=quads&sessionScope=";
@@ -1193,11 +1194,16 @@ class StatisticsIntegrationTests {
         routine = approve(routine, 0, "90", "2026-10-19T15:00:00Z");
         var old = approve(routine(1), 0, "85", "2026-09-01T06:00:00Z");
         jdbc.update("INSERT INTO exercise_alias VALUES (?,'Approval alias','approval alias')", standard);
+        var primary = UUID.randomUUID();
+        jdbc.update("INSERT INTO muscle(id,group_code,name) VALUES (?,'CHEST','Growth primary')", primary);
+        jdbc.update("UPDATE exercise_muscle SET muscle_id=? WHERE standard_exercise_id=? AND primary_order=1",
+                primary, standard);
         var result = success(browser.get(growth() + "?period=1&timeZone=Asia/Seoul&q=approval+alias&groupCode=CHEST")).get("exercises");
         assertThat(result.size()).isOne();
         assertThat(result.get(0).get("standardExerciseId").asString()).isEqualTo(standard.toString());
         assertThat(result.get(0).get("lastApprovalAt").asString()).isEqualTo("2026-10-19T15:00:00Z");
         assertThat(result.get(0).at("/aliases/0").asString()).isEqualTo("Approval alias");
+        assertThat(result.get(0).get("primaryMuscleName").asString()).isEqualTo("Growth primary");
         assertThat(success(browser.get(growth() + "?period=1&timeZone=Asia/Seoul")).get("exercises").size()).isOne();
         assertThat(success(browser.get(growth() + "?period=all&timeZone=UTC&q=historical")).get("exercises")).isEmpty();
         assertThat(success(browser.get(growth() + "?period=all&timeZone=UTC&q=%25")).get("exercises")).isEmpty();

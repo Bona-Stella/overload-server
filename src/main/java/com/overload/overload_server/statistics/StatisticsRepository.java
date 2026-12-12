@@ -36,6 +36,15 @@ public class StatisticsRepository {
                 FROM exercise_alias a WHERE a.standard_exercise_id=e.id
             ) aliases ON true
             """;
+    static final String CANDIDATE_MUSCLES = """
+            LEFT JOIN LATERAL (
+                SELECT (array_agg(m.name ORDER BY em.primary_order)
+                    FILTER (WHERE em.role='PRIMARY'))[1] AS primary_name,
+                    bool_or(strpos(normalize_workout_record_name(m.name), b.term)>0) AS matches
+                FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id AND m.is_active
+                WHERE em.standard_exercise_id=e.id
+            ) muscles ON true
+            """;
     static final String HAS_MUSCLES = """
             EXISTS (SELECT 1 FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id AND m.is_active
                     WHERE em.standard_exercise_id=e.id)
@@ -119,14 +128,7 @@ public class StatisticsRepository {
             """ + HAS_MUSCLES + """
                     AS has_muscles, muscles.primary_name, g.performed_at
                 FROM grouped g CROSS JOIN bounds b LEFT JOIN standard_exercise e ON e.id=g.standard_exercise_id
-            """ + ALIASES + """
-                LEFT JOIN LATERAL (
-                    SELECT (array_agg(m.name ORDER BY em.primary_order)
-                        FILTER (WHERE em.role='PRIMARY'))[1] AS primary_name,
-                        bool_or(strpos(normalize_workout_record_name(m.name), b.term)>0) AS matches
-                    FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id AND m.is_active
-                    WHERE em.standard_exercise_id=e.id
-                ) muscles ON true
+            """ + ALIASES + CANDIDATE_MUSCLES + """
                 CROSS JOIN (SELECT ?::text region) filter
                 WHERE (filter.region IS NULL OR e.reviewed_region_code=filter.region)
                   AND (b.term='' OR g.matches OR aliases.matches OR muscles.matches

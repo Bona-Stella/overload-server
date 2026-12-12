@@ -4,7 +4,7 @@
 
 ## WORK 03 기록 탭 조회
 
-기록 탭은 `overview`, `trend`, `performed-exercises`에 동일한 `sessionScope=GENERAL|DELOAD`를 보낸다. 모드는 `workout_sessions.deload_period_id`의 실제 귀속을 사용한다. 기존에 범위를 생략한 조회의 응답은 전체 실제 수행을 사용한다. 일반과 디로딩의 실제 수행 집계 산식은 동일하다. 디로딩의 계획은 날짜별 디로딩 배정을 사용하고 달성 판정은 배정 ID가 일치하는 시작 스냅샷과 실제 수행을 사용한다. 성장 조회의 공식 승인 중량 범위는 유지한다.
+기록 탭은 `overview`, `trend`, `performed-exercises`에 동일한 `sessionScope=GENERAL|DELOAD`를 보낸다. 모드는 `workout_sessions.deload_period_id`의 실제 귀속을 사용한다. 기존에 범위를 생략한 조회의 응답은 전체 실제 수행을 사용한다. 일반과 디로딩의 실제 수행 집계 산식은 동일하다. 디로딩의 계획은 날짜별 디로딩 배정을 사용하고 달성 판정은 배정 ID가 일치하는 시작 스냅샷과 실제 수행을 사용한다. 두 기록 보기의 성장 추적은 같은 공식 승인 중량 사건을 조회한다. 디로딩 Overview의 `plannedDays[].plan.weightPlacements[].approvedWeightKg`는 임시 계획에서 공식 승인값을 사용하지 않으므로 `null`일 수 있다. 일반 루틴 상세에는 확정 승인 중량 계약을 적용한다.
 
 수행 후보는 실제 기록이 있는 후보만 반환한다. `primaryMuscleName`은 카탈로그의 활성 PRIMARY 순서에서 첫 번째 이름이며 근거가 없으면 `null`이다. 기존 별칭과 근육 이름 검색을 지원한다. `GET /api/v1/statistics/deload-record-dates`는 호출 계정의 현재 운동 세대에서 실제 디로딩 수행이 있는 `dates`를 오름차순으로 반환한다. 완전 휴식의 이동과 강조는 기간 이력의 날짜를 사용한다.
 
@@ -16,13 +16,13 @@
 
 | 경로 | query | 200 응답 |
 | --- | --- | --- |
-| `/api/v1/statistics/performed-exercises` | 선택 날짜 쌍 `fromDate,toDateExclusive`, `kind`(ALL/WEIGHT/CARDIO), `groupBy`(EXERCISE/COMBINATION), `sessionScope`(ALL/GENERAL), `q`, `regionCode`, `limit`(1~50, 기본 20), `cursor` | `{userId,dataGeneration,range,items,nextCursor}`. 항목은 `key,kind,standardExerciseId,name,aliases,manufacturerId,loadType,cardioActivityId,regionCode,hasMuscleInfo,lastPerformedAt`. |
+| `/api/v1/statistics/performed-exercises` | 선택 날짜 쌍 `fromDate,toDateExclusive`, `kind`(ALL/WEIGHT/CARDIO), `groupBy`(EXERCISE/COMBINATION), `sessionScope`(ALL/GENERAL/DELOAD), `q`, `regionCode`, `limit`(1~50, 기본 20), `cursor` | `{userId,dataGeneration,range,items,nextCursor}`. 항목은 `key,kind,standardExerciseId,name,aliases,manufacturerId,loadType,cardioActivityId,regionCode,hasMuscleInfo,primaryMuscleName,lastPerformedAt`. |
 | `/api/v1/statistics/trend` | 필수 날짜 쌍과 `dimension`. ALL에는 target 없음, EXERCISE/MUSCLE은 UUID, FRONT_BACK/PPL/REGION은 해당 코드 `target` 필요. | `{userId,dataGeneration,range,dimension,target,days,totals}`. 일별 `date,completedSets,volumeKg`와 기간 합계. |
 | `/api/v1/statistics/weekly-muscle-plan` | `presetId` UUID 필수. | `{userId,dataGeneration,presetId,presetVersion,scheduleVersion,routineVersions,plannedSets,plannedWorkoutDays,byDimension,muscleGroupSubtotals}`. 선택 당시 현재 배정과 루틴 계획. |
 
 수행 후보의 기본값은 날짜 제한 없음, ALL 및 EXERCISE다. 전체 운동 이력의 운동별 검색에서는 반환된 `key`를 [종료 기록 검색](workout-sessions.md#종료-운동-목록)의 `target`으로 사용한다. 기간 쌍은 지정 시 1~366일이다. 후보와 추이는 실제 유효 수행을 사용하며 최근 검색의 북마크는 계정·세대·조건에 묶인다. 전면/후면·PPL·부위·근육은 독립 기준이고, 근육별 참여·기여와 공식 총중량은 분리한다. 선택 프리셋 계획은 적용 이력이나 실제 수행량을 바꾸지 않는다. [query와 응답](../../src/main/java/com/overload/overload_server/statistics/ActivityQuery.java) · [근육 계획 DTO](../../src/main/java/com/overload/overload_server/statistics/ClassifiedSets.java)
 
-세션 범위 기본값은 `ALL`이다. 디로딩 보호 중 일반 기록 검색은 `sessionScope=GENERAL`을 보내고, 서버는 후보 그룹화 및 페이지 생성 전에 일반 세션만 선택한다. `GENERAL`의 커서는 그 범위에서만 재사용한다. 통계 검색과 실제 집계는 기존 전체 수행 범위를 사용한다.
+수행 후보의 세션 범위 기본값은 `ALL`이다. `GENERAL` 또는 `DELOAD` 지정 시 서버는 후보 그룹화와 페이지 생성 전에 해당 범위의 세션으로 제한한다. 커서는 발급된 조회 범위에서만 재사용한다.
 
 ## 2026-11-16 정책 확정과 남은 연결
 

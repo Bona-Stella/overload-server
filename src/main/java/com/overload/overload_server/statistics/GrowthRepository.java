@@ -37,14 +37,14 @@ class GrowthRepository {
             """ + OWNER + PERIOD + """
               GROUP BY p.standard_exercise_id
             )
-            SELECT e.id,e.name,coalesce(aliases.names,ARRAY[]::text[]) AS aliases,e.reviewed_region_code,g.last_approval_at
+            SELECT e.id,e.name,coalesce(aliases.names,ARRAY[]::text[]) AS aliases,e.reviewed_region_code,muscles.primary_name,g.last_approval_at
             FROM grouped g JOIN standard_exercise e ON e.id=g.standard_exercise_id CROSS JOIN filter b
-            """ + StatisticsRepository.ALIASES + """
+            """ + StatisticsRepository.ALIASES + StatisticsRepository.CANDIDATE_MUSCLES + """
             WHERE (b.term='' OR g.matches OR aliases.matches OR strpos(normalize_workout_record_name(e.name), b.term)>0)
               AND (b.region IS NULL OR e.reviewed_region_code=b.region OR (b.region='OTHER' AND e.reviewed_region_code IS NULL))
             ORDER BY g.last_approval_at DESC,e.id LIMIT 51 OFFSET ?
             """, (r,i) -> new GrowthResponse.Exercise(r.getObject(1, UUID.class), r.getString(2),
-                StatisticsRepository.aliases(r.getArray(3)), r.getString(4), r.getTimestamp(5).toInstant()),
+                StatisticsRepository.aliases(r.getArray(3)), r.getString(4), r.getString(5), r.getTimestamp(6).toInstant()),
                 query.search(), query.groupCode(), owner, generation, range.until(), range.since(), range.since(), query.offset());
     }
 

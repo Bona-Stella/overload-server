@@ -12,7 +12,9 @@ C-02/F-01부터 표준 운동 한 종목의 모든 공식 승인 사건을 조�
 
 선택 query는 `q`, `offset`, `groupCode`다. 선택 기간에 공식 사건이 있는 종목만 반환한다. 당시 승인 사건의 운동 이름, 현재 표준 이름과 별칭을 정규화해 부분 검색한다. `%`와 `_`는 문자 그대로 처리한다. 부위는 검수된 `reviewed_region_code`를 사용하며 `OTHER`에는 미분류가 포함된다. 전체 부위는 `groupCode`를 생략한다.
 
-`{...공통,query,offset,exercises:[{standardExerciseId,name,aliases,regionCode,lastApprovalAt}],nextOffset}`
+`{...공통,query,offset,exercises:[{standardExerciseId,name,aliases,regionCode,primaryMuscleName,lastApprovalAt}],nextOffset}`
+
+`primaryMuscleName`은 수행 후보와 같게 카탈로그의 활성 PRIMARY 순서 첫 이름을 반환한다. 근거가 없으면 `null`이다. 공식 후보 자격과 성장 이력의 범위는 두 기록 보기에서 같다.
 
 최근 승인 시각 내림차순, 종목 UUID 오름차순으로 50개씩 반환한다. 조건이 바뀌면 offset 0부터 다시 요청한다.
 
