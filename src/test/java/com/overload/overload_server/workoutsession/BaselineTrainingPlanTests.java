@@ -56,13 +56,14 @@ class BaselineTrainingPlanTests {
                         INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan,current_plan)
                         VALUES (?,?,0,?,0,DATE '2026-11-30','{}','{}')
                         """, UUID.randomUUID(), publicId, period);
-                var result = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true));
+                var schemas = List.of("73");
+                var result = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true, schemas));
                 assertThat(result).containsEntry("result", "APPLIED").containsEntry("generation", 1L);
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=? AND data_generation=1", Integer.class, publicId)).isEqualTo(85);
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_periods WHERE user_id=?", Integer.class, publicId)).isZero();
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_temporary_plans WHERE user_id=?", Integer.class, publicId)).isZero();
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=? AND data_generation=0", Integer.class, publicId)).isZero();
-                var retry = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true));
+                var retry = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true, schemas));
                 assertThat(retry).containsEntry("result", "UNCHANGED");
             }
         }

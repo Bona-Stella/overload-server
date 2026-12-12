@@ -9,15 +9,15 @@ import java.util.List;
 public final class BaselineCatalogFixture {
     private BaselineCatalogFixture() { }
 
-    public static void requireCatalogDev(JdbcTemplate jdbc, String url) throws IOException {
+    public static void requireCatalogDev(JdbcTemplate jdbc, String url, List<String> supportedSchemas) throws IOException {
         var store = new CatalogLoadStore(jdbc);
         store.guardWrites();
         var target = store.target(url);
         var source = CatalogLoadSource.read(Path.of("data/catalog"));
         var stored = store.state();
-        if (!List.of("67", "68", "69").contains(target.flyway()) || source.version() != 6
+        if (!supportedSchemas.contains(target.flyway()) || source.version() != 6
                 || !source.exercises().equals(stored.exercises()) || !source.manufacturers().equals(stored.manufacturers())) {
-            throw new IllegalArgumentException("Expected V67–V69 and the unchanged v6 catalog");
+            throw new IllegalArgumentException("Expected Flyway " + supportedSchemas + " and the unchanged v6 catalog");
         }
     }
 

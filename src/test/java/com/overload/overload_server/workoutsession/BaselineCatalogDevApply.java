@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -56,15 +57,17 @@ final class BaselineCatalogDevApply {
         BaselineTrainingReplay.clock(plan.days().getFirst().date().atStartOfDay(source.zone).toInstant());
         try (var app = BaselineTrainingCommand.start(url, user, password, false)) {
             var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
-            return Objects.requireNonNull(transaction.execute(tx -> apply(app, source, plan, url, expected, id, demo)));
+            return Objects.requireNonNull(transaction.execute(tx ->
+                    apply(app, source, plan, url, expected, id, demo, List.of("67", "68", "69"))));
         }
     }
 
     static Map<String, Object> apply(ConfigurableApplicationContext app, BaselineTrainingPlan source,
-                                             BaselineTrainingPlan.Plan plan, String url, long expected, UUID id, boolean demo) {
+                                     BaselineTrainingPlan.Plan plan, String url, long expected, UUID id, boolean demo,
+                                     List<String> supportedSchemas) {
         var jdbc = app.getBean(JdbcTemplate.class);
         try {
-            BaselineCatalogFixture.requireCatalogDev(jdbc, url);
+            BaselineCatalogFixture.requireCatalogDev(jdbc, url, supportedSchemas);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

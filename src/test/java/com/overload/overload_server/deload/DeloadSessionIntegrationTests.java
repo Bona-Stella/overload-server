@@ -707,7 +707,9 @@ class DeloadSessionIntegrationTests {
         begin(7);
         var period=current();
         var plan=todayPlan();
-        schedule(List.of(assignment(plan.plannedDate(),null),assignment(period.maximumEndDate(),plan.routineId())));
+        schedule(List.of(assignment(plan.plannedDate(),null)));
+        clock("2026-11-15T03:00:00Z");
+        schedule(List.of(assignment(period.maximumEndDate(),plan.routineId())));
         clock("2026-11-17T14:55:00Z");
         var workout=session(current().plans().stream().filter(p->p.plannedDate().equals(period.maximumEndDate())).findFirst().orElseThrow());
         var facts=withSets(workout,1);
@@ -741,7 +743,9 @@ class DeloadSessionIntegrationTests {
         begin(7,3,4);
         var period=current();
         var plan=todayPlan();
-        schedule(List.of(assignment(plan.plannedDate(),null),assignment(period.maximumEndDate(),plan.routineId())));
+        schedule(List.of(assignment(plan.plannedDate(),null)));
+        clock("2026-11-15T03:00:00Z");
+        schedule(List.of(assignment(period.maximumEndDate(),plan.routineId())));
         clock("2026-11-17T14:55:00Z");
         var workout=session(current().plans().stream().filter(p->p.plannedDate().equals(period.maximumEndDate())).findFirst().orElseThrow());
         var facts=withSets(workout,1);
