@@ -292,13 +292,13 @@ class RoutineIntegrationTests {
 		input.put("dataGeneration", "1"); error(put(input), 409, "DATA_GENERATION_MISMATCH");
 		input = updateBody(0); input.put("weightPlacements", List.of(weight(first, "RESTORE", 3))); error(put(input), 409, "PLACEMENT_STATE_CONFLICT");
 		input.put("weightPlacements", List.of(weight(UUID.randomUUID(), "EXISTING", 3))); error(put(input), 404, "PLACEMENT_NOT_FOUND");
-		var foreign = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(UUID.randomUUID() + "@example.test"), null);
+		var foreignEmail = UUID.randomUUID() + "@example.test";
 		var foreignExercise = UUID.randomUUID();
 		var foreignWeight = newWeight(UUID.randomUUID(), "1"); foreignWeight.put("standardExerciseId", foreignExercise);
 		input = updateBody(0); foreignWeight.put("mode", "NEW"); input.put("weightPlacements", List.of(foreignWeight));
 		error(put(input), 404, "EXERCISE_NOT_FOUND"); assertThat(snapshot()).isEqualTo(before);
 		try (var other = new Browser()) {
-			other.login(jdbc.queryForObject("SELECT subject FROM auth_identities WHERE user_id=?", String.class, foreign.id()));
+			other.login(foreignEmail);
 			error(other.get(path()), 404, "ROUTINE_NOT_FOUND");
 			error(other.send("PUT", path(), json(updateBody(0)), other.csrf()), 404, "ROUTINE_NOT_FOUND");
 			error(other.send("DELETE", path(), json(Map.of("dataGeneration", "0", "expectedVersion", "0")), other.csrf()), 404, "ROUTINE_NOT_FOUND");
@@ -363,13 +363,16 @@ class RoutineIntegrationTests {
 	@Test void simultaneousPostWithSameFixedIdsCreatesOneAggregateOnly() throws Exception {
 		var barrier = new CyclicBarrier(2);
 		WorkoutReadFixtures.observer = event -> {
-			if (!event.before() && event.sql().equals("SELECT EXISTS(SELECT 1 FROM routines WHERE id=?)")) {
+			// Synchronize the two HTTP requests before either transaction acquires the owner lock.
+			if (event.before() && event.sql().equals("SELECT data_generation FROM users WHERE id=? FOR UPDATE")) {
 				try { barrier.await(10, TimeUnit.SECONDS); } catch (Exception failure) { throw new IllegalStateException(failure); }
 			}
 		};
 		try (var executor = Executors.newFixedThreadPool(2)) {
 			var one = executor.submit(this::create); var two = executor.submit(this::create);
-			assertThat(List.of(one.get(15, TimeUnit.SECONDS).statusCode(), two.get(15, TimeUnit.SECONDS).statusCode()).stream().sorted().toList()).containsExactly(201, 409);
+			var responses = List.of(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS));
+			assertThat(responses).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(201, 409);
+			error(responses.stream().filter(response -> response.statusCode() == 409).findFirst().orElseThrow(), 409, "ROUTINE_ID_CONFLICT");
 		} finally { WorkoutReadFixtures.observer = null; }
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM routines WHERE id=?", Integer.class, routine)).isEqualTo(1);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM routine_weight_placements WHERE routine_id=?", Integer.class, routine)).isEqualTo(2);

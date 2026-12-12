@@ -94,7 +94,9 @@ Mac 공통 실행기의 `--developer-baseline` 옵션은 독립된 PostgreSQL 18
 
 회원 탈퇴는 일회용 PostgreSQL 18.6과 실제 Spring HTTP에서 검증한다. N-05B 격리 완료 후 공통 4175에 V62와 FRONT를 함께 적용했다. [API](../api/account-withdrawal.md)
 
-Backend 루트의 `sh gradlew test`는 비-`postgres` 테스트, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 회귀다. `sh gradlew build`에는 `check`를 거쳐 통합 테스트가 포함된다. Windows에서는 `.\gradlew.bat`를 사용한다. Flyway 집중 테스트는 `sh gradlew integrationTest --tests '*PostgresMigrationTests' --tests '*ExerciseVideoQuotaIntegrationTests'` 등 변경 영역으로 좁힌다. [실제 Gradle 태스크](../../build.gradle)
+Backend 루트의 `sh gradlew test`는 비-`postgres` FAST 전체, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 전체입니다. PATCH에는 `--tests '*StatisticsIntegrationTests'`처럼 관련 도메인과 Migration을 지정합니다. 주요 변경과 WORK 마감에서는 관련 의존성과 도메인 간 검증으로 범위를 넓힙니다. V1 출시 전 또는 영향으로 승격하여 전체 검증이 필요하면 `sh gradlew test integrationTest`를 실행합니다. 패키징까지 포함하는 `sh gradlew build`는 `check`와 두 Test 태스크를 실행합니다. Windows에서는 `.\gradlew.bat`를 사용합니다. [검증 등급](../../AGENTS.md#13-testing-and-verification) · [서버 명령](backend.md#141-gradle-wrapper)
+
+`PostgresMigrationTests`와 `AccountProvisioningIntegrationTests`는 클래스마다 자체 Testcontainers 인스턴스를 하나 사용하고 사례마다 새 DB를 생성합니다. Migration 검사는 빈 DB에서 각 이력을 적용하고 가입 검사는 클래스에서 Flyway를 적용한 템플릿을 복사해 개별 Spring 컨텍스트, 실제 커밋·잠금 및 스키마 변경을 유지합니다. V22 런처는 테스트 리소스 표식과 로컬 설정이 같은 리소스 루트에 있는 경우에만 시작합니다. 테스트 출력 경로를 옮겨도 난수 자격증명, 전용 loopback DB, 가짜 발송 대역과 정리 계약은 유지합니다.
 
 Chrome 브라우저 검증은 공통 4175와 다른 전용 실행이다. 아래는 macOS/Linux의 예시이며 Backend·PWA 작업 디렉터리를 구분한다. Windows의 `.\gradlew.bat`, PowerShell의 `[guid]::NewGuid()` 및 설치 JDK의 `bin/java.exe`도 같은 인자를 사용한다.
 
@@ -130,7 +132,7 @@ C-03 전체 운동 이력은 같은 일회용 실행에서 `node tests/fixtures/
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
 
-현재 실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 V1~V69, 영상 테이블과 제거한 함수의 상태를 대조한다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
+현재 실행기는 준비 기록과 살아 있는 Spring·제어 채널의 소유권, 실제 격리 DB의 적용 이력을 서버 체크아웃의 마이그레이션 목록과 순서까지 비교하고, 영상 테이블과 제거한 함수의 상태를 대조한다. 현재 체크아웃에는 V73까지 있다. Chrome 프로필과 프록시는 실행 종료 시 정리된다. Backend는 실행 터미널에서 Ctrl+C 또는 해당 실행의 `build/verification-v22/<run-id>/stop`에 동일 UUID를 넣어 종료하고, 종료 결과·포트·컨테이너를 확인한다. 증빙 환경변수는 필요한 검증에서만 사용한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
 ## 확인한 이전 실행 결과
 

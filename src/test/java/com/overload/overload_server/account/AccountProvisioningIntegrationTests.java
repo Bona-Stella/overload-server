@@ -3,7 +3,10 @@ package com.overload.overload_server.account;
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.auth.email.EmailProtection;
 import com.overload.testfixture.EmailOtpFixtures;
+import com.overload.testfixture.IsolatedPostgresDatabase;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -35,19 +38,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AccountProvisioningIntegrationTests {
 
 	@Container
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18.6-alpine")
+	private static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18.6-alpine")
 			.withDatabaseName("overload_account_test")
 			.withUsername("overload_test")
 			.withPassword(UUID.randomUUID().toString());
 
+	private IsolatedPostgresDatabase database;
 	private ConfigurableApplicationContext context;
 	private JdbcTemplate jdbc;
 	private AccountProvisioningService service;
 
+	@BeforeAll
+	static void prepareMigratedTemplate() {
+		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load().migrate();
+	}
+
 	@BeforeEach
-	void startApplication() {
+	void startApplication() throws Exception {
+		database = IsolatedPostgresDatabase.fromContainerDatabase(postgres);
 		context = new SpringApplicationBuilder(OverloadServerApplication.class).web(WebApplicationType.NONE)
-				.run("--spring.profiles.active=integration", "--spring.datasource.url=" + postgres.getJdbcUrl(),
+				.run("--spring.profiles.active=integration", "--spring.datasource.url=" + database.jdbcUrl(),
 						"--spring.datasource.username=" + postgres.getUsername(),
 						"--spring.datasource.password=" + postgres.getPassword(),
 						"--spring.datasource.hikari.connection-init-sql=SET statement_timeout = '15s'");
@@ -57,9 +67,11 @@ class AccountProvisioningIntegrationTests {
 	}
 
 	@AfterEach
-	void stopApplication() {
-		if (context != null) {
-			context.close();
+	void stopApplication() throws Exception {
+		try {
+			if (context != null) context.close();
+		} finally {
+			if (database != null) database.close();
 		}
 	}
 
@@ -166,7 +178,7 @@ class AccountProvisioningIntegrationTests {
 				FOR EACH ROW EXECUTE FUNCTION task007_gate_identity()
 				""");
 		var identity = VerifiedIdentity.google("accounts.google.com", "concurrent-subject");
-		try (var gate = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		try (var gate = DriverManager.getConnection(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 			 var statement = gate.createStatement();
 			 var executor = Executors.newFixedThreadPool(4)) {
 			statement.execute("SELECT pg_advisory_lock(70071)");

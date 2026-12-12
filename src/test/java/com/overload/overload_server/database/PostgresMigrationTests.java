@@ -1,7 +1,10 @@
 package com.overload.overload_server.database;
 
 import com.overload.overload_server.OverloadServerApplication;
+import com.overload.testfixture.IsolatedPostgresDatabase;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.WebApplicationType;
@@ -33,15 +36,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PostgresMigrationTests {
 
 	@Container
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18.6-alpine")
+	private static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18.6-alpine")
 			.withDatabaseName("overload_task007_test")
 			.withUsername("overload_test")
 			.withPassword(UUID.randomUUID().toString());
 
+	private IsolatedPostgresDatabase database;
+
+	@BeforeEach
+	void openFreshDatabase() throws Exception {
+		database = IsolatedPostgresDatabase.empty(postgres);
+	}
+
+	@AfterEach
+	void closeFreshDatabase() throws Exception {
+		if (database != null) database.close();
+	}
+
 	@Test
 	void v60PreservesExistingRoutineAndPlanningHistoryWhileAddingScopedRequestMetadata() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(source).target("59").load().migrate();
 		var jdbc = new JdbcTemplate(source);
 		var owner = UUID.randomUUID();
@@ -74,7 +89,7 @@ class PostgresMigrationTests {
 	@Test
 	void v61ChangesOnlyTheDefaultForNewSettingsRows() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(source).target("60").load().migrate();
 		var jdbc = new JdbcTemplate(source);
 		var oldDefault = UUID.randomUUID();
@@ -113,7 +128,7 @@ class PostgresMigrationTests {
 	@Test
 	void v72RejectsExistingPlaintextCredentialsWithoutChangingThem() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(source).target("71").load().migrate();
 		var jdbc = new JdbcTemplate(source);
 		var user = UUID.randomUUID();
@@ -129,7 +144,7 @@ class PostgresMigrationTests {
 	@Test
 	void v62PreservesExistingCredentialsAndStartsTheirLoginGenerationAtZero() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(source).target("61").load().migrate();
 		var jdbc = new JdbcTemplate(source);
 		var owner = UUID.randomUUID();
@@ -156,7 +171,7 @@ class PostgresMigrationTests {
 	@Test
 	void v59PreservesExistingDeviceMembershipWithUnknownEnvironment() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(source).target("58").load().migrate();
 		var jdbc = new JdbcTemplate(source);
 		var owner = UUID.randomUUID();
@@ -184,7 +199,7 @@ class PostgresMigrationTests {
 	@Test
 	void v58MigratesCustomRestValuesWithoutChangingSettingsMetadataOrAlerts() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(source).target("57").load().migrate();
 		var jdbc = new JdbcTemplate(source);
 		UUID owner = UUID.randomUUID();
@@ -222,7 +237,7 @@ class PostgresMigrationTests {
     @Test
     void v57ValidatesExistingRowsAndEnforcesWholeSecondTime() {
         var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
         Flyway.configure().dataSource(source).target("56").load().migrate();
         var jdbc = new JdbcTemplate(source);
         UUID owner = UUID.randomUUID(), routine = UUID.randomUUID(), session = UUID.randomUUID(), device = UUID.randomUUID();
@@ -279,7 +294,7 @@ class PostgresMigrationTests {
     @Test
     void v52GuardsLegacyRowsAndV53PreservesExistingDataAndAddsVideoUsage() {
         var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
         Flyway.configure().dataSource(source).target("51").load().migrate();
         var jdbc = new JdbcTemplate(source);
         UUID user = UUID.randomUUID(), legacy = UUID.randomUUID(), standard = UUID.randomUUID(), routine = UUID.randomUUID();
@@ -328,7 +343,7 @@ class PostgresMigrationTests {
     @Test
     void rebuildsV44LinksWithPrimaryPrecedenceAndKeepsTheFirstReviewedPosition() {
         var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
         Flyway.configure().dataSource(dataSource).target("44").load().migrate();
         var jdbc = new JdbcTemplate(dataSource);
         UUID primary = UUID.randomUUID(), secondary = UUID.randomUUID();
@@ -353,7 +368,7 @@ class PostgresMigrationTests {
     @Test
     void addsExplicitReviewedRegionWithoutInferringOrRewritingExistingClassification() {
         var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
         Flyway.configure().dataSource(dataSource).target("42").load().migrate();
         var jdbc = new JdbcTemplate(dataSource);
         UUID exercise = UUID.randomUUID();
@@ -380,7 +395,7 @@ class PostgresMigrationTests {
 	@Test
 	void migratesEmptyDatabaseOnceAndPreservesUsersAcrossRestart() throws Exception {
 		try (var connection = DriverManager.getConnection(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 			 var statement = connection.createStatement();
 			 var tables = statement.executeQuery(
 					 "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")) {
@@ -499,10 +514,10 @@ class PostgresMigrationTests {
 	}
 
     @Test void v29PreservesV28OriginsVersionsAndMigrationChecksums() {
-        var source=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("28").load();
+        var source=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("28").load();
         source.migrate();
         var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
-            postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+            database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
         var owner=UUID.randomUUID();
         var period=UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,created_at,updated_at) VALUES (?,'2026-10-01T00:00:00Z','2026-10-01T00:00:00Z')",owner);
@@ -518,7 +533,7 @@ class PostgresMigrationTests {
         var before=jdbc.queryForObject("SELECT to_jsonb(p)::text FROM deload_periods p WHERE id=?",String.class,period);
         var analysis=jdbc.queryForObject("SELECT to_jsonb(v)::text FROM deload_analysis_versions v WHERE user_id=?",String.class,owner);
         var checksums=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
-        var latest=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("29").load();
+        var latest=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("29").load();
         assertThat(latest.migrate().migrationsExecuted).isOne();
         assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE version::int<=28 ORDER BY installed_rank")).isEqualTo(checksums);
         assertThat(jdbc.queryForObject("SELECT (to_jsonb(p)-'end_reason'-'end_request_id')::text FROM deload_periods p WHERE id=?",String.class,period)).isEqualTo(before);
@@ -541,15 +556,15 @@ class PostgresMigrationTests {
     }
 
     @Test void v28ExtendsSourceWithoutRewritingNormalSessionsInitialJsonOrV27PeriodOrigins() {
-        var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("27").load();old.migrate();
-        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+        var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("27").load();old.migrate();
+        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
         UUID owner=UUID.randomUUID(),routine=UUID.randomUUID(),device=UUID.randomUUID();jdbc.update("INSERT INTO users(id,created_at,updated_at) VALUES (?,now(),now())",owner);
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'preserve V28',now(),now())",routine,owner);
         jdbc.update("INSERT INTO workout_sessions(id,user_id,data_generation,source_routine_id,started_at,workout_date,started_time_zone,started_device_id,editor_device_id,initial_plan_snapshot,applied_plan_snapshot,last_snapshot_hash,last_workout_synced_at,created_at,updated_at) VALUES (?,?,0,?,'2026-11-01T00:00:00Z','2026-11-01','UTC',?,?,'{\"schemaVersion\":2,\"routineName\":\"immutable Ω\"}','{\"schemaVersion\":2}',?,'2026-11-01T00:00:00Z',now(),now())",UUID.randomUUID(),owner,routine,device,device,"d".repeat(64));
         UUID period=UUID.randomUUID();jdbc.update("INSERT INTO deload_periods(id,user_id,data_generation,request_id,request_hash,source_hash,started_at,start_date,time_zone,status,version,method,split,source_snapshot,updated_at) VALUES (?,?,0,?,?,?,'2026-11-08T00:00:00Z','2026-11-08','UTC','ACTIVE',0,'KEEP','ORIGINAL','{\"saved\":true}',now())",period,owner,UUID.randomUUID(),"a".repeat(64),"b".repeat(64));
         jdbc.update("INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan) VALUES (?,?,0,?,0,'2026-11-08',?::jsonb)",UUID.randomUUID(),owner,period,"{\"label\":\"saved V27 plan\",\"date\":\"2026-11-08\",\"weights\":[{\"original\":{\"initialWeightKg\":\"60\",\"approvedWeightKg\":\"60\",\"setCount\":3},\"weightKg\":\"50\",\"setCount\":2,\"minReps\":5,\"maxReps\":8}],\"cardio\":[]}");
         var tables=jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name<>'flyway_schema_history' ORDER BY table_name",String.class);var before=new HashMap<String,List<String>>();for(var table:tables)before.put(table,jdbc.queryForList("SELECT to_jsonb(t)::text FROM "+table+" t ORDER BY to_jsonb(t)::text",String.class));
-        var checksums=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");var latest=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("28").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+        var checksums=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");var latest=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("28").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
         for(var table:tables){var added=table.equals("workout_sessions")?List.of("first_deload_activity_at","abandoned_at"):table.equals("deload_periods")?List.of("current_method","current_split","last_change_id","last_change_hash"):table.equals("deload_temporary_plans")?List.of("current_plan","deleted_at","live_date"):List.<String>of();var value="to_jsonb(t)";for(var col:added)value+="-'"+col+"'";assertThat(jdbc.queryForList("SELECT ("+value+")::text FROM "+table+" t ORDER BY ("+value+")::text",String.class)).as(table).isEqualTo(before.get(table));}
         assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE version::integer<=27 ORDER BY installed_rank")).isEqualTo(checksums);latest.validate();assertThat(latest.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("SELECT current_plan->'weights'->0->>'initialWeightKg' FROM deload_temporary_plans WHERE period_id=?",String.class,period)).isEqualTo("50");
@@ -557,8 +572,8 @@ class PostgresMigrationTests {
         assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET source_routine_id=NULL WHERE user_id=?",owner)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
     @Test void v27AddsPeriodSchemaWithoutChangingExistingV26FactsOrChecksums() {
-        var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("26").load();old.migrate();
-        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+        var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("26").load();old.migrate();
+        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
         UUID owner=UUID.randomUUID(),routine=UUID.randomUUID(),device=UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,created_at,updated_at) VALUES (?,now(),now())",owner);
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'preserve V27 Ω',now(),now())",routine,owner);
@@ -566,14 +581,14 @@ class PostgresMigrationTests {
         var tables=jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name<>'flyway_schema_history' ORDER BY table_name",String.class);var before=new java.util.HashMap<String,List<String>>();
         for(var table:tables)before.put(table,jdbc.queryForList("SELECT to_jsonb(t)::text FROM "+table+" t ORDER BY to_jsonb(t)::text",String.class));
         var checksums=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
-        var latest=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("27").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+        var latest=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("27").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
         for(var table:tables) {String value=table.equals("workout_sessions")?"(to_jsonb(t)-'deload_period_id'-'deload_plan_id')":"to_jsonb(t)";assertThat(jdbc.queryForList("SELECT "+value+"::text FROM "+table+" t ORDER BY "+value+"::text",String.class)).as(table).isEqualTo(before.get(table));}
         assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE version::integer<=26 ORDER BY installed_rank")).isEqualTo(checksums);latest.validate();assertThat(latest.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_periods",Integer.class)).isZero();assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_temporary_plans",Integer.class)).isZero();
     }
     @Test void v26AddsExcludedStateWithoutRewritingAnyV25RowsOrChecksums() {
-        var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("25").load();old.migrate();
-        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+        var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("25").load();old.migrate();
+        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
         var owner=UUID.randomUUID();jdbc.update("INSERT INTO users(id,created_at,updated_at) VALUES (?,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",owner);
         var routine=UUID.randomUUID();var device=UUID.randomUUID();
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'preserve V26 Ω',now(),now())",routine,owner);
@@ -598,7 +613,7 @@ class PostgresMigrationTests {
         var before=new java.util.HashMap<String,List<String>>();
         for(var table:tables)before.put(table,jdbc.queryForList("SELECT to_jsonb(t)::text FROM "+table+" t ORDER BY to_jsonb(t)::text",String.class));
         var checksums=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
-        var latest=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("26").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+        var latest=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("26").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
         for(var table:tables)assertThat(jdbc.queryForList("SELECT to_jsonb(t)::text FROM "+table+" t ORDER BY to_jsonb(t)::text",String.class)).as(table).isEqualTo(before.get(table));
         assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE version::integer<=25 ORDER BY installed_rank")).isEqualTo(checksums);
         latest.validate();assertThat(latest.migrate().migrationsExecuted).isZero();
@@ -610,8 +625,8 @@ class PostgresMigrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM deload_weekly_assessments WHERE user_id=? AND week_start='2026-11-02'",String.class,owner)).isEqualTo("EXCLUDED");
     }
     @Test void v24ThroughV30PreservesWorkoutOriginsAndLeavesExistingAccountsUnadopted() {
-        var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("24").load();old.migrate();
-        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+        var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("24").load();old.migrate();
+        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
         UUID user=UUID.randomUUID(),routine=UUID.randomUUID(),session=UUID.randomUUID(),device=UUID.randomUUID();
         UUID item=UUID.randomUUID(),placement=UUID.randomUUID(),approval=UUID.randomUUID(),performed=UUID.randomUUID();
         UUID exercise=com.overload.testfixture.CatalogFixtures.exercise(jdbc);
@@ -669,13 +684,13 @@ class PostgresMigrationTests {
         var before=new java.util.HashMap<String,java.util.List<String>>();
         for(var table:tables)before.put(table,jdbc.queryForList("SELECT to_jsonb(t)::text FROM "+table+" t ORDER BY to_jsonb(t)::text",String.class));
         var history=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
-        var latest=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("25").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+        var latest=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("25").load();assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
         for(var table:tables)assertThat(jdbc.queryForList("SELECT to_jsonb(t)::text FROM "+table+" t ORDER BY to_jsonb(t)::text",String.class)).isEqualTo(before.get(table));
         assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE installed_rank<=24 ORDER BY installed_rank")).isEqualTo(history);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions",Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_weekly_assessments",Integer.class)).isZero();
         assertThat(latest.migrate().migrationsExecuted).isZero();latest.validate();
-        var finalSchema=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("30").load();
+        var finalSchema=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("30").load();
         assertThat(finalSchema.migrate().migrationsExecuted).isEqualTo(5);
         for(var table:tables) {
             var projected=table.equals("workout_sessions")
@@ -701,8 +716,8 @@ class PostgresMigrationTests {
         assertThat(finalSchema.migrate().migrationsExecuted).isZero();
     }
     @Test void v24PromotesLatestIntentWithoutRewritingLegacyReservationRows() {
-        var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("23").load();old.migrate();
-        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+        var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("23").load();old.migrate();
+        var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
         UUID user=UUID.randomUUID(),routine=UUID.randomUUID();jdbc.update("INSERT INTO users(id) VALUES (?)",user);
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'legacy',now(),now())",routine,user);
         jdbc.update("INSERT INTO weekly_schedule_versions VALUES (?,0,1,'2026-11-02T00:00:00Z','2026-11-02','Asia/Seoul','[]')",user);
@@ -719,7 +734,7 @@ class PostgresMigrationTests {
         var originalSession=jdbc.queryForObject("SELECT to_jsonb(s)::text FROM workout_sessions s WHERE id=?",String.class,session);
         var before=jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=? ORDER BY version",user);
         var history=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
-        Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("24").load().migrate();
+        Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("24").load().migrate();
         assertThat(jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=? AND version<3 ORDER BY version",user)).isEqualTo(before);
         assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE installed_rank<=23 ORDER BY installed_rank")).isEqualTo(history);
         assertThat(jdbc.queryForObject("SELECT (to_jsonb(s)-'schedule_version_at_start')::text FROM workout_sessions s WHERE id=?",String.class,session)).isEqualTo(originalSession);
@@ -734,12 +749,12 @@ class PostgresMigrationTests {
 
 	@Test
 	void upgradesV1WithoutChangingExistingUsersOrApplyingSeedAtStartup() throws Exception {
-		var v1 = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+		var v1 = Flyway.configure().dataSource(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword())
 				.target("1").load();
 		v1.migrate();
 		var existingUser = UUID.randomUUID();
 		try (var connection = DriverManager.getConnection(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 			 var statement = connection.prepareStatement(
 					 "INSERT INTO users (id, nickname, data_generation) VALUES (?, 'existing', 7)")) {
 			statement.setObject(1, existingUser);
@@ -761,7 +776,7 @@ class PostgresMigrationTests {
 
 	@Test
 	void upgradesV2WithBothExistingMigrationChecksumsAndUserDataPreserved() {
-		var v2 = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+		var v2 = Flyway.configure().dataSource(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword())
 				.target("2").load();
 		v2.migrate();
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
@@ -776,10 +791,10 @@ class PostgresMigrationTests {
 
 	@Test
 	void v31PreservesExistingPresetDataAndStoresNamesAcrossRestart() {
-		var v30 = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("30").load();
+		var v30 = Flyway.configure().dataSource(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("30").load();
 		v30.migrate();
 		var jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword()));
 		UUID owner = UUID.randomUUID(), preset = UUID.randomUUID(), routine = UUID.randomUUID();
 		jdbc.update("INSERT INTO users(id,created_at,updated_at) VALUES (?,now(),now())", owner);
 		jdbc.update("""
@@ -814,7 +829,7 @@ class PostgresMigrationTests {
 	@Test
 	void v32SeedsStableMusclesAndPreservesExistingCatalogIdentityAndRoles() {
 		var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(dataSource).target("31").load().migrate();
 		var jdbc = new JdbcTemplate(dataSource);
 		UUID exercise = new UUID(0, 1), first = new UUID(0, 2), second = new UUID(0, 3), secondary = new UUID(0, 4);
@@ -875,7 +890,7 @@ class PostgresMigrationTests {
 	@Test
 	void v33PreservesLegacyCardioSnapshotsAndAllowsNewLinkedIdentities() {
 		var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(dataSource).target("32").load().migrate();
 		var jdbc = new JdbcTemplate(dataSource);
 		UUID user = UUID.randomUUID(), routine = UUID.randomUUID(), placement = UUID.randomUUID();
@@ -926,7 +941,7 @@ class PostgresMigrationTests {
 	@Test
 	void v34AddsAnEmptyReviewQueueAndPreservesExistingSourceLinks() {
 		var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-				postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		Flyway.configure().dataSource(dataSource).target("33").load().migrate();
 		var jdbc = new JdbcTemplate(dataSource);
 		UUID exercise = UUID.randomUUID();
@@ -951,12 +966,12 @@ class PostgresMigrationTests {
 
 	@Test
 	void upgradesV3WithAllExistingChecksumsAndUserDataUnchanged() throws Exception {
-		var old = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+		var old = Flyway.configure().dataSource(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword())
 				.target("3").load();
 		old.migrate();
 		var checksums = java.util.Arrays.stream(old.info().applied()).map(info -> info.getChecksum()).toList();
 		var userId = UUID.randomUUID();
-		try (var connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		try (var connection = DriverManager.getConnection(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 			 var insert = connection.prepareStatement("INSERT INTO users (id, data_generation) VALUES (?, 11)")) {
 			insert.setObject(1, userId); insert.executeUpdate();
 		}
@@ -972,10 +987,10 @@ class PostgresMigrationTests {
 
 	@Test
 	void upgradesV4PreservingLoginStateCountersSessionBytesAndAllPriorChecksums() {
-		var old = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("4").load();
+		var old = Flyway.configure().dataSource(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("4").load();
 		old.migrate();
 		var checksums = java.util.Arrays.stream(old.info().applied()).map(info -> info.getChecksum()).toList();
-		var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 		var jdbc = new JdbcTemplate(dataSource);
 		var user = UUID.randomUUID(); var identity = UUID.randomUUID(); var challenge = UUID.randomUUID();
 		var primary = UUID.randomUUID().toString(); var session = UUID.randomUUID().toString(); var key = "a".repeat(64);
@@ -1012,9 +1027,9 @@ class PostgresMigrationTests {
 
 	@Test
 	void upgradesV5BackfillingOnlyUnambiguousRetainedOtpProofWithoutChangingPriorData() throws Exception {
-		var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("5").load();old.migrate();
+		var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("5").load();old.migrate();
 		var checksums=java.util.Arrays.stream(old.info().applied()).map(info->info.getChecksum()).toList();
-		var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+		var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
 		var proven=UUID.randomUUID();var bare=UUID.randomUUID();var google=UUID.randomUUID();var ambiguous=UUID.randomUUID();
 		for(var user:List.of(proven,bare,google,ambiguous)){jdbc.update("INSERT INTO users(id,nickname,data_generation) VALUES (?,'preserved',7)",user);}
 		var provenId=legacyIdentity(jdbc,proven,"proof@example.test");legacyIdentity(jdbc,bare,"unproven@example.test");
@@ -1054,9 +1069,9 @@ class PostgresMigrationTests {
 	}
 	@Test
 	void upgradesV6WithoutRewritingExistingIdentityOtpOrSerializedSessionData() {
-		var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("6").load();old.migrate();
+		var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("6").load();old.migrate();
 		var checksums=java.util.Arrays.stream(old.info().applied()).map(info->info.getChecksum()).toList();
-		var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+		var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
 		var user=UUID.randomUUID();jdbc.update("INSERT INTO users(id,nickname,data_generation) VALUES (?,'preserved',7)",user);
 		var identity=legacyIdentity(jdbc,user,"preserved-email@example.test");legacyProof(jdbc,user,identity,"preserved-email@example.test","REAUTH");
 		var primary=UUID.randomUUID().toString();var sid=UUID.randomUUID().toString();long now=System.currentTimeMillis();
@@ -1079,9 +1094,9 @@ class PostgresMigrationTests {
 	}
 	@Test
 	void upgradesV7PreservingGoogleCandidateOtpAndSerializedEmailProofWithoutCascadingHistory() {
-		var old=Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("7").load();old.migrate();
+		var old=Flyway.configure().dataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()).target("7").load();old.migrate();
 		var checksums=java.util.Arrays.stream(old.info().applied()).map(info->info.getChecksum()).toList();
-		var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()));
+		var jdbc=new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(database.jdbcUrl(),postgres.getUsername(),postgres.getPassword()));
 		var user=UUID.randomUUID();var identity=UUID.randomUUID();var contact=UUID.randomUUID();var candidate=UUID.randomUUID();
 		jdbc.update("INSERT INTO users(id,nickname,data_generation) VALUES (?,'preserved',7)",user);
 		jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google','https://accounts.google.com','preserved-google-sub')",identity,user);
@@ -1198,7 +1213,7 @@ class PostgresMigrationTests {
 		var context = new SpringApplicationBuilder(OverloadServerApplication.class)
 				.web(webApplicationType)
 				.run("--spring.profiles.active=integration",
-						"--spring.datasource.url=" + postgres.getJdbcUrl(),
+						"--spring.datasource.url=" + database.jdbcUrl(),
 						"--spring.datasource.username=" + postgres.getUsername(),
 						"--spring.datasource.password=" + postgres.getPassword(),
 						"--server.address=127.0.0.1", "--server.port=0", "--spring.flyway.target=" + target);

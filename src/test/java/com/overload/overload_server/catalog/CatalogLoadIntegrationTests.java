@@ -92,7 +92,8 @@ class CatalogLoadIntegrationTests {
     private static JsonNode command(String mode, Path env, Path source, String... extra) throws Exception {
         var args = new ArrayList<>(java.util.List.of(mode, "--env-file=" + env, "--source=" + source));
         args.addAll(java.util.List.of(extra));
-        return CatalogLoadCommand.run(args.toArray(String[]::new));
+        // The CLI supplies Git metadata; the fixture supplies stable provenance for its synthetic source.
+        return CatalogLoadCommand.run(directory -> new CatalogLoadCommand.Revision("1".repeat(40), true), args.toArray(String[]::new));
     }
 
     private static void writeSource(Path source, String makers, String exercises) throws Exception {

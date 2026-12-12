@@ -402,8 +402,10 @@ class StatisticsIntegrationTests {
             try { assertThat(event.connection().isReadOnly()).isTrue();assertThat(event.connection().getTransactionIsolation()).isEqualTo(java.sql.Connection.TRANSACTION_REPEATABLE_READ); }
             catch(java.sql.SQLException failure){throw new AssertionError(failure);}
         }};
-        success(browser.get(PATH));WorkoutReadFixtures.observer=null;
-        assertThat(selects).hasSize(scheduled ? 13 : 12);
+        try { success(browser.get(PATH)); } finally { WorkoutReadFixtures.observer=null; }
+        // Overview reads returned deload rest dates once for the entire period, including unscheduled days.
+        assertThat(selects.stream().filter(sql -> sql.contains("AS days(offset_days)") && sql.contains("r.returned_to_general"))).hasSize(1);
+        assertThat(selects).hasSize(scheduled ? 14 : 13);
         assertThat(selects.stream().filter(sql -> sql.contains("ws.initial_plan_snapshot::text"))).hasSize(1);
     }
     @Test void authenticationAndStrictQueryContractRejectForgedScopeAndInvalidRanges() throws Exception {

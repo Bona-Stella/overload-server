@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**WORK 07 개발 검증.** 기본 460건과 격리 PostgreSQL 1,018건이 통과했습니다. Migration과 계정 등록 검사의 인스턴스 기동을 클래스 단위로 줄였으며 각 사례의 DB와 실제 커밋 경계를 유지합니다. [실행 명령](#141-gradle-wrapper) · [검증 체계 개선 결과](../../../overload-pwa/docs/engineering/reports/WORK07-TEST-OPTIMIZATION.md)
+
 **2026-12-12 · WORK 03 기록과 통계.** 기록 조회와 수행 후보·추이·계획을 일반/디로딩 범위로 분리한다. 디로딩의 계획 달성은 날짜별 임시 배정과 세션의 실제 배정 ID를 연결한다. 타임라인의 미측정 전체 운동 시간은 응답과 집계에서 0으로 정규화한다. V73 검수 볼륨을 재사용하고 기존 저장 타임라인으로 계산한다. 격리 PostgreSQL에서 같은 날짜의 혼합 세션 분리, 부위·근육 후보, 루틴 이력 검색과 성과 합계를 확인했다. 실제 검수 계정의 2026-09-01~12-12 범위에는 두 모드가 함께 있는 주와 월이 각 하나, 공통 종목이 10개였다. 일반 1,228세트·513,486kg과 디로딩 20세트·8,498kg이 Overview와 추이에서 일치했다. [통계 API](../api/statistics.md#work-03-기록-탭-조회) · [기록 목록 API](../api/workout-sessions.md)
 
 서버 단위 460건과 WORK 03 PostgreSQL 집중 2건을 통과했다. 전체 통합 1,018건 중 1,005건이 통과했다. 변경 전 HEAD에서 실패한 12건이 다시 실패했고, 별도 출력 경로에서 리소스를 찾지 못한 카탈로그 검사 1건은 표준 경로에서 통과했다.
@@ -1240,24 +1242,20 @@ MVP에서는 다음 순서로 검증을 강화합니다.
 
 ### 14.1 Gradle Wrapper
 
-Gradle 명령은 프로젝트에 포함된
-Gradle Wrapper를 우선 사용합니다.
+macOS/Linux는 `sh gradlew`, Windows는 `.\gradlew.bat`를 사용합니다. JDK 25와 저장소 Wrapper를 사용합니다. [공통 검증 정책](../../AGENTS.md#13-testing-and-verification)
 
-macOS / Linux에서는 저장소의 실행 비트 없는 Wrapper를 셸로 실행합니다.
+| 명령 | 실행 범위 |
+|---|---|
+| `sh gradlew test` | FAST 전부. `postgres` 태그 제외. 간단한 MVC slice 포함 |
+| `sh gradlew test --tests '*DeloadWeeklyPolicyTests'` | 관련 도메인 FAST |
+| `sh gradlew integrationTest --tests '*StatisticsIntegrationTests'` | 해당 PostgreSQL·Spring/HTTP 도메인. 이름 필터의 실제 클래스·메서드 발견 범위를 확인 |
+| `sh gradlew integrationTest --tests '*Migration*'` | Migration 클래스 및 이름에 해당하는 검사. 영향을 받는 기능·계약의 별도 테스트를 추가 |
+| `sh gradlew integrationTest` | `postgres` 전체. `test`와 사례 중복 없음 |
+| `sh gradlew test integrationTest` | V1 출시 전 또는 영향으로 승격한 경우의 서버 전체 회귀 |
+| `sh gradlew build` | 패키징과 `check`, 두 테스트 태스크 포함. 같은 입력의 `test`·`integrationTest`를 다시 실행할 필요가 있는지 검토 |
+| `sh gradlew --profile --console=plain test integrationTest` | 출력 리포트로 초기화·컴파일·태스크 시간을 구분. 외부 경과와 JUnit 누적은 별도 기록 |
 
-```bash
-sh gradlew test
-sh gradlew integrationTest
-sh gradlew build
-```
-
-Windows:
-
-```powershell
-.\gradlew.bat test
-.\gradlew.bat integrationTest
-.\gradlew.bat build
-```
+개발과 PATCH는 변경 도메인 및 관련 의존성의 통합 검사를 선택합니다. LEVEL 3의 주요 변경과 WORK 마감은 도메인 간 API·DB 영향까지 넓혀 검증합니다. 전체 회귀는 LEVEL 4의 V1 출시 후보·최종 출시 및 별도 승격에서 수행합니다. Migration, 인증·권한, 계정 격리, 데이터 무결성·운동 저장·동시성의 계약 변경은 관련 PostgreSQL과 양쪽 연동을 즉시 검증합니다. DEFERRED는 출시 전 전체 검증 대상으로 추적합니다.
 
 ### 14.2 검증 규칙
 

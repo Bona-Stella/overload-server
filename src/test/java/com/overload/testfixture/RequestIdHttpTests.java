@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.http.RequestIdFilter;
+import com.overload.overload_server.auth.email.EmailOtpRequestFixture;
 import com.overload.overload_server.auth.email.EmailOtpService;
 import com.overload.overload_server.auth.email.EmailIdentityService;
 import com.overload.overload_server.auth.email.OtpEmailSender;
@@ -54,7 +55,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -148,7 +148,10 @@ class RequestIdHttpTests {
 		assertThat(login.headers().allValues("Set-Cookie").toString()).contains("Secure", "HttpOnly", "SameSite=Lax");
 		id(login);
 		var session = send("GET", "/api/v1/auth/session", null, null, null);
-		assertThat(session.body()).isEqualTo("{\"userId\":\"" + SecurityFixtures.USER_ID + "\"}");
+		var account = JSON.readTree(session.body());
+		assertThat(account.size()).isEqualTo(2);
+		assertThat(account.get("userId").asString()).isEqualTo(SecurityFixtures.USER_ID.toString());
+		assertThat(account.get("tier").asString()).isEqualTo("FREE");
 		assertThat(session.statusCode()).isEqualTo(200);
 		id(session);
 		assertSecurityHeaders(session);
@@ -172,7 +175,7 @@ class RequestIdHttpTests {
 	@Test
 	void existingOtp202AndAdvice400BodiesRemainUnwrapped() throws Exception {
 		var challenge = UUID.randomUUID();
-		when(otp.request(anyString(), anyString(), anyString())).thenReturn(challenge);
+		EmailOtpRequestFixture.stubLoginChallenge(otp, challenge);
 		var accepted = send("POST", "/api/v1/auth/email-otp/request", "{\"email\":\"synthetic@example.test\"}", csrf(), null);
 		assertThat(accepted.statusCode()).isEqualTo(202);
 		assertThat(JSON.readTree(accepted.body()).size()).isEqualTo(2);

@@ -73,8 +73,11 @@ public final class V22BrowserEnvironment implements AutoCloseable {
     static V22BrowserEnvironment start(UUID runId, boolean failBeforeReady, ApprovedCatalogReviewSeed.Seed approvedCatalog,
                                                 Class<?>... additionalSources) throws Exception {
         // The local HTTP cookie profile is safe only with the test resource overlay.
-        var overlay = V22BrowserEnvironment.class.getClassLoader().getResource("application-local.yaml");
-        require(overlay != null && overlay.toString().contains("/build/resources/test/"), "Test resource overlay required");
+        var resources = V22BrowserEnvironment.class.getClassLoader();
+        var overlay = resources.getResource("application-local.yaml");
+        var marker = resources.getResource("isolated-test-resources.marker");
+        require(marker != null && overlay != null && java.net.URI.create(marker.toExternalForm()).resolve("application-local.yaml").equals(overlay.toURI()),
+                "Test resource overlay required");
         require(System.getenv().keySet().stream().noneMatch(k -> k.matches("^(SPRING_|OTP_|RESEND_|GOOGLE_|AUTH_|OVERLOAD_).*")), "Clean child environment required");
         var environment = new V22BrowserEnvironment(runId);
         try {
@@ -162,9 +165,11 @@ public final class V22BrowserEnvironment implements AutoCloseable {
         try (var connection = app.getBean(javax.sql.DataSource.class).getConnection()) {
             require(jdbcUrl.equals(connection.getMetaData().getURL()), "Application datasource mismatch");
         }
-        app.getBean(Flyway.class).validate();
+        var flyway = app.getBean(Flyway.class);
+        flyway.validate();
         var versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        require(versions.equals(java.util.stream.IntStream.rangeClosed(1, 73).mapToObj(Integer::toString).toList()), "V1 through V73 required");
+        var applied = Arrays.stream(flyway.info().applied()).map(migration -> migration.getVersion().getVersion()).toList();
+        require(!applied.isEmpty() && flyway.info().pending().length == 0 && versions.equals(applied), "Complete current migration history required");
         require(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE NOT success", Integer.class) == 0, "Failed migration");
         require(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class) == 0, "Fresh users required");
         for (var table : List.of("spring_session", "spring_session_attributes", "routine_plan_history", "weekly_schedule_versions")) {

@@ -8,6 +8,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.file.*;
+import java.util.List;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 
@@ -21,11 +22,12 @@ class V22BrowserEnvironmentIntegrationTests {
             var evidence = environment.evidence();
             directory = environment.directory();
             container = (String) evidence.get("containerId");
-            assertThat(evidence).containsEntry("migrations", 62).containsEntry("initialUsers", 0)
+            assertThat(evidence).containsEntry("initialUsers", 0)
                     .containsEntry("preparedUsers", 1).containsEntry("httpSmokePassed", true)
                     .containsEntry("schemaValidated", true).containsEntry("noDeveloperEnv", true)
                     .containsEntry("freshDatabase", true).containsEntry("loopbackDatabase", true)
                     .containsEntry("tmpfsOnly", true).containsEntry("fakeEmailSender", true);
+            assertThat((List<?>) evidence.get("migrationVersions")).isNotEmpty().hasSize((int) evidence.get("migrations"));
             assertThat(Files.exists(directory.resolve("ready.json"))).isTrue();
             try (var client = HttpClient.newHttpClient()) {
                 for (var channel : new String[]{"backendOrigin", "browserControlOrigin"}) {
@@ -61,7 +63,8 @@ class V22BrowserEnvironmentIntegrationTests {
         assertThat(Files.exists(directory.resolve("ready.json"))).isFalse();
         var result = JsonMapper.builder().build().readTree(Files.readString(directory.resolve("result.json")));
         assertThat(result.get("status").asString()).isEqualTo("FAILED");
-        assertThat(result.get("migrations").asInt()).isEqualTo(62);
+        assertThat(result.get("migrationVersions").size()).isPositive().isEqualTo(result.get("migrations").asInt());
+        assertThat(result.get("schemaValidated").asBoolean()).isTrue();
         assertThat(result.get("httpSmokePassed").asBoolean()).isTrue();
         assertThat(result.get("applicationStopped").asBoolean()).isTrue();
         assertThat(result.get("containerStopped").asBoolean()).isTrue();

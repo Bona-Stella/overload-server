@@ -128,13 +128,14 @@ class WorkoutReadIntegrationTests {
 	}
 
 	@Test void twoAccountsSettingsAreIsolated() throws Exception {
+		setFirstRest(owner.id(), 81);
 		try (var other = new Browser()) {
 			other.login(UUID.randomUUID() + "@example.test");
 			var otherId = UUID.fromString(JSON.readTree(other.get("/api/v1/auth/session").body()).get("userId").asString());
-			jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', '99') WHERE user_id=?", otherId);
+			setFirstRest(otherId, 99);
 			assertThat(success(browser.get(SETTINGS)).get("userId").asString()).isEqualTo(owner.id().toString());
 			assertThat(success(other.get(SETTINGS)).get("userId").asString()).isEqualTo(otherId.toString());
-			assertThat(success(browser.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(180);
+			assertThat(success(browser.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(81);
 			assertThat(success(other.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(99);
 		}
 	}
@@ -171,6 +172,7 @@ class WorkoutReadIntegrationTests {
 
 	@ParameterizedTest @ValueSource(strings = {SETTINGS})
 	void generationAndDataShareOneReadOnlyRepeatableReadSnapshot(String path) throws Exception {
+		setFirstRest(owner.id(), 84);
 		var executions = new CopyOnWriteArrayList<String>();
 		var samples = new CopyOnWriteArrayList<List<Long>>();
 		var requestIds = new CopyOnWriteArrayList<String>();
@@ -199,7 +201,7 @@ class WorkoutReadIntegrationTests {
 		WorkoutReadFixtures.observer = null;
 		assertThat(changed).isTrue();
 		assertThat(result.get("dataGeneration").asString()).isEqualTo("0");
-		assertThat(result.get("rest").get(0).get("seconds").asInt()).isEqualTo(180);
+		assertThat(result.get("rest").get(0).get("seconds").asInt()).isEqualTo(84);
 		assertThat(samples).hasSize(2).containsOnly(samples.getFirst());
 		assertThat(requestIds).hasSize(2).containsOnly(response.headers().firstValue("X-Request-ID").orElseThrow());
 		assertThat(executions.stream().filter(WorkoutReadIntegrationTests::workoutSql).toList()).hasSize(2)
@@ -231,10 +233,11 @@ class WorkoutReadIntegrationTests {
 	}
 
 	@Test void actualSqlMappingFailureIs500WithoutSqlLeakage() throws Exception {
+		setFirstRest(owner.id(), 87);
 		jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN rest_intervals TO compat_hidden_rest");
 		try { error(browser.get(SETTINGS), 500, "WORKOUT_DATA_READ_FAILED"); }
 		finally { jdbc.execute("ALTER TABLE user_workout_settings RENAME COLUMN compat_hidden_rest TO rest_intervals"); }
-		assertThat(success(browser.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(180);
+		assertThat(success(browser.get(SETTINGS)).get("rest").get(0).get("seconds").asInt()).isEqualTo(87);
 	}
 
 	@ParameterizedTest @ValueSource(strings = {SETTINGS})
@@ -286,6 +289,10 @@ class WorkoutReadIntegrationTests {
 		return List.of(jdbc.queryForList("SELECT * FROM users WHERE id=?", owner.id()),
 				jdbc.queryForList("SELECT * FROM routines WHERE user_id=? ORDER BY id", owner.id()),
 				jdbc.queryForList("SELECT * FROM user_workout_settings WHERE user_id=?", owner.id()));
+	}
+
+	private void setFirstRest(UUID account, int seconds) {
+		assertThat(jdbc.update("UPDATE user_workout_settings SET rest_intervals=jsonb_set(rest_intervals, '{0,seconds}', to_jsonb(?::int)) WHERE user_id=? AND data_generation=0", seconds, account)).isOne();
 	}
 
 	void replaceGeneration(long generation) {

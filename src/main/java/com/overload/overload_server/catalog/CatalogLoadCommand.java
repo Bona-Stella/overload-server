@@ -33,6 +33,9 @@ public final class CatalogLoadCommand {
                 Revision revision, Map<Action, Long> counts, List<Change> changes, String confirmation,
                 int published, int selectable, int informationOnly, int held) { }
 
+    @FunctionalInterface
+    interface SourceRevision { Revision read(Path directory) throws Exception; }
+
     private record Connection(String url, DriverManagerDataSource source, Path journal) { }
     private record Request(Mode mode, Path directory, Path previous, Path envFile, String expected) { }
 
@@ -76,9 +79,13 @@ public final class CatalogLoadCommand {
     }
 
     static JsonNode run(String... args) throws Exception {
+        return run(CatalogLoadCommand::revision, args);
+    }
+
+    static JsonNode run(SourceRevision resolveRevision, String... args) throws Exception {
         var request = parse(args);
         var source = CatalogLoadSource.read(request.directory());
-        var revision = revision(request.directory());
+        var revision = resolveRevision.read(request.directory());
         var summary = sourceEvidence(source, revision);
         if (request.envFile() == null) {
             summary.put("result", "SOURCE_VALID").put("databaseReferencesChecked", false);

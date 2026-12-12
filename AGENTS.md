@@ -601,45 +601,44 @@ PWA에서 오프라인 데이터를 다루는 경우:
 
 ### Verification Requirements
 
-문서만 변경한 경우에는 diff·필수 지침 보존·문서 간 일관성·Markdown·내부 링크를 검증하며,
-불필요한 전체 빌드·테스트는 생략할 수 있습니다. 코드 변경은 범위에 따라 다음을 검증합니다.
+작업 시작 기준과 비교해 양쪽 리비전, 작업 트리의 미커밋 변경과 신규 파일, 관련 계약을 확인합니다. 직접 변경된 코드에서 공통 컴포넌트·CSS·상태와 사용처, API/DTO·집계, DB·계정·운동 세대, IndexedDB·Service Worker, fixture와 실행 설정까지 영향 경로를 추적합니다. 기본 등급을 고르고 실제 영향에 따라 무거운 테스트를 선택합니다. 파일명이나 자동 필터만으로 영향 범위를 결정하지 않습니다.
 
-- Static Analysis
-- Type Checking / Compilation
-- Unit Test
-- Integration Test
-- Build Verification
-- Regression Test
+| 등급 | 실행 범위 |
+|---|---|
+| LEVEL 1 · 개발 중 | 관련 빠른 테스트와 집중 검사, 필요한 타입·정적 검사. 변경 경계가 여러 곳이면 FAST 전체를 일괄 실행합니다. |
+| LEVEL 2 · PATCH 검수본 | 해당 저장소의 FAST 전체, 변경과 영향을 받는 기능의 무거운 검사, 필요한 서버 통합·프로덕션 빌드·배포 파일/검수 환경 확인을 수행합니다. |
+| LEVEL 3 · 주요 변경 및 WORK 마감 | LEVEL 2를 바탕으로 공통 의존성, 관련 도메인 간 회귀와 실제 검수·업데이트까지 영향 범위를 넓혀 확인합니다. 전체 회귀는 영향과 위험에 따라 선택합니다. 마감 버전이나 문서 변경은 영향받는 검증과 산출물 일관성을 확인합니다. |
+| LEVEL 4 · V1 출시 전 | 전체 PWA·서버 FAST·PostgreSQL 회귀와 실제 배포 환경, 지원 실기기 및 주요 사용자 흐름을 검증합니다. 인증·계정 보호·Migration·백업/복구·선택/필수 업데이트·오프라인·다중 창을 포함합니다. |
+
+일반 개발과 개별 WORK 마감에서는 변경된 기능과 관련 의존성 중심으로 검증합니다. 변경되지 않은 기능의 무거운 검사는 반복하지 않습니다. 여러 WORK의 검증을 통합해 V1 출시 후보 및 최종 출시 단계에 전체 회귀를 집중합니다. 출시 전 전체 회귀 1~2회를 기본 목표로 하며, 실제 결함이나 중요 변경이 발생하면 필요한 검증을 추가합니다.
+
+코드 변경은 관련 정적 분석, 타입 검사 또는 컴파일, 단위·통합·회귀와 필요한 빌드를 적용합니다. 문서만 변경하면 diff, 필수 지침과 문서 간 일관성, Markdown 및 링크를 확인합니다. 인증·권한, 데이터 무결성, 계정 격리와 세대, 운동 기록 저장, 동시성·멱등성, DB 스키마·Migration, 미전송 보호·IndexedDB, Service Worker·필수 업데이트 등 핵심 계약 변경은 관련 검증을 즉시 수행합니다. 공통 API·상태 등 여러 기능에 영향이 있거나 보호 경계가 불명확하면 확대 검증 또는 전체 회귀로 승격하고 근거를 기록합니다.
+
+### 검증 결과와 재사용
+
+| 상태 | 적용 기준 |
+|---|---|
+| PASS | 현재 변경본에서 실제 실행해 통과했습니다. |
+| REUSED | 이전 통과 증거가 있고 해당 검증 입력과 관련 환경의 동일성을 확인했습니다. |
+| DEFERRED | 이번 변경 영향 밖이라 보류한 범위이며 V1 출시 전 전체 검증 대상으로 추적합니다. |
+| FAIL | 실행 후 실패했습니다. |
+| UNVERIFIED | 해당 결론에 사용할 검증 근거가 없습니다. |
+
+재사용할 때는 검증한 양쪽 리비전·작업 트리, 관련 lockfile/의존성, 테스트·fixture·명령·필터·워커, DB 이미지/스키마, 실행 환경 및 필요한 산출물·해시를 비교합니다. 바뀐 경계는 다시 실행합니다. 개별 WORK는 선정한 영향 범위의 검증 결과를 확인하고, DEFERRED는 출시 전 전체 검증 대상으로 인계합니다. 해당 단계에 필요한 범위는 PASS 또는 유효한 REUSED가 있어야 완료로 기록합니다. 이전 실패와 미실행 결과는 통과 근거로 쓰지 않습니다.
+
+일반 문구·스타일은 30초~1분, 일반 기능은 1~2분, PATCH는 1~3분을 목표로 합니다. 복잡한 API·DB 변경은 실제 영향으로 범위를 결정합니다. 시간 목표는 테스트 한도나 보호 검증의 생략 기준으로 사용하지 않습니다. 범위, 명령·필터, 실행·통과·실패 수, 실제 경과 시간, 캐시·준비가 포함된 조건, 미실행/재사용 범위와 승격 이유를 기록합니다.
+
+### 반복 검증 방지
+
+동일 입력의 같은 테스트·TypeScript 검사·빌드·배포 산출물 검증은 유효한 결과를 재사용합니다. 변경이 없는 서버를 기본 단계로 다시 빌드하거나 재시작하지 않습니다. 특별한 근거 없이 이전 HEAD 전체 비교를 반복하거나 이미 확인된 기존 실패를 재현하지 않습니다. 새로운 실패는 관련 원인과 영향 범위를 먼저 조사하고 집중 재실행을 적용합니다. `build` 또는 `check`가 이미 실행하는 Gradle 테스트는 같은 입력에서 별도로 중복 실행하지 않습니다.
 
 ### Backend Verification
 
-`overload-server` 루트에서 JDK 25와 Gradle Wrapper를 사용합니다. macOS에서는 실행 비트가 없는 Wrapper를 `sh gradlew`로 실행하고, Windows에서는 `.\gradlew.bat`를 사용합니다.
-
-```bash
-sh gradlew test
-sh gradlew integrationTest
-sh gradlew build
-```
-
-`integrationTest`는 로컬 Docker에서 Testcontainers PostgreSQL을 사용합니다. `build`에는 통합 테스트가 포함됩니다. 브라우저 통합 검증이 필요한 때는 [일회용 브라우저 실행기](../overload-server/docs/engineering/test-environment.md#v62-자동-테스트와-일회용-브라우저-fixture)를 사용합니다.
+`overload-server` 루트에서 JDK 25와 Gradle Wrapper를 사용합니다. macOS에서는 `sh gradlew`, Windows에서는 `.\gradlew.bat`를 사용합니다. FAST는 `test`이고 PostgreSQL·Spring 통합은 `integrationTest`의 `--tests`로 관련 도메인과 Migration을 선택합니다. V1 출시 전 또는 보호 경계의 영향으로 전체 검증이 필요한 경우 `test integrationTest`를 실행합니다. 패키징까지 같은 실행에서 검증하면 `build`가 두 테스트 태스크를 포함합니다. 사용자 검수와 일회용 브라우저 환경은 해당 기술 지침을 적용합니다. [서버 명령](../overload-server/docs/engineering/backend.md#141-gradle-wrapper) · [격리 검증](../overload-server/docs/engineering/test-environment.md#v62-자동-테스트와-일회용-브라우저-fixture)
 
 ### Frontend Verification
 
-`overload-pwa`에서는
-`package.json`에 정의된 스크립트를 확인합니다.
-
-예시:
-
-```bash
-npm run lint
-npm run build
-npm run test
-```
-
-위 명령은 예시입니다.
-
-실제로 존재하지 않는 명령은
-실행 가능한 것으로 가정하지 않습니다.
+`overload-pwa`의 FAST 전체는 `npm run test:fast`입니다. Chromium·실시간 대기·릴리스 검사는 `node --test`의 파일/이름 필터를 사용하고, 무거운 범위 전체는 `npm run test:heavy`, 전체 회귀는 `npm test`를 사용합니다. 타입·정적 검사와 앱 빌드의 적용 범위는 변경과 산출물 제공 여부로 판단합니다. [PWA 명령과 변경별 검증](../overload-pwa/docs/engineering/frontend.md#172-검증-명령)
 
 ### Verification Failures
 
