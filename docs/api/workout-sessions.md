@@ -383,7 +383,9 @@ CSRF·소유권·세대·편집 기기·epoch 검증은 중복 ACK와 해결 재
 
 ### 전체 이력 검색 후보
 
-`GET /api/v1/workout-sessions/closed/routine-candidates`는 `q`(선택, 빈 값 허용, 최대 100 코드 포인트), `limit`(1~50, 기본 20), `cursor`를 받는다. 인증 계정의 현재 세대에서 삭제되지 않은 FINISHED/AUTO_CLOSED를 사용하며 미수행 세션을 포함한다. 과거 START 이름을 정규화해 부분 검색하고, 같은 루틴 ID는 최신 종료 기록의 이름으로 한 번 표시한다. 논리 삭제된 루틴도 포함한다. 디로딩 후보는 일반 루틴 ID가 없는 세션의 저장된 임시 계획 ID를 사용한다.
+`GET /api/v1/workout-sessions/closed/routine-candidates`는 `q`(선택, 빈 값 허용, 최대 100 코드 포인트), `limit`(1~50, 기본 20), `cursor`를 받는다. 인증 계정의 현재 세대에서 삭제되지 않은 FINISHED/AUTO_CLOSED를 사용하며 미수행 세션을 포함한다. 과거 START 이름을 정규화해 부분 검색하고, 같은 루틴 ID는 최신 종료 기록의 이름으로 한 번 표시한다. 논리 삭제된 루틴도 포함한다. 디로딩 후보는 세션에 저장된 디로딩 임시 계획 ID를 사용한다.
+
+기록 탭은 종료 이력과 루틴 후보에 `sessionScope=GENERAL|DELOAD`를 지정한다. 서버는 기간 ID의 실제 귀속으로 구분하고, 지정 모드의 검색과 디로딩 목록에서는 실제 수행으로 기록이 남은 회차만 반환한다. 스코프는 커서에 포함된다. 종료 이력 및 상세 응답의 `timing.officialWorkoutMs`는 항상 0 이상 문자열이다. 미측정값은 `"0"`이며 타임라인·일부 측정 근거·운동 시작 및 종료 시각은 기존 저장 계약을 따른다.
 
 응답은 `{userId,dataGeneration,items,nextCursor}`이고 항목은 `{key,name,lastClosedAt}`다. `lastClosedAt`은 종료 시각이며 AUTO_CLOSED에서는 실제 닫힌 시각이다. 루틴 후보 `key`는 루틴 UUID 또는 `deload:<임시 계획 UUID>`다. 그대로 `searchBy=ROUTINE&target=<key>`에 사용한다. 후보 정렬은 대표 세션의 종료 시각·세션 ID 내림차순이다.
 

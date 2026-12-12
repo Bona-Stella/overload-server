@@ -18,7 +18,7 @@ public class StatisticsController {
     ResponseEntity<StatisticsOverview> overview(@AuthenticationPrincipal SessionPrincipal principal,
             @RequestParam MultiValueMap<String,String> query,HttpServletRequest request) {
         if(request.getContentLengthLong()>0||request.getHeader("Transfer-Encoding")!=null)throw StatisticsQuery.invalid();
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.overview(principal.userId(),StatisticsQuery.parse(query)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.overview(principal.userId(), StatisticsQuery.parse(query), ActivityQuery.SessionScope.parse(query.getFirst("sessionScope"))));
     }
     @GetMapping("/api/v1/statistics/performed-exercises")
     ResponseEntity<ActivityResponse.Candidates> performed(@AuthenticationPrincipal SessionPrincipal principal,
@@ -34,6 +34,14 @@ public class StatisticsController {
         noBody(request);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(service.trend(principal.userId(), ActivityQuery.trend(query)));
+    }
+
+    @GetMapping("/api/v1/statistics/deload-record-dates")
+    ResponseEntity<StatisticsService.RecordDates> deloadRecordDates(@AuthenticationPrincipal SessionPrincipal principal,
+            @RequestParam MultiValueMap<String, String> query, HttpServletRequest request) {
+        noBody(request);
+        if (!query.isEmpty()) throw StatisticsQuery.invalid();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.deloadRecordDates(principal.userId()));
     }
 
     @GetMapping("/api/v1/statistics/weekly-muscle-plan")

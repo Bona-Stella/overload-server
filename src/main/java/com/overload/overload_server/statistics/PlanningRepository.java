@@ -20,6 +20,23 @@ class PlanningRepository {
         this.calendars=calendars;
         this.deloadPeriods=deloadPeriods;
     }
+    PlanningCalculator.Result deload(UUID owner, long generation, StatisticsQuery query, StatisticsCalculator.Input facts) {
+        var plans = new LinkedHashMap<LocalDate, RoutineResponses.Detail>();
+        jdbc.query("""
+                SELECT p.id, p.version, p.planned_date, p.current_plan::text
+                FROM deload_temporary_plans p JOIN deload_periods d ON d.id=p.period_id
+                WHERE d.user_id=? AND d.data_generation=? AND d.status IN ('ACTIVE','COMPLETED')
+                  AND p.deleted_at IS NULL AND p.planned_date>=? AND p.planned_date<?
+                  AND p.planned_date>=d.start_date AND p.planned_date<=coalesce(d.closed_date,d.maximum_end_date)
+                ORDER BY d.started_at, d.id, p.id
+                """, row -> {
+            var content = JSON.readValue(row.getString(4), com.overload.overload_server.deload.DeloadTemporaryPlans.Content.class);
+            plans.put(row.getObject(3, LocalDate.class), new RoutineResponses.Detail(owner, Long.toString(generation),
+                    row.getObject(1, UUID.class), row.getString(2), content.label(), content.weights(), content.cardio()));
+        }, owner, generation, query.fromDate(), query.toDateExclusive());
+        return PlanningCalculator.deload(query, facts, plans);
+    }
+
     PlanningCalculator.Evidence read(UUID owner,long generation,StatisticsQuery query, StatisticsRepository.PeriodRead period) {
         var calendar=calendars.control(owner,generation);long boundary=calendar.map(WorkoutCalendarRepository.Control::baselineVersion).orElse(Long.MAX_VALUE);
         String calendarZone=calendar.map(WorkoutCalendarRepository.Control::timeZone).orElse("UTC");

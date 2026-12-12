@@ -18,7 +18,21 @@ final class ActivityQuery {
     static final Set<String> REGIONS = Set.of("CHEST", "BACK", "SHOULDERS", "ARMS", "LEGS", "CORE");
     private static final Base64.Encoder BASE64 = Base64.getUrlEncoder().withoutPadding();
 
-    enum SessionScope { ALL, GENERAL }
+    enum SessionScope {
+        ALL, GENERAL, DELOAD;
+
+        static SessionScope parse(String raw) {
+            return value(SessionScope.class, raw, ALL);
+        }
+
+        String predicate() {
+            return switch (this) {
+                case ALL -> "";
+                case GENERAL -> " AND ws.deload_period_id IS NULL ";
+                case DELOAD -> " AND ws.deload_period_id IS NOT NULL ";
+            };
+        }
+    }
 
     record Candidates(StatisticsQuery range, Kind kind, GroupBy groupBy, String term, String region, int limit,
                       String cursor, SessionScope sessionScope) {
@@ -38,7 +52,7 @@ final class ActivityQuery {
         String bookmark(UUID owner, long generation, String normalized, Position position) {
             String pair = position.at() + " " + position.key();
             var context = new ArrayList<>(Arrays.asList(owner, generation, range, kind, groupBy, region, pair));
-            if (sessionScope == SessionScope.GENERAL) context.add(sessionScope);
+            if (sessionScope != SessionScope.ALL) context.add(sessionScope);
             try {
                 var digest = MessageDigest.getInstance("SHA-256");
                 digest.update(context.toString().getBytes(StandardCharsets.UTF_8));
@@ -50,7 +64,7 @@ final class ActivityQuery {
         }
     }
     record Position(Instant at, String key) { }
-    record Trend(StatisticsQuery range, Dimension dimension, String target) {
+    record Trend(StatisticsQuery range, Dimension dimension, String target, SessionScope sessionScope) {
         UUID targetId() { return UUID.fromString(target); }
     }
 
@@ -65,11 +79,11 @@ final class ActivityQuery {
         return new Candidates(range, value(Kind.class, query.getFirst("kind"), Kind.ALL),
                 value(GroupBy.class, query.getFirst("groupBy"), GroupBy.EXERCISE), term(query.getFirst("q")), region,
                 limit == null ? 20 : Integer.parseInt(limit), cursor,
-                value(SessionScope.class, query.getFirst("sessionScope"), SessionScope.ALL));
+                SessionScope.parse(query.getFirst("sessionScope")));
     }
 
     static Trend trend(MultiValueMap<String, String> query) {
-        check(query, Set.of("fromDate", "toDateExclusive", "dimension", "target"));
+        check(query, Set.of("fromDate", "toDateExclusive", "dimension", "target", "sessionScope"));
         var range = StatisticsQuery.range(query.getFirst("fromDate"), query.getFirst("toDateExclusive"));
         var dimension = value(Dimension.class, query.getFirst("dimension"), null);
         String target = query.getFirst("target");
@@ -80,7 +94,7 @@ final class ActivityQuery {
             case PPL -> requiredCode(target, Set.of("PUSH", "PULL", "LEGS"));
             case REGION -> requiredCode(target, REGIONS);
         }
-        return new Trend(range, dimension, target);
+        return new Trend(range, dimension, target, SessionScope.parse(query.getFirst("sessionScope")));
     }
 
     static String term(String raw) {

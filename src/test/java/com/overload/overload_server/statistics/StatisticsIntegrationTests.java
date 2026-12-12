@@ -68,7 +68,12 @@ class StatisticsIntegrationTests {
     }
 
     Seed seed(UUID user,String status,boolean deleted,String start,String date, UUID periodId, UUID planId, String load, boolean assisted) {
-        UUID routine=UUID.randomUUID(),session=UUID.randomUUID(),standard=UUID.randomUUID(),item=UUID.randomUUID();
+        return seed(user, status, deleted, start, date, periodId, planId, load, assisted, UUID.randomUUID());
+    }
+
+    Seed seed(UUID user, String status, boolean deleted, String start, String date, UUID periodId, UUID planId,
+              String load, boolean assisted, UUID standard) {
+        UUID routine=UUID.randomUUID(),session=UUID.randomUUID(),item=UUID.randomUUID();
         jdbc.update("INSERT INTO standard_exercise(id,name,is_active,load_semantics) VALUES (?,'historical standard',false,?)",standard,
                 assisted ? "ASSISTANCE" : "RESISTANCE");
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'routine',now(),now())",routine,user);
@@ -275,9 +280,16 @@ class StatisticsIntegrationTests {
                 INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan,current_plan)
                 VALUES (?,?,0,?,0,'2026-11-01','{}','{}')
                 """, planId, owner, periodId);
-        var deload = seed(owner, "FINISHED", false, "2026-11-01T14:30:00Z", "2026-11-01", periodId, planId);
+        var standard = UUID.randomUUID();
+        jdbc.update("""
+                UPDATE deload_temporary_plans
+                SET current_plan=jsonb_build_object('label','Deload training','weights',jsonb_build_array(
+                    jsonb_build_object('id',?::text,'standardExerciseId',?::text,'exerciseName','historical standard',
+                        'setCount',3,'minReps',6,'maxReps',10,'initialWeightKg','40','approvedWeightKg','40')), 'cardio','[]'::jsonb)
+                WHERE id=?
+                """, UUID.randomUUID(), standard, planId);
+        var deload = seed(owner, "FINISHED", false, "2026-11-01T14:30:00Z", "2026-11-01", periodId, planId, null, false, standard);
         var unknown = seed(owner, "AUTO_CLOSED", false, "2026-11-01T14:30:00Z", "2026-11-01");
-        var standard = jdbc.queryForObject("SELECT standard_exercise_id FROM session_exercises WHERE session_id=?", UUID.class, deload.session());
         jdbc.update("""
                 UPDATE standard_exercise SET splits_reviewed=true, muscle_targets_reviewed=true, reviewed_region_code='LEGS',
                     ppl_split='LEGS', front_back_split='BACK' WHERE id=?
@@ -293,8 +305,7 @@ class StatisticsIntegrationTests {
         var overview = success(browser.get(PATH));
         assertThat(overview.at("/statistics/summary/completedSets").asString()).isEqualTo("5");
         assertThat(overview.at("/statistics/summary/volumeLoadKg").asString()).isEqualTo("3480");
-        assertThat(overview.at("/statistics/officialWorkoutMs").isNull()).isTrue();
-        assertThat(overview.at("/statistics/sessionsWithoutCompleteTiming").asString()).isEqualTo("2");
+        assertThat(overview.at("/statistics/officialWorkoutMs").asString()).isEqualTo("0");
         assertThat(overview.at("/actualGroups/unknownByDimension/region").asString()).isEqualTo("2");
         for (var dimension : List.of("frontBack", "ppl", "region")) {
             assertThat(overview.at("/actualGroups/byDimension/" + dimension).valueStream()
@@ -303,8 +314,28 @@ class StatisticsIntegrationTests {
                     .allMatch(row -> "0".equals(row.get("plannedSets").asString()))).isTrue();
         }
 
+        var generalView = success(browser.get(PATH + "&sessionScope=GENERAL"));
+        var deloadView = success(browser.get(PATH + "&sessionScope=DELOAD"));
+        assertThat(generalView.at("/statistics/summary/completedSets").asString()).isEqualTo("2");
+        assertThat(deloadView.at("/statistics/summary/completedSets").asString()).isEqualTo("3");
+        assertThat(deloadView.at("/statistics/summary/volumeLoadKg").asString()).isEqualTo("2140");
+        assertThat(deloadView.at("/statistics/summary/plannedSets").asString()).isEqualTo("3");
+        assertThat(deloadView.at("/plannedDays/6/plan/id").asString()).isEqualTo(planId.toString());
+        assertThat(deloadView.at("/plannedDays/6/achievement/selectedSessionId").asString()).isEqualTo(deload.session().toString());
+
+        String candidates = "/api/v1/statistics/performed-exercises?kind=WEIGHT&q=quads&sessionScope=";
+        var deloadCandidate = success(browser.get(candidates + "DELOAD")).at("/items/0");
+        assertThat(deloadCandidate.get("standardExerciseId").asString()).isEqualTo(standard.toString());
+        assertThat(deloadCandidate.get("primaryMuscleName").asString()).isEqualTo("quads");
+        assertThat(success(browser.get(candidates + "GENERAL")).at("/items/0/standardExerciseId").asString())
+                .isEqualTo(standard(unknown).toString());
+        assertThat(success(browser.get("/api/v1/statistics/deload-record-dates")).get("dates"))
+                .extracting(row -> row.asString()).containsExactly("2026-11-01");
+
         String trend = "/api/v1/statistics/trend?fromDate=2026-10-26&toDateExclusive=2026-11-02&dimension=";
         assertThat(success(browser.get(trend+"ALL")).at("/totals/completedSets").asString()).isEqualTo("5");
+        assertThat(success(browser.get(trend+"ALL&sessionScope=GENERAL")).at("/totals/completedSets").asString()).isEqualTo("2");
+        assertThat(success(browser.get(trend+"ALL&sessionScope=DELOAD")).at("/totals/volumeKg").asString()).isEqualTo("2140");
         assertThat(success(browser.get(trend+"REGION&target=LEGS")).at("/totals/completedSets").asString()).isEqualTo("3");
     }
 

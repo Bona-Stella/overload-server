@@ -73,6 +73,45 @@ final class PlanningCalculator {
         }
         return new Result(List.copyOf(result),planned,unknown,unverifiable,effective);
     }
+    static Result deload(StatisticsQuery query, StatisticsCalculator.Input facts, Map<LocalDate, RoutineResponses.Detail> plans) {
+        var days = new ArrayList<PlannedDay>();
+        int scheduled = 0, unverifiable = 0;
+        var effective = ExactFraction.ZERO;
+        for (var date : query.fromDate().datesUntil(query.toDateExclusive()).toList()) {
+            var plan = plans.get(date);
+            if (plan == null || plan.weightPlacements().isEmpty() && plan.cardioPlacements().isEmpty()) {
+                days.add(rest(date, null));
+                continue;
+            }
+            scheduled++;
+            var candidates = facts.sessions().stream().filter(s -> date.equals(s.date()) && plan.id().equals(s.deloadPlanId()))
+                    .map(session -> {
+                        var sets = new HashMap<UUID, Integer>();
+                        var cardio = new HashMap<UUID, InitialPlanCompletion.CardioEvidence>();
+                        facts.sets().stream().filter(s -> s.sessionId().equals(session.id()))
+                                .forEach(s -> sets.merge(s.exerciseId(), 1, Integer::sum));
+                        facts.cardio().stream().filter(c -> c.sessionId().equals(session.id())).forEach(c ->
+                                cardio.put(c.activityId(), new InitialPlanCompletion.CardioEvidence(c.activeMs(), c.distance(), c.actualSpeedKmh())));
+                        return InitialPlanCompletion.judge(session.id(), session.initial(), sets, cardio,
+                                facts.replacements().getOrDefault(session.id(), Map.of()));
+                    }).filter(result -> result.planned() > 0).toList();
+            var best = candidates.stream().max(Comparator.comparing(InitialPlanCompletion.Result::lower)
+                    .thenComparing(result -> result.session().toString())).orElse(null);
+            var lower = best == null ? ExactFraction.ZERO : best.lower();
+            var upper = candidates.stream().map(InitialPlanCompletion.Result::upper).max(Comparator.naturalOrder()).orElse(ExactFraction.ZERO);
+            boolean known = lower.compareTo(upper) == 0;
+            if (known) effective = effective.add(lower);
+            else unverifiable++;
+            int size = plan.weightPlacements().size() + plan.cardioPlacements().size();
+            var fraction = known ? new StatisticsOverview.Fraction(lower.numerator().toString(), lower.denominator().toString()) : null;
+            days.add(new PlannedDay(date, known ? "PLANNED" : "UNVERIFIABLE", null, plan, null, null,
+                    new StatisticsOverview.Achievement(best == null ? size : best.planned(),
+                            known ? best == null ? 0 : best.completed() : null, best == null ? null : best.session(),
+                            fraction, displayStatus(candidates, size, null))));
+        }
+        return new Result(List.copyOf(days), scheduled, 0, unverifiable, effective);
+    }
+
     private static String displayStatus(List<InitialPlanCompletion.Result> candidates, int planned, Daily daily) {
         if (candidates.stream().anyMatch(c -> c.displayStatus() == InitialPlanCompletion.Display.FULL)) return "FULL";
         if (candidates.stream().anyMatch(c -> c.displayStatus() == InitialPlanCompletion.Display.PARTIAL)) return "PARTIAL";

@@ -10,29 +10,50 @@ import java.util.*;
 
 import static com.overload.overload_server.workoutsession.WorkoutSessionRequests.invalid;
 
-record ClosedRecordQuery(View view, YearMonth month, ZoneId browserZone, SearchBy searchBy, String target, int limit, String cursor) {
+record ClosedRecordQuery(View view, YearMonth month, ZoneId browserZone, SearchBy searchBy, String target, int limit, String cursor, SessionScope sessionScope) {
+    enum SessionScope {
+        ALL, GENERAL, DELOAD;
+
+        static SessionScope parse(String raw) {
+            try { return raw == null ? ALL : valueOf(raw); }
+            catch (IllegalArgumentException error) { throw invalid(); }
+        }
+
+        String predicate() {
+            return switch (this) {
+                case ALL -> "";
+                case GENERAL -> " AND ws.deload_period_id IS NULL";
+                case DELOAD -> " AND ws.deload_period_id IS NOT NULL";
+            };
+        }
+    }
+
     enum View { MONTH, RECENT_7_DAYS, ALL, SEARCH, RECENT_PERFORMED }
     enum SearchBy { ROUTINE, EXERCISE }
     enum DateBasis { WORKOUT_DATE, RECORD_END_DATE }
     record Range(LocalDate fromDate, LocalDate toDateExclusive, DateBasis dateBasis, ZoneId timeZone) { }
     record Position(Instant orderAt, UUID id) { }
 
-    record Routines(String term, int limit, String cursor) {
+    record Routines(String term, int limit, String cursor, SessionScope sessionScope) {
+        Routines(String term, int limit, String cursor) { this(term, limit, cursor, SessionScope.ALL); }
         static Routines parse(MultiValueMap<String, String> params) {
-            check(params, Set.of("q", "limit", "cursor"));
+            check(params, Set.of("q", "limit", "cursor", "sessionScope"));
             var term = params.getFirst("q");
             if (term != null && (term.indexOf(0) >= 0 || term.codePointCount(0, term.length()) > 100)) throw invalid();
-            return new Routines(term == null ? "" : term.strip(), ClosedRecordQuery.limit(params), params.getFirst("cursor"));
+            return new Routines(term == null ? "" : term.strip(), ClosedRecordQuery.limit(params), params.getFirst("cursor"), SessionScope.parse(params.getFirst("sessionScope")));
         }
         Position position(UUID owner, long generation, String normalizedTerm) {
-            return decode(cursor, List.of("routine-candidates", owner, generation, normalizedTerm));
+            return decode(cursor, routineContext(owner, generation, normalizedTerm));
         }
         String encode(UUID owner, long generation, String normalizedTerm, Position position) {
-            return bookmark(List.of("routine-candidates", owner, generation, normalizedTerm), position);
+            return bookmark(routineContext(owner, generation, normalizedTerm), position);
+        }
+        private List<?> routineContext(UUID owner, long generation, String normalizedTerm) {
+            return bindScope(List.of("routine-candidates", owner, generation, normalizedTerm), sessionScope);
         }
     }
 
-    private static final Set<String> PARAMETERS = Set.of("view", "month", "timeZone", "searchBy", "target", "limit", "cursor");
+    private static final Set<String> PARAMETERS = Set.of("view", "month", "timeZone", "searchBy", "target", "limit", "cursor", "sessionScope");
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     static ClosedRecordQuery parse(MultiValueMap<String, String> params) {
@@ -54,7 +75,7 @@ record ClosedRecordQuery(View view, YearMonth month, ZoneId browserZone, SearchB
             }
             if (searchBy == SearchBy.EXERCISE && !target.matches("[a-f0-9]{64}")) throw invalid();
             return new ClosedRecordQuery(selected, month == null ? null : YearMonth.parse(month),
-                    zone == null ? null : ZoneId.of(zone), searchBy, target, limit(params), params.getFirst("cursor"));
+                    zone == null ? null : ZoneId.of(zone), searchBy, target, limit(params), params.getFirst("cursor"), SessionScope.parse(params.getFirst("sessionScope")));
         } catch (IllegalArgumentException | DateTimeException e) {
             throw invalid();
         }
@@ -94,8 +115,15 @@ record ClosedRecordQuery(View view, YearMonth month, ZoneId browserZone, SearchB
     }
 
     private List<?> context(UUID owner, long generation, Range range) {
-        return List.of("closed-records-v2", owner, generation, view, range, String.valueOf(browserZone),
-                String.valueOf(searchBy), String.valueOf(target));
+        return bindScope(List.of("closed-records-v2", owner, generation, view, range, String.valueOf(browserZone),
+                String.valueOf(searchBy), String.valueOf(target)), sessionScope);
+    }
+
+    private static List<?> bindScope(List<?> base, SessionScope scope) {
+        if (scope == SessionScope.ALL) return base;
+        var context = new ArrayList<Object>(base);
+        context.add(scope);
+        return context;
     }
 
     private static Position decode(String cursor, List<?> context) {

@@ -241,6 +241,8 @@ class WorkoutSessionIntegrationTests {
         assertThat(historical.at("/items/0/name").asString()).isEqualTo("updated source");
         assertThat(node(browser.get(routineCandidates + "?q=updated")).get("items")).isEqualTo(historical.get("items"));
         assertThat(node(browser.get(routineCandidates)).get("items")).isEqualTo(historical.get("items"));
+        assertThat(node(browser.get(routineSearch + "&sessionScope=GENERAL")).get("sessions"))
+                .extracting(row -> row.get("id").asString()).containsExactly(performed);
 
         var latest = node(browser.get(routineSearch + "&limit=1"));
         assertThat(latest.at("/sessions/0/id").asString()).isEqualTo(plannedOnly);
@@ -255,6 +257,8 @@ class WorkoutSessionIntegrationTests {
         node(browser.send("POST", "/api/v1/routines", json(duplicate), csrf));
         node(finish(1, initialState()));
         var sameName = node(browser.get(routineCandidates + "?q=updated"));
+        assertThat(node(browser.get(routineCandidates + "?q=updated&sessionScope=GENERAL")).get("items"))
+                .extracting(row -> row.get("key").asString()).containsExactly(sourceRoutine.toString());
         assertThat(sameName.get("items").valueStream().map(item -> item.get("key").asString()))
                 .containsExactlyInAnyOrder(sourceRoutine.toString(), routine.toString());
         assertThat(node(browser.get(root + "SEARCH&searchBy=ROUTINE&target=" + routine)).at("/sessions/0/id").asString()).isEqualTo(session.toString());
@@ -2804,7 +2808,6 @@ class WorkoutSessionIntegrationTests {
         assertThat(node(browser.get(BASE+"/closed?view=ALL&limit=1")).at("/sessions/0/timing")).isEqualTo(timing);
         var overview = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
         assertThat(overview.at("/statistics/officialWorkoutMs").asString()).isEqualTo("75000");
-        assertThat(overview.at("/statistics/sessionsWithoutCompleteTiming").asString()).isEqualTo("0");
 
         node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(set.id(),"60",9)),List.of(),List.of(),List.of()));
         var corrected = node(browser.get(path()));
@@ -2849,7 +2852,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(detail.get("status").asString()).isEqualTo("AUTO_CLOSED");
         assertThat(detail.get("endedAt").isNull()).isTrue();
         assertThat(detail.at("/timing/timingStatus").asString()).isEqualTo("PARTIAL");
-        assertThat(detail.at("/timing/officialWorkoutMs").isNull()).isTrue();
+        assertThat(detail.at("/timing/officialWorkoutMs").asString()).isEqualTo("0");
         assertThat(detail.at("/timing/knownWorkoutMs").asString()).isEqualTo("8000");
         assertThat(detail.at("/timing/nonPerformingMs").asString()).isEqualTo("7000");
         assertThat(detail.at("/timing/observedWeightMs").asString()).isEqualTo("1000");

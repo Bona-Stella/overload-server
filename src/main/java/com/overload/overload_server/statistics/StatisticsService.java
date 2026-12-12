@@ -53,6 +53,13 @@ public class StatisticsService {
                 new ActivityResponse.Totals(Long.toString(sets), totalVolume));
     }
 
+    record RecordDates(UUID userId, String dataGeneration, List<java.time.LocalDate> dates) { }
+
+    RecordDates deloadRecordDates(UUID owner) {
+        long generation = repository.generation(owner);
+        return new RecordDates(owner, Long.toString(generation), repository.deloadRecordDates(owner, generation));
+    }
+
     private static String decimal(java.math.BigDecimal value) {
         return value == null ? null : value.stripTrailingZeros().toPlainString();
     }
@@ -86,10 +93,16 @@ public class StatisticsService {
         return ClassifiedSets.count(sets, catalog.classifications(sets.keySet()));
     }
     StatisticsOverview overview(UUID owner,StatisticsQuery period) {
-        long generation=repository.generation(owner);
-        var range = repository.read(owner, generation, period, false);
+        return overview(owner, period, ActivityQuery.SessionScope.ALL);
+    }
+
+    StatisticsOverview overview(UUID owner, StatisticsQuery period, ActivityQuery.SessionScope sessionScope) {
+        long generation = repository.generation(owner);
+        var range = repository.read(owner, generation, period, sessionScope);
         var facts = range.facts();
-        var plan = PlanningCalculator.calculate(owner, generation, period, facts, planning.read(owner, generation, period, range));
+        var plan = sessionScope == ActivityQuery.SessionScope.DELOAD
+                ? planning.deload(owner, generation, period, facts)
+                : PlanningCalculator.calculate(owner, generation, period, facts, planning.read(owner, generation, period, range));
         var weights=plan.days().stream().filter(d->d.plan()!=null).flatMap(d->d.plan().weightPlacements().stream()
                 .map(w->new StatisticsCalculator.PlannedWeight(d.date(),w.standardExerciseId(),w.exerciseName(),w.setCount()))).toList();
         boolean known=plan.unknownDays()==0,verifiable=known&&plan.unverifiableDays()==0;

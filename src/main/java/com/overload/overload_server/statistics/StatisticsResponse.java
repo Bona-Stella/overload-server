@@ -7,10 +7,10 @@ public record StatisticsResponse(UUID userId, String dataGeneration, LocalDate f
         String planCoverage, Integer plannedWorkoutDays, String routineAchievementPercent,
         Weight summary, String cardioActiveMs, String cardioWorkoutDays, List<Day> days,
         List<Exercise> exercises, List<Cardio> cardio,
-        String officialWorkoutMs, String sessionsWithoutCompleteTiming) {
+        String officialWorkoutMs) {
     StatisticsResponse withPlanning(String coverage,Integer plannedDays,String rate) {
         return new StatisticsResponse(userId,dataGeneration,fromDate,toDateExclusive,coverage,plannedDays,rate,summary,cardioActiveMs,
-                cardioWorkoutDays,days,exercises,cardio,officialWorkoutMs,sessionsWithoutCompleteTiming);
+                cardioWorkoutDays,days,exercises,cardio,officialWorkoutMs);
     }
     public record Weight(String plannedSets, String completedSets, String reps, String volumeLoadKg, String setsWithoutVolume) { }
     public record Day(LocalDate date, Weight weights, String cardioActiveMs) { }

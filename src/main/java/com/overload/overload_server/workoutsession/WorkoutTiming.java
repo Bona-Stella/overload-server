@@ -51,11 +51,12 @@ public final class WorkoutTiming {
                     .mapToLong(row -> Duration.between(row.startedAt(), row.endedAt()).toMillis()).sum();
             if (official != null || measured > 0) nonPerforming = measured;
         }
-        return new Summary(counter(official), counter(known), status, counter(observed), Long.toString(cardioActiveMs), counter(nonPerforming));
+        return new Summary(Long.toString(official == null ? 0 : official), counter(known), status, counter(observed), Long.toString(cardioActiveMs), counter(nonPerforming));
     }
 
-    public static Long officialMs(String timeline, String status, Instant endedAt, boolean completedAtCheckpoint) {
-        return officialMs(readTimeline(timeline), status, endedAt, completedAtCheckpoint);
+    public static long officialMs(String timeline, String status, Instant endedAt, boolean completedAtCheckpoint) {
+        Long measured = officialMs(readTimeline(timeline), status, endedAt, completedAtCheckpoint);
+        return measured == null ? 0 : measured;
     }
 
     private static Long officialMs(Timeline timeline, String status, Instant endedAt, boolean completedAtCheckpoint) {

@@ -80,7 +80,7 @@ public class StatisticsRepository {
             args.add(query.range().fromDate());
             args.add(query.range().toDateExclusive());
         }
-        if (query.sessionScope() == ActivityQuery.SessionScope.GENERAL) predicate += " AND ws.deload_period_id IS NULL ";
+        predicate += query.sessionScope().predicate();
         String sources = switch (query.kind()) {
             case WEIGHT -> WEIGHT_CANDIDATES;
             case CARDIO -> CARDIO_CANDIDATES;
@@ -117,12 +117,24 @@ public class StatisticsRepository {
                     coalesce(aliases.names, ARRAY[]::text[]) AS aliases,
                     g.manufacturer_id,g.load_type,g.activity_id,e.reviewed_region_code,
             """ + HAS_MUSCLES + """
-                    AS has_muscles,g.performed_at
+                    AS has_muscles, muscles.primary_name, g.performed_at
                 FROM grouped g CROSS JOIN bounds b LEFT JOIN standard_exercise e ON e.id=g.standard_exercise_id
             """ + ALIASES + """
+                LEFT JOIN LATERAL (
+                    SELECT (array_agg(m.name ORDER BY em.primary_order)
+                        FILTER (WHERE em.role='PRIMARY'))[1] AS primary_name,
+                        bool_or(strpos(normalize_workout_record_name(m.name), b.term)>0) AS matches
+                    FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id AND m.is_active
+                    WHERE em.standard_exercise_id=e.id
+                ) muscles ON true
                 CROSS JOIN (SELECT ?::text region) filter
                 WHERE (filter.region IS NULL OR e.reviewed_region_code=filter.region)
-                  AND (b.term='' OR g.matches OR aliases.matches OR strpos(normalize_workout_record_name(e.name),b.term)>0)
+                  AND (b.term='' OR g.matches OR aliases.matches OR muscles.matches
+                    OR strpos(normalize_workout_record_name(e.name),b.term)>0
+                    OR strpos(CASE e.reviewed_region_code
+                        WHEN 'CHEST' THEN '가슴' WHEN 'BACK' THEN '등' WHEN 'SHOULDERS' THEN '어깨'
+                        WHEN 'ARMS' THEN '팔' WHEN 'LEGS' THEN '하체' WHEN 'CORE' THEN '코어'
+                    END, b.term)>0)
             )
             SELECT * FROM candidates
             """ + (cursor == null ? "" : " WHERE performed_at<? OR (performed_at=? AND key>?) ")
@@ -131,7 +143,7 @@ public class StatisticsRepository {
                         row.getObject("standard_exercise_id", UUID.class), row.getString("name"), aliases(row.getArray("aliases")),
                         row.getObject("manufacturer_id", UUID.class), row.getString("load_type"),
                         row.getObject("activity_id", UUID.class), row.getString("reviewed_region_code"),
-                        row.getBoolean("has_muscles"), row.getTimestamp("performed_at").toInstant()), args.toArray());
+                        row.getBoolean("has_muscles"), row.getString("primary_name"), row.getTimestamp("performed_at").toInstant()), args.toArray());
     }
 
     static List<String> aliases(java.sql.Array value) throws java.sql.SQLException {
@@ -168,7 +180,7 @@ public class StatisticsRepository {
         return jdbc.query("""
                 WITH scoped AS MATERIALIZED (
                     SELECT ws.id,ws.user_id,ws.data_generation,ws.workout_date FROM workout_sessions ws WHERE
-                """ + SCOPE + """
+                """ + SCOPE + query.sessionScope().predicate() + """
                 )
                 SELECT ws.workout_date, count(*),
                     sum(ps.reps * CASE WHEN e.load_semantics='ASSISTANCE' THEN 0
@@ -179,6 +191,18 @@ public class StatisticsRepository {
                 + " GROUP BY ws.workout_date ORDER BY ws.workout_date",
                 (row, index) -> new DayVolume(row.getObject(1, LocalDate.class), row.getLong(2), row.getBigDecimal(3)),
                 args.toArray());
+    }
+
+    List<LocalDate> deloadRecordDates(UUID owner, long generation) {
+        return jdbc.query("""
+                SELECT DISTINCT ws.workout_date FROM workout_sessions ws
+                WHERE ws.user_id=? AND ws.data_generation=? AND ws.deload_period_id IS NOT NULL AND
+                """ + PerformedFacts.CLOSED + """
+                AND (EXISTS (SELECT 1 FROM performed_sets ps WHERE ps.session_id=ws.id AND
+                """ + PerformedFacts.WEIGHT + """
+                ) OR EXISTS (SELECT 1 FROM cardio_results c WHERE c.session_id=ws.id AND c.active_ms>0 AND
+                """ + PerformedFacts.CARDIO + ")) ORDER BY ws.workout_date",
+                (row, index) -> row.getObject(1, LocalDate.class), owner, generation);
     }
 
     record PresetPlacement(String presetVersion, String scheduleVersion, Integer day, UUID routineId,
@@ -216,7 +240,11 @@ public class StatisticsRepository {
     record PeriodRead(Input facts, List<PlanningCalculator.Anchor> anchors, Set<LocalDate> activeDates) { }
 
     PeriodRead read(UUID owner, long generation, StatisticsQuery period, boolean generalOnly) {
-        String scope = SCOPE + (generalOnly ? " AND ws.deload_period_id IS NULL " : "");
+        return read(owner, generation, period, generalOnly ? ActivityQuery.SessionScope.GENERAL : ActivityQuery.SessionScope.ALL);
+    }
+
+    PeriodRead read(UUID owner, long generation, StatisticsQuery period, ActivityQuery.SessionScope sessionScope) {
+        String scope = SCOPE + sessionScope.predicate();
         Object[] args = {owner, generation, period.fromDate(), period.toDateExclusive()};
         var sessions = new ArrayList<Session>();
         var anchors = new ArrayList<PlanningCalculator.Anchor>();
@@ -224,9 +252,9 @@ public class StatisticsRepository {
         jdbc.query("""
                 SELECT ws.id, ws.workout_date, ws.initial_plan_snapshot::text, ws.applied_plan_snapshot::text,
                        ws.deload_period_id IS NULL AS general, ws.workout_timeline::text, ws.status, ws.ended_at,
-                       ws.timing_completed_at_checkpoint, ws.started_at, ws.schedule_version_at_start,
+                       ws.timing_completed_at_checkpoint, ws.started_at, ws.schedule_version_at_start, ws.deload_plan_id,
                 """ + PerformedFacts.CLOSED + " AS closed FROM workout_sessions ws WHERE " + OWNER_RANGE
-                + " AND (ws.deload_period_id IS NULL OR (" + (generalOnly ? "FALSE" : PerformedFacts.CLOSED) + "))", row -> {
+                + sessionScope.predicate() + " AND (ws.deload_period_id IS NULL OR (" + PerformedFacts.CLOSED + "))", row -> {
             var id = row.getObject(1, UUID.class);
             var day = row.getObject(2, LocalDate.class);
             var initial = JSON.readValue(row.getString(3), InitialPlan.class);
@@ -237,10 +265,10 @@ public class StatisticsRepository {
                 anchors.add(new PlanningCalculator.Anchor(id, day, row.getTimestamp(10).toInstant(), initial, row.getObject(11, Long.class)));
                 if ("ACTIVE".equals(status)) activeDates.add(day);
             }
-            if (row.getBoolean(12)) {
+            if (row.getBoolean(13)) {
                 var endedAt = row.getObject(8, OffsetDateTime.class);
                 sessions.add(new Session(id, day, initial, JSON.readValue(row.getString(4), WorkoutSnapshotData.Plan.class), general,
-                        WorkoutTiming.officialMs(row.getString(6), status, endedAt == null ? null : endedAt.toInstant(), row.getBoolean(9))));
+                        WorkoutTiming.officialMs(row.getString(6), status, endedAt == null ? null : endedAt.toInstant(), row.getBoolean(9)), row.getObject(12, UUID.class)));
             }
         }, args);
         var sets = sets(scope,args);

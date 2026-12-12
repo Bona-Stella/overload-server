@@ -2,6 +2,14 @@
 
 현행 통계 API는 Overview, 실제 수행 운동 검색, 선택 대상 일별 추이, 선택 프리셋 근육 계획과 [승인 성장](approved-weight-growth.md)을 제공한다. 현행 완료 판정은 최초 계획과 인정된 대체 슬롯을 적용한다. 거리 미입력은 시간 근거를 사용하며 거리 0은 명시 측정값이다. 디로딩 E/N과 과거 일정 이력은 각각의 계약을 따른다. [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준) · [주간 일정](weekly-schedule.md) · [종료 검색](workout-sessions.md#종료-운동-목록)
 
+## WORK 03 기록 탭 조회
+
+기록 탭은 `overview`, `trend`, `performed-exercises`에 동일한 `sessionScope=GENERAL|DELOAD`를 보낸다. 모드는 `workout_sessions.deload_period_id`의 실제 귀속을 사용한다. 기존에 범위를 생략한 조회의 응답은 전체 실제 수행을 사용한다. 일반과 디로딩의 실제 수행 집계 산식은 동일하다. 디로딩의 계획은 날짜별 디로딩 배정을 사용하고 달성 판정은 배정 ID가 일치하는 시작 스냅샷과 실제 수행을 사용한다. 성장 조회의 공식 승인 중량 범위는 유지한다.
+
+수행 후보는 실제 기록이 있는 후보만 반환한다. `primaryMuscleName`은 카탈로그의 활성 PRIMARY 순서에서 첫 번째 이름이며 근거가 없으면 `null`이다. 기존 별칭과 근육 이름 검색을 지원한다. `GET /api/v1/statistics/deload-record-dates`는 호출 계정의 현재 운동 세대에서 실제 디로딩 수행이 있는 `dates`를 오름차순으로 반환한다. 완전 휴식의 이동과 강조는 기간 이력의 날짜를 사용한다.
+
+`statistics.officialWorkoutMs`는 0 이상 문자열이다. 완전한 전체 시간 측정값을 합산하며 미측정 회차의 전체 시간은 0이다. 유산소 거리·속도와 계획 시간의 미측정 의미는 해당 지표 계약을 따른다.
+
 ## 수행 후보·일별 추이·선택 프리셋 계획
 
 모두 인증된 GET, 현재 계정·세대, 본문 없음, no-store다. query는 경로별 허용 필드만 각 1개를 받는다. 잘못된 범위·UUID·필터·커서는 400 `INVALID_REQUEST`다.
@@ -117,12 +125,12 @@ cardioActiveMs, cardioWorkoutDays
 days: [{ date, weights: Weight, cardioActiveMs }]
 exercises: [{ standardExerciseId, name, weights: Weight }]
 cardio: [{ kind, name, activeMs, distanceKm, recordsWithoutDistance }]
-officialWorkoutMs, sessionsWithoutCompleteTiming
+officialWorkoutMs
 
 Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 ```
 
-- 중량·거리·합계 Counter는 정확한 십진 문자열이다. 의도적으로 알려지지 않은 값은 null로 구분한다. `plannedWorkoutDays`는 정수 또는 null이다. 날짜는 ISO date, 시각은 UTC Instant다. `officialWorkoutMs`는 공식 시간 근거가 있는 세션의 합계이며 누락 세션 수를 함께 제공한다. 범위 내 세션이 있으나 모든 시간이 미확인이면 합계는 null이다.
+- 중량·거리·합계 Counter는 정확한 십진 문자열이다. 의도적으로 알려지지 않은 값은 null로 구분한다. `plannedWorkoutDays`는 정수 또는 null이다. 날짜는 ISO date, 시각은 UTC Instant다. `officialWorkoutMs`는 완전하게 측정된 회차의 합계이며 미측정 회차는 0으로 합산한다.
 - 운동 귀속은 시작 시각의 계정 운동일 `workout_date`다. 본인·현재 세대의 삭제되지 않은 종료 세션과 유효 완료 수행을 집계한다. 정정과 논리 삭제는 다음 조회에 반영하며 불변 계획·종료 평가·승인 사건은 보존한다. 실제 볼륨은 중량×반복과 [맨몸 추가 부하](bodyweight-additional-load.md), 유산소 값은 [실제 측정·거리 출처](cardio-actual-measurements.md)를 따른다.
 - `plannedGroups`와 `actualGroups`는 `byDimension` 및 `unknownByDimension`을 담는다. `byDimension`의 전면/후면·PPL·부위는 검수된 운동 분류로 독립 집계한다. 근육의 참여 세트와 PRIMARY 1.0·SECONDARY 0.5 기여는 분리하며 총중량에 기여율을 곱하지 않는다. 정책과 검수의 미분류 근거는 `unknownByDimension`에서 읽는다. [응답 DTO](../../src/main/java/com/overload/overload_server/statistics/StatisticsResponse.java) · [분류 모델](../../src/main/java/com/overload/overload_server/statistics/ClassifiedSets.java)
 

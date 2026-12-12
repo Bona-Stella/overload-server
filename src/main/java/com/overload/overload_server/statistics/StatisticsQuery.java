@@ -7,7 +7,7 @@ import java.util.Set;
 
 record StatisticsQuery(LocalDate fromDate, LocalDate toDateExclusive) {
     static StatisticsQuery parse(MultiValueMap<String, String> query) {
-        if (!query.keySet().equals(Set.of("fromDate", "toDateExclusive"))
+        if (!Set.of("fromDate", "toDateExclusive", "sessionScope").containsAll(query.keySet())
                 || query.values().stream().anyMatch(v -> v.size() != 1)) throw invalid();
         return range(query.getFirst("fromDate"), query.getFirst("toDateExclusive"));
     }

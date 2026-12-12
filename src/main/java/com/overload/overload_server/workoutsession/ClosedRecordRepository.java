@@ -47,7 +47,7 @@ class ClosedRecordRepository {
 
     List<WorkoutSession> page(UUID owner, long generation, ClosedRecordQuery query, ClosedRecordQuery.Range range,
                               ClosedRecordQuery.Position cursor) {
-        var sql = new StringBuilder("SELECT ws.id FROM workout_sessions ws ").append(SCOPE);
+        var sql = new StringBuilder("SELECT ws.id FROM workout_sessions ws ").append(SCOPE).append(query.sessionScope().predicate());
         var args = new ArrayList<Object>(List.of(owner, generation));
         switch (query.view()) {
             case MONTH -> {
@@ -74,6 +74,10 @@ class ClosedRecordRepository {
                 }
             }
             case ALL -> { }
+        }
+        if (query.sessionScope() == ClosedRecordQuery.SessionScope.DELOAD
+                || query.sessionScope() == ClosedRecordQuery.SessionScope.GENERAL && query.view() == ClosedRecordQuery.View.SEARCH) {
+            sql.append(" AND EXISTS (SELECT 1 ").append(PERFORMED).append(")");
         }
         if (cursor != null) {
             sql.append(" AND (").append(ORDER_AT).append(", ws.id) < (?, ?)");
@@ -103,6 +107,7 @@ class ClosedRecordRepository {
             args.add(cursor.id());
         }
         args.add(query.limit() + 1);
+        String eligible = query.sessionScope() == ClosedRecordQuery.SessionScope.ALL ? "TRUE" : "EXISTS (SELECT 1 " + PERFORMED + ")";
         return jdbc.query("""
                 WITH ranked AS (
                     SELECT ws.id, %s AS order_at, ws.initial_plan_snapshot->>'routineName' AS name,
@@ -110,13 +115,14 @@ class ClosedRecordRepository {
                         ws.source_routine_id IS NULL AS deload,
                         row_number() OVER (source ORDER BY %s DESC, ws.id DESC) AS rank,
                         bool_or(strpos(normalize_workout_record_name(ws.initial_plan_snapshot->>'routineName'), ?) > 0)
-                            OVER source AS matched
+                            OVER source AS matched,
+                        bool_or(%s) OVER source AS performed
                     FROM workout_sessions ws %s
                       AND (ws.source_routine_id IS NOT NULL OR ws.deload_plan_id IS NOT NULL)
                     WINDOW source AS (PARTITION BY ws.source_routine_id, ws.deload_plan_id)
                 )
-                SELECT id, order_at, name, source_id, deload FROM ranked WHERE rank = 1 AND matched
-                """.formatted(ORDER_AT, ORDER_AT, SCOPE)
+                SELECT id, order_at, name, source_id, deload FROM ranked WHERE rank = 1 AND matched AND performed
+                """.formatted(ORDER_AT, ORDER_AT, eligible, SCOPE + query.sessionScope().predicate())
                 + (cursor == null ? "" : " AND (order_at, id) < (?, ?)")
                 + " ORDER BY order_at DESC, id DESC LIMIT ?", (row, index) -> {
             var at = row.getTimestamp("order_at").toInstant();
