@@ -69,6 +69,8 @@ WORK 03-R01의 공식 성장 후보에 `primaryMuscleName`을 추가했다. 수�
 
 **2026-12-12 · WORK 06 마감.** 사용자가 v0.5.1을 최종 승인해 공통 검수 Spring의 최신 지원을 v0.6.0으로 적용했다. 최소 지원은 v0.4.1이며 v0.5.1은 선택 업데이트다. 기존 서버 클래스패스와 PostgreSQL 18.6 V73 검수 볼륨으로 재기동했다. PC 4175와 LAN HTTPS 4176의 버전·Health 응답, Flyway 성공 73건 및 계정·루틴·일정·수행·디로딩·중량 승인 등 14개 테이블의 배포 전후 지문을 대조했다. [PWA 마감과 배포 검증](../../../overload-pwa/docs/engineering/frontend.md#work06-closeout)
 
+**2026-12-12 · WORK 08 마감.** 사용자가 Phase A·B와 R01의 v0.7.1 검수 결과를 최종 승인했다. 공통 검수 Spring의 최신 지원을 v0.8.0으로 적용했으며 최소 지원은 v0.4.1이다. PC 4175와 LAN HTTPS 4176에서 로그인 없이 Health와 선택 업데이트 정책을 확인했다. 기존 PostgreSQL 18.6 볼륨의 Flyway V73 성공 이력과 사용자 데이터·인증 세션의 배포 전후 지문이 일치했다. 공통 인증 세션 누적 방지 규칙을 계속 적용한다. [최종 마감 검증](../../../overload-pwa/docs/engineering/reports/WORK08-PHASE-A-SESSION-AUDIT.md#work08-closeout) · [격리 세션 검수 규칙](test-environment.md#work08-isolated-sessions)
+
 **2026-12-12 · 디로딩 루틴 및 일정 관리 WORK 01.** 일반 루틴 불러오기 요청은 `sourceRoutineIds` 배열을 받는다. 기존 계정·세대·기간 잠금 아래에서 원본별 감량을 적용하고 모두 저장한 경우에만 기간 버전을 한 번 올린다. 원본이나 기존 날짜 배정에는 쓰지 않는다. 서버 단위 459건과 격리 PostgreSQL 기간 통합 47건을 통과했다. [기간 API](../api/deload-periods.md)
 
 **WORK 01 추가 피드백.** 직접 생성·편집은 공통 태그 유효성 검사를 사용한다. 불러오기와 지정 분할로 새 정의를 만들 때 태그를 기존 JSONB의 `content.tag`로 저장한다. DB 마이그레이션이 필요하지 않다. [기간 API](../api/deload-periods.md)
