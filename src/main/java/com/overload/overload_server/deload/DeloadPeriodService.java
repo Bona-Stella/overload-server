@@ -15,7 +15,7 @@ import static com.overload.overload_server.deload.DeloadPlan.*;
 @Service
 @Transactional(transactionManager="workoutTransactionManager",readOnly=true,isolation=Isolation.REPEATABLE_READ)
 class DeloadPeriodService {
-    private static final int PREVIEW_TOKEN_VERSION = 3;
+    static final int PREVIEW_TOKEN_VERSION = 4;
 
     record EligibilityView(UUID userId,String dataGeneration,DeloadPeriodRepository.Eligibility eligibility,boolean activePeriod){}
     record Preview(UUID userId,String dataGeneration,DeloadPeriodRepository.Eligibility eligibility,Source source,Choice choice,Generated generated,String previewToken){}
@@ -25,15 +25,17 @@ class DeloadPeriodService {
     record CompletionNotice(UUID userId,String dataGeneration,UUID periodId,boolean show){}
     private final DeloadPeriodRepository data;private final Clock clock;
     private final WeeklyScheduleRotation rotation;
-    DeloadPeriodService(DeloadPeriodRepository data,WeeklyScheduleRotation rotation,ObjectProvider<Clock> clocks){
-        this.data=data;this.rotation=rotation;clock=clocks.getIfAvailable(Clock::systemUTC);
+    private final DeloadPolicyRepository policies;
+    DeloadPeriodService(DeloadPeriodRepository data,WeeklyScheduleRotation rotation,ObjectProvider<Clock> clocks,DeloadPolicyRepository policies){
+        this.data=data;this.rotation=rotation;this.policies=policies;clock=clocks.getIfAvailable(Clock::systemUTC);
     }
     EligibilityView eligibility(UUID owner){long g=data.generation(owner,false);return new EligibilityView(owner,Long.toString(g),data.eligibility(owner,g,now()),data.active(owner,g).isPresent());}
     Options options(UUID owner,UUID presetId) {
         long generation=data.generation(owner,false);
         var e=data.eligibility(owner,generation,now());
         var source=data.source(owner,generation,e,presetId,false);
-        return new Options(owner,Long.toString(generation),source.presetId(),source.presetVersion(),DeloadPlanGenerator.options(source));
+        var reduction = policies.current(owner,generation).policy().reduction();
+        return new Options(owner,Long.toString(generation),source.presetId(),source.presetVersion(),DeloadPlanGenerator.options(source,reduction));
     }
     Current current(UUID owner){long g=data.generation(owner,false);return new Current(owner,Long.toString(g),data.current(owner,g,now()).orElse(null));}
     Current detail(UUID owner,UUID period){long g=data.generation(owner,false);return new Current(owner,Long.toString(g),data.detail(owner,g,period));}
@@ -54,9 +56,13 @@ class DeloadPeriodService {
         return preview(owner,generation,presetId,choice,false,now());
     }
     private Preview preview(UUID owner,long generation,UUID presetId,Choice choice,boolean lock,Instant at) {
-        var e=data.eligibility(owner,generation,at);var source=data.source(owner,generation,e,presetId,lock);var generated=DeloadPlanGenerator.generate(source,choice);
+        var e=data.eligibility(owner,generation,at);var source=data.source(owner,generation,e,presetId,lock);
+        var reduction = policies.current(owner,generation).policy().reduction();
+        var generated=DeloadPlanGenerator.generate(source,choice,reduction);
         var normalized=new Choice(choice.method(),choice.split(),DeloadPlanGenerator.dates(source,choice));
-        String token=hash(List.of(PREVIEW_TOKEN_VERSION,source,e.revision(),normalized));
+        var evidence = new ArrayList<Object>(List.of(PREVIEW_TOKEN_VERSION,source,e.revision(),normalized));
+        if (choice.method().schedulesWorkouts()) evidence.add(reduction);
+        String token=hash(evidence);
         return new Preview(owner,Long.toString(generation),e,source,normalized,generated,token);
     }
     @Transactional(transactionManager="workoutTransactionManager",isolation=Isolation.READ_COMMITTED,readOnly=false)

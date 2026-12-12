@@ -80,6 +80,41 @@ class DeloadPeriodIntegrationTests {
     DeloadPeriodService.Preview preview(Choice c){return service().preview(owner,0,null,c);}
     DeloadPeriodRequests.Start request(DeloadPeriodService.Preview p){return new DeloadPeriodRequests.Start(0,UUID.randomUUID(),p.previewToken(),null,p.choice());}
     DeloadPeriodService.Current start(Choice c){return service().start(owner,request(preview(c)));}
+    @Test void policyChangesProtectPreviewAndApplyOnlyToNewAutomaticPlans() {
+        weight(2,4,1);
+        var routine = planRoutine();
+        schedule(routine,1);
+        var choice = new Choice(Method.KEEP,Split.ORIGINAL,List.of());
+        var analysis = app.getBean(DeloadAnalysisService.class);
+        var original = preview(choice);
+        var originalRequest = request(original);
+        analysis.savePolicy(owner, new DeloadAnalysisRequests.SavePolicy(0,0,new DeloadPolicy(12,DeloadPolicy.DEFAULT.reduction())));
+        assertThat(preview(choice).previewToken()).isEqualTo(original.previewToken());
+        var reduction = new DeloadPolicy.Reduction(70,50,85);
+        analysis.savePolicy(owner, new DeloadAnalysisRequests.SavePolicy(0,1,new DeloadPolicy(12,reduction)));
+        conflict(() -> service().start(owner,originalRequest),"DELOAD_PREVIEW_STALE");
+        var updated = preview(choice);
+        assertThat(updated.generated().plans().getFirst().weights().getFirst().weightKg()).isEqualTo("40");
+        var accepted = request(updated);
+        var period = service().start(owner,accepted).period();
+        var assignments = period.plans();
+        var plans = app.getBean(DeloadTemporaryPlans.class);
+        var reselect = plans.methodPreview(owner,period.id(),new DeloadPeriodRequests.MethodPreview(0,0,choice));
+        var latest = new DeloadPolicy.Reduction(95,50,85);
+        analysis.savePolicy(owner, new DeloadAnalysisRequests.SavePolicy(0,2,new DeloadPolicy(12,latest)));
+        assertThat(service().start(owner,accepted).period().plans()).isEqualTo(assignments);
+        conflict(() -> plans.change(owner,period.id(),new DeloadTemporaryPlans.Change(0,0,UUID.randomUUID(),
+            reselect.choice(),reselect.previewToken())),"DELOAD_PREVIEW_STALE");
+        var importResult = (DeloadPeriodService.Current) plans.create(owner,period.id(),new DeloadTemporaryPlans.Create(
+            new DeloadTemporaryPlans.Write(0,0,UUID.randomUUID()),List.of(routine),null,true));
+        assertThat(importResult.period().routines()).hasSize(2);
+        assertThat(importResult.period().routines().stream().map(row -> row.content().weights().getFirst().initialWeightKg()))
+            .containsExactlyInAnyOrder("40","55");
+        assertThat(importResult.period().plans()).isEqualTo(assignments);
+        var fresh = plans.methodPreview(owner,period.id(),new DeloadPeriodRequests.MethodPreview(0,1,choice));
+        assertThat(fresh.generated().plans().getFirst().weights().getFirst().weightKg()).isEqualTo("55");
+        assertThat(original.source().days().getFirst().routine().weightPlacements().getFirst().initialWeightKg()).isEqualTo("60");
+    }
     JsonNode ok(HttpResponse<String> r){assertThat(r.statusCode()).as(r.body()).isEqualTo(200);return JSON.readTree(r.body());}
     void conflict(Runnable work,String code){assertThatThrownBy(work::run).isInstanceOfSatisfying(DeloadPeriodFailure.class,e->assertThat(e.code).isEqualTo(code));}
     UUID routine(UUID user,long generation) {UUID id=UUID.randomUUID();jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,?,'fixture routine',now(),now())",id,user,generation);return id;}

@@ -22,19 +22,19 @@ class DeloadPlanGeneratorTests {
         return new Classification(w.standardExerciseId(), w.exerciseName(), joint, List.of(new Muscle(UUID.randomUUID(), group, name)), ppl, frontBack);
     }
     Source source(List<Day> days,List<Classification> classes) {return new Source(owner,"0","Asia/Seoul",today,UUID.randomUUID(),"2",days,classes,null);}
-    Generated generate(Source s,Method m,Split split) {return DeloadPlanGenerator.generate(s,new Choice(m,split,List.of()));}
+    Generated generate(Source s,Method m,Split split) {return DeloadPlanGenerator.generate(s,new Choice(m,split,List.of()),DeloadPolicy.DEFAULT.reduction());}
     Weight keep(RoutineResponses.Weight w) {return generate(source(List.of(day(1,List.of(w),List.of())),List.of()),Method.KEEP,Split.ORIGINAL).plans().getFirst().weights().getFirst();}
     @Test void supportedMethodsFollowOriginalFrequencyWithoutMinimumTrainingGate() {
         for(int n=0;n<=7;n++) {
             var days=new ArrayList<Day>();for(int d=1;d<=n;d++)days.add(day(d,List.of(),List.of()));
-            var methods=DeloadPlanGenerator.options(source(days,List.of())).stream().map(Option::method).distinct().toList();
+            var methods=DeloadPlanGenerator.options(source(days,List.of()),DeloadPolicy.DEFAULT.reduction()).stream().map(Option::method).distinct().toList();
             assertThat(methods).contains(Method.FREE,Method.REST);assertThat(methods.contains(Method.KEEP)).isEqualTo(n>0);
             assertThat(methods.contains(Method.THREE)).isEqualTo(n>=4);assertThat(methods.contains(Method.TWO)).isEqualTo(n>=3);
         }
         assertThat(generate(source(List.of(),List.of()),Method.REST,Split.REST).plans()).isEmpty();
         var empty=source(List.of(),List.of());
         assertThat(generate(empty,Method.FREE,Split.FREE).plans()).isEmpty();
-        assertThatThrownBy(()->DeloadPlanGenerator.generate(empty,new Choice(Method.FREE,Split.FREE,List.of(today))))
+        assertThatThrownBy(()->DeloadPlanGenerator.generate(empty,new Choice(Method.FREE,Split.FREE,List.of(today)),DeloadPolicy.DEFAULT.reduction()))
             .isInstanceOf(DeloadPeriodFailure.class);
         assertThat(DeloadPlanGenerator.allowed(0,new Choice(Method.FREE,Split.REST,List.of()))).isFalse();
     }
@@ -220,10 +220,37 @@ class DeloadPlanGeneratorTests {
                 new Issue("CARDIO_TARGET_OUT_OF_RANGE", minDistance.id()), new Issue("CARDIO_TARGET_OUT_OF_RANGE", maxPace.id()));
         assertThat(generate(source(List.of(day(1,List.of(),List.of(cardio(30,null)))),List.of()),Method.KEEP,Split.ORIGINAL).issues()).extracting(Issue::code).contains("CARDIO_TIME_ROUNDS_TO_ZERO");
     }
+    @Test void independentRatesReuseExactWeightVolumeAndCardioRules() {
+        var placements = List.of(
+            new RoutineResponses.Plan("TREADMILL","run",1860,"5",new RoutineResponses.Intensity("SPEED","10"),null,null),
+            new RoutineResponses.Plan("OUTDOOR","pace",1860,"5",new RoutineResponses.Intensity("PACE","5"),null,null),
+            new RoutineResponses.Plan("BIKE","cycle",1860,"5",null,null,null)).stream()
+            .map(plan -> new RoutineResponses.Cardio(UUID.randomUUID(),plan,null)).toList();
+        var weights = List.of(weight("PLATE","70","100",3,6,10));
+        var input = source(List.of(day(1,weights,placements)),List.of());
+        var choice = new Choice(Method.KEEP,Split.ORIGINAL,List.of());
+        var baseline = DeloadPlanGenerator.generate(input,choice,DeloadPolicy.DEFAULT.reduction()).plans().getFirst();
+        var lighter = DeloadPlanGenerator.generate(input,choice,new DeloadPolicy.Reduction(50,50,85)).plans().getFirst();
+        assertThat(lighter.cardio()).isEqualTo(baseline.cardio());
+        var reduced = lighter.weights().getFirst();
+        assertThat(reduced.weightKg()).isEqualTo("50");
+        assertThat(List.of(reduced.setCount(),reduced.minReps(),reduced.maxReps())).containsExactly(2,5,8);
+
+        var differentCardio = DeloadPlanGenerator.generate(input,choice,new DeloadPolicy.Reduction(85,60,70)).plans().getFirst();
+        assertThat(differentCardio.weights()).isEqualTo(baseline.weights());
+        var targets = differentCardio.cardio().stream().map(Cardio::target).toList();
+        assertThat(targets).extracting(RoutineResponses.Plan::targetSeconds).containsExactly(1140,1140,1140);
+        assertThat(targets).extracting(RoutineResponses.Plan::targetDistanceKm).containsExactly("2.145161","2.145161","3");
+        assertThat(targets.get(0).intensity().value()).isEqualTo("7");
+        assertThat(targets.get(1).intensity().value()).isEqualTo("7.142857");
+        assertThat(DeloadPlanGenerator.reducedRoutine(input.days().getFirst().routine(),new DeloadPolicy.Reduction(85,60,70))
+            .cardio().stream().map(Cardio::target)).containsExactlyElementsOf(targets);
+    }
     @Test void customDatesAreBoundedDistinctAndRestCannotHideDates() {
         var w=weight(null,"50",null,2,10,10);var s=four(List.of(w),List.of(classification(w,"COMPOUND","CHEST","대흉근")),0);
-        var custom=new Choice(Method.TWO,Split.EQUAL,List.of(today.plusDays(1),today.plusDays(6)));assertThat(DeloadPlanGenerator.generate(s,custom).plans().getFirst().date()).isEqualTo(today.plusDays(1));
-        for(var dates:List.of(List.of(today,today),List.of(today,today.plusDays(7)),List.of(today)))assertThatThrownBy(()->DeloadPlanGenerator.generate(s,new Choice(Method.TWO,Split.EQUAL,dates))).isInstanceOf(DeloadPeriodFailure.class);
-        assertThatThrownBy(()->DeloadPlanGenerator.generate(s,new Choice(Method.REST,Split.REST,List.of(today)))).isInstanceOf(DeloadPeriodFailure.class);
+        var reduction = DeloadPolicy.DEFAULT.reduction();
+        var custom=new Choice(Method.TWO,Split.EQUAL,List.of(today.plusDays(1),today.plusDays(6)));assertThat(DeloadPlanGenerator.generate(s,custom,reduction).plans().getFirst().date()).isEqualTo(today.plusDays(1));
+        for(var dates:List.of(List.of(today,today),List.of(today,today.plusDays(7)),List.of(today)))assertThatThrownBy(()->DeloadPlanGenerator.generate(s,new Choice(Method.TWO,Split.EQUAL,dates),reduction)).isInstanceOf(DeloadPeriodFailure.class);
+        assertThatThrownBy(()->DeloadPlanGenerator.generate(s,new Choice(Method.REST,Split.REST,List.of(today)),reduction)).isInstanceOf(DeloadPeriodFailure.class);
     }
 }

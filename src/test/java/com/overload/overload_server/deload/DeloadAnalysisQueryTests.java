@@ -14,7 +14,19 @@ class DeloadAnalysisQueryTests {
         return new DeloadWeeklyRepository.Row(first.plusWeeks(offset),status,dirty,1,1,null,null,op,add,"input");
     }
     DeloadAnalysisQuery.Result view(int last,List<DeloadWeeklyRepository.Row> rows,boolean review) {
-        var end=first.plusWeeks(last);return DeloadAnalysisQuery.project(first,end,rows,DeloadWeeklyPolicy.fold(first,end,rows),review);
+        return view(last, rows, review, DeloadPolicy.DEFAULT.targetWeeks());
+    }
+    DeloadAnalysisQuery.Result view(int last,List<DeloadWeeklyRepository.Row> rows,boolean review,int targetWeeks) {
+        var end=first.plusWeeks(last);
+        return DeloadAnalysisQuery.project(first,end,rows,DeloadWeeklyPolicy.fold(first,end,rows),review,ExactFraction.of(targetWeeks,1));
+    }
+    @Test void oneAccumulationCanBeComparedToDifferentAccountTargets() {
+        var rows = java.util.stream.IntStream.range(0, 8)
+            .mapToObj(index -> row(index, "CONFIRMED", false, "ADD", ExactFraction.of(1, 1))).toList();
+        assertThat(view(7, rows, false, 4).recommendationReady()).isTrue();
+        assertThat(view(7, rows, false, 8).recommendationReady()).isTrue();
+        assertThat(view(7, rows, false, 12).recommendationReady()).isFalse();
+        assertThat(view(7, rows, false, 12).weeks()).isEqualTo(ExactFraction.of(8, 1));
     }
     @Test void initialIsNotConfirmedResetZero() {
         var initial=view(-1,List.of(),false);assertThat(initial.status()).isEqualTo("INITIAL");assertThat(initial.weeks()).isNull();assertThat(initial.through()).isNull();

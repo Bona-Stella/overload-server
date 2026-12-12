@@ -366,11 +366,20 @@ erDiagram
 
 ### 6. 디로딩 분석·기간·임시 계획
 
-분석 버전의 자기 참조가 epoch의 시작 버전을 보장한다. 완료한 기간은 분석 재개 버전에 연결된다. 세션의 임시 계획 참조는 운동 세션 관계도에 표시했다.
+분석 버전의 자기 참조가 epoch의 시작 버전을 보장한다. 완료한 기간은 분석 재개 버전에 연결된다. 세션의 임시 계획 참조는 운동 세션 관계도에 표시했다. V74 수치 설정은 계정·운동 세대당 최대 한 행으로, 분석 버전 및 기간과 독립이다.
 
 ```mermaid
 erDiagram
     direction TB
+    deload_policies {
+        uuid user_id PK, FK
+        bigint data_generation PK, FK
+        bigint version
+        integer target_weeks
+        integer weight_percent
+        integer cardio_time_percent
+        integer cardio_speed_percent
+    }
     deload_analysis_versions {
         uuid user_id PK, FK
         bigint data_generation PK, FK
@@ -398,6 +407,7 @@ erDiagram
     deload_periods |o..o| deload_analysis_versions : "user_id, data_generation, completed_period_id"
     deload_analysis_versions ||..o{ deload_analysis_versions : "user_id, data_generation, epoch"
     users ||--o{ deload_analysis_versions : "user_id, data_generation"
+    users ||--o| deload_policies : "user_id, data_generation"
     users ||..o{ deload_periods : "user_id, data_generation"
     deload_periods ||..o{ deload_temporary_plans : "user_id, data_generation, period_id"
     deload_analysis_versions ||--o{ deload_weekly_assessments : "user_id, data_generation, epoch"

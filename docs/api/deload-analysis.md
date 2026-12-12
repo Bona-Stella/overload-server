@@ -30,11 +30,12 @@ G4 도입은 2026-11-08 기준이다. 현재 분석 정책은 [제품 v1.8](../.
   "recommendationThreshold": {"numerator": "8", "denominator": "1"},
   "recommendationReady": false,
   "analysisResumesOn": null,
-  "displayWeeks": null
+  "displayWeeks": null,
+  "policy": {"version": "0", "targetWeeks": 8, "weightPercent": 85, "cardioTimePercent": 50, "cardioSpeedPercent": 85}
 }
 ```
 
-분수와 Counter는 십진 문자열로 유지한다. version은 설정의 expectedVersion이며 주간 결과 version이 아니다. 같은 설정 version에서도 원본·Job 변화로 조회 결과가 달라질 수 있다.
+분수와 Counter는 십진 문자열로 유지한다. 응답의 최상위 `version`은 분석 토글의 expectedVersion이다. 수치 변경은 별도 `policy.version`을 사용한다. 같은 설정 version에서도 원본·Job 변화로 조회 결과가 달라질 수 있다.
 
 | calculationStatus | 의미 |
 |---|---|
@@ -51,7 +52,7 @@ G4 도입은 2026-11-08 기준이다. 현재 분석 정책은 [제품 v1.8](../.
 
 epochInitialWeeks=0/1은 초기 기준이고 완료값이 아니다. 첫 해결 주가 없으면 confirmedWeeks/confirmedFrom/confirmedThrough=null이다. 확정 RESET0은 confirmedWeeks=0/1과 non-null 범위로 구분한다. confirmedThrough는 마지막 해결 주의 월요일(그 주 일요일까지)이다. 범위는 달력 주 라벨이며 각 주의 실제 평가 날짜는 epoch/ON 경계를 따른다. 범위에는 EXCLUDED도 포함되지만 이는 훈련 주수나 N0 RESET이 아니다. 여행 workoutDate 때문에 confirmedFrom이 epoch 시작의 분석 시간대 월요일보다 앞설 수 있으며, 실제 세션의 startedAt ON 경계는 그대로 유지한다.
 
-홈·분석 카드의 수치와 게이지는 같은 응답에서 그린다. 일반 계정은 `displayWeeks=null`을 받으며, `INITIAL`은 초기값을 표시하고 이후에는 서버의 확정 누적 또는 공식 상태를 표시한다. 분수와 8주 초과 값은 유지하고 채움에만 0~100% 범위를 적용한다.
+홈·분석 카드의 수치와 게이지는 같은 응답에서 그린다. 일반 계정은 `displayWeeks=null`을 받으며, `INITIAL`은 초기값을 표시하고 이후에는 서버의 확정 누적 또는 공식 상태를 표시한다. `recommendationThreshold`는 `policy.targetWeeks`의 정확 분수다. 목표 초과 누적은 원값을 제공하고 채움만 0~100%로 제한한다.
 
 `displayWeeks`는 GET과 설정 PUT 성공 응답에 포함하는 화면 표시용 분수다. [기간 자격 예외와 같은 예약 UUID 두 개](deload-periods.md#자격)는 `6/1`을 받는다. 분석 OFF, 기간 상태, epoch, 공개 체험 데이터 세대와 관계없이 현재 인증 계정의 UUID를 기준으로 제공한다. 추천은 `recommendationReady`를 사용하며 G4 저장·계산과 시작 자격은 각각 기존 계약을 적용한다.
 
@@ -67,9 +68,9 @@ GET은 저장 입력의 날짜7개 revision 벡터와 rule/hash 형식을 최신
 - 보호 날짜가 있는 주라도 일반 후보의 실제 E>1이면 기존 ADD 규칙을 적용한다. 정상 검사와 후보 근거가 해결됐으나 보호 구간 때문에 E≤1 RESET을 막아야 하면 기여 없이 EXCLUDED로 확정한다. 일반 N0의 RESET과 구분한다. 비보호 날짜의 UNKNOWN·dirty·검사 미완료는 계속 보류하며 다음 주를 먼저 공개하지 않는다.
 - G4는 ACTIVE 기간만 PAUSED로 본다. 종료가 영향 주간에 남기는 재검사 표시와 기존 revision/CAS를 사용한다. 장기 ACTIVE 세션 때문에 자동 종료 처리가 늦었다면 일반 쓰기가 잠긴 온전한 날짜도 보호하고, 일반 접근이 열린 날짜부터 정상 검사한다.
 
-추천은 정확 분수가8 이상이고 전체 due 범위가 CONFIRMED인 경우에만 recommendationReady=true다. 보류/재계산 중에는 prefix가8 이상이어도false다. 반올림 표시값·게이지 clamp로 판정하지 않고8 초과 원본 누적도 그대로 반환한다. 추천은 강제/기간 자동 시작/수동 시작 자격이 아니며 G5의 네 조건과 별개다.
+추천은 확정 누적의 정확 분수가 계정별 목표 이상이며 전체 due 범위가 CONFIRMED인 경우에만 `recommendationReady=true`다. 보류/재계산 중에는 목표 이상의 prefix에도 `false`를 반환한다. 추천과 수동 시작 자격은 독립이다.
 
-동시 Job·설정·정정은 snapshot 시작 전 또는 이후 한 시점의 일관된 값으로 보인다. 조회 중 새 쓰기가 commit됐더라도 그 GET은 이전 snapshot을 유지하며 다음 GET에서 새 상태를 본다. 설정과 다른 epoch/세대의 누적을 섞지 않는다. 별도 누적 캐시·새 scheduler·새 migration은 없다.
+동시 Job·설정·정정은 snapshot 시작 전 또는 이후 한 시점의 일관된 값으로 보인다. 조회 중 새 쓰기가 commit됐더라도 그 GET은 이전 snapshot을 유지하며 다음 GET에서 새 상태를 본다. 설정과 다른 epoch/세대의 누적을 섞지 않는다. 수치 저장용 V74는 누적 저장과 스케줄러에 영향을 주지 않는다.
 
 ## PUT /api/v1/deload-analysis/settings
 
@@ -94,6 +95,20 @@ owner FOR UPDATE·READ_COMMITTED에서 현재 세대→설정 존재→expectedV
 | ACK 유실 후 옛 expectedVersion 재요청 |409 후 GET 재확인. 최신 상태로 자동 재전이/병합하지 않음 |
 
 변경 시각은 owner 잠금 후 PostgreSQL `clock_timestamp()`의 마이크로초 값이다. 가입은 DB users.created_at을 사용한다. 서버 시각 역행/버전 overflow는 충돌로 거절하며 현재 시각을 임의 보정하지 않는다. 재로그인은 설정을 재seed하지 않는다. OFF는 일반 기록·START/FINISH·G3·통계를 끄지 않는다. 수동 시작/실제 기간은 [G5-1 별도 API](deload-periods.md) 책임이며 이 설정 API에서 기간을 종료하지 않는다.
+
+## PUT /api/v1/deload-analysis/policy
+
+WORK 09의 계정별 수치 네 개를 한 번에 저장한다. 세션 쿠키·`X-CSRF-TOKEN`·application/json이 필요하고 query는 받지 않는다.
+
+```json
+{"dataGeneration":"0","expectedVersion":"0","targetWeeks":8,"weightPercent":85,"cardioTimePercent":50,"cardioSpeedPercent":85}
+```
+
+정확히 여섯 필드를 받는다. 두 Counter는 기존 설정과 같은 십진 문자열이며 `expectedVersion`은 마지막 `policy.version`이다. 수치는 JSON 정수로 받는다. 주수 4~12, 중량·속도 각각 50~95(5%p 단위), 시간 25~75(5%p 단위) 이외의 값과 누락·중복·미지원 필드는 `400 INVALID_REQUEST`다.
+
+쓰기 트랜잭션은 사용자 행 잠금과 세대를 확인한다. 이전 세대는 `409 DATA_GENERATION_MISMATCH`, 다른 버전은 `409 DELOAD_POLICY_VERSION_CONFLICT`다. 동일 버전·동일 값은 저장 행과 버전을 바꾸지 않는다. 성공 시 GET과 동일한 응답을 `200/no-store`로 반환한다. 추천 목표는 같은 응답에서 바로 바뀌며 분석 ON/OFF·epoch·주간 평가를 갱신하지 않는다. 저장 응답을 잃으면 GET으로 현재 확정값을 확인한다.
+
+V74 `deload_policies`에 현재 계정·운동 세대별 변경 행을 저장한다. 행이 없으면 버전 0과 기본값을 읽으며 최초 실제 변경에 버전 1을 쓴다. 이 구조로 신규 가입과 기존 DB에서 같은 기본값을 제공한다. 운동 세대 정리·회원 탈퇴·공개 체험 복원에서 기존 세대 행을 정리한다. 일반 로그인과 앱 업데이트는 저장값을 유지한다. [기간의 감량 적용](deload-periods.md#자동-편성-경계)
 
 ## 시간대와 기존 쓰기 경계
 

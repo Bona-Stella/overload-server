@@ -94,7 +94,7 @@ class AccountProvisioningIntegrationTests {
 				WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
 				""", String.class)).containsExactly(
 				"account_login_boundary", "auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
-				"deload_analysis_versions", "deload_periods", "deload_routines", "deload_temporary_plans", "deload_weekly_assessments", "email_key_configuration", "email_otp_challenges",
+				"deload_analysis_versions", "deload_periods", "deload_policies", "deload_routines", "deload_temporary_plans", "deload_weekly_assessments", "email_key_configuration", "email_otp_challenges",
 				"email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers",
 				"exercise_combination_memos", "exercise_db_v1_candidate", "exercise_muscle", "exercise_source", "exercise_video_access", "exercise_video_usage",
 				"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets",

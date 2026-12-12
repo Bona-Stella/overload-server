@@ -50,6 +50,42 @@ class DeloadAnalysisIntegrationTests {
     JsonNode node(HttpResponse<String> response)throws Exception {assertThat(response.statusCode()).as(response.body()).isEqualTo(200);assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");return JSON.readTree(response.body());}
     HttpResponse<String> put(String version,boolean enabled,String zone)throws Exception{return browser.send("PUT",PATH+"/settings",JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",version,"enabled",enabled,"timeZone",zone)),browser.csrf());}
     long count(){return jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Long.class,owner);}
+    private HttpResponse<String> policy(String version, String generation, Object weeks, int weight, int time, int speed) throws Exception {
+        return browser.send("PUT", PATH + "/policy", JSON.writeValueAsString(Map.of(
+            "dataGeneration", generation, "expectedVersion", version, "targetWeeks", weeks,
+            "weightPercent", weight, "cardioTimePercent", time, "cardioSpeedPercent", speed)), browser.csrf());
+    }
+    @Test void policyDefaultsRevisionScopeAndBoundsAreIndependentOfAnalysis() throws Exception {
+        var original = node(browser.get(PATH));
+        assertThat(original.get("policy").get("version").asString()).isEqualTo("0");
+        assertThat(original.get("policy").get("targetWeeks").asInt()).isEqualTo(8);
+        assertThat(node(policy("0","0",8,85,50,85))).isEqualTo(original);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_policies WHERE user_id=?", Integer.class, owner)).isZero();
+        var saved = node(policy("0","0",4,50,25,95));
+        assertThat(saved.get("policy").get("version").asString()).isEqualTo("1");
+        assertThat(saved.get("recommendationThreshold").get("numerator").asString()).isEqualTo("4");
+        for (String field : List.of("version","enabled","epoch","epochStartedAt","confirmedWeeks"))
+            assertThat(saved.get(field)).isEqualTo(original.get(field));
+        assertThat(count()).isOne();
+        error(policy("0","0",12,95,75,50),409,"DELOAD_POLICY_VERSION_CONFLICT");
+        error(policy("1","1",12,95,75,50),409,"DATA_GENERATION_MISMATCH");
+        error(policy("1","0",12,96,75,50),400,"INVALID_REQUEST");
+        error(policy("1","0",12,95,74,50),400,"INVALID_REQUEST");
+        error(policy("1","0",12,95,75,52),400,"INVALID_REQUEST");
+        error(policy("1","0","12",95,75,50),400,"INVALID_REQUEST");
+        error(policy("1","0",13,95,75,50),400,"INVALID_REQUEST");
+        assertThat(node(browser.get(PATH))).isEqualTo(saved);
+        try (var other = new Browser()) {
+            other.login();
+            assertThat(node(other.get(PATH)).get("policy")).isEqualTo(original.get("policy"));
+        }
+        var off = node(put("0",false,"Asia/Seoul"));
+        var changedWhileOff = node(policy("1","0",12,95,75,50));
+        assertThat(changedWhileOff.get("epoch")).isEqualTo(off.get("epoch"));
+        assertThat(changedWhileOff.get("version")).isEqualTo(off.get("version"));
+        assertThat(changedWhileOff.get("enabled").asBoolean()).isFalse();
+        assertThat(node(put("1",true,"Asia/Seoul")).get("policy")).isEqualTo(changedWhileOff.get("policy"));
+    }
     @Test void defaultsAreAtomicAndReadsNeverPublishCalculatedZeroOrWrite()throws Exception {
         var before=jdbc.queryForList("SELECT * FROM deload_analysis_versions WHERE user_id=?",owner);
         var value=node(browser.get(PATH));assertThat(value.get("enabled").asBoolean()).isTrue();assertThat(value.get("version").asString()).isEqualTo("0");assertThat(value.get("epoch").asString()).isEqualTo("0");

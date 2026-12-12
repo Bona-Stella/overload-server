@@ -11,7 +11,6 @@ import java.util.*;
 /** Reads published evidence in the caller's snapshot. No owner lock, source judgment, dirty write or initialization. */
 @Component
 class DeloadAnalysisQuery {
-    static final ExactFraction THRESHOLD=ExactFraction.of(8,1);
     record Result(String status,ExactFraction weeks,LocalDate from,LocalDate through,LocalDate blockedAt,boolean recommendationReady) { }
     private final DeloadPeriods periods;
     private final DeloadWeeklyRepository weekly;
@@ -22,7 +21,7 @@ class DeloadAnalysisQuery {
         this.periods=periods;this.weekly=weekly;this.evidence=evidence;this.calendars=calendars;clock=clocks.getIfAvailable(Clock::systemUTC);
     }
     @Transactional(transactionManager="workoutTransactionManager",propagation=Propagation.MANDATORY,readOnly=true)
-    public Result read(UUID owner,long generation,DeloadAnalysisState state) {
+    public Result read(UUID owner,long generation,DeloadAnalysisState state,ExactFraction threshold) {
         if(!state.enabled())return empty("DISABLED");
         if(state.timeZone()==null)return empty("AWAITING_TIME_ZONE");
         var rows=weekly.auditedRows(owner,generation,state.epoch());
@@ -30,7 +29,7 @@ class DeloadAnalysisQuery {
         var first=DeloadWeeklyPolicy.firstWeek(state,rows,earlier);var last=DeloadWeeklyPolicy.lastDue(clock.instant(),state.timeZone());
         var folded=DeloadWeeklyPolicy.fold(first,last,rows);
         boolean awaiting=folded.blockedAt()!=null&&awaitingReview(owner,generation,state,folded.blockedAt());
-        var result=project(first,last,rows,folded,awaiting);var today=clock.instant().atZone(ZoneId.of(state.timeZone())).toLocalDate();
+        var result=project(first,last,rows,folded,awaiting,threshold);var today=clock.instant().atZone(ZoneId.of(state.timeZone())).toLocalDate();
         var pause=periods.firstActiveOverlap(owner,generation,state.analysisDate(),today.plusDays(1)).map(DeloadWeeklyPolicy::monday).orElse(null);
         if(pause!=null&&(result.blockedAt()==null||!result.blockedAt().isBefore(pause)))return new Result("PAUSED",result.weeks(),result.from(),result.through(),pause,false);
         return result;
@@ -46,7 +45,7 @@ class DeloadAnalysisQuery {
             .anyMatch(entry->!protectedDates.contains(entry.getKey())&&(entry.getValue().dirty()||entry.getValue().reviewedAt()==null
                 ||!Set.of("PERFORMED","MISSED","EMPTY").contains(entry.getValue().state())));
     }
-    static Result project(LocalDate first,LocalDate last,List<DeloadWeeklyRepository.Row> rows,DeloadWeeklyPolicy.Fold folded,boolean awaitingReview) {
+    static Result project(LocalDate first,LocalDate last,List<DeloadWeeklyRepository.Row> rows,DeloadWeeklyPolicy.Fold folded,boolean awaitingReview,ExactFraction threshold) {
         if(first.isAfter(last))return empty("INITIAL");
         var blocked=folded.blockedAt();String status="CONFIRMED";
         if(blocked!=null) {
@@ -55,7 +54,7 @@ class DeloadAnalysisQuery {
         }
         var through=folded.confirmedThrough();var weeks=through==null?null:folded.weeks();
         return new Result(status,weeks,through==null?null:first,through,blocked,
-            blocked==null&&weeks!=null&&weeks.compareTo(THRESHOLD)>=0);
+            blocked==null&&weeks!=null&&weeks.compareTo(threshold)>=0);
     }
     private static Result empty(String status) {return new Result(status,null,null,null,null,false);}
 }

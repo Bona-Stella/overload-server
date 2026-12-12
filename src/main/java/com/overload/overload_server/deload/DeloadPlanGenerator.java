@@ -6,30 +6,30 @@ import com.overload.overload_server.routine.RoutineResponses;
 import java.math.*;
 import java.time.*;
 import java.util.*;
+import com.overload.overload_server.deload.DeloadPolicy.Reduction;
 import static com.overload.overload_server.deload.DeloadPlan.*;
 
 /** Pure initial generation. Never writes source routines or infers joint mechanics from exercise names. */
 final class DeloadPlanGenerator {
-    private static final BigDecimal WEIGHT_AND_SPEED_FACTOR = new BigDecimal("0.85");
     private static final int CARDIO_DECIMAL_SCALE = 6;
 
     private DeloadPlanGenerator(){}
     private record Candidate(int day,UUID routine,String version,RoutineResponses.Weight weight,Classification classification,int priority){}
-    static List<Option> options(Source source) {
+    static List<Option> options(Source source, Reduction reduction) {
         var choices = List.of(new Choice(Method.REST, Split.REST, List.of()), new Choice(Method.KEEP, Split.ORIGINAL, List.of()),
                 new Choice(Method.THREE, Split.PPL, List.of()), new Choice(Method.THREE, Split.EQUAL, List.of()),
                 new Choice(Method.TWO, Split.FRONT_BACK, List.of()), new Choice(Method.TWO, Split.EQUAL, List.of()),
                 new Choice(Method.FREE, Split.FREE, List.of()));
         return choices.stream().filter(choice -> allowed(source.days().size(), choice)).map(choice -> {
-            var generated = generate(source, choice);
+            var generated = generate(source, choice, reduction);
             return new Option(choice.method(), choice.split(), dates(source, choice), generated.ready(), generated.issues());
         }).toList();
     }
-    static Generated generate(Source source,Choice choice) {
-        return generate(source, choice, dates(source, choice));
+    static Generated generate(Source source,Choice choice, Reduction reduction) {
+        return generate(source, choice, dates(source, choice), reduction);
     }
 
-    static Generated generate(Source source, Choice choice, List<LocalDate> dates) {
+    static Generated generate(Source source, Choice choice, List<LocalDate> dates, Reduction reduction) {
         if(!allowed(source.days().size(),choice))throw DeloadPeriodFailure.invalid();
         var issues = new ArrayList<Issue>();
         if(!choice.method().schedulesWorkouts())return new Generated(List.of(),List.of());
@@ -37,8 +37,9 @@ final class DeloadPlanGenerator {
         if(choice.method()==Method.KEEP) {
             var plans=new ArrayList<Plan>();
             for(int i=0;i<source.days().size();i++) {
-                var day=source.days().get(i);var r=day.routine();var weights=r.weightPlacements().stream().map(w->reduce(day.weekday(),r,w)).toList();
-                var cardio=r.cardioPlacements().stream().map(c->reduceCardio(day.weekday(),r,c,issues)).filter(Objects::nonNull).toList();
+                var day=source.days().get(i);var r=day.routine();var weights=r.weightPlacements().stream()
+                    .map(w->reduce(day.weekday(),r.id(),r.version(),w,reduction.weightFactor())).toList();
+                var cardio=r.cardioPlacements().stream().map(c->reduceCardio(day.weekday(),r,c,issues,reduction)).filter(Objects::nonNull).toList();
                 if(!weights.isEmpty()||!cardio.isEmpty())plans.add(new Plan(r.name(),dates.get(i),weights,cardio,r.tag()));
             }
             return new Generated(List.copyOf(plans),List.copyOf(issues));
@@ -93,7 +94,7 @@ final class DeloadPlanGenerator {
         var plans=new ArrayList<Plan>();
         for(int i=0;i<count;i++) {
             var bucket=buckets.get(i);
-            var weights=new ArrayList<Weight>();for(var c:bucket)weights.add(reduce(c.day(),c.routine(),c.version(),c.weight()));
+            var weights=new ArrayList<Weight>();for(var c:bucket)weights.add(reduce(c.day(),c.routine(),c.version(),c.weight(),reduction.weightFactor()));
             long sum=weights.stream().mapToLong(Weight::setCount).sum();
             for(int j=weights.size()-1;sum>setCap&&j>=0;j--) {
                 var w=weights.get(j);int remove=(int)Math.min(sum-setCap,w.setCount()-1L);
@@ -103,7 +104,7 @@ final class DeloadPlanGenerator {
             weights.sort(Comparator.comparingInt((Weight w) -> jointOrder(classes.get(w.original().standardExerciseId()).jointType()))
                     .thenComparingInt(w -> priorities.get(w.original().standardExerciseId())));
             var cardio=new ArrayList<Cardio>();if(wanted>0&&cardioSlots.subList(0,wanted).contains(i)) {
-                var d=cardioDays.getFirst();var c=reduceCardio(d.weekday(),d.routine(),d.routine().cardioPlacements().getFirst(),issues);if(c!=null)cardio.add(c);
+                var d=cardioDays.getFirst();var c=reduceCardio(d.weekday(),d.routine(),d.routine().cardioPlacements().getFirst(),issues,reduction);if(c!=null)cardio.add(c);
             }
             if(!weights.isEmpty()||!cardio.isEmpty())plans.add(new Plan(labels.get(i),dates.get(i),List.copyOf(weights),List.copyOf(cardio),
                 choice.split() == Split.EQUAL ? null : labels.get(i)));
@@ -131,38 +132,39 @@ final class DeloadPlanGenerator {
         if(result.size()!=proposed.size()||new HashSet<>(result).size()!=result.size()||result.stream().anyMatch(d->d.isBefore(source.today())||d.isAfter(source.today().plusDays(6))))throw DeloadPeriodFailure.invalid();
         return List.copyOf(result);
     }
-    static Plan reducedRoutine(RoutineResponses.Detail routine) {
+    static Plan reducedRoutine(RoutineResponses.Detail routine, Reduction reduction) {
         var issues = new ArrayList<Issue>();
         var weights = routine.weightPlacements().stream()
-            .map(weight -> reduce(null, routine.id(), routine.version(), weight)).toList();
+            .map(weight -> reduce(null, routine.id(), routine.version(), weight, reduction.weightFactor())).toList();
         var cardio = routine.cardioPlacements().stream()
-            .map(placement -> reduceCardio(null, routine, placement, issues)).filter(Objects::nonNull).toList();
+            .map(placement -> reduceCardio(null, routine, placement, issues, reduction)).filter(Objects::nonNull).toList();
         if ((!issues.isEmpty()) || (weights.isEmpty() && cardio.isEmpty()))
             throw DeloadPeriodFailure.conflict("DELOAD_PLAN_REQUIRES_POLICY");
         return new Plan(routine.name(), null, weights, cardio, routine.tag());
     }
 
-    private static Weight reduce(int day,RoutineResponses.Detail r,RoutineResponses.Weight w){return reduce(day,r.id(),r.version(),w);}
-    private static Weight reduce(Integer day,UUID routine,String version,RoutineResponses.Weight w) {
+    private static Weight reduce(Integer day,UUID routine,String version,RoutineResponses.Weight w,BigDecimal weightFactor) {
         var original=new BigDecimal(w.approvedWeightKg()==null?w.initialWeightKg():w.approvedWeightKg());var target=original;
         if(w.loadSemantics() != LoadSemantics.ASSISTANCE) {
             int step=w.loadType()==null?1:switch(w.loadType()){case "PLATE","STACK"->5;case "DUMBBELL"->2;default->1;};
-            target=original.multiply(WEIGHT_AND_SPEED_FACTOR).divide(BigDecimal.valueOf(step),0,RoundingMode.FLOOR).multiply(BigDecimal.valueOf(step));if(target.signum()==0)target=original;
+            target=original.multiply(weightFactor).divide(BigDecimal.valueOf(step),0,RoundingMode.FLOOR).multiply(BigDecimal.valueOf(step));if(target.signum()==0)target=original;
         }
         int sets=w.setCount()/2+w.setCount()%2;int min=w.minReps(),max=w.maxReps();
         if(w.setCount()%2!=0){min=reps(w.setCount(),min,sets);max=reps(w.setCount(),max,sets);}
         return new Weight(day,routine,version,w,target.stripTrailingZeros().toPlainString(),sets,min,max);
     }
     private static int reps(int sets,int reps,int reduced){return Math.max(1,BigDecimal.valueOf((long)sets*reps).divide(BigDecimal.valueOf(2L*reduced),0,RoundingMode.HALF_UP).intValueExact());}
-    private static Cardio reduceCardio(Integer day, RoutineResponses.Detail routine, RoutineResponses.Cardio cardio, List<Issue> issues) {
+    private static Cardio reduceCardio(Integer day, RoutineResponses.Detail routine, RoutineResponses.Cardio cardio, List<Issue> issues, Reduction reduction) {
         var plan = cardio.plan();
-        int seconds = BigDecimal.valueOf(plan.targetSeconds()).divide(BigDecimal.valueOf(120), 0, RoundingMode.HALF_UP).intValueExact() * 60;
+        var timeFactor = reduction.cardioTimeFactor();
+        int seconds = BigDecimal.valueOf(plan.targetSeconds()).multiply(timeFactor)
+            .divide(BigDecimal.valueOf(60), 0, RoundingMode.HALF_UP).intValueExact() * 60;
         if (seconds == 0) {
             issues.add(new Issue("CARDIO_TIME_ROUNDS_TO_ZERO", cardio.id()));
             return null;
         }
-        var intensity = reducedIntensity(plan.intensity());
-        var target = new RoutineResponses.Plan(plan.kind(), plan.name(), seconds, reducedDistance(plan, seconds, intensity),
+        var intensity = reducedIntensity(plan.intensity(), reduction.cardioSpeedFactor());
+        var target = new RoutineResponses.Plan(plan.kind(), plan.name(), seconds, reducedDistance(plan, seconds, intensity, timeFactor),
                 intensity, plan.inclinePercent(), plan.resistance(), plan.activityId(), plan.standardExerciseId(),
                 plan.heartRateBpm(), plan.cadence());
         // Apply the same range and exercise-type rules as manual routine and session plans.
@@ -173,20 +175,20 @@ final class DeloadPlanGenerator {
         return new Cardio(day, routine.id(), routine.version(), cardio, target);
     }
 
-    private static RoutineResponses.Intensity reducedIntensity(RoutineResponses.Intensity intensity) {
+    private static RoutineResponses.Intensity reducedIntensity(RoutineResponses.Intensity intensity, BigDecimal speedFactor) {
         if (intensity == null) return null;
         var original = new BigDecimal(intensity.value());
         var reduced = intensity.mode().equals("PACE")
-                ? original.divide(WEIGHT_AND_SPEED_FACTOR, CARDIO_DECIMAL_SCALE, RoundingMode.HALF_UP)
-                : original.multiply(WEIGHT_AND_SPEED_FACTOR).setScale(1, RoundingMode.HALF_UP);
+                ? original.divide(speedFactor, CARDIO_DECIMAL_SCALE, RoundingMode.HALF_UP)
+                : original.multiply(speedFactor).setScale(1, RoundingMode.HALF_UP);
         return new RoutineResponses.Intensity(intensity.mode(), reduced.stripTrailingZeros().toPlainString());
     }
 
-    private static String reducedDistance(RoutineResponses.Plan plan, int seconds, RoutineResponses.Intensity intensity) {
+    private static String reducedDistance(RoutineResponses.Plan plan, int seconds, RoutineResponses.Intensity intensity, BigDecimal timeFactor) {
         if (plan.targetDistanceKm() == null) return null;
         var distance = new BigDecimal(plan.targetDistanceKm());
         if (intensity == null) {
-            return distance.divide(BigDecimal.TWO, CARDIO_DECIMAL_SCALE, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+            return distance.multiply(timeFactor).setScale(CARDIO_DECIMAL_SCALE, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
         }
         var original = new BigDecimal(plan.intensity().value());
         var reduced = new BigDecimal(intensity.value());

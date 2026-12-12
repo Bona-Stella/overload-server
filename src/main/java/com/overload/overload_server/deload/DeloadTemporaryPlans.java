@@ -38,14 +38,16 @@ public class DeloadTemporaryPlans {
     private final com.overload.overload_server.catalog.StandardCardioCatalog cardioCatalog;
     private final WorkoutSessionRepository sessions;
     private final RoutineRepository routines;
+    private final DeloadPolicyRepository policies;
     DeloadTemporaryPlans(JdbcTemplate jdbc, DeloadPeriodRepository periods, ObjectProvider<Clock> clocks,
                          com.overload.overload_server.catalog.StandardCardioCatalog cardioCatalog, WorkoutSessionRepository sessions,
-                         RoutineRepository routines) {
+                         RoutineRepository routines, DeloadPolicyRepository policies) {
         this.jdbc = jdbc;
         this.periods = periods;
         this.cardioCatalog = cardioCatalog;
         this.sessions = sessions;
         this.routines = routines;
+        this.policies = policies;
         clock = clocks.getIfAvailable(Clock::systemUTC);
     }
     private Set<LocalDate> performedDates(UUID period) {
@@ -76,10 +78,11 @@ public class DeloadTemporaryPlans {
             periods.insertRoutine(owner, write.generation(), content, !input.automatic(), clock.instant());
         } else {
             var now = clock.instant();
+            var reduction = policies.current(owner, write.generation()).policy().reduction();
             for (UUID sourceId : input.sourceRoutineIds()) {
                 var source = routines.planForWorkoutStart(owner, write.generation(), sourceId)
                     .orElseThrow(() -> DeloadPeriodFailure.conflict("DELOAD_SOURCE_ROUTINE_NOT_AVAILABLE"));
-                periods.insertRecommendedRoutine(owner, write.generation(), DeloadPlanGenerator.reducedRoutine(source), now);
+                periods.insertRecommendedRoutine(owner, write.generation(), DeloadPlanGenerator.reducedRoutine(source, reduction), now);
             }
         }
         finish(period, write.request(), hash);
@@ -199,12 +202,13 @@ public class DeloadTemporaryPlans {
         var period = period(owner, generation, id);
         var source = methodSource(owner, generation, period);
         var available = availableDates(period, source.today());
-        var options = DeloadPlanGenerator.options(source).stream().map(option -> {
+        var reduction = policies.current(owner, generation).policy().reduction();
+        var options = DeloadPlanGenerator.options(source, reduction).stream().map(option -> {
             if (!option.method().schedulesWorkouts()) return option;
             var dates = suggestedDates(source, available, option.method(), option.suggestedDates());
             if (dates.isEmpty()) return new Option(option.method(), option.split(), List.of(), false,
                 List.of(new Issue("DELOAD_INSUFFICIENT_DATES", null)));
-            var preview = previewMethod(period, source, available, new Choice(option.method(), option.split(), dates));
+            var preview = previewMethod(period, source, available, new Choice(option.method(), option.split(), dates), reduction);
             return new Option(option.method(), option.split(), dates, preview.generated().ready(), preview.generated().issues());
         }).toList();
         return new MethodOptions(owner, Long.toString(generation), id, Long.toString(period.version()),
@@ -216,7 +220,8 @@ public class DeloadTemporaryPlans {
         var period = period(owner, input.generation(), id);
         if (period.version() != input.version()) throw DeloadPeriodFailure.conflict("DELOAD_PERIOD_VERSION_CONFLICT");
         var source = methodSource(owner, input.generation(), period);
-        return previewMethod(period, source, availableDates(period, source.today()), input.choice());
+        var reduction = policies.current(owner, input.generation()).policy().reduction();
+        return previewMethod(period, source, availableDates(period, source.today()), input.choice(), reduction);
     }
 
     private Source methodSource(UUID owner, long generation, Period p) {
@@ -251,7 +256,7 @@ public class DeloadTemporaryPlans {
         return available.containsAll(suggested) && suggested.size() == count ? suggested : available.subList(0, count);
     }
 
-    private MethodPreview previewMethod(Period p, Source source, List<LocalDate> available, Choice choice) {
+    private MethodPreview previewMethod(Period p, Source source, List<LocalDate> available, Choice choice, DeloadPolicy.Reduction reduction) {
         if (!DeloadPlanGenerator.allowed(source.days().size(), choice)) throw DeloadPeriodFailure.invalid();
         var dates = choice.dates();
         var generationSource = source;
@@ -269,8 +274,10 @@ public class DeloadTemporaryPlans {
                 throw DeloadPeriodFailure.conflict("DELOAD_INSUFFICIENT_DATES");
         }
         var normalized = new Choice(choice.method(), choice.split(), dates);
-        var generated = DeloadPlanGenerator.generate(generationSource, normalized, dates);
-        String token = DeloadPeriodService.hash(List.of(p.id(), p.version(), source.today(), available, normalized, generated));
+        var generated = DeloadPlanGenerator.generate(generationSource, normalized, dates, reduction);
+        var evidence = new ArrayList<Object>(List.of(DeloadPeriodService.PREVIEW_TOKEN_VERSION, p.id(), p.version(), source.today(), available, normalized, generated));
+        if (choice.method().schedulesWorkouts()) evidence.add(reduction);
+        String token = DeloadPeriodService.hash(evidence);
         return new MethodPreview(source.userId(), source.dataGeneration(), p.id(), Long.toString(p.version()),
             source, normalized, generated, token);
     }
@@ -282,7 +289,8 @@ public class DeloadTemporaryPlans {
         if (retry(period, input.version(), input.request(), hash)) return view(owner, input.generation());
         var source = methodSource(owner, input.generation(), period);
         var available = availableDates(period, source.today());
-        var preview = previewMethod(period, source, available, input.choice());
+        var reduction = policies.current(owner, input.generation()).policy().reduction();
+        var preview = previewMethod(period, source, available, input.choice(), reduction);
         if (!preview.previewToken().equals(input.previewToken())) throw DeloadPeriodFailure.conflict("DELOAD_PREVIEW_STALE");
         if (!preview.generated().ready()) throw DeloadPeriodFailure.conflict("DELOAD_PLAN_REQUIRES_POLICY");
         var at = clock.instant();

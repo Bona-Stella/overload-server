@@ -23,6 +23,12 @@ public class DeloadAnalysisController {
     ResponseEntity<DeloadAnalysisService.View> save(@AuthenticationPrincipal SessionPrincipal principal,@RequestBody String raw,HttpServletRequest request) {
         noQuery(request);return ok(service.save(principal.userId(),DeloadAnalysisRequests.parse(raw)));
     }
+    @PutMapping(path="/policy", consumes="application/json")
+    ResponseEntity<DeloadAnalysisService.View> savePolicy(@AuthenticationPrincipal SessionPrincipal principal,
+                                                        @RequestBody String raw, HttpServletRequest request) {
+        noQuery(request);
+        return ok(service.savePolicy(principal.userId(), DeloadAnalysisRequests.policy(raw)));
+    }
     private static void noQuery(HttpServletRequest request) {
         if(request.getQueryString()!=null&&!request.getQueryString().isEmpty())throw DeloadAnalysisRequests.invalid();
     }

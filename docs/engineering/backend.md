@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-12 · WORK 09 Phase B.** V74의 계정·운동 세대별 수치 정책을 GET 분석과 전용 PUT으로 제공한다. 계정별 권장 주수는 기존 확정 누적의 판정 기준으로만 사용한다. 생성기에서 웨이트 중량과 유산소 목표 비율을 분리하고 미리보기 증거에 연결한다. 기존 epoch, 세트·반복 및 기간 전이는 유지한다. [설정 API](../api/deload-analysis.md#put-apiv1deload-analysispolicy) · [기간 API](../api/deload-periods.md#자동-편성-경계) · [검증과 적용 현황](../../../overload-pwa/docs/engineering/reports/WORK09-PHASE-B-DELOAD-SETTINGS.md)
+
 **WORK 07 개발 검증.** 기본 460건과 격리 PostgreSQL 1,018건이 통과했습니다. Migration과 계정 등록 검사의 인스턴스 기동을 클래스 단위로 줄였으며 각 사례의 DB와 실제 커밋 경계를 유지합니다. [실행 명령](#141-gradle-wrapper) · [검증 체계 개선 결과](../../../overload-pwa/docs/engineering/reports/WORK07-TEST-OPTIMIZATION.md)
 
 **2026-12-12 · WORK 03 기록과 통계.** 기록 조회와 수행 후보·추이·계획을 일반/디로딩 범위로 분리한다. 디로딩의 계획 달성은 날짜별 임시 배정과 세션의 실제 배정 ID를 연결한다. 타임라인의 미측정 전체 운동 시간은 응답과 집계에서 0으로 정규화한다. V73 검수 볼륨을 재사용하고 기존 저장 타임라인으로 계산한다. 격리 PostgreSQL에서 같은 날짜의 혼합 세션 분리, 부위·근육 후보, 루틴 이력 검색과 성과 합계를 확인했다. 실제 검수 계정의 2026-09-01~12-12 범위에는 두 모드가 함께 있는 주와 월이 각 하나, 공통 종목이 10개였다. 일반 1,228세트·513,486kg과 디로딩 20세트·8,498kg이 Overview와 추이에서 일치했다. [통계 API](../api/statistics.md#work-03-기록-탭-조회) · [기록 목록 API](../api/workout-sessions.md)

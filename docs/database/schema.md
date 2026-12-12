@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V73](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V74](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1998,3 +1998,7 @@ V71은 기존 데이터의 소급 이관을 수행하지 않는다. [마이그�
 ## V73 지연된 디로딩 취소의 운동 기록 보호
 
 V73은 기존 `deload_stopped_through(deload_periods)` 함수에 TEST의 마감 후 무수행 취소를 반영한다. 기존 `closed_date`와 `updated_at`으로 종료된 날짜와 실제 접근이 다시 열린 시각을 구분한다. 테이블·컬럼·인덱스·표준 데이터 정의는 기존과 같다. [V73](../../src/main/resources/db/migration/V73__preserve_delayed_deload_cancellation_protection.sql)
+
+## V74 계정별 디로딩 수치 설정
+
+`deload_policies`는 계정·세대별 선택 정책 한 행을 저장한다. PK `(user_id,data_generation)`은 `users(id,data_generation)`에 연결되며 계정 삭제 시 CASCADE한다. `version`은 양의 BIGINT이며 분석 버전, 기간 버전과 독립이다. `target_weeks`는 4~12, `weight_percent`와 `cardio_speed_percent`는 50~95, `cardio_time_percent`는 25~75의 INTEGER다. 비율의 5%p 단위를 CHECK로 검증한다. 기존 계정의 데이터는 V74에서 갱신하지 않는다. 계정·세대 행이 없을 때 서버는 버전 0과 8주·85%·50%·85%를 반환한다. 세대 정리와 공개 체험 복원은 기존 `WorkoutDataDeletion` 경로에서 행을 제거한다. [V74](../../src/main/resources/db/migration/V74__add_deload_policies.sql) · [설정 API](../api/deload-analysis.md#put-apiv1deload-analysispolicy)
