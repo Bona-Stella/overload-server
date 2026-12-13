@@ -21,7 +21,7 @@ Google [공식 Security Bundle 문서](https://developers.google.com/identity/si
 |---|---|
 | POST /oauth2/reauth/google | 인증+CSRF 필수. form-urlencoded `identityId` UUID. Google authorization으로 302 |
 | GET /login/oauth2/code/google-reauth | 동일 원본 인증 세션 필수. 표준 code/state 처리, issuer/sub/auth_time 검증 |
-| 성공 | 새 SESSION 쿠키와 고정 `/api/v1/auth/session`으로 302, 다음 GET 200 `{userId}` |
+| 성공 | 새 SESSION 쿠키와 고정 `/api/v1/auth/session`으로 302, 다음 GET 200은 [세션 응답](../api/authentication.md#세션기기)을 사용한다. |
 | 일반 프로토콜/취소/증명 실패 | 고정 `/auth/google/reauth/failure`로 302. 정상 원본 인증 세션 보존 |
 | GET /auth/google/reauth/failure | 401 `{code:"GOOGLE_REAUTH_FAILED"}` |
 | 익명 시작/콜백 | 401 AUTHENTICATION_REQUIRED |

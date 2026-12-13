@@ -2,7 +2,7 @@
 
 > **2026-11-13 정책 정합성 확인:** G5 임시 계획은 원본 정규 루틴 배치의 공식 승인 중량을 기준으로 편성한다. [조합 선택 시 최근 실제 중량 조회](routine-management.md#후속-조회메모-api-설계-범위)는 G5 기준값을 대체하지 않는다. 디로딩 수행은 일반 승인 중량을 변경하거나 일반 공식 증감 평가·성장 사건을 만들지 않는다. 대체 수행의 일반 유효 운동일 인정은 [DL-08/G4 후속 연결](deload-analysis.md)의 범위이며 이 문서의 기간·편성 계산식은 유지한다.
 
-G4/G5 도입 계약과 2026-12-08 PHASE 2-03의 [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) 보완을 반영한다. 디로딩 운동은 [공통 세션 계약](workout-sessions.md#g5-2-디로딩-세션)을 사용한다. PWA 연결은 PHASE 2-04 범위다.
+G4/G5 도입 계약과 2026-12-08 PHASE 2-03의 [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) 보완을 반영한다. 디로딩 운동은 [공통 세션 계약](workout-sessions.md#g5-2-디로딩-세션)을 사용한다. 현행 PWA는 기간·루틴·편성·복귀를 [디로딩 API 클라이언트](../../../overload-pwa/src/features/deload/api.ts)에서 호출한다.
 
 ## 인증·읽기·쓰기
 
@@ -102,7 +102,7 @@ G3는 기간 날짜에 새 MISS를 만들거나 기존 최초 MISS를 수정하�
 
 ACTIVE의 `period.routines`는 계정·운동 세대의 디로딩 루틴 정의 목록이다. 각 항목은 `id,version,retained,content`를 반환한다. `content`의 `label,weights,cardio`에는 디로딩 목표가 담긴다. ACTIVE의 `period.plans`는 살아 있는 날짜 배정 스냅샷이다. 각 항목은 `id,position,plan,version,plannedDate,current,deletedAt,routineId`를 반환한다. 루틴 정의를 삭제한 과거 배정은 `routineId=null`로 남을 수 있다. 종료 상세는 삭제된 배정과 스냅샷도 반환하며 현재 루틴 목록은 빈 배열이다. `performedDates`는 최초 수행 표식이 저장된 날짜 집합이고 `hasActivity`는 그 존재 여부다.
 
-아래 쓰기는 `/api/v1/deload-periods/{period}` 기준이며 `dataGeneration,expectedVersion,requestId`가 공통이다. 기간과 운동 세대, 계정 잠금, 버전을 확인한다. 마지막 변경의 동일 ID·본문은 현재 응답을 반환하고, 다른 내용이면 `DELOAD_REQUEST_CONFLICT`다. 오래된 버전은 거절한다.
+아래 경로의 접두어는 `/api/v1/deload-periods/{period}`이다. 상태를 변경하는 요청은 `dataGeneration,expectedVersion,requestId`를 받는다. 기간과 운동 세대, 계정 잠금, 버전을 확인한다. 마지막 변경의 동일 ID·본문은 현재 응답을 반환하고, 다른 내용이면 `DELOAD_REQUEST_CONFLICT`다. 오래된 버전은 거절한다. 방식 옵션 GET과 읽기 전용 편성 미리보기의 입력은 표의 개별 계약을 따른다.
 
 | 메서드 및 경로 | 본문 필드와 동작 |
 |---|---|

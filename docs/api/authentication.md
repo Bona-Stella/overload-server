@@ -1,0 +1,46 @@
+# 인증·세션 HTTP API
+
+업무 요청은 현재 `SESSION` 쿠키의 principal로 계정과 권한을 확인한다. 쓰기는 같은 세션에서 발급받은 CSRF 토큰을 보낸다. OTP 요청과 검증도 익명 CSRF 세션이 필요하다. 보호 요청에 익명이면 `401 AUTHENTICATION_REQUIRED`, 인증된 요청의 토큰 불일치는 `403 CSRF_INVALID`, 정책상 금지는 `403 ACCESS_DENIED`다. 세션 회전 뒤에는 CSRF를 다시 읽는다. 요청 ID와 일반 오류 계약은 [API 인덱스](README.md#공통-http-계약)를 따른다.
+
+## 세션·기기
+
+| 메서드와 경로 | 요청 | 성공 |
+| --- | --- | --- |
+| `GET /api/v1/auth/csrf` | 익명 또는 인증 세션 | `200 {headerName,token}`. `headerName`에 해당하는 헤더로 토큰을 제출한다. |
+| `GET /api/v1/auth/session` | 현재 인증 세션 | `200 {userId,tier}`. 공유 공개 체험은 `publicDemo:true,deviceId`를 추가한다. `tier`는 `TEST`, `FREE`, `PLUS` 중 하나다. |
+| `POST /api/v1/auth/logout` | CSRF, 본문 없음 | `204`. Spring Security가 현재 세션을 종료하고 연결된 기기 세션을 정리한다. |
+| `GET /api/v1/auth/devices` | 인증, query·body 없음 | `200 {userId,currentDeviceId,devices}`. 현재 기기를 확인할 수 없으면 `currentDeviceId=null`이다. |
+| `PATCH /api/v1/auth/devices/current` | `{executionEnvironment}`. `BROWSER` 또는 `STANDALONE` | `204`. 요청의 현재 기기 관찰값을 같은 값이면 그대로 둔다. |
+| `POST /api/v1/auth/devices/logout` | `{scope,deviceId?}`. `DEVICE`에서만 UUID 필수. `OTHERS`는 현재 기기 제외, `ALL`은 포함 | `200 {userId,revokedDeviceCount,revokedSessionCount,currentSessionRevoked}`. 현재 세션까지 종료되면 응답의 불리언으로 확인한다. |
+
+기기 항목의 `status`는 `SIGNED_IN`이다. `os,browser,deviceType,executionEnvironment`는 알 수 없으면 `null`이다. `deviceId,current,loginStartedAt,lastAuthenticatedAt`도 반환한다. 로그인 유지 및 공개 체험의 기기·신원 관리 제한과 현재 기기 로그아웃 보호는 [서버 세션·기기 계약](../engineering/security-session.md#로그인-기기와-원격-종료)을 따른다.
+
+## 이메일 로그인·재인증·신원
+
+| 메서드와 경로 | 요청 | 성공 |
+| --- | --- | --- |
+| `POST /api/v1/auth/email-otp/request` | `{email}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답은 `localCode:true`를 추가할 수 있다. |
+| `POST /api/v1/auth/email-otp/verify` | `{email,challengeId,code,deviceId}` | `204`, 회전된 인증 쿠키. |
+| `GET /api/v1/auth/identities` | 현재 인증 세션 | `200 {identities:[{id,provider}]}`. `provider`는 `email` 또는 `google`이다. |
+| `POST /api/v1/auth/reauth/email/request` | `{}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답에만 `localCode:true`가 가능하다. |
+| `POST /api/v1/auth/reauth/email/verify` | `{challengeId,code}` | `204`, 회전된 인증 쿠키. |
+| `GET /api/v1/auth/reauth/email/contact` | 현재 인증 세션 | `200`. `VERIFIED`이면 `maskedEmail,emailLoginLinked`와 선택 `emailProof`를 제공한다. `REQUIRED`이면 유효한 후보 `candidate:{id,maskedEmail}`를 제공할 수 있다. |
+| `POST /api/v1/auth/reauth/email/registration/request` | `{candidateId}` | `202 {status:"ACCEPTED",challengeId}`. |
+| `POST /api/v1/auth/reauth/email/registration/verify` | `{candidateId,challengeId,code}` | `204`, 회전된 인증 쿠키. |
+| `POST /api/v1/auth/reauth/email/registration/cancel` | 본문 없음 | `204`. 사용하지 않은 후보를 정리하고 이미 확인된 대표 주소는 유지한다. |
+| `POST /api/v1/auth/identities/email/link` | `{}` | `201 {status:"LINKED",identity:{id,provider:"email"}}` 또는 기존 동일 연결의 `200 ALREADY_LINKED`. |
+| `POST /api/v1/auth/identities/email/unlink` | `{identityId}` | `204`. |
+| `POST /api/v1/auth/identities/google/unlink` | `{identityId}` | `204`. |
+
+OTP는 숫자 여섯 자리의 문자열이고 챌린지·후보·신원·기기 ID는 UUID다. OTP 확인의 `401 OTP_INVALID`는 세션의 `401 AUTHENTICATION_REQUIRED`와 다르다. `429 OTP_RATE_LIMITED`는 `Retry-After` 초를 제공한다. 입력 형식 오류, 현재 세션의 대표 이메일 소유 증명, 마지막 로그인 수단 보호 및 신원 충돌은 각 계약의 조건을 적용한다. [이메일 로그인](../engineering/email-otp.md#http-계약) · [이메일 재인증](../engineering/email-reauthentication.md) · [대표 이메일 최초 등록](../engineering/reauthentication-email.md) · [이메일 로그인 수단](../engineering/email-identities.md) · [Google 로그인 수단](../engineering/google-identities.md)
+
+## Google 브라우저 플로우
+
+| 기능 | 시작 | 공급자 콜백 | 기본 실패 도착점 |
+| --- | --- | --- | --- |
+| 로그인 | `GET /oauth2/authorization/google?deviceId={UUID}` | `GET /login/oauth2/code/google` | `GET /auth/google/failure`, `401 GOOGLE_LOGIN_FAILED` |
+| 조건부 Google 재인증 | `POST /oauth2/reauth/google`. form `identityId`와 CSRF | `GET /login/oauth2/code/google-reauth` | `GET /auth/google/reauth/failure`, `401 GOOGLE_REAUTH_FAILED` |
+| 대표 이메일 후보 확인 | `POST /oauth2/contact/google`. form `identityId`와 CSRF | `GET /login/oauth2/code/google-contact` | `GET /auth/google/contact/failure`, `401 GOOGLE_CONTACT_FAILED` |
+| 로그인 수단 연결 | `POST /oauth2/link/google`. 빈 form 또는 `_csrf`만 | `GET /login/oauth2/code/google-link` | `GET /auth/google/link/failure`, `401 GOOGLE_LINK_FAILED` |
+
+활성인 플로우는 서버 Security 필터가 시작·콜백을 처리한다. 시작 시 Google로 302, 콜백 성공 시 서버 설정에서 검증한 고정 도착점으로 302를 사용한다. 비활성인 플로우가 Controller에 도달하면 `503 GOOGLE_LOGIN_UNAVAILABLE`, `GOOGLE_REAUTH_UNAVAILABLE`, `GOOGLE_CONTACT_UNAVAILABLE`, `GOOGLE_LINK_UNAVAILABLE` 중 해당 코드를 반환한다. LOGIN 외 시작·콜백은 기존 인증 세션의 경계를 적용한다. 콜백 query는 공급자 프로토콜의 `code,state` 또는 오류 응답이며 PWA가 직접 작성하지 않는다. PWA는 LOGIN·CONTACT·LINK를 최상위 탐색으로 진행한 뒤 각 JSON 상태를 재확인한다. 현재 PWA에서 조건부 Google 재인증 시작을 직접 호출하는 경로는 확인되지 않았다. [Google 로그인 및 복귀](../engineering/google-oidc.md) · [Google 재인증](../engineering/google-reauthentication.md) · [CONTACT](../engineering/reauthentication-email.md) · [LINK](../engineering/google-identities.md) · [PWA 인증](../../../overload-pwa/docs/engineering/authentication.md)

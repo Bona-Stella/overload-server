@@ -24,7 +24,7 @@ challengeId는 UUID, code는 선행 0을 보존하는 6자리 문자열이다.
 모든 경로는 인증된 세션이 필요하다(익명 401). POST에는 같은 쿠키 세션으로
 GET `/api/v1/auth/csrf`에서 받은 `X-CSRF-TOKEN`이 필요하다(인증 후 누락/오류 403).
 성공 후 예전 세션 쿠키·CSRF는 폐기하고 새 쿠키로 CSRF를 다시 조회한다.
-기존 `/api/v1/auth/session`의 `{userId}`, logout, 익명 LOGIN OTP 계약은 그대로다.
+[세션 조회·로그아웃과 익명 LOGIN OTP](../api/authentication.md)의 계약을 적용한다.
 
 오류는 기존 `{code}`를 사용한다: 형식 400 `INVALID_REQUEST`, 증명 실패 401 `OTP_INVALID`,
 세션 변경/만료 401 `AUTHENTICATION_REQUIRED`, 제한 429 `OTP_RATE_LIMITED`와 `Retry-After`,
