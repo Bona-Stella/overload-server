@@ -1,5 +1,6 @@
 package com.overload.overload_server.catalog;
 
+import com.overload.overload_server.observability.OperationalLog;
 import com.overload.overload_server.security.SessionPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -54,6 +55,8 @@ class ExerciseDemoVideoController {
         } catch (IllegalArgumentException exception) {
             return error(400, "INVALID_REQUEST");
         } catch (ExerciseDemoVideoService.VideoFailure failure) {
+            if (failure.status >= 500) OperationalLog.failure("catalog-video", "catalog.video.failed",
+                    failure.status == 503 ? "VIDEO_DEPENDENCY_UNAVAILABLE" : "VIDEO_PROVIDER_FAILED", failure, org.slf4j.event.Level.WARN);
             var response = ResponseEntity.status(failure.status).cacheControl(CacheControl.noStore());
             if (failure.retryAfter > 0) response.header(HttpHeaders.RETRY_AFTER, Long.toString(failure.retryAfter));
             return response.body(Map.of("code", failure.code));

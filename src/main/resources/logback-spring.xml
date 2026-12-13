@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <springProperty scope="context" name="environment" source="overload.observability.environment" defaultValue="local"/>
+    <springProperty scope="context" name="buildVersion" source="overload.observability.build-version"/>
+    <springProperty scope="context" name="buildId" source="overload.observability.build-id"/>
+    <springProperty scope="context" name="releaseId" source="overload.observability.release-id"/>
+    <springProperty scope="context" name="instanceId" source="overload.observability.instance-id"/>
+    <springProfile name="common-review | ops-file">
+        <springProperty name="OPS_LOG_DIR" source="overload.observability.log-directory" defaultValue="logs/observability"/>
+        <appender name="OPERATIONS_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>${OPS_LOG_DIR}/backend.jsonl</file>
+            <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                <fileNamePattern>${OPS_LOG_DIR}/backend.%d{yyyy-MM-dd,UTC}.%i.jsonl.gz</fileNamePattern>
+                <maxFileSize>2MB</maxFileSize>
+                <maxHistory>6</maxHistory>
+                <totalSizeCap>44MB</totalSizeCap>
+                <cleanHistoryOnStart>true</cleanHistoryOnStart>
+            </rollingPolicy>
+            <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+                <format>com.overload.overload_server.observability.OperationalJson</format>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+        <appender name="OPERATIONS" class="ch.qos.logback.classic.AsyncAppender">
+            <queueSize>1024</queueSize>
+            <discardingThreshold>0</discardingThreshold>
+            <neverBlock>true</neverBlock>
+            <maxFlushTime>1500</maxFlushTime>
+            <appender-ref ref="OPERATIONS_FILE"/>
+        </appender>
+    </springProfile>
+    <springProfile name="!common-review &amp; !ops-file">
+        <appender name="OPERATIONS" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+                <format>com.overload.overload_server.observability.OperationalJson</format>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+    </springProfile>
+    <logger name="com.overload.overload_server.http.RequestIdFilter" level="INFO" additivity="false">
+        <appender-ref ref="OPERATIONS"/>
+    </logger>
+    <logger name="overload.operations" level="INFO" additivity="false">
+        <appender-ref ref="OPERATIONS"/>
+    </logger>
+    <appender name="FRAMEWORK" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+            <format>com.overload.overload_server.observability.OperationalJson</format>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+    <root level="WARN">
+        <appender-ref ref="FRAMEWORK"/>
+    </root>
+</configuration>

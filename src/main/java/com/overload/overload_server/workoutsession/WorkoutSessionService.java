@@ -1,5 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.observability.JobObservability;
+
 import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.persistence.TransactionExecution;
 import com.overload.overload_server.routine.RoutineRepository;
@@ -38,7 +40,7 @@ public class WorkoutSessionService {
         reads = new TransactionTemplate(manager); reads.setReadOnly(true); reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
     WorkoutSessionResponses.Started startDeload(UUID owner,WorkoutSessionRequests.DeloadStart request) {
-        return TransactionExecution.execute(starts,()->{
+        return TransactionExecution.observe("workout-session", "workout.start_deload", starts,()->{
             var input=request.facts();if(sessions.lockOwnerForStart(owner)!=input.dataGeneration())throw new WorkoutSessionFailure(DATA_GENERATION_MISMATCH);
             if(sessions.exists(owner,input.dataGeneration(),input.id())) {
                 var old=find(owner,input.dataGeneration(),input.id(),true);
@@ -52,11 +54,11 @@ public class WorkoutSessionService {
             if(active.isPresent()){var old=find(owner,input.dataGeneration(),active.get(),true);old.expireIfDue(clock.instant());sessions.flush();if(old.status.equals("ACTIVE"))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);}
             var session=WorkoutSession.start(owner,input,InitialPlan.deload(plan),clock.instant());session.deloadPeriodId=plan.periodId();session.deloadPlanId=plan.planId();
             sessions.insert(session);sessions.flush();snapshots.initialize(session);sessions.flush();return new WorkoutSessionResponses.Started(true,response(session));
-        });
+        }, value -> value.created() ? "APPLIED" : "CONFIRMED_EXISTING");
     }
     Object period(UUID owner,UUID id){return TransactionExecution.execute(reads,()->{long g=sessions.generation(owner,false);return java.util.Map.of("userId",owner,"dataGeneration",Long.toString(g),"periodId",id,"sessions",sessions.period(owner,g,id).stream().map(this::response).toList());});}
     WorkoutSessionResponses.Detail abandon(UUID owner,UUID id,WorkoutSessionRequests.Abandon input) {
-        return TransactionExecution.execute(starts,()->{
+        return TransactionExecution.observe("workout-session", "workout.abandon", starts,()->{
             if(sessions.lockOwnerForStart(owner)!=input.generation())throw new WorkoutSessionFailure(DATA_GENERATION_MISMATCH);
             var session=find(owner,input.generation(),id,true);if(!session.deload())throw new WorkoutSessionFailure(INVALID_SNAPSHOT);
             if(!session.editorDeviceId.equals(input.device())||session.writerEpoch!=input.epoch())throw new WorkoutSessionFailure(EDITOR_OWNERSHIP_LOST);
@@ -73,7 +75,7 @@ public class WorkoutSessionService {
     }
 
     WorkoutSessionResponses.Started start(UUID owner, WorkoutSessionRequests.Start input) {
-        return TransactionExecution.execute(starts, () -> {
+        return TransactionExecution.observe("workout-session", "workout.start", starts, () -> {
             // Serialize START with source/schedule management before reading any source state.
             if(sessions.lockOwnerForStart(owner)!=input.dataGeneration())throw new WorkoutSessionFailure(DATA_GENERATION_MISMATCH);
             if (sessions.exists(owner,input.dataGeneration(),input.id())) {
@@ -102,7 +104,7 @@ public class WorkoutSessionService {
             calendars.recordStart(owner,input.dataGeneration(),session.id,session.scheduleVersionAtStart,session.workoutDate,session.sourceRoutineId);
             snapshots.initialize(session);sessions.flush();
             return new WorkoutSessionResponses.Started(true, response(session));
-        });
+        }, value -> value.created() ? "APPLIED" : "CONFIRMED_EXISTING");
     }
     WorkoutSessionResponses.Active active(UUID owner) {
         expireForRead(owner,null);
@@ -161,7 +163,7 @@ public class WorkoutSessionService {
     }
 
     WorkoutSessionResponses.Detail takeover(UUID owner, UUID id, WorkoutSessionRequests.Takeover input) {
-        var result=TransactionExecution.execute(writes, () -> {
+        var result=TransactionExecution.observe("workout-session", "workout.editor_transfer", writes, () -> {
             owner(owner, input.dataGeneration());
             var session = find(owner, input.dataGeneration(), id, true);
             sessions.requireSessionWrite(session);
@@ -197,7 +199,7 @@ public class WorkoutSessionService {
                 }));
                 if (changed) closed++;
             } catch (RuntimeException failure) {
-                org.slf4j.LoggerFactory.getLogger(WorkoutSessionService.class).warn("Workout expiry transaction failed type={}",failure.getClass().getSimpleName());
+                JobObservability.rollback("workout-expiry", failure);
             }
         }
         return closed;

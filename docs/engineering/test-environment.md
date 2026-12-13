@@ -7,7 +7,7 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 | 환경 | 용도와 경계 |
 | --- | --- |
 | PHASE 1 전용 실제 앱 검수 | `overload_catalog_dev`, PostgreSQL **18.6**, Flyway **V68**, 카탈로그 **6판**. PC 15184·LAN HTTPS 4176에서 내부 개발 계정과 공유 공개 계정을 사용한다. 누적 운동 데이터가 있는 내부 계정은 실제 사용·사용자 검수용이다. [전용 환경과 계정](local-postgresql.md#phase-2-05-전용-검수-실행) |
-| 공통 검수 실행기 | **4175**, PostgreSQL **18.6**, 마지막 문서화된 전환은 Flyway **V62**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
+| 공통 검수 실행기 | **4175** 루프백 HTTP와 **4176** LAN TLS, PostgreSQL **18.6 / V74**. Node 게이트웨이·Java Spring은 호스트에, PostgreSQL은 기존 Docker 컨테이너·named volume에 둔다. 기존 전용 계정과 표본을 재사용한다. |
 | 합성 UI 미리보기 | `npm run review:lan`과 테스트 전용 fixture를 사용한다. 일반 Vite `ui-review`는 제품 루트를 위한 모드이며 `/routine-preview`, `/auth-preview`, `/ui-foundation`, `/demo` 등 직접 진입은 차단한다. [LAN 실행기](../../../overload-pwa/scripts/lan-review-server.mjs) · [Vite 설정](../../../overload-pwa/vite.config.ts) |
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker 엔진으로 `integrationTest`를 실행한다. `postgres` 태그와 Testcontainers PostgreSQL 18.6을 사용하며 공통 DB와 분리한다. |
 | 일회용 브라우저 검증 | 현행 실행기는 V1~V68을 확인하는 별도 tmpfs DB에 실제 Spring, 테스트 OTP, Chrome과 프로덕션 앱을 연결한다. `sync`·`boundaries`·`finish`·`cardio`를 사용한다. |
@@ -18,6 +18,8 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 <a id="공통-4175"></a>
 
 ## 공통 4175
+
+WORK 11 Phase B-R02 Windows 검수는 PC 4175, 기존 CA의 LAN HTTPS 4176, 호스트 Spring과 Docker PostgreSQL 18.6/V74를 사용한다. 제품·검수 제어·Actuator 관리는 각각 별도 루프백 포트다. 아래 세대별 포트·Flyway 값은 당시 적용 이력이다. [운영 관측성](../../../overload-pwa/docs/engineering/observability.md) · [WORK 11 R02](../../../overload-pwa/docs/engineering/reports/WORK11-PHASE-B-R02-LIBRARY-ADOPTION.md)
 
 마지막 문서화된 전환은 V62이며 4176 HTTPS는 같은 서버의 신뢰 CA 검수 경로다. 아래 V55·V57~V61 출처는 각 호스트와 시점의 기록이다. 실제 실행 상태와 접속 주소는 검수 직전에 확인한다.
 

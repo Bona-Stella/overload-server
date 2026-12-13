@@ -39,6 +39,11 @@ SPA의 고정 OAuth 복귀 경로는 정적 앱 셸로 라우팅한다. [Caddy �
             trust_pool file {$CLOUDFLARE_APP_CLIENT_CA_FILE}
         }
     }
+    @private_management path /actuator /actuator/* /_ops /_ops/*
+    handle @private_management {
+        header Cache-Control "no-store"
+        respond 404
+    }
     @backend path /api/* /oauth2/* /login/oauth2/* /auth/google/*
     handle @backend {
         reverse_proxy {$SPRING_UPSTREAM} {
@@ -46,6 +51,7 @@ SPA의 고정 OAuth 복귀 경로는 정적 앱 셸로 라우팅한다. [Caddy �
             header_up -CF-Connecting-IP
             header_up -X-Real-IP
             header_up -Forwarded
+            header_up -X-Overload-Management-Key
         }
     }
 
@@ -61,6 +67,8 @@ Spring은 `server.forward-headers-strategy=none`을 유지한다. 인증 제한�
 `X-Overload-Client-IP` 리터럴만 사용하고, 값이 없거나 잘못됐으면 연결 IP의 제한을 사용한다.
 `X-Forwarded-For` 등 다른 헤더는 제한에 사용하지 않는다. 전용 네트워크에서 Caddy IP가 바뀌면
 허용 목록을 함께 갱신한다. Spring 포트에 직접 접근할 수 없는지도 배포 네트워크 바깥에서 확인한다.
+
+Actuator 관리 포트는 기본 비활성 상태다. 운영에서 활성화할 때 전용 루프백 포트와 독립 비밀키를 사용하며 일반 Caddy upstream과 호스트 공개 포트로 연결하지 않는다. 관리 URL의 정규화 표본과 SPA 폴백을 확인한다. 외부 uptime은 기존 공개 Health를 조회한다. 관리 수집기와 저장소는 도입 시 해당 내부 경계에서 검증한다. [Health와 접근 정책](../../../overload-pwa/docs/engineering/observability.md#일반-health와-내부-지표)
 
 ## 비밀·백업·회전
 

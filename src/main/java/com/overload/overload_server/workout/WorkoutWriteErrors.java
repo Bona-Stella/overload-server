@@ -1,7 +1,8 @@
 package com.overload.overload_server.workout;
 
+import com.overload.overload_server.observability.OperationalLog;
+
 import com.overload.overload_server.account.WorkoutResetController;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -38,12 +39,17 @@ public class WorkoutWriteErrors {
 			}
 			if (cause instanceof SQLException sql && "23505".equals(sql.getSQLState())) return response(409, "EXERCISE_ID_CONFLICT");
 		}
-		return WorkoutReadErrors.unavailable(failure) ? response(503, "WORKOUT_DATA_UNAVAILABLE")
-				: response(500, "WORKOUT_DATA_WRITE_FAILED");
+		return WorkoutReadErrors.unavailable(failure) ? response(503, "WORKOUT_DATA_UNAVAILABLE", failure)
+				: response(500, "WORKOUT_DATA_WRITE_FAILED", failure);
 	}
 
 	private static ResponseEntity<WorkoutReadErrors.Body> response(int status, String code) {
-		if (status >= 500) LoggerFactory.getLogger(WorkoutWriteErrors.class).warn("Workout write failed code={}", code);
+		return response(status, code, null);
+	}
+
+	private static ResponseEntity<WorkoutReadErrors.Body> response(int status, String code, Throwable failure) {
+		if (status >= 500) OperationalLog.failure("workout-write", "workout.write.failed", code, failure,
+				status == 503 ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.ERROR);
 		return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(new WorkoutReadErrors.Body(code));
 	}
 }

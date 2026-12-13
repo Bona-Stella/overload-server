@@ -1,5 +1,7 @@
 package com.overload.overload_server.statistics;
 
+import com.overload.overload_server.observability.JobObservability;
+
 import com.overload.overload_server.routine.WorkoutCalendarRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -39,7 +41,7 @@ public class DailyTrainingReviewService {
             """.formatted(UNSTOPPED),(r,i)->new Owner(r.getObject(1,UUID.class),r.getLong(2)),at,at,at);
         int reviewed=0;
         for(var owner:owners)try{reviewed+=Objects.requireNonNull(writes.execute(tx->review(owner.id(),owner.generation(),now)));}
-        catch(RuntimeException failure){org.slf4j.LoggerFactory.getLogger(getClass()).warn("Daily training review rolled back type={}",failure.getClass().getSimpleName());}
+        catch(RuntimeException failure){JobObservability.rollback("training-review", failure);}
         return reviewed;
     }
     int review(UUID owner,long generation,Instant now){

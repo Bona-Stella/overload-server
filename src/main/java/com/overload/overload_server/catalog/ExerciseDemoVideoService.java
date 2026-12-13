@@ -115,7 +115,7 @@ class ExerciseDemoVideoService {
             requirePlus(userId);
             return enabled && API_KEY.matcher(apiKey).matches() ? action.get() : null;
         } catch (DataAccessException | TransactionException exception) {
-            throw new VideoFailure(503);
+            throw new VideoFailure(503, exception);
         }
     }
 
@@ -137,9 +137,9 @@ class ExerciseDemoVideoService {
             return video.asString();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new VideoFailure(502);
+            throw new VideoFailure(502, exception);
         } catch (IOException | JacksonException exception) {
-            throw new VideoFailure(502);
+            throw new VideoFailure(502, exception);
         }
     }
 
@@ -241,6 +241,13 @@ class ExerciseDemoVideoService {
         final long retryAfter;
 
         VideoFailure(int status) { this(status, "EXERCISE_VIDEO_UNAVAILABLE", 0); }
+
+        VideoFailure(int status, Throwable cause) {
+            super(cause);
+            this.status = status;
+            this.code = "EXERCISE_VIDEO_UNAVAILABLE";
+            this.retryAfter = 0;
+        }
 
         VideoFailure(int status, String code, long retryAfter) {
             this.status = status;

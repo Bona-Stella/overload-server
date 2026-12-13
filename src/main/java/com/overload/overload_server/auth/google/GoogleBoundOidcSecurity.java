@@ -1,5 +1,7 @@
 package com.overload.overload_server.auth.google;
 
+import com.overload.overload_server.observability.OperationalLog;
+import org.slf4j.event.Level;
 import com.overload.overload_server.security.SessionPrincipal;
 import com.overload.overload_server.security.SessionReauthentication;
 import jakarta.servlet.FilterChain;
@@ -80,7 +82,10 @@ abstract class GoogleBoundOidcSecurity {
 		redirect.setAuthenticationFailureHandler((request, response, failure) -> fail(request, response,failure));
 		var provider = new OidcAuthorizationCodeAuthenticationProvider(grant -> {
 			try { return tokens.getTokenResponse(grant); }
-			catch (RuntimeException failure) { throw new OAuth2AuthorizationException(new OAuth2Error("google_reauthentication_failed")); }
+			catch (RuntimeException failure) {
+				OperationalLog.failure("auth-oidc", "auth.oidc.exchange_failed", "TOKEN_EXCHANGE", failure, Level.WARN);
+				throw new OAuth2AuthorizationException(new OAuth2Error("google_reauthentication_failed"));
+			}
 		}, users);
 		provider.setJwtDecoderFactory(decoders());
 		var callback = new ReauthenticationCallbackFilter(reauthClients, CALLBACK);
@@ -147,7 +152,16 @@ abstract class GoogleBoundOidcSecurity {
 		else { SecurityContextHolder.clearContext(); }
 	}
 	private void fail(HttpServletRequest request, HttpServletResponse response,RuntimeException failure)throws IOException {
+		recordCallbackFailure(failure);
 		restore(request);if(!handleFailure(response,failure)){redirect(request,response,failurePath());}
+	}
+
+	static void recordCallbackFailure(RuntimeException failure) {
+		if (failure instanceof SessionReauthentication.SessionChanged || failure instanceof GoogleBoundRequests.IdentityNotFound) return;
+		if (failure instanceof OAuth2AuthorizationException oauth && java.util.Set.of("access_denied",
+				"authorization_request_not_found", "invalid_state_parameter", "invalid_grant", "google_exchange_failed",
+				"google_reauthentication_failed").contains(oauth.getError().getErrorCode())) return;
+		OperationalLog.failure("auth-oidc", "auth.oidc.callback_failed", "CALLBACK_FAILED", failure, Level.WARN);
 	}
 	private static void redirect(HttpServletRequest request, HttpServletResponse response, String path) {
 		response.setHeader("Cache-Control", "no-store"); response.setHeader("Referrer-Policy", "no-referrer");

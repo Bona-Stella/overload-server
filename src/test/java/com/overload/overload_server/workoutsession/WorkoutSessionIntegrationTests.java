@@ -1714,8 +1714,10 @@ class WorkoutSessionIntegrationTests {
     @Test void reservationJobRechecksRowsIsIdempotentAndCatchesUpOnRestart() throws Exception {
         var base=initialState();node(save(1,confirmed(base,new int[]{8,8},new Context("INITIAL_APPROVED",null))));
         var service=app.getBean(WorkoutSessionService.class);EmailOtpFixtures.CLOCK.advance(Duration.ofHours(24));
-        new WorkoutExpiryJob(service).closeExpired();assertThat(row().get("status")).isEqualTo("AUTO_CLOSED");var closed=row();
-        new WorkoutExpiryJob(service).closeExpired();assertThat(row()).isEqualTo(closed);assertThat(count("performed_sets")).isEqualTo(2);
+        var expiry = new WorkoutExpiryJob(service,
+                app.getBean(com.overload.overload_server.observability.JobObservability.class));
+        expiry.closeExpired();assertThat(row().get("status")).isEqualTo("AUTO_CLOSED");var closed=row();
+        expiry.closeExpired();assertThat(row()).isEqualTo(closed);assertThat(count("performed_sets")).isEqualTo(2);
     }
 
     @ParameterizedTest @ValueSource(strings={"insert into performed_sets","insert into progress_change_events","update workout_sessions","closure"})

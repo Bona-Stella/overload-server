@@ -1,10 +1,10 @@
 package com.overload.overload_server.workout;
 
+import com.overload.overload_server.observability.OperationalLog;
+
 import com.overload.overload_server.catalog.CatalogReadController;
 import com.overload.overload_server.statistics.StatisticsController;
 import com.overload.overload_server.statistics.StatisticsFailure;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.TransientDataAccessResourceException;
@@ -33,7 +33,6 @@ import java.util.Set;
 @RestControllerAdvice(assignableTypes = {WorkoutReadController.class, CatalogReadController.class, StatisticsController.class})
 public class WorkoutReadErrors {
 
-	private static final Logger LOG = LoggerFactory.getLogger(WorkoutReadErrors.class);
 
 	public record Body(String code) { }
 
@@ -61,8 +60,8 @@ public class WorkoutReadErrors {
 				|| failure instanceof ErrorResponse) {
 			throw failure;
 		}
-		return unavailable(failure) ? response(503, "WORKOUT_DATA_UNAVAILABLE")
-				: response(500, "WORKOUT_DATA_READ_FAILED");
+		return unavailable(failure) ? response(503, "WORKOUT_DATA_UNAVAILABLE", failure)
+				: response(500, "WORKOUT_DATA_READ_FAILED", failure);
 	}
 
 	static boolean unavailable(Throwable failure) {
@@ -90,7 +89,12 @@ public class WorkoutReadErrors {
 	}
 
 	private static ResponseEntity<Body> response(int status, String code) {
-		if (status >= 500) LOG.warn("Workout read failed code={}", code);
+		return response(status, code, null);
+	}
+
+	private static ResponseEntity<Body> response(int status, String code, Throwable failure) {
+		if (status >= 500) OperationalLog.failure("workout-read", "workout.read.failed", code, failure,
+				status == 503 ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.ERROR);
 		return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(new Body(code));
 	}
 }

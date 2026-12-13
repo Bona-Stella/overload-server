@@ -7,7 +7,7 @@ import com.overload.overload_server.security.SessionReauthentication;
 import com.overload.overload_server.workout.WorkoutReadErrors.Body;
 import com.overload.overload_server.workout.WorkoutWriteFailure;
 import jakarta.servlet.http.HttpServletRequest;
-import org.slf4j.LoggerFactory;
+import com.overload.overload_server.observability.OperationalLog;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
@@ -64,7 +64,7 @@ public class AccountWithdrawalController {
 			// Spring Session clears the request wrapper before its idempotent store delete and expires the cookie.
 			request.getSession(false).invalidate();
 		} catch (DataAccessException | TransactionException unavailable) {
-			LoggerFactory.getLogger(AccountWithdrawalController.class).warn("Withdrawal request session cleanup failed after commit");
+			OperationalLog.failure("account", "account.withdrawal.session_cleanup_failed", "SESSION_CLEANUP", unavailable, org.slf4j.event.Level.WARN);
 		}
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
@@ -95,8 +95,8 @@ public class AccountWithdrawalController {
 	}
 
 	@ExceptionHandler({DataAccessException.class, TransactionException.class})
-	ResponseEntity<Body> unavailable() {
-		LoggerFactory.getLogger(AccountWithdrawalController.class).warn("Account withdrawal transaction failed");
+	ResponseEntity<Body> unavailable(RuntimeException failure) {
+		OperationalLog.failure("account", "account.withdrawal.failed", "ACCOUNT_WITHDRAWAL_UNAVAILABLE", failure, org.slf4j.event.Level.WARN);
 		return error(503, "ACCOUNT_WITHDRAWAL_UNAVAILABLE");
 	}
 

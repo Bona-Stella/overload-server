@@ -1,7 +1,7 @@
 package com.overload.overload_server.routine;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.overload.overload_server.observability.JobObservability;
+
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -24,7 +24,7 @@ import static com.overload.overload_server.routine.WeeklyScheduleStore.*;
 
 @Service
 public class WeeklyScheduleRotation {
-    private static final Logger LOG = LoggerFactory.getLogger(WeeklyScheduleRotation.class);
+
     private static final int PAGE_SIZE = 20;
     private final WeeklyScheduleStore store;
     private final RoutineRepository routines;
@@ -69,7 +69,7 @@ public class WeeklyScheduleRotation {
                 try {
                     if (Boolean.TRUE.equals(writes.execute(tx -> advance(due.scope())))) advanced++;
                 } catch (RuntimeException failure) {
-                    LOG.warn("Weekly rotation rolled back type={}", failure.getClass().getSimpleName());
+                    JobObservability.rollback("routine-rotation", failure);
                 }
             }
             if (!page.isEmpty()) after = page.getLast();

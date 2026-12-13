@@ -7,6 +7,7 @@ gradle.projectsEvaluated {
             def output = root.layout.buildDirectory.file('home-review/classpath.txt').get().asFile
             output.parentFile.mkdirs()
             output.text = root.sourceSets.test.runtimeClasspath.asPath
+            root.layout.buildDirectory.file('home-review/version.txt').get().asFile.text = root.version.toString()
         }
     }
 }

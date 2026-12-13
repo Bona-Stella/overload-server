@@ -1,5 +1,7 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.persistence.TransactionExecution;
+
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -32,7 +34,7 @@ public class WorkoutRecordService {
     }
 
     WorkoutRecordData.Ack edit(UUID owner,UUID id,Edit input) {
-        return writes.execute(tx->{
+        return TransactionExecution.observe("workout-record", "workout.record_edit", writes, ()->{
             var session=lock(owner,id,input.scope());var events=new ArrayList<UUID>();
             var sets=index(data.sets(id),s->s.id);var cardio=index(data.cardio(id),c->c.id);
             for(var correction:input.setCorrections()) {
@@ -70,7 +72,7 @@ public class WorkoutRecordService {
     }
 
     WorkoutRecordData.Ack delete(UUID owner,UUID id,Scope scope) {
-        return writes.execute(tx->{
+        return TransactionExecution.observe("workout-record", "workout.record_delete", writes, ()->{
             var session=lock(owner,id,scope);var events=new ArrayList<UUID>();
             var at=now();var before=new LinkedHashMap<String,Object>();before.put("deletedAt",null);
             audit(session,"SESSION",id,"DELETED",before,Map.of("deletedAt",at),events);

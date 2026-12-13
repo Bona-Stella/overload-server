@@ -40,20 +40,20 @@ public class WorkoutSnapshotService {
     }
 
     Ack save(UUID owner, UUID id, Save input) {
-        var result=TransactionExecution.execute(writes, () -> {
+        var result=TransactionExecution.observe("workout-session", "workout.snapshot", writes, () -> {
             var locked=lock(owner,id,input,false);
             var session=locked.session();
             if (expired(session)) return null;
             guard(session,input.editorDeviceId(),input.writerEpoch());
             boolean duplicate=applySnapshot(session,input,locked.definitions(),locked.scope());
             return ack(session,duplicate);
-        });
+        }, value -> value.duplicate() ? "CONFIRMED_EXISTING" : "APPLIED");
         if (result==null) throw failure(SESSION_AUTO_CLOSED);
         return result;
     }
 
     FinishAck finish(UUID owner,UUID id,Finish input) {
-        var result=TransactionExecution.execute(writes, ()->{
+        var result=TransactionExecution.observe("workout-session", "workout.finish", writes, ()->{
             Save state=input.state();
             var locked=lock(owner,id,state,true);var session=locked.session();
             // Original FINISH confirmation is read-only even after explicit record deletion.
@@ -84,7 +84,7 @@ public class WorkoutSnapshotService {
             data.flush();
             benchmarks.publish(session,assessment);
             return finishAck(session,false);
-        });
+        }, value -> value.duplicate() ? "CONFIRMED_EXISTING" : "APPLIED");
         if (result==null) throw failure(SESSION_AUTO_CLOSED);
         return result;
     }
@@ -268,7 +268,7 @@ public class WorkoutSnapshotService {
     }
 
     WorkoutRecordData.ResolutionAck resolveClosed(UUID owner,UUID id,WorkoutRecordData.ClosedResolve input) {
-        return TransactionExecution.execute(writes, ()->{
+        return TransactionExecution.observe("workout-session", "workout.resolution", writes, ()->{
             owner(owner,input.scope().dataGeneration());
             UUID source=data.source(owner,input.scope().dataGeneration(),id);
             if(source==null)throw failure(DELOAD_APPROVAL_FORBIDDEN);

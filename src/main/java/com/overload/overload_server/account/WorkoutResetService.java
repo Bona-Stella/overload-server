@@ -30,7 +30,7 @@ class WorkoutResetService {
 	}
 
 	long reset(SessionReauthentication.Snapshot session, long expectedGeneration) {
-		return TransactionExecution.execute(transaction, () -> {
+		return TransactionExecution.observe("account", "account.workout_reset", transaction, () -> {
 			var owner = session.userId();
 			long generation = accounts.lockWorkoutGeneration(owner)
 					.orElseThrow(SessionReauthentication.SessionChanged::new);

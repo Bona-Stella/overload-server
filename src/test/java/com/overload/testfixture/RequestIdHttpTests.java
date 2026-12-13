@@ -274,7 +274,11 @@ class RequestIdHttpTests {
 	@Test
 	void registrationIsUniqueAndPrecedesSessionAndSecurity() {
 		var registration = (FilterRegistrationBean<?>) app.getBean("requestIdFilterRegistration");
-		assertThat(registration.getOrder()).isEqualTo(SessionRepositoryFilter.DEFAULT_ORDER - 1).isEqualTo(-2147483599);
+		assertThat(registration.getOrder()).isLessThan(SessionRepositoryFilter.DEFAULT_ORDER);
+		for (String filter : List.of("diagnosticIntakeFilter", "managementPathsOnProductPort")) {
+			var early = (FilterRegistrationBean<?>) app.getBean(filter);
+			assertThat(early.getOrder()).isBetween(registration.getOrder() + 1, SessionRepositoryFilter.DEFAULT_ORDER - 1);
+		}
 		var session = app.getBean("sessionRepositoryFilterRegistration", DelegatingFilterProxyRegistrationBean.class);
 		var security = app.getBean("securityFilterChainRegistration", DelegatingFilterProxyRegistrationBean.class);
 		assertThat(session.getOrder()).isEqualTo(-2147483598).isGreaterThan(registration.getOrder());

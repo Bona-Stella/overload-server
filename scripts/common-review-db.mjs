@@ -120,7 +120,8 @@ export async function openReviewDatabase(docker, directory) {
     if (container.State.Running) docker(['container', 'stop', '--time', '15', container.Id])
   }
   const container = inspect()
-  if (!container.State.Running) docker(['container', 'start', container.Id])
+  const startedHere = !container.State.Running
+  if (startedHere) docker(['container', 'start', container.Id])
   try {
     const bindings = inspect().NetworkSettings.Ports?.['5432/tcp']
     const port = Number(bindings?.[0]?.HostPort)
@@ -139,14 +140,14 @@ export async function openReviewDatabase(docker, directory) {
       if (/^[0-9]+$/.test(cluster ?? '')) {
         if (previousCluster && cluster !== previousCluster) throw new Error('PostgreSQL cluster identity changed.')
         if (!previousCluster) await writeFile(clusterPath, cluster, { flag: 'wx', mode: 0o600 })
-        return { port, password, cluster, stop, emailAesKey, emailSearchKey,
+        return { port, password, cluster, stop, startedHere, containerId: container.Id, emailAesKey, emailSearchKey,
           prepareOtpRequest: () => prepareReviewOtp(docker, container.Id, cluster, emailSearchKey) }
       }
       await setTimeout(1000)
     }
     throw new Error('Dedicated PostgreSQL did not become ready.')
   } catch (error) {
-    stop()
+    if (startedHere) stop()
     throw error
   }
 }

@@ -1,5 +1,7 @@
 package com.overload.overload_server.auth.email;
 
+import com.overload.overload_server.observability.OperationalLog;
+import org.slf4j.event.Level;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -40,6 +42,7 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 	@Override
 	public void send(Message message) {
 		if (!ready()) {
+			OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_UNAVAILABLE", null, Level.WARN);
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		}
 		boolean reauth = message.purpose() == OtpPurpose.REAUTH;
@@ -56,17 +59,23 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 		try {
 			var response = client.send(request, HttpResponse.BodyHandlers.ofString());
 			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				OperationalLog.event(Level.WARN, "error", "auth-email", "auth.email.delivery_failed", "FAILED")
+						.addKeyValue("errorCode", "PROVIDER_HTTP").addKeyValue("providerStatus", response.statusCode()).log("Email provider rejected delivery");
 				throw new OtpFailure(503, "OTP_UNAVAILABLE");
 			}
 			var id = JSON.readTree(response.body()).path("id");
 			if (!id.isString() || id.asString().isBlank()) {
+				OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_RESPONSE_INVALID", null, Level.WARN);
 				throw new OtpFailure(503, "OTP_UNAVAILABLE");
 			}
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
+			OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_INTERRUPTED", exception, Level.WARN);
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		} catch (IOException | tools.jackson.core.JacksonException exception) {
 			// Never expose provider bodies, addresses, codes, authorization headers or low-level causes.
+			OperationalLog.failure("auth-email", "auth.email.delivery_failed",
+					exception instanceof IOException ? "PROVIDER_IO" : "PROVIDER_RESPONSE_INVALID", exception, Level.WARN);
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		}
 	}

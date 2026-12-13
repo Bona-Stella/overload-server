@@ -1,11 +1,11 @@
 package com.overload.overload_server.deload;
 
+import com.overload.overload_server.observability.JobObservability;
+
 import com.overload.overload_server.account.AccountTiers;
 
 import com.overload.overload_server.routine.WeeklyScheduleRotation;
 import com.overload.overload_server.workoutsession.WorkoutSessionRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -24,7 +24,7 @@ import static com.overload.overload_server.deload.DeloadPeriodFailure.conflict;
 
 @Service
 public class DeloadPeriodLifecycle {
-    private static final Logger LOG=LoggerFactory.getLogger(DeloadPeriodLifecycle.class);
+
     private static final String MANUAL="MANUAL_COMPLETION";
     private static final String AUTOMATIC="AUTOMATIC_COMPLETION";
     private static final String CANCELLED="USER_CANCELLED";
@@ -93,7 +93,7 @@ public class DeloadPeriodLifecycle {
             try {
                 if(Boolean.TRUE.equals(writes.execute(tx->completeDue(due))))ended++;
             } catch(RuntimeException failure) {
-                LOG.warn("Deload auto completion rolled back type={}",failure.getClass().getSimpleName());
+                JobObservability.rollback("deload-expiry", failure);
             }
         }
         return ended;

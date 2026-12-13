@@ -1,5 +1,7 @@
 package com.overload.overload_server.auth.google;
 
+import com.overload.overload_server.observability.OperationalLog;
+import org.slf4j.event.Level;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.security.VerifiedSessionLogin;
@@ -113,6 +115,7 @@ public class GoogleOidcSecurity {
 					try {
 						return tokenClient.getTokenResponse(request);
 					} catch (RuntimeException exception) {
+						OperationalLog.failure("auth-oidc", "auth.oidc.exchange_failed", "TOKEN_EXCHANGE", exception, Level.WARN);
 						throw new OAuth2AuthorizationException(new OAuth2Error("google_exchange_failed"));
 					}
 				}))
@@ -136,10 +139,14 @@ public class GoogleOidcSecurity {
 						sessions.establish(request, response, account.id(), deviceId, null);
 						redirect(request, response, frontend.success());
 					} catch (RuntimeException exception) {
+						OperationalLog.failure("auth-oidc", "auth.oidc.session_failed", "SESSION_ESTABLISHMENT", exception, Level.WARN);
 						fail(request, response);
 					}
 				})
-				.failureHandler((request, response, exception) -> fail(request, response))
+				.failureHandler((request, response, exception) -> {
+					GoogleBoundOidcSecurity.recordCallbackFailure(exception);
+					fail(request, response);
+				})
 				.withObjectPostProcessor(new ObjectPostProcessor<OAuth2LoginAuthenticationFilter>() {
 					@Override
 					public <O extends OAuth2LoginAuthenticationFilter> O postProcess(O filter) {

@@ -1,5 +1,7 @@
 package com.overload.overload_server.deload;
 
+import com.overload.overload_server.observability.JobObservability;
+
 import com.overload.overload_server.completion.ExactFraction;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -31,9 +33,9 @@ public class DeloadWeeklyFinalization {
         for(var owner:weekly.targets(now()))try {
             confirmed+=Objects.requireNonNull(writes.execute(tx->process(owner.id(),owner.generation(),null,null,4,true))).confirmed();
         } catch(RuntimeException failure) {
-            org.slf4j.LoggerFactory.getLogger(getClass()).warn("Weekly analysis rolled back type={}",failure.getClass().getSimpleName());
+            JobObservability.rollback("deload-weekly", failure);
             try {writes.executeWithoutResult(tx->retainPending(owner.id(),owner.generation()));}
-            catch(RuntimeException retryFailure) {org.slf4j.LoggerFactory.getLogger(getClass()).warn("Weekly pending marker unavailable type={}",retryFailure.getClass().getSimpleName());}
+            catch(RuntimeException retryFailure) {JobObservability.rollback("deload-weekly", retryFailure);}
         }
         return confirmed;
     }

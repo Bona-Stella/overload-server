@@ -1,6 +1,7 @@
 package com.overload.overload_server.deload;
 
-import org.slf4j.LoggerFactory;
+import com.overload.overload_server.observability.OperationalLog;
+
 import org.springframework.dao.*;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -45,11 +46,16 @@ public class DeloadAnalysisErrors {
 			Collections.addAll(pending, cause.getSuppressed());
 			if (cause instanceof TransactionSystemException transaction && transaction.getApplicationException() != null) pending.addLast(transaction.getApplicationException());
 		}
-		return unavailable ? response(503, "DELOAD_DATA_UNAVAILABLE") : conflict ? response(409, "WRITE_CONFLICT")
-				: response(500, "DELOAD_DATA_FAILED");
+		return unavailable ? response(503, "DELOAD_DATA_UNAVAILABLE", failure) : conflict ? response(409, "WRITE_CONFLICT")
+				: response(500, "DELOAD_DATA_FAILED", failure);
 	}
 	private static ResponseEntity<Body> response(int status, String code) {
-		if (status >= 500) LoggerFactory.getLogger(DeloadAnalysisErrors.class).warn("Deload analysis request failed code={}", code);
+		return response(status, code, null);
+	}
+
+	private static ResponseEntity<Body> response(int status, String code, Throwable failure) {
+		if (status >= 500) OperationalLog.failure("deload", "deload.request.failed", code, failure,
+				status == 503 ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.ERROR);
 		return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(new Body(code));
 	}
 }

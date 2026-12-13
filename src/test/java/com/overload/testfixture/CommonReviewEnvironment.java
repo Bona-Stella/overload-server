@@ -51,7 +51,7 @@ public final class CommonReviewEnvironment {
         try (var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             var config = JSON.readTree(Objects.requireNonNull(input.readLine(), "Review launcher input required"));
             var run = UUID.fromString(config.get("runId").asString());
-            var instance = UUID.randomUUID();
+            var instance = UUID.fromString(config.path("backendInstanceId").asText(UUID.randomUUID().toString()));
             var pid = ProcessHandle.current().pid();
             var date = LocalDate.parse(config.get("date").asString());
             var scenarios = CommonReviewScenarios.select(config.get("scenarios").asString());
@@ -64,6 +64,7 @@ public final class CommonReviewEnvironment {
             var directory = Path.of(args[0]);
             var pending = CommonReviewScenarios.pending(directory, scenarios);
             int port = config.get("databasePort").asInt();
+            int managementPort = config.path("managementPort").asInt(-1);
             String password = config.get("password").asString();
             String cluster = config.get("cluster").asString();
             String controlKey = config.get("key").asString();
@@ -72,8 +73,11 @@ public final class CommonReviewEnvironment {
             require(port > 1024 && port <= 65535 && port != 5432 && port != 5433
                     && password.matches("[0-9a-f]{64}") && controlKey.matches("[0-9a-f]{64}") && cluster.matches("[0-9]+"),
                     "Dedicated review database configuration required");
+            require(managementPort > 1024 && managementPort <= 65535 && managementPort != port
+                    && config.path("managementKey").asText().matches("[0-9a-f]{64}"), "Private management listener required");
             require(!date.isAfter(LocalDate.now(CommonReviewScenarios.ZONE)), "Review date cannot be in the future");
-            String url = "jdbc:postgresql://" + HOST + ":" + port + "/" + DATABASE + "?connectTimeout=3&sslmode=disable";
+            String url = "jdbc:postgresql://" + HOST + ":" + port + "/" + DATABASE + "?connectTimeout=3&sslmode=disable"
+                    + "&options=-c%20log_min_error_statement=panic%20-c%20log_error_verbosity=terse%20-c%20log_parameter_max_length_on_error=0";
             var direct = new JdbcTemplate(new DriverManagerDataSource(url, USER, password));
             verifyDatabase(direct, cluster); // Before Spring/Flyway can write anything.
             if (!exerciseDemo.isEmpty()) {
@@ -121,6 +125,17 @@ public final class CommonReviewEnvironment {
                     "--EMAIL_SEARCH_HMAC_KEY=" + config.path("emailSearchKey").asString(),
                     "--OVERLOAD_APP_LATEST_VERSION=" + config.path("appLatestVersion").asText("0.1.0"),
                     "--OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION=" + config.path("appMinimumSupportedVersion").asText("0.1.0"),
+                    "--overload.observability.environment=review",
+                    "--overload.observability.instance-id=" + instance,
+                    "--overload.observability.build-id=" + config.path("backendBuildId").asText(""),
+                    "--overload.observability.build-version=" + config.path("backendBuildVersion").asText(""),
+                    "--overload.observability.release-id=" + config.path("releaseId").asText(""),
+                    "--overload.observability.log-directory=" + config.path("operationsDirectory").asText("logs/observability"),
+                    "--overload.observability.proxy-key=" + config.path("observabilityProxyKey").asText(""),
+                    "--overload.observability.management-key=" + config.path("managementKey").asText(""),
+                    "--management.server.port=" + managementPort,
+                    "--overload.diagnostics.enabled=" + config.path("diagnosticsEnabled").asBoolean(false),
+                    "--overload.diagnostics.origins=" + config.path("diagnosticsOrigins").asText(""),
                     "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                     "--logging.level.root=WARN", "--spring.main.banner-mode=off", "--spring.main.log-startup-info=false")) {
                 var jdbc = app.getBean(JdbcTemplate.class);
@@ -145,6 +160,7 @@ public final class CommonReviewEnvironment {
                 try (var control = new V22BrowserControl(sender, jdbc, identity(run, instance, pid, origin), email, controlKey)) {
                     System.out.println("COMMON_REVIEW_READY " + JSON.writeValueAsString(Map.of(
                             "runId", run, "instanceId", instance, "backendPid", pid, "backendOrigin", origin,
+                            "managementOrigin", "http://" + HOST + ":" + managementPort,
                             "browserControlOrigin", control.origin(), "reviewEmail", email,
                             "migrations", flyway.info().applied().length, "schema", flyway.info().current().getVersion().getVersion())));
                     input.readLine(); // The owning launcher closes stdin to stop this process.

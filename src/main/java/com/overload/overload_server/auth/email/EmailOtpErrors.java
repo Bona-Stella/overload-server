@@ -1,5 +1,6 @@
 package com.overload.overload_server.auth.email;
 
+import com.overload.overload_server.observability.OperationalLog;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -22,9 +23,11 @@ public class EmailOtpErrors {
 	}
 
 	@ExceptionHandler(DataAccessException.class)
-	ResponseEntity<Map<String, String>> databaseUnavailable(jakarta.servlet.http.HttpServletRequest request) {
-		return failure(new OtpFailure(503, request.getRequestURI().startsWith(request.getContextPath()+"/api/v1/auth/identities/")
-				? "IDENTITY_CHANGE_UNAVAILABLE" : "OTP_UNAVAILABLE"));
+	ResponseEntity<Map<String, String>> databaseUnavailable(jakarta.servlet.http.HttpServletRequest request, DataAccessException error) {
+		String code = request.getRequestURI().startsWith(request.getContextPath()+"/api/v1/auth/identities/")
+				? "IDENTITY_CHANGE_UNAVAILABLE" : "OTP_UNAVAILABLE";
+		OperationalLog.failure("auth", "auth.storage.failed", code, error, org.slf4j.event.Level.WARN);
+		return failure(new OtpFailure(503, code));
 	}
 	@ExceptionHandler(com.overload.overload_server.auth.identity.IdentityChangeFailure.class)
 	ResponseEntity<Map<String,String>> identityChange(com.overload.overload_server.auth.identity.IdentityChangeFailure failure){return failure(new OtpFailure(failure.status,failure.code));}

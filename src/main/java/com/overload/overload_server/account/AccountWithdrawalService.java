@@ -33,7 +33,7 @@ class AccountWithdrawalService {
 	}
 
 	void withdraw(SessionReauthentication.Snapshot session, long expectedGeneration) {
-		TransactionExecution.execute(transaction, () -> {
+		TransactionExecution.observe("account", "account.withdrawal", transaction, () -> {
 			// OTP issuance and new credential ownership take this boundary before other row locks.
 			accounts.advanceLoginGeneration();
 			var owner = session.userId();

@@ -1,5 +1,6 @@
 package com.overload.overload_server.security;
 
+import com.overload.overload_server.observability.OperationalLog;
 import org.springframework.session.web.http.DefaultCookieSerializer;
 
 final class AbsoluteExpiryCookieSerializer extends DefaultCookieSerializer {
@@ -28,6 +29,9 @@ final class AbsoluteExpiryCookieSerializer extends DefaultCookieSerializer {
 				rotated.setCookieMaxAge(policy.remainingSeconds(rotation.metadata()));
 				super.writeCookieValue(rotated);
 			} catch (RuntimeException failure) {
+				if (!(failure instanceof SessionReauthentication.SessionChanged)) {
+					OperationalLog.failure("auth-session", "auth.session.cookie_failed", "SESSION_STORE", failure, org.slf4j.event.Level.WARN);
+				}
 				marker.owner().discard(rotation);
 				value.getResponse().setStatus(failure instanceof SessionReauthentication.SessionChanged ? 401 : 503);
 				var expired = new CookieValue(value.getRequest(), value.getResponse(), "");

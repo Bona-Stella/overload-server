@@ -57,6 +57,10 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-13 · WORK 11 Phase B.** Request ID와 대표 request dispatch, 안전한 예외 원인 및 쓰기 트랜잭션 결과, 작업 실행 정보, 제한된 PWA 진단 수신 및 루프백 준비 상태·지표를 제공한다. 공통 검수 v0.9.1은 기존 V74를 사용한다. [관측성 명세](../../../overload-pwa/docs/engineering/observability.md) · [진단 API](../api/client-diagnostics.md)
+
+**WORK 11 Phase B-R02.** Spring Boot 4.1.3에서 Actuator와 BOM 관리 Micrometer를 사용한다. 직접 JVM·Hikari·HTTP 집계와 내부 JSON 관리 응답을 제거했다. 공개 Health와 진단 API, 요청·거래·업무 사건 로그는 기존 제품 계약을 사용한다. [R02 구현](../../../overload-pwa/docs/engineering/reports/WORK11-PHASE-B-R02-LIBRARY-ADOPTION.md)
+
 **2026-12-12 · WORK 09 Phase B.** V74의 계정·운동 세대별 수치 정책을 GET 분석과 전용 PUT으로 제공한다. 계정별 권장 주수는 기존 확정 누적의 판정 기준으로만 사용한다. 생성기에서 웨이트 중량과 유산소 목표 비율을 분리하고 미리보기 증거에 연결한다. 기존 epoch, 세트·반복 및 기간 전이는 유지한다. [설정 API](../api/deload-analysis.md#put-apiv1deload-analysispolicy) · [기간 API](../api/deload-periods.md#자동-편성-경계) · [검증과 적용 현황](../../../overload-pwa/docs/engineering/reports/WORK09-PHASE-B-DELOAD-SETTINGS.md)
 
 **WORK 07 개발 검증.** 기본 460건과 격리 PostgreSQL 1,018건이 통과했습니다. Migration과 계정 등록 검사의 인스턴스 기동을 클래스 단위로 줄였으며 각 사례의 DB와 실제 커밋 경계를 유지합니다. [실행 명령](#141-gradle-wrapper) · [검증 체계 개선 결과](../../../overload-pwa/docs/engineering/reports/WORK07-TEST-OPTIMIZATION.md)
@@ -276,7 +280,7 @@ Backend `1ef4569` 기반 작업 트리에 V72의 EMAIL 주소 암호화·HMAC �
 | Category | Technology |
 |:---|:---|
 | Language | Java 25 LTS |
-| Framework | Spring Boot 4.1.2 |
+| Framework | Spring Boot 4.1.3 · Actuator · BOM 관리 Micrometer 1.17.3 |
 | Framework Core | Spring Framework 7.x |
 | Build Tool | Gradle Wrapper 9.8.2 |
 | Database | PostgreSQL 18.6 |
