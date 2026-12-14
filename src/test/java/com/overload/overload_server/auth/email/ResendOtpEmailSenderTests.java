@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -19,8 +20,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ResendOtpEmailSenderTests {
 
-	@Test
-	void reauthenticationMailHasDistinctIntentAndIdempotencyNamespace() throws Exception {
+	@ParameterizedTest
+	@EnumSource(value = OtpPurpose.class, names = {"REAUTH", "CONTACT_CHANGE"})
+	void accountMailHasDistinctIntentAndIdempotencyNamespace(OtpPurpose purpose) throws Exception {
 		var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		var body = new AtomicReference<String>(); var key = new AtomicReference<String>();
 		server.createContext("/emails", exchange -> {
@@ -32,10 +34,15 @@ class ResendOtpEmailSenderTests {
 		server.start();
 		try (var client = HttpClient.newHttpClient()) {
 			var sender = new ResendOtpEmailSender(true, UUID.randomUUID().toString(), "sender@example.invalid", client, endpoint(server), Duration.ofSeconds(1));
-			var message = new OtpEmailSender.Message(UUID.randomUUID(), "recipient@example.invalid", "000007", OtpPurpose.REAUTH);
+			var message = new OtpEmailSender.Message(UUID.randomUUID(), "recipient@example.invalid", "000007", purpose);
 			sender.send(message);
-			assertThat(key.get().equals("email-otp/reauth/" + message.issuanceId())).isTrue();
-			assertThat(body.get()).contains("이메일 재인증").doesNotContain("로그인 인증");
+			var namespace = purpose == OtpPurpose.REAUTH ? "reauth" : "contact-change";
+			var title = purpose == OtpPurpose.REAUTH ? "Overload 이메일 재인증 코드" : "Overload 대표 이메일 변경 인증 코드";
+			assertThat(key.get()).isEqualTo("email-otp/" + namespace + "/" + message.issuanceId());
+			var payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree(body.get());
+			assertThat(payload.path("subject").asString()).isEqualTo(title);
+			assertThat(payload.path("text").asString()).contains("000007", "5분 안에 입력하세요");
+			assertThat(payload.has("html")).isFalse();
 		} finally { server.stop(0); }
 	}
 

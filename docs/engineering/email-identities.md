@@ -71,6 +71,12 @@ Google 수단은 GOOGLE_OIDC_ENABLED=true일 때만 해제 후 사용 가능한 
 EMAIL도 EMAIL_LOGIN_ENABLED=true 및 OTP HMAC/sender의 로컬 ready가 필요하다. 기본값 true는 기존 LOGIN을 유지한다.
 GOOGLE_REAUTH_ENABLED의 false 기본값은 바꾸지 않는다.
 
+## EMAIL 로그인 주소 교체 · WORK 16
+
+`POST /api/v1/auth/identities/email/replace`는 현재 EMAIL 신원 UUID와 확인창에서 본 대표 연락처의 `contactVersion`을 받는다. 최근 대표 이메일 증명, 같은 연락처 버전 및 사용 가능한 이메일 로그인 설정을 확인한다. EMAIL 신원이 하나이고 현재 대표 이메일과 다른 경우만 교체한다. 일반 `/email/link`는 같은 주소에 이미 연결돼 있으면 계속 200을 반환한다. 기존 다른 EMAIL 신원이 있는 계정에서 새 주소를 추가하려면 `409 EMAIL_REPLACEMENT_REQUIRED`로 교체를 안내한다.
+
+공용 로그인 세대 행, 계정·신원·세션 순서로 잠그고 새 세대에서 대표 주소 신원 삽입과 기존 신원 제거를 한 번에 커밋한다. 현재 증명·연락처 버전과 소유권이 일치하지 않거나 주소가 타 계정 소유면 전체를 롤백한다. 복수 EMAIL 신원에서는 `409 IDENTITY_AMBIGUOUS`, 교체하려는 연락처 버전이 이미 바뀌었으면 `409 CONTACT_CHANGED`다. 기존·신규 주소의 교체 전 LOGIN 챌린지는 신규 가입이나 연결된 계정 접근에 쓸 수 없다. OTP 소비 이후에도 세션 생성 직전 계정 잠금 아래 EMAIL 신원과 세대를 재확인한다. 명시적 교체는 별도 OTP를 발행하지 않고 Google 신원, 현재 연락처·세션과 사용자·운동 세대를 유지한다. [HTTP 계약](../api/authentication.md#이메일-로그인재인증신원) · [교체 구현](../../src/main/java/com/overload/overload_server/auth/email/EmailIdentityService.java)
+
 ## 트랜잭션과 경합
 
 1. 서버 principal·현재 세션 metadata를 캡처한다. READ COMMITTED에서 사용자 행 → 자기 identity 행들 → 원본 세션

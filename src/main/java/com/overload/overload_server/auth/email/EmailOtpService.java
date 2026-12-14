@@ -79,14 +79,14 @@ public class EmailOtpService {
 			if (fixedCode != null) {
 				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner(email));
 				if (!PublicDemoAccount.is(account.id())) contacts.registerLocalContact(account.id(), email, proofOfLogin.at());
-				return new VerifiedLogin(account, null);
+				return new VerifiedLogin(account, null, context.lookup(), proofOfLogin.generation());
 			}
 			var account = accounts.provisionForLogin(identity, proofOfLogin.generation());
 			var provedAt = proofOfLogin.at();
 			var contact=contacts.verifiedEmailLogin(account.id(),email,provedAt);
 			var proof=contact.lookup().equals(context.lookup())
-					? EmailOwnershipProof.verified(contact.id(),contact.lookup(),provedAt,EmailOwnershipProof.Source.EMAIL_LOGIN) : null;
-			return new VerifiedLogin(account,proof);
+					? EmailOwnershipProof.verified(contact.proofId(),contact.lookup(),provedAt,EmailOwnershipProof.Source.EMAIL_LOGIN) : null;
+			return new VerifiedLogin(account, proof, context.lookup(), proofOfLogin.generation());
 		}
 		catch (AccountProvisioningService.LoginAttemptSuperseded superseded) {
 			challenges.releaseLogin(issuanceId);
@@ -96,7 +96,11 @@ public class EmailOtpService {
 	}
 	private record LoginProof(java.time.Instant at, long generation) { }
 
-	record VerifiedLogin(Account account,EmailOwnershipProof.Verification proof) {
+	void requireCurrentLogin(VerifiedLogin login) {
+		accounts.requireCurrentEmailLogin(login.account().id(), login.lookup(), login.generation());
+	}
+
+	record VerifiedLogin(Account account, EmailOwnershipProof.Verification proof, String lookup, long generation) {
 		@Override public String toString(){return "VerifiedEmailLogin[redacted]";}
 	}
 
@@ -116,7 +120,7 @@ public class EmailOtpService {
 		return challenges.context(OtpPurpose.LOGIN, protection.lookup(email), binding, null, null, null, fixedCode != null);
 	}
 
-	private static String normalizeEmail(String email) {
+	static String normalizeEmail(String email) {
 		try {
 			if (email == null || email.length() > 254) { throw new IllegalArgumentException(); }
 			return VerifiedIdentity.email(email).subject();

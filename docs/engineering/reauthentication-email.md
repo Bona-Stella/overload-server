@@ -16,8 +16,7 @@
 연락처 등록은 EMAIL identity 생성·계정 연결·병합을 하지 않는다.
 
 등록 API는 최초 등록만 허용한다. 기존 VERIFIED 연락처는 이후 EMAIL 로그인 또는 Google 이메일 변경으로
-덮어쓰지 않는다. 주소 변경/분실 복구는 미구현이며, 인증 수단 연결·해제는 현재 [EMAIL](email-identities.md)·[Google](google-identities.md)의 별도 명시 API를 사용한다. 주소 변경은 후속 단계에서
-기존 수단의 최근 재인증과 새 주소의 OTP 증명을 모두 요구하는 별도 계약이 필요하다.
+덮어쓰지 않는다. 주소 변경은 [별도 변경 계약](#대표-재인증-이메일-변경--work-16)을 사용한다. 인증 수단 연결·해제는 [EMAIL](email-identities.md)·[Google](google-identities.md)의 명시 API를 사용한다. 기존 주소의 분실 복구는 제공하지 않는다.
 
 미검증 주소는 `reauth_email_candidates`에만 저장한다. 후보 UUID·사용자·기존 Google identity·검증된 sub·주소·
 원본 세션 snapshot 해시·만료·소비 시각을 저장하며 VERIFIED 연락처 조회/재인증에는 사용할 수 없다.
@@ -133,7 +132,7 @@ reauthenticatedAt만 실제 OTP 소비 시각으로 갱신한다. 최초 로그�
 커밋 전 SQL/90일 만료 실패는 연락처·후보·OTP·회전을 롤백한다. 원본 세션과 미만료 코드는 재시도 가능하다.
 커밋 후 재조회/쿠키/응답 실패는 새 세션을 폐기하고 401/503이며 성공으로 표시하지 않는다.
 이미 확정된 VERIFIED 연락처와 CONSUMED OTP는 보존한다. 정상 LOGIN으로 복구하며 연락처를 자동 덮어쓰지 않는다.
-연락처 변경·분실 복구가 없으므로 mailbox 접근 상실은 후속 제품 정책 과제로 남는다.
+기존 주소에 접근할 수 없고 현재 증명도 유효하지 않으면 대표 주소를 변경할 수 없다. 별도 복구는 후속 제품 정책 과제다.
 
 ## 설정·검증 범위
 
@@ -151,6 +150,16 @@ CONTACT만 선택적 `AUTH_CONTACT_FRONTEND_RETURN_URI`로 고정 React 복귀�
 빈 기본값·POST/CSRF·신원/후보/세션·실제 OTP 소유 증명과 90일 만료 계약은 유지한다.
 세부 설정은 [Google OIDC 문서](google-oidc.md), UI·테스트 범위는
 [프론트 인증 문서](../../../overload-pwa/docs/engineering/authentication.md)를 따른다.
+
+## 대표 재인증 이메일 변경 · WORK 16
+
+`POST /api/v1/auth/reauth/email/change/{request,verify,cancel}`은 인증과 CSRF가 필수다. 발급은 `{email}`, 검증은 같은 신규 주소의 `{email,challengeId,code}`, 취소는 `{}`을 받는다. 서버는 기존 대표 주소의 최근 10분 소유 증명을 발급과 검증에서 요구한다. 신규 주소는 LOGIN 정규화, HMAC 검색 및 암호화를 재사용한다. 정규화 결과가 현재 주소면 `409 EMAIL_UNCHANGED`다. 다른 계정의 대표 주소나 EMAIL 로그인 주소로도 실제 소유 증명 뒤 대표 연락처를 등록할 수 있다. 로그인 신원은 계속 별도로 관리한다.
+
+변경 OTP는 `CONTACT_CHANGE` 목적과 계정·세션·현재 연락처 증명 버전·신규 주소에 묶는다. 서명된 검증값만 챌린지에 저장하며 신규 주소를 별도 후보 테이블에 보관하지 않는다. 5분·60초·5회 및 기존 IP 제한을 사용한다. 계정 전체의 변경 발급/오답 예산을 공유하고 신규 수신 주소에도 발급 5회/시간을 적용한다. 발송은 동일 트랜잭션 경계를 사용하고 멱등 키는 `email-otp/contact-change/<발급 UUID>`다. 취소는 현재 세션의 미완료 변경 챌린지만 폐기한다. 발송 실패·만료·오답·취소·실패한 동시 요청은 기존 연락처를 유지한다.
+
+OTP 소비, 연락처 교체 및 새 증명 식별자, 이전 미완료 인증의 폐기, 현재 JDBC 세션 교체는 한 트랜잭션이다. V76은 기존 연락처 ID와 FK를 유지하고 변경마다 새 `proof_id`를 부여한다. 변경 이력이 없는 기존 연락처는 자체 ID를 사용한다. 이전 세션의 증명과 해당 증명에 의존하는 Google LINK는 새 식별자 확인에서 거부되며 A→B→A에서도 다시 유효해지지 않는다. 다른 로그인 세션·기기 멤버십·운동 편집권과 현재 세션의 90일 절대 만료를 유지한다. 변경 중 응답이 유실되면 앱은 코드를 다시 전송하지 않고 계정 상태를 읽는다. 기존 주소 접근과 유효 증명이 모두 없으면 셀프서비스 변경이 불가능하다. [HTTP 계약](../api/authentication.md#이메일-로그인재인증신원) · [마이그레이션](../../src/main/resources/db/migration/V76__allow_representative_email_change.sql)
+
+<a id="지정-로컬-테스트-이메일-재인증"></a>
 
 ## 지정 로컬 테스트 이메일 재인증
 

@@ -93,14 +93,15 @@
 
 ### `user_reauthentication_emails`
 
-사용자의 재인증 이메일과 검증 상태. 물리 계정 삭제 시 연쇄 삭제된다.
+사용자의 재인증 이메일과 검증 상태. 물리 계정 삭제 시 연쇄 삭제된다. 대표 주소를 바꿔도 행 ID와 참조는 유지하고 이전 증명을 폐기하기 위해 새 `proof_id`를 부여한다. 변경 이력이 없으면 행 ID로 증명을 확인한다.
 
-근거 [V6](../../src/main/resources/db/migration/V6__add_reauthentication_emails.sql)
+근거 [V6](../../src/main/resources/db/migration/V6__add_reauthentication_emails.sql) · [V76](../../src/main/resources/db/migration/V76__allow_representative_email_change.sql)
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
 | `user_id` | `uuid` | NO | — | PK, FK | 소유 계정 ID. |
 | `id` | `uuid` | NO | — | UK | 행 식별자. |
+| `proof_id` | `uuid` | YES | — | UK | 변경된 대표 주소의 증명 식별자. |
 | `email_lookup` | `text` | NO | — | — | 정규화 이메일의 검색 HMAC. |
 | `email_ciphertext` | `bytea` | NO | — | — | 버전·nonce·AES-256-GCM 암호문과 태그. |
 | `masked_email` | `text` | NO | — | — | 계정 조회에 제공하는 표시값. |
@@ -113,9 +114,10 @@
 | PK | `user_reauthentication_emails_pkey` | `PRIMARY KEY (user_id)` |
 | FK | `user_reauthentication_emails_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
 | UNIQUE | `user_reauthentication_emails_id_key` | `UNIQUE (id)` |
+| UNIQUE | `user_reauthentication_emails_proof_id_key` | `UNIQUE (proof_id)` |
 | UNIQUE | `user_reauthentication_emails_user_id_id_key` | `UNIQUE (user_id, id)` |
 | CHECK | `user_reauthentication_emails_status_check` | `CHECK ((status = 'VERIFIED'::text))` |
-| CHECK | `user_reauthentication_emails_verification_source_check` | `CHECK ((verification_source = ANY (ARRAY['HISTORICAL_OTP'::text, 'EMAIL_LOGIN_OTP'::text, 'GOOGLE_EMAIL_OTP'::text])))` |
+| CHECK | `user_reauthentication_emails_verification_source_check` | `CHECK ((verification_source = ANY (ARRAY['HISTORICAL_OTP'::text, 'EMAIL_LOGIN_OTP'::text, 'GOOGLE_EMAIL_OTP'::text, 'LOCAL_TEST'::text, 'CONTACT_CHANGE_OTP'::text])))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -250,7 +252,7 @@ V72는 단일 행의 `singleton` (BOOLEAN PK)과 `key_check` (BYTEA)를 추가�
 | PK | `email_otp_limits_pkey` | `PRIMARY KEY (email_key, purpose)` |
 | FK | `email_otp_active_challenge_fk` | `FOREIGN KEY (email_key, purpose, active_challenge_id) REFERENCES email_otp_challenges(email_key, purpose, id)` · 삭제 `NO ACTION` |
 | CHECK | `email_otp_limits_failed_attempts_check` | `CHECK (((failed_attempts >= 0) AND (failed_attempts <= 5)))` |
-| CHECK | `email_otp_limits_purpose_check` | `CHECK ((purpose = ANY (ARRAY['LOGIN'::text, 'REAUTH'::text, 'CONTACT_ENROLL'::text])))` |
+| CHECK | `email_otp_limits_purpose_check` | `CHECK ((purpose = ANY (ARRAY['LOGIN'::text, 'REAUTH'::text, 'CONTACT_ENROLL'::text, 'CONTACT_CHANGE'::text])))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -294,10 +296,10 @@ V72에서 수신 주소 컬럼과 LOGIN 수신자 인덱스를 제거했다. 기
 | CHECK | `email_otp_challenges_check1` | `CHECK (((state = 'CONSUMED'::text) = (consumed_at IS NOT NULL)))` |
 | CHECK | `email_otp_challenges_check2` | `CHECK (((state <> 'ACTIVE'::text) OR (accepted_at IS NOT NULL)))` |
 | CHECK | `email_otp_challenges_failed_attempts_check` | `CHECK (((failed_attempts >= 0) AND (failed_attempts <= 5)))` |
-| CHECK | `email_otp_challenges_purpose_check` | `CHECK ((purpose = ANY (ARRAY['LOGIN'::text, 'REAUTH'::text, 'CONTACT_ENROLL'::text])))` |
+| CHECK | `email_otp_challenges_purpose_check` | `CHECK ((purpose = ANY (ARRAY['LOGIN'::text, 'REAUTH'::text, 'CONTACT_ENROLL'::text, 'CONTACT_CHANGE'::text])))` |
 | CHECK | `email_otp_challenges_state_check` | `CHECK ((state = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text, 'FAILED'::text, 'REVOKED'::text, 'CONSUMED'::text])))` |
 | CHECK | `email_otp_challenges_verifier_check` | `CHECK ((octet_length(verifier) = 32))` |
-| CHECK | `email_otp_reauth_binding_check` | `CHECK ((((purpose = 'LOGIN'::text) AND (reauth_user_id IS NULL) AND (reauth_identity_id IS NULL) AND (reauth_contact_id IS NULL) AND (retired_reauth_identity_id IS NULL)) OR ((purpose = 'REAUTH'::text) AND (reauth_user_id IS NOT NULL) AND (((reauth_identity_id IS NOT NULL) AND (reauth_contact_id IS NULL) AND (retired_reauth_identity_id IS NULL)) OR ((reauth_identity_id IS NULL) AND (reauth_contact_id IS NOT NULL) AND (retired_reauth_identity_id IS NULL)) OR ((reauth_identity_id IS NULL) AND (reauth_contact_id IS NULL) AND (retired_reauth_identity_id IS NOT NULL)))) OR ((purpose = 'CONTACT_ENROLL'::text) AND (reauth_user_id IS NOT NULL) AND (reauth_contact_id IS NULL) AND (((reauth_identity_id IS NOT NULL) AND (retired_reauth_identity_id IS NULL)) OR ((reauth_identity_id IS NULL) AND (retired_reauth_identity_id IS NOT NULL))))))` |
+| CHECK | `email_otp_reauth_binding_check` | LOGIN은 계정과 신원 참조가 없다. REAUTH는 계정과 연락처 또는 현행·퇴역 신원을 요구한다. CONTACT_ENROLL은 계정과 현행·퇴역 신원을, CONTACT_CHANGE는 계정과 현재 연락처를 요구한다. [V76 정의](../../src/main/resources/db/migration/V76__allow_representative_email_change.sql) |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -345,7 +347,7 @@ V72에서 수신 주소 컬럼과 LOGIN 수신자 인덱스를 제거했다. 기
 | --- | --- | --- |
 | PK | `email_otp_rate_limits_pkey` | `PRIMARY KEY (bucket_key, purpose)` |
 | CHECK | `email_otp_rate_limits_hits_check` | `CHECK ((hits >= 0))` |
-| CHECK | `email_otp_rate_limits_purpose_check` | `CHECK ((purpose = ANY (ARRAY['LOGIN'::text, 'REAUTH'::text, 'CONTACT_ENROLL'::text])))` |
+| CHECK | `email_otp_rate_limits_purpose_check` | `CHECK ((purpose = ANY (ARRAY['LOGIN'::text, 'REAUTH'::text, 'CONTACT_ENROLL'::text, 'CONTACT_CHANGE'::text])))` |
 
 | 인덱스 | 정의 | 지원 제약조건 |
 | --- | --- | --- |
@@ -1939,7 +1941,7 @@ V61은 `user_workout_settings.rest_intervals`의 삽입 기본값을 변경하�
 ## V62 회원 탈퇴의 물리 삭제와 로그인 세대
 
 1. `account_login_boundary`의 단일 행을 갱신하고 `users`의 기존 계정 행을 잠근다. 계정의 데이터 세대 및 현재 JDBC 세션에 저장된 대표 이메일 소유 증명을 검증한 뒤, 기존 24개 운동 테이블의 물리 삭제를 실행한다. V60 가져오기 메타데이터는 `routines`에 포함된다.
-2. `email_otp_challenges`에서 `reauth_user_id`가 일치하는 챌린지와 현재 계정의 고유 EMAIL 로그인 신원에 해당하는 LOGIN 챌린지를 찾는다. 연결된 `email_otp_limits.active_challenge_id`를 비우고 `email_otp_login_claims`와 챌린지를 차례로 삭제한다. UUID 기반 REAUTH·CONTACT_ENROLL 제한과 요청·검증 주소 버킷도 삭제한다. 공용 주소·IP 기반 버킷은 기존 제한 기간을 적용한다. 다른 계정의 대표 이메일이 같은 경우 대표 이메일 문자열만으로 그 계정의 챌린지를 선택하지 않는다.
+2. `email_otp_challenges`에서 `reauth_user_id`가 일치하는 챌린지와 현재 계정의 고유 EMAIL 로그인 신원에 해당하는 LOGIN 챌린지를 찾는다. 연결된 `email_otp_limits.active_challenge_id`를 비우고 `email_otp_login_claims`와 챌린지를 차례로 삭제한다. UUID 기반 REAUTH·CONTACT_ENROLL·CONTACT_CHANGE 제한과 요청·검증 주소 버킷도 삭제한다. 공용 주소·IP 기반 버킷은 기존 제한 기간을 적용한다. 다른 계정의 대표 이메일이 같은 경우 대표 이메일 문자열만으로 그 계정의 챌린지를 선택하지 않는다.
 3. `reauth_email_candidates`, `google_identity_change_versions`, `auth_identities`는 사용자 삭제에 앞서 명시적으로 삭제한다. OTP를 먼저 제거해 연락처와 인증 신원 FK를 해소한다.
 4. `spring_session.principal_name`이 사용자 UUID이거나 그 사용자의 기기 멤버십에 연결된 JDBC 세션을 삭제한다. `spring_session_attributes`와 `auth_device_sessions`가 FK로 연쇄 삭제된다.
 5. `users` 삭제로 `user_reauthentication_emails`, `exercise_video_access`, `exercise_video_usage`와 남아 있는 해당 사용자 멤버십이 FK로 연쇄 삭제된다. 공용 카탈로그와 다른 계정 행은 유지된다. 계정의 운동 세대 증가 및 초기 운동 생성은 전체 초기화 경로에서 수행한다.

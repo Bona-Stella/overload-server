@@ -35,6 +35,19 @@ public class EmailIdentityController {
         identities.unlink(principal.userId(),body.identityId(),request);
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
+    @PostMapping("/api/v1/auth/identities/email/replace")
+    ResponseEntity<Void> replace(@AuthenticationPrincipal SessionPrincipal principal,
+            @RequestBody Replacement body, HttpServletRequest request) {
+        rejectQuery(request);
+        identities.replace(principal.userId(), body.identityId(), body.contactVersion(), request);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    public record Replacement(UUID identityId, UUID contactVersion) {
+        @com.fasterxml.jackson.annotation.JsonAnySetter public void unexpected(String field, Object value) { throw new IllegalArgumentException("Unexpected field"); }
+        @Override public String toString() { return "EmailReplacement[redacted]"; }
+    }
+
     public record Empty(){
         @com.fasterxml.jackson.annotation.JsonAnySetter public void unexpected(String field,Object value){throw new IllegalArgumentException("Unexpected field");}
     }

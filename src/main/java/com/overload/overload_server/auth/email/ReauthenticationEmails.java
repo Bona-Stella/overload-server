@@ -37,10 +37,10 @@ public class ReauthenticationEmails {
 	}
 	public Optional<Contact> contact(UUID user) {
 		return jdbc.query("""
-				SELECT id,email_lookup,email_ciphertext,masked_email,verified_at,verification_source
+				SELECT id,COALESCE(proof_id,id),email_lookup,email_ciphertext,masked_email,verified_at,verification_source
 				FROM user_reauthentication_emails WHERE user_id=? AND status='VERIFIED'
-				""", (row,index)->new Contact(row.getObject(1,UUID.class),row.getString(2),row.getBytes(3),
-				row.getString(4),row.getTimestamp(5).toInstant(),"LOCAL_TEST".equals(row.getString(6))),user).stream()
+				""", (row,index)->new Contact(row.getObject(1,UUID.class),row.getObject(2,UUID.class),row.getString(3),row.getBytes(4),
+				row.getString(5),row.getTimestamp(6).toInstant(),"LOCAL_TEST".equals(row.getString(7))),user).stream()
 				.filter(contact -> !contact.localTest() || local.allowsProof(user, contact.lookup(), protection)).findFirst();
 	}
 	void registerLocalContact(UUID user, String email, Instant at) {
@@ -114,7 +114,7 @@ public class ReauthenticationEmails {
 		if(jdbc.update("UPDATE reauth_email_candidates SET expires_at=GREATEST(expires_at,?) WHERE user_id=? AND id=? AND consumed_at IS NULL",
 				Timestamp.from(issuedAt.plusSeconds(300)),snapshot.userId(),candidate)!=1){throw new SessionReauthentication.SessionChanged();}
 	}
-	public Map<String,Object> status(SessionReauthentication.Snapshot snapshot, Object evidence) {
+	public Map<String,Object> status(SessionReauthentication.Snapshot snapshot, Object evidence, boolean emailAvailable) {
 		var contact = contact(snapshot.userId());
 		if (contact.isPresent()) {
 			var verified = contact.get();
@@ -124,12 +124,24 @@ public class ReauthenticationEmails {
 					""", Boolean.class, snapshot.userId(), verified.lookup());
 			Map<String, Object> result = new java.util.HashMap<>(Map.of("status", "VERIFIED",
 					"maskedEmail", verified.maskedEmail(), "emailLoginLinked", linked));
+			var logins = jdbc.query("""
+					SELECT id,subject,email_ciphertext FROM auth_identities
+					WHERE user_id=? AND provider='email' AND issuer='overload:email' LIMIT 2
+					""", (row,index) -> new EmailLogin(row.getObject(1, UUID.class), row.getString(2), row.getBytes(3)),
+					snapshot.userId());
+			if (logins.size() == 1) {
+				var login = logins.getFirst();
+				boolean sameAddress = login.lookup().equals(verified.lookup());
+				var masked = sameAddress ? verified.maskedEmail() : mask(protection.decrypt(login.ciphertext(), login.lookup()));
+				result.put("emailLogin", Map.of("identityId", login.id(), "maskedEmail", masked,
+						"canReplace", !sameAddress && emailAvailable, "contactVersion", verified.proofId()));
+			}
 			var now = clock.instant();
 			if (evidence instanceof EmailOwnershipProof proof
-					&& proof.matchesContact(snapshot.userId(), snapshot.sessionId(), verified.id(), verified.lookup(), now)) {
+					&& proof.matchesContact(snapshot.userId(), snapshot.sessionId(), verified.proofId(), verified.lookup(), now)) {
 				result.put("emailProof", Map.of("verifiedAt", proof.verifiedAt(), "checkedAt", now,
 						"expiresAt", proof.verifiedAt().plus(SessionPolicy.RECENT_REAUTHENTICATION),
-						"valid", proof.matches(snapshot.userId(), snapshot.sessionId(), verified.id(), verified.lookup(), now)));
+						"valid", proof.matches(snapshot.userId(), snapshot.sessionId(), verified.proofId(), verified.lookup(), now)));
 			}
 			return result;
 		}
@@ -148,6 +160,46 @@ public class ReauthenticationEmails {
 				DELETE FROM reauth_email_candidates c USING finished f WHERE c.id = f.id
 				""", Timestamp.from(now), Timestamp.from(now), Timestamp.from(now));
 	}
+	UUID replace(UUID owner, Contact expected, String email, String lookup, Instant now) {
+		var proofId = UUID.randomUUID();
+		if (jdbc.update("""
+				UPDATE user_reauthentication_emails
+				SET proof_id=?,email_lookup=?,email_ciphertext=?,masked_email=?,verified_at=?,verification_source='CONTACT_CHANGE_OTP'
+				WHERE user_id=? AND id=? AND COALESCE(proof_id,id)=?
+				""", proofId, lookup, protection.encrypt(email, lookup), mask(email), Timestamp.from(now),
+				owner, expected.id(), expected.proofId()) != 1) {
+			throw new SessionReauthentication.SessionChanged();
+		}
+		jdbc.update("""
+				UPDATE email_otp_challenges SET state='REVOKED'
+				WHERE reauth_user_id=? AND purpose IN ('REAUTH','CONTACT_ENROLL','CONTACT_CHANGE')
+				AND state IN ('PENDING','ACTIVE')
+				""", owner);
+		jdbc.update("""
+				UPDATE reauth_email_candidates SET expires_at=LEAST(expires_at,?)
+				WHERE user_id=? AND consumed_at IS NULL
+				""", Timestamp.from(now), owner);
+		return proofId;
+	}
+
+	void checkChangeAtCommit(Instant oldProofTime, SessionReauthentication.Rotation rotation, SessionReauthentication sessions) {
+		TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+			@Override public void beforeCommit(boolean readOnly) {
+				if (oldProofTime.isBefore(clock.instant().minus(SessionPolicy.RECENT_REAUTHENTICATION))) {
+					throw new com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired();
+				}
+				sessions.validateRotation(rotation);
+			}
+		});
+	}
+
+	void cancelChange(UUID owner, String bindingHash) {
+		jdbc.update("""
+				UPDATE email_otp_challenges SET state='REVOKED'
+				WHERE reauth_user_id=? AND binding_hash=? AND purpose='CONTACT_CHANGE' AND state IN ('PENDING','ACTIVE')
+				""", owner, bindingHash);
+	}
+
 	static String binding(SessionReauthentication.Snapshot snapshot,UUID reference) {
 		var m=snapshot.metadata();
 		return OtpCrypto.identifier("reauth-session",String.join("\n",snapshot.userId().toString(),reference.toString(),snapshot.sessionId(),m.loginStartedAt().toString(),m.absoluteExpiresAt().toString(),m.reauthenticatedAt().toString()));
@@ -159,9 +211,10 @@ public class ReauthenticationEmails {
 		return email.substring(0,email.offsetByCodePoints(0,1)) + "•••@"
 				+ email.substring(at + 1,email.offsetByCodePoints(at + 1,1)) + "•••" + extension;
 	}
-	public record Contact(UUID id,String lookup,byte[] ciphertext,String maskedEmail,Instant verifiedAt, boolean localTest){
+	public record Contact(UUID id,UUID proofId,String lookup,byte[] ciphertext,String maskedEmail,Instant verifiedAt, boolean localTest){
 		@Override public String toString(){return "ReauthenticationEmail[redacted]";}
 	}
+	private record EmailLogin(UUID id, String lookup, byte[] ciphertext) { }
 	record Candidate(UUID id,UUID identity,String lookup,byte[] ciphertext,String maskedEmail,String binding,Instant expiresAt,boolean pending,String subject){
 		@Override public String toString(){return "ReauthenticationEmailCandidate[redacted]";}
 	}

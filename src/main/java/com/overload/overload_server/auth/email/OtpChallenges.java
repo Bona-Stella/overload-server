@@ -53,8 +53,10 @@ final class OtpChallenges {
 			long loginGeneration = context.purpose() == OtpPurpose.LOGIN ? lockLoginGeneration.getAsLong() : 0;
 			var now = now();
 			long email = repository.rate(context.purpose(), protection.digest("request-email", context.emailKey()), 5, REQUEST_WINDOW, now);
+			long recipientWait = context.purpose() == OtpPurpose.CONTACT_CHANGE
+					? repository.rate(context.purpose(), protection.digest("change-recipient", context.lookup()), 5, REQUEST_WINDOW, now) : 0;
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
-			long retry = email;
+			long retry = Math.max(email, recipientWait);
 			if (guard.failures() >= 5) { retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.failureWindowEnd())); }
 			if (guard.lastIssuedAt() != null && now.isBefore(guard.lastIssuedAt().plus(RESEND_DELAY))) {
 				retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.lastIssuedAt().plus(RESEND_DELAY)));
@@ -157,9 +159,14 @@ final class OtpChallenges {
 	}
 	Context context(OtpPurpose purpose, String lookup, String bindingHash, UUID userId, UUID identityId, UUID contactId,
 			boolean localLogin) {
-		return new Context(purpose, lookup, emailKey(protection, lookup, userId, localLogin), bindingHash,
+		var key = purpose == OtpPurpose.CONTACT_CHANGE ? changeEmailKey(protection, userId) : emailKey(protection, lookup, userId, localLogin);
+		return new Context(purpose, lookup, key, bindingHash,
 				userId, identityId, contactId, localLogin);
 	}
+	static String changeEmailKey(EmailProtection protection, UUID userId) {
+		return protection.digest("contact-change-owner", userId.toString());
+	}
+
 	static String emailKey(EmailProtection protection, String lookup, UUID userId, boolean localLogin) {
 		if (userId == null && !localLogin) return lookup;
 		return protection.digest(localLogin ? "local-catalog-email" : "email-guard", userId + "\n" + lookup);

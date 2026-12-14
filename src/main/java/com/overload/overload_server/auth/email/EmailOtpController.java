@@ -56,8 +56,12 @@ public class EmailOtpController {
 				browserNonce(browser), browser.getId());
 		try {
 			var owner = verified.account().id();
-			sessions.establish(request, response, owner, PublicDemoAccount.is(owner) ? UUID.randomUUID() : body.deviceId(), verified.proof());
+			sessions.establish(request, response, owner, PublicDemoAccount.is(owner) ? UUID.randomUUID() : body.deviceId(),
+					verified.proof(), () -> otp.requireCurrentLogin(verified));
 		} catch (RuntimeException exception) {
+			if (exception.getCause() instanceof com.overload.overload_server.account.AccountProvisioningService.LoginAttemptSuperseded) {
+				throw new OtpFailure(401, "OTP_INVALID");
+			}
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		}
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();

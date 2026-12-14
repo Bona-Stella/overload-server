@@ -2,6 +2,7 @@ package com.overload.overload_server.auth.google;
 
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.auth.email.OtpEmailSender;
+import com.overload.overload_server.auth.email.OtpPurpose;
 import com.overload.overload_server.security.EmailOwnershipProof;
 import com.overload.overload_server.security.SessionMetadata;
 import com.overload.testfixture.*;
@@ -36,7 +37,7 @@ class EmailIdentityIntegrationTests {
     static JdbcTemplate jdbc;
     static EmailOtpFixtures.FakeSender sender;
     static String base,key;
-    static final String LINK="/api/v1/auth/identities/email/link",UNLINK="/api/v1/auth/identities/email/unlink",REAUTH="/api/v1/auth/reauth/email/";
+    static final String LINK="/api/v1/auth/identities/email/link",UNLINK="/api/v1/auth/identities/email/unlink",REAUTH="/api/v1/auth/reauth/email/",REPLACE="/api/v1/auth/identities/email/replace";
     Browser browser;
     @BeforeAll static void start() throws Exception {
         provider=new GoogleOidcFixtures.MockProvider();GoogleOidcFixtures.provider=provider;CLOCK.reset();
@@ -63,6 +64,141 @@ class EmailIdentityIntegrationTests {
     }
     @AfterEach void close(){ReauthenticationFixtures.reset();GoogleOidcFixtures.onSessionRead=null;browser.close();}
     @AfterAll static void stop(){if(app!=null)app.close();if(provider!=null)provider.close();}
+
+    @Test void representativeChangeRotatesOnlyThisSessionAndNeverRestoresAnOldProof() throws Exception {
+        String original = "first@example.test", replacement = "second@example.test";
+        emailLogin(browser, original);
+        String oldCsrf = csrf(browser), oldCookie = browser.cookie();
+        var oldSession = metadata(browser);
+        var identity = emailIdentity(browser);
+        var data = business();
+        try (var other = new Browser()) {
+            CLOCK.advance(Duration.ofMinutes(1));
+            emailLogin(other, original);
+            var otherCookie = other.cookie();
+            var oldChallenge = issue(other, REAUTH + "request", Map.of());
+            changeContact(browser, replacement);
+            assertThat(browser.cookie()).isNotEqualTo(oldCookie);
+            assertThat(metadata(browser).absoluteExpiresAt()).isEqualTo(oldSession.absoluteExpiresAt());
+            assertThat(metadata(browser).loginStartedAt()).isEqualTo(oldSession.loginStartedAt());
+            assertThat(proof(browser).source()).isEqualTo(EmailOwnershipProof.Source.CONTACT_CHANGE);
+            assertThat(emailIdentity(browser)).isEqualTo(identity);
+            assertThat(other.cookie()).isEqualTo(otherCookie);
+            assertThat(metadata(other).userId()).isEqualTo(oldSession.userId());
+            assertThat(get(other, REAUTH + "contact").body()).doesNotContain("emailProof", original, replacement);
+            assertError(postWithToken(browser, REAUTH + "change/cancel", Map.of(), oldCsrf), 403, "CSRF_INVALID");
+            assertError(post(other, LINK, Map.of()), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
+            CLOCK.advance(Duration.ofMinutes(1));
+            changeContact(browser, original);
+            assertError(post(other, LINK, Map.of()), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
+            assertError(post(other, REAUTH + "verify", Map.of("challengeId", oldChallenge.issuanceId(), "code", oldChallenge.code())),
+                    401, "OTP_INVALID");
+            assertThat(business()).isEqualTo(data);
+        }
+    }
+
+    @Test void contactChangeRejectsSameAddressAndMissingOrExpiredProofAndKeepsTheOriginalOnFailure() throws Exception {
+        String original = "first@example.test", replacement = "second@example.test";
+        emailLogin(browser, original);
+        assertError(post(browser, REAUTH + "change/request", Map.of("email", "first@EXAMPLE.TEST")), 409, "EMAIL_UNCHANGED");
+        dropProof(browser);
+        assertError(post(browser, REAUTH + "change/request", Map.of("email", replacement)), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
+        reauth(browser);
+        var first = issue(browser, REAUTH + "change/request", Map.of("email", replacement));
+        String incorrect = "000000".equals(first.code()) ? "000001" : "000000";
+        assertError(verifyChange(browser, replacement, first, incorrect), 401, "OTP_INVALID");
+        assertThat(post(browser, REAUTH + "change/cancel", Map.of()).statusCode()).isEqualTo(204);
+        assertError(verifyChange(browser, replacement, first, first.code()), 401, "OTP_INVALID");
+        CLOCK.advance(Duration.ofMinutes(1));
+        sender.mode = "ERROR";
+        assertError(post(browser, REAUTH + "change/request", Map.of("email", replacement)), 503, "OTP_UNAVAILABLE");
+        sender.mode = "ACCEPT";
+        CLOCK.advance(Duration.ofMinutes(1));
+        var expired = issue(browser, REAUTH + "change/request", Map.of("email", replacement));
+        CLOCK.advance(Duration.ofMinutes(5));
+        assertError(verifyChange(browser, replacement, expired, expired.code()), 401, "OTP_INVALID");
+        var reissued = issue(browser, REAUTH + "change/request", Map.of("email", replacement));
+        assertError(verifyChange(browser, replacement, expired, expired.code()), 401, "OTP_INVALID");
+        CLOCK.advance(Duration.ofMinutes(4));
+        assertError(verifyChange(browser, replacement, reissued, reissued.code()), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
+        assertThat(JSON.readTree(get(browser, REAUTH + "contact").body()).get("emailLoginLinked").asBoolean()).isTrue();
+    }
+
+    @Test void replacementIsAtomicAndRevokesPendingLoginChallengesAtBothAddresses() throws Exception {
+        String original = "first@example.test", replacement = "second@example.test";
+        String login = "/api/v1/auth/email-otp/";
+        emailLogin(browser, original);
+        var owner = metadata(browser).userId();
+        var identity = emailIdentity(browser);
+        var data = business();
+        try (var previous = new Browser(); var incoming = new Browser()) {
+            CLOCK.advance(Duration.ofMinutes(1));
+            var oldRequest = issue(previous, login + "request", Map.of("email", original));
+            var newRequest = issue(incoming, login + "request", Map.of("email", replacement));
+            changeContact(browser, replacement);
+            assertError(post(browser, LINK, Map.of()), 409, "EMAIL_REPLACEMENT_REQUIRED");
+            jdbc.execute("CREATE OR REPLACE FUNCTION identity_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated replacement rollback fault' USING ERRCODE='23514'; END $$");
+            jdbc.execute("CREATE TRIGGER identity_fail BEFORE DELETE ON auth_identities FOR EACH ROW EXECUTE FUNCTION identity_fail()");
+            assertError(replace(browser, identity, contactVersion(browser)), 503, "IDENTITY_CHANGE_UNAVAILABLE");
+            assertThat(emailIdentity(browser)).isEqualTo(identity);
+            assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='email'")).isOne();
+            jdbc.execute("DROP TRIGGER identity_fail ON auth_identities");
+
+            int sent = sender.messages.size();
+            assertThat(replace(browser, identity, contactVersion(browser)).statusCode()).isEqualTo(204);
+            assertThat(emailIdentity(browser)).isNotEqualTo(identity);
+            assertThat(sender.messages.size()).isEqualTo(sent);
+            assertError(post(previous, login + "verify", loginCode(original, oldRequest)), 401, "OTP_INVALID");
+            assertError(post(incoming, login + "verify", loginCode(replacement, newRequest)), 401, "OTP_INVALID");
+            CLOCK.advance(Duration.ofMinutes(1));
+            emailLogin(incoming, replacement);
+            assertThat(metadata(incoming).userId()).isEqualTo(owner);
+            assertThat(business()).isEqualTo(data);
+        }
+    }
+
+    @Test void sharedRepresentativeAddressDoesNotMoveAnotherAccountsIdentityAndMultipleEmailsAreAmbiguous() throws Exception {
+        String original = "first@example.test", shared = "shared@example.test";
+        emailLogin(browser, original);
+        var originalId = emailIdentity(browser);
+        try (var other = new Browser()) {
+            emailLogin(other, shared);
+            var otherId = emailIdentity(other);
+            changeContact(browser, shared);
+            assertThat(count("SELECT count(*) FROM user_reauthentication_emails")).isEqualTo(2);
+            var contactVersion = contactVersion(browser);
+            assertError(replace(browser, originalId, UUID.randomUUID().toString()), 409, "CONTACT_CHANGED");
+            assertError(replace(browser, originalId, contactVersion), 409, "IDENTITY_ALREADY_OWNED");
+            assertThat(emailIdentity(browser)).isEqualTo(originalId);
+            assertThat(emailIdentity(other)).isEqualTo(otherId);
+            EmailOtpFixtures.insertEmailIdentity(jdbc, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class),
+                    UUID.randomUUID(), metadata(browser).userId(), "legacy@example.test");
+            assertError(replace(browser, originalId, contactVersion), 409, "IDENTITY_AMBIGUOUS");
+            assertThat(JSON.readTree(get(browser, REAUTH + "contact").body()).has("emailLogin")).isFalse();
+        }
+    }
+
+    private String contactVersion(Browser current) throws Exception {
+        return JSON.readTree(get(current, REAUTH + "contact").body()).path("emailLogin").path("contactVersion").asString();
+    }
+
+    private HttpResponse<String> replace(Browser current, UUID identity, String contactVersion) throws Exception {
+        return post(current, REPLACE, Map.of("identityId", identity, "contactVersion", contactVersion));
+    }
+
+    private void changeContact(Browser current, String address) throws Exception {
+        var change = issue(current, REAUTH + "change/request", Map.of("email", address));
+        assertThat(change.purpose()).isEqualTo(OtpPurpose.CONTACT_CHANGE);
+        assertThat(verifyChange(current, address, change, change.code()).statusCode()).isEqualTo(204);
+    }
+
+    private HttpResponse<String> verifyChange(Browser current, String address, OtpEmailSender.Message message, String code) throws Exception {
+        return post(current, REAUTH + "change/verify", Map.of("email", address, "challengeId", message.issuanceId(), "code", code));
+    }
+
+    private static Map<String,Object> loginCode(String address, OtpEmailSender.Message message) {
+        return Map.of("email", address, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", UUID.randomUUID());
+    }
 
     @Test void explicitLinkUsesContactEnrollmentProofAndEmailLoginReusesTheGoogleUserWithoutReseeding() throws Exception {
         googleLogin(browser);enroll(browser);var before=metadata(browser);var data=business();int sent=sender.messages.size();

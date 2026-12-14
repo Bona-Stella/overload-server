@@ -30,6 +30,17 @@ public class AccountProvisioningService {
 		return repository.lockLoginGeneration();
 	}
 
+	/** Takes the exclusive login boundary before a credential replacement can lock its owner. */
+	public long advanceLoginGeneration() {
+		repository.advanceLoginGeneration();
+		return repository.loginGeneration();
+	}
+
+	/** Called with the verified user's account lock in the session creation transaction. */
+	public void requireCurrentEmailLogin(java.util.UUID owner, String lookup, long attemptGeneration) {
+		if (!repository.hasEmailLogin(owner, lookup, attemptGeneration)) throw new LoginAttemptSuperseded();
+	}
+
 	public Account provision(VerifiedIdentity identity, String nickname) {
 		return provisionVerified(identity, nickname, null);
 	}

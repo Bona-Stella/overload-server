@@ -24,15 +24,19 @@
 | `GET /api/v1/auth/identities` | 현재 인증 세션 | `200 {identities:[{id,provider}]}`. `provider`는 `email` 또는 `google`이다. |
 | `POST /api/v1/auth/reauth/email/request` | `{}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답에만 `localCode:true`가 가능하다. |
 | `POST /api/v1/auth/reauth/email/verify` | `{challengeId,code}` | `204`, 회전된 인증 쿠키. |
-| `GET /api/v1/auth/reauth/email/contact` | 현재 인증 세션 | `200`. `VERIFIED`이면 `maskedEmail,emailLoginLinked`와 선택 `emailProof`를 제공한다. `REQUIRED`이면 유효한 후보 `candidate:{id,maskedEmail}`를 제공할 수 있다. |
+| `GET /api/v1/auth/reauth/email/contact` | 현재 인증 세션 | `200`. `VERIFIED`이면 `maskedEmail,emailLoginLinked`와 선택 `emailProof`를 제공한다. EMAIL 신원이 정확히 하나면 `emailLogin:{identityId,maskedEmail,canReplace,contactVersion}`을 추가한다. `REQUIRED`이면 유효한 후보 `candidate:{id,maskedEmail}`를 제공할 수 있다. |
 | `POST /api/v1/auth/reauth/email/registration/request` | `{candidateId}` | `202 {status:"ACCEPTED",challengeId}`. |
 | `POST /api/v1/auth/reauth/email/registration/verify` | `{candidateId,challengeId,code}` | `204`, 회전된 인증 쿠키. |
 | `POST /api/v1/auth/reauth/email/registration/cancel` | 본문 없음 | `204`. 사용하지 않은 후보를 정리하고 이미 확인된 대표 주소는 유지한다. |
+| `POST /api/v1/auth/reauth/email/change/request` | `{email}` | `202 {status:"ACCEPTED",challengeId}`. |
+| `POST /api/v1/auth/reauth/email/change/verify` | `{email,challengeId,code}` | `204`, 대표 연락처 변경과 현재 인증 쿠키 회전. |
+| `POST /api/v1/auth/reauth/email/change/cancel` | `{}` | `204`, 현재 세션의 미완료 변경 발급 폐기. |
+| `POST /api/v1/auth/identities/email/replace` | `{identityId,contactVersion}` | `204`, EMAIL 신원 하나를 현재 대표 주소로 원자적 교체. |
 | `POST /api/v1/auth/identities/email/link` | `{}` | `201 {status:"LINKED",identity:{id,provider:"email"}}` 또는 기존 동일 연결의 `200 ALREADY_LINKED`. |
 | `POST /api/v1/auth/identities/email/unlink` | `{identityId}` | `204`. |
 | `POST /api/v1/auth/identities/google/unlink` | `{identityId}` | `204`. |
 
-OTP는 숫자 여섯 자리의 문자열이고 챌린지·후보·신원·기기 ID는 UUID다. OTP 확인의 `401 OTP_INVALID`는 세션의 `401 AUTHENTICATION_REQUIRED`와 다르다. `429 OTP_RATE_LIMITED`는 `Retry-After` 초를 제공한다. 입력 형식 오류, 현재 세션의 대표 이메일 소유 증명, 마지막 로그인 수단 보호 및 신원 충돌은 각 계약의 조건을 적용한다. [이메일 로그인](../engineering/email-otp.md#http-계약) · [이메일 재인증](../engineering/email-reauthentication.md) · [대표 이메일 최초 등록](../engineering/reauthentication-email.md) · [이메일 로그인 수단](../engineering/email-identities.md) · [Google 로그인 수단](../engineering/google-identities.md)
+OTP는 숫자 여섯 자리의 문자열이고 챌린지·후보·신원·기기 ID는 UUID다. OTP 확인의 `401 OTP_INVALID`는 세션의 `401 AUTHENTICATION_REQUIRED`와 다르다. `429 OTP_RATE_LIMITED`는 `Retry-After` 초를 제공한다. 입력 형식 오류, 현재 세션의 대표 이메일 소유 증명, 마지막 로그인 수단 보호 및 신원 충돌은 각 계약의 조건을 적용한다. [이메일 로그인](../engineering/email-otp.md#http-계약) · [이메일 재인증](../engineering/email-reauthentication.md) · [대표 이메일 등록·변경](../engineering/reauthentication-email.md) · [이메일 로그인 수단](../engineering/email-identities.md) · [Google 로그인 수단](../engineering/google-identities.md)
 
 ## Google 브라우저 플로우
 

@@ -34,7 +34,7 @@ public class EmailReauthenticationService {
 		var contact = contact(user);
 		var fixedCode = fixedCode(contact, user, request);
 		var context = context(snapshot, contact, fixedCode);
-		return login.issue(context, clientAddress.resolve(request), fixedCode, () -> validate(context, snapshot),
+		return login.issue(context, clientAddress.resolve(request), fixedCode, () -> validate(context, snapshot, request),
 				() -> protection.decrypt(contact.ciphertext(), contact.lookup()));
 	}
 
@@ -43,9 +43,9 @@ public class EmailReauthenticationService {
 		var contact = contact(user);
 		var context = context(snapshot, contact, fixedCode(contact, user, request));
 		var rotation = challenges.consume(context, challenge, code, clientAddress.resolve(request),
-				() -> validate(context, snapshot), (now, ignored) -> {
+				() -> validate(context, snapshot, request), (now, ignored) -> {
 					var source = context.localLogin() ? EmailOwnershipProof.Source.LOCAL_TEST : EmailOwnershipProof.Source.EMAIL_REAUTH;
-					var updated = sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(context.contactId(),context.lookup(),now,source));
+					var updated = sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(contact.proofId(),context.lookup(),now,source));
 					sessions.validateRotation(updated);
 					return updated;
 				});
@@ -64,21 +64,21 @@ public class EmailReauthenticationService {
 	}
 
 	private OtpChallenges.Context context(SessionReauthentication.Snapshot snapshot, ReauthenticationEmails.Contact contact, String fixedCode) {
-		var binding = ReauthenticationEmails.binding(snapshot, contact.id());
+		var binding = ReauthenticationEmails.binding(snapshot, contact.proofId());
 		if (fixedCode != null) binding = login.localBinding(binding, contact.id(), fixedCode);
 		return challenges.context(OtpPurpose.REAUTH,contact.lookup(),binding,snapshot.userId(),null,contact.id(),fixedCode != null);
 	}
 
-	private void validate(OtpChallenges.Context context, SessionReauthentication.Snapshot snapshot) {
+	private void validate(OtpChallenges.Context context, SessionReauthentication.Snapshot snapshot, HttpServletRequest request) {
 		contacts.lockUser(snapshot.userId());
 		var contact=contacts.contact(snapshot.userId()).orElseThrow(()->new OtpFailure(409,"REAUTH_EMAIL_REQUIRED"));
-		if(!contact.id().equals(context.contactId())||!contact.lookup().equals(context.lookup())){throw new SessionReauthentication.SessionChanged();}
+		if(!context(snapshot, contact, fixedCode(contact, snapshot.userId(), request)).equals(context)){throw new SessionReauthentication.SessionChanged();}
 		sessions.validate(snapshot);
 	}
 
-	public java.util.Map<String,Object> status(UUID user,HttpServletRequest request) {
+	public java.util.Map<String,Object> status(UUID user,HttpServletRequest request, boolean emailAvailable) {
 		var snapshot = sessions.capture(request, user);
-		return contacts.status(snapshot, request.getSession(false).getAttribute(EmailOwnershipProof.ATTRIBUTE));
+		return contacts.status(snapshot, request.getSession(false).getAttribute(EmailOwnershipProof.ATTRIBUTE), emailAvailable);
 	}
 	public UUID enrollRequest(UUID user,UUID candidateId,HttpServletRequest request) {
 		var snapshot=sessions.capture(request,user);var candidate=contacts.candidate(snapshot,candidateId);
@@ -92,7 +92,7 @@ public class EmailReauthenticationService {
 		var rotation=challenges.consume(context,challenge,code,clientAddress.resolve(request),()->validateCandidate(snapshot,candidate),(now, ignored)->{
 			contacts.registerCandidate(snapshot,candidate,now);
 			var contact=contacts.contact(user).orElseThrow(SessionReauthentication.SessionChanged::new);
-			var updated=sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(contact.id(),contact.lookup(),now,EmailOwnershipProof.Source.CONTACT_ENROLL));sessions.validateRotation(updated);return updated;
+			var updated=sessions.rotateWithEmailProof(snapshot,EmailOwnershipProof.verified(contact.proofId(),contact.lookup(),now,EmailOwnershipProof.Source.CONTACT_ENROLL));sessions.validateRotation(updated);return updated;
 		});
 		sessions.complete(request,response,rotation);
 	}

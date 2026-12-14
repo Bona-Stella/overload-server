@@ -46,15 +46,26 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");
 		}
 		boolean reauth = message.purpose() == OtpPurpose.REAUTH;
-		boolean enrollment = message.purpose() == OtpPurpose.CONTACT_ENROLL;
+		var subject = switch (message.purpose()) {
+			case LOGIN -> "Overload 로그인 인증 코드";
+			case REAUTH -> "Overload 이메일 재인증 코드";
+			case CONTACT_ENROLL -> "Overload 재인증 이메일 등록 코드";
+			case CONTACT_CHANGE -> "Overload 대표 이메일 변경 인증 코드";
+		};
+		var intent = switch (message.purpose()) {
+			case LOGIN -> "email-otp/";
+			case REAUTH -> "email-otp/reauth/";
+			case CONTACT_ENROLL -> "email-otp/contact-enroll/";
+			case CONTACT_CHANGE -> "email-otp/contact-change/";
+		};
 		var body = JSON.createObjectNode().put("from", from)
-				.put("subject", enrollment ? "Overload 재인증 이메일 등록 코드" : reauth ? "Overload 이메일 재인증 코드" : "Overload 로그인 인증 코드")
+				.put("subject", subject)
 				.put("text", (reauth ? "이메일 재인증 코드: " : "인증 코드: ") + message.code()
 						+ "\n5분 안에 입력하세요. 요청하지 않았다면 무시하세요.");
 		body.putArray("to").add(message.recipient());
 		var request = HttpRequest.newBuilder(endpoint).timeout(timeout)
 				.header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
-				.header("Idempotency-Key", (enrollment ? "email-otp/contact-enroll/" : reauth ? "email-otp/reauth/" : "email-otp/") + message.issuanceId())
+				.header("Idempotency-Key", intent + message.issuanceId())
 				.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
 		try {
 			var response = client.send(request, HttpResponse.BodyHandlers.ofString());

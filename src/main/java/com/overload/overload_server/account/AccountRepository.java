@@ -22,6 +22,13 @@ class AccountRepository {
 		this.emails = emails;
 	}
 
+	boolean hasEmailLogin(UUID owner, String lookup, long attemptGeneration) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT FROM auth_identities
+				WHERE user_id=? AND provider='email' AND issuer='overload:email' AND subject=? AND login_generation<=?)
+				""", Boolean.class, owner, lookup, attemptGeneration));
+	}
+
 	long loginGeneration() {
 		return jdbc.queryForObject("SELECT generation FROM account_login_boundary WHERE singleton", Long.class);
 	}

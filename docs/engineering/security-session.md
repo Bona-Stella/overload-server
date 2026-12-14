@@ -32,7 +32,7 @@ N-05B는 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 �
 ## 이메일 저장과 신뢰 프록시
 
 V72는 EMAIL 신원의 검색에 HMAC-SHA-256을 사용하고, 신원·대표 연락처·등록 후보의 주소를
-AES-256-GCM으로 저장한다. 재인증 소유 증명은 연락처 UUID와 주소 검색 HMAC으로 검증한다.
+AES-256-GCM으로 저장한다. V76부터 재인증 소유 증명은 대표 연락처의 현재 증명 UUID와 주소 검색 HMAC으로 검증한다. 대표 주소를 바꾸면 증명 UUID가 바뀌고 다른 기기의 기존 증명만 효력을 잃는다. [대표 이메일 변경](reauthentication-email.md#대표-재인증-이메일-변경--work-16)
 OAuth의 Google issuer와 sub, OTP 검증용 독립 키, 최대 90일 JDBC 세션과 10분 재인증 정책은
 계속 적용한다. [스키마](../database/schema.md#auth_identities) · [비밀과 프록시 운영](auth-deployment.md)
 

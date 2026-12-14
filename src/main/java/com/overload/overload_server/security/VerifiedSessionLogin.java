@@ -36,6 +36,11 @@ public class VerifiedSessionLogin {
 
 	public void establish(HttpServletRequest request, HttpServletResponse response, UUID verifiedUserId, UUID deviceId,
 			EmailOwnershipProof.Verification emailVerification) {
+		establish(request, response, verifiedUserId, deviceId, emailVerification, () -> {});
+	}
+
+	public void establish(HttpServletRequest request, HttpServletResponse response, UUID verifiedUserId, UUID deviceId,
+			EmailOwnershipProof.Verification emailVerification, Runnable validateCredential) {
 		try {
 			// A fresh JDBC primary key prevents late anonymous writes from undoing ID rotation.
 			if (request.getSession(false) != null) {
@@ -43,6 +48,7 @@ public class VerifiedSessionLogin {
 			}
 			transaction.executeWithoutResult(status -> {
 				devices.lockAccount(verifiedUserId);
+				validateCredential.run();
 				sessions.establishAfterVerification(request, response, verifiedUserId);
 				var proof=emailVerification==null?null:emailVerification.bind(verifiedUserId,request.getSession().getId());
 				if(proof!=null){request.getSession().setAttribute(EmailOwnershipProof.ATTRIBUTE,proof);}
@@ -70,7 +76,7 @@ public class VerifiedSessionLogin {
 			} catch (RuntimeException cleanupFailure) {
 				// Fail closed even while the store is unavailable; never acknowledge successful authentication.
 			}
-			throw new IllegalStateException("Verified session could not be persisted");
+			throw new IllegalStateException("Verified session could not be persisted", exception);
 		}
 	}
 

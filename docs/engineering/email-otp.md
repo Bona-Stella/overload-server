@@ -6,7 +6,7 @@
 Google OIDC 서버는 [1C-3A](google-oidc.md)로 추가했다. 인증된 사용자용 이메일 재인증은
 [1C-3B-1 별도 계약](email-reauthentication.md)을 따른다. 아래의 소비·프로비저닝 경계는 LOGIN 경로의 계약이다.
 EMAIL 수단 연결·해제는 [별도 명시 API](email-identities.md)이며 새 LOGIN OTP 검증도 현재 대표 주소와
-일치할 때 typed 소유 증명을 제공한다. 연락처 변경·다른 민감 업무 쓰기는 후속 범위다. 공통 재인증 보완에서는 실제 LOGIN OTP 소비 시각과
+일치할 때 typed 소유 증명을 제공한다. 대표 이메일 변경은 [전용 OTP](reauthentication-email.md#대표-재인증-이메일-변경--work-16)를 사용한다. 공통 재인증 보완에서는 실제 LOGIN OTP 소비 시각과
 프로비저닝된 EMAIL 신원 소유권을 재사용해 [대표 재인증 이메일](reauthentication-email.md)을 최초 등록한다.
 이미 VERIFIED 연락처가 있으면 변경하지 않으며 추가 메일을 보내지 않는다. 일반 프로비저닝만으로는 등록하지 않는다.
 공통 REAUTH와 CONTACT_ENROLL은 목적/사용자/세션을 분리하며 이 LOGIN API의 익명 성공 계약은 유지한다.
@@ -124,7 +124,7 @@ PENDING/HMAC/쿨다운을 커밋한다. **열린 쓰기 트랜잭션 없이** �
 ## 임시 인증 데이터 자동 정리
 
 서버는 기존 Spring 스케줄러에서 매일 **서버 현지 시각 03:30**에 정리한다. 서버 Clock으로 시각을
-한 번 잡고, 만료 시각에 도달한 LOGIN·REAUTH·CONTACT_ENROLL 챌린지를 삭제한다. 발송 중이거나 사용·폐기된
+한 번 잡고, 만료 시각에 도달한 LOGIN·REAUTH·CONTACT_ENROLL·CONTACT_CHANGE 챌린지를 삭제한다. 발송 중이거나 사용·폐기된
 챌린지에도 기존 5분 만료 기준을 사용한다. 로그인 중복 방지 claim과 연결된 챌린지는 원래 익명
 JDBC 세션의 브라우저 바인딩이 남아 있는 동안 보존한다. 세션이 정리된 뒤 다음 실행에서 활성
 포인터, claim, 챌린지 순서로 참조를 정리한다.

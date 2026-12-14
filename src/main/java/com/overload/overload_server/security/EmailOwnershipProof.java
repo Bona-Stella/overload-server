@@ -9,7 +9,7 @@ public record EmailOwnershipProof(UUID userId, String sessionId, UUID contactId,
         Instant verifiedAt, Source source) implements Serializable {
     private static final long serialVersionUID = 1L;
     public static final String ATTRIBUTE = EmailOwnershipProof.class.getName();
-    public enum Source { EMAIL_LOGIN, EMAIL_REAUTH, CONTACT_ENROLL, LOCAL_TEST }
+    public enum Source { EMAIL_LOGIN, EMAIL_REAUTH, CONTACT_ENROLL, CONTACT_CHANGE, LOCAL_TEST }
 
     public boolean matches(UUID user, String session, UUID contact, String lookup, Instant now) {
         return matchesContact(user, session, contact, lookup, now) && !verifiedAt.isBefore(now.minus(SessionPolicy.RECENT_REAUTHENTICATION));

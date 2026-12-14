@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-15 · WORK 16 Phase B.** V76의 대표 이메일 변경 전용 OTP와 세션 증명 버전을 사용한다. EMAIL 로그인 신원은 별도 원자적 교체에서 공용 로그인 세대를 전진시킨다. 기존 계정·운동 세대·Google 신원·다른 기기 로그인과 편집권을 유지한다. PC/LAN 공통 검수 DB와 Google 검수 DB에 V76 적용을 확인했다. [대표 이메일 계약](reauthentication-email.md#대표-재인증-이메일-변경--work-16) · [EMAIL 로그인 주소 교체](email-identities.md#email-로그인-주소-교체--work-16) · [검증·적용 범위](../../../overload-pwa/docs/engineering/reports/WORK16-PHASE-B-EMAIL-CHANGE.md)
+
 **2026-12-13 · WORK 11 Phase B.** Request ID와 대표 request dispatch, 안전한 예외 원인 및 쓰기 트랜잭션 결과, 작업 실행 정보, 제한된 PWA 진단 수신 및 루프백 준비 상태·지표를 제공한다. 공통 검수 v0.9.1은 기존 V74를 사용한다. [관측성 명세](../../../overload-pwa/docs/engineering/observability.md) · [진단 API](../api/client-diagnostics.md)
 
 **WORK 11 Phase B-R02.** Spring Boot 4.1.3에서 Actuator와 BOM 관리 Micrometer를 사용한다. 직접 JVM·Hikari·HTTP 집계와 내부 JSON 관리 응답을 제거했다. 공개 Health와 진단 API, 요청·거래·업무 사건 로그는 기존 제품 계약을 사용한다. [R02 구현](../../../overload-pwa/docs/engineering/reports/WORK11-PHASE-B-R02-LIBRARY-ADOPTION.md)
