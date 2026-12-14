@@ -57,7 +57,7 @@ class BaselineTrainingPlanTests {
                         VALUES (?,?,0,?,0,DATE '2026-11-30','{}','{}')
                         """, UUID.randomUUID(), publicId, period);
                 jdbc.update("INSERT INTO deload_policies VALUES (?,0,1,12,95,75,50)", publicId);
-                var schemas = List.of("74");
+                var schemas = List.of("75");
                 var result = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true, schemas));
                 assertThat(result).containsEntry("result", "APPLIED").containsEntry("generation", 1L);
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=? AND data_generation=1", Integer.class, publicId)).isEqualTo(85);

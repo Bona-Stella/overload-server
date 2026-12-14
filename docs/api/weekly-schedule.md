@@ -18,7 +18,7 @@ Backend는 V30의 다중 프리셋·수동 적용·자동 순환과 V31의 이�
 | --- | --- | --- | --- |
 | `GET` | 200 | 없음 | 읽기 전용 스냅샷을 표시 순번으로 반환 |
 | `POST /presets` | 201 | `{dataGeneration, expectedStateVersion}` | 마지막에 순환 제외인 빈 프리셋 추가 |
-| `PUT /presets/{id}/assignments` | 200 | `{dataGeneration, expectedStateVersion, expectedPresetVersion, assignments, timeZone?}` | 전체 요일 배정을 한 번에 교체 |
+| `PUT /presets/{id}/assignments` | 200 | `{dataGeneration, expectedStateVersion, expectedPresetVersion, assignments, timeZone?, swapWeekStart?}` | 전체 요일 배정을 한 번에 교체. `swapWeekStart`를 보내면 현재 주의 교환을 검증 |
 | `PUT /presets/{id}/name` | 200 | `{dataGeneration, expectedStateVersion, expectedPresetVersion, name}` | 프리셋 이름 변경 (V31) |
 | `PUT /active` | 200 | `{dataGeneration, expectedStateVersion, presetId, timeZone?}` | 자동 순환 OFF에서 지정 프리셋을 수동 활성화 |
 | `PUT /rotation` | 200 | `{dataGeneration, expectedStateVersion, autoEnabled, presets, timeZone?}` | 순환 상태·포함 여부·전체 순서를 한 번에 저장 |
@@ -56,7 +56,9 @@ Backend는 V30의 다중 프리셋·수동 적용·자동 순환과 V31의 이�
 - `timeZone`은 IANA 시간대다. 달력 또는 G4에 고정된 시간대가 있으면 응답에 제공하고, 적용 시 생략할 수 있다. 미확정 상태에서 최초 실제 적용하려면 입력해야 한다. 비활성 편집은 시간대를 확정하지 않는다.
 - `stateVersion`은 생성·삭제·활성 ID 변경·최초 실제 적용·순환 구성과 전환 기준 변경 때 증가한다. 같은 명령에서 활성 ID 변경과 최초 적용이 겹치면 한 번 증가한다. `presetVersion`은 그 프리셋의 배정이나 이름이 바뀔 때 증가한다. 활성 프리셋의 실제 배정 변경은 적용 이력도 추가한다. 비활성 편집은 개별 프리셋에만 영향을 준다.
 - 최초 적용 이후 같은 배정의 다른 프리셋을 활성화하면 ID와 상태 버전이 바뀌고, 기존 적용 버전과 시각을 유지한다. 같은 프리셋을 같은 내용으로 다시 저장·활성화하면 무변경이다. 버전은 무변경 여부를 판정하기 전에 확인하며, 충돌 시 재조회해서 다시 편집한다.
-- 일반 ACTIVE 운동 중에는 최초 적용, 실제 배정 변경 및 수동 활성 ID 변경을 거절한다. G5 ACTIVE 기간과 완료 당일에는 프리셋 쓰기 전체를 제한하며 조회는 허용한다. 완료 다음 고정 로컬 날짜 또는 무수행 취소 직후에는 변경할 수 있다.
+- 일반 ACTIVE 운동 중에는 수동 편집의 최초 적용, 실제 배정 변경 및 수동 활성 ID 변경을 거절한다. 주간 교환은 아래 계약을 적용한다. G5 ACTIVE와 직접 완료 당일 수동 복귀 전에는 프리셋 쓰기를 제한하며 조회는 허용한다.
+
+**WORK 10 주간 교환.** `swapWeekStart`는 서버의 계정 달력 기준 이번 주 월요일을 `YYYY-MM-DD`로 지정한다. 사용자 잠금 아래 현재 주와 일치하는지 확인하고, 기존 배정과 비교해 두 요일의 기존 루틴/휴식 값이 서로 교환된 전체 배열만 받는다. 과거 요일·수행일·ACTIVE 운동의 존재와 관계없이 그 프리셋의 배정을 저장한다. 기존 세션과 최초 START·MISS·이전 적용 버전을 갱신하지 않는다. 활성 프리셋만 새 적용 버전을 기록하며 반복 일정의 효력은 기존 계약을 따른다. 날짜 불일치는 `409 SCHEDULE_WEEK_CONFLICT`이며 최신 일정 확인이 필요하다. 필드를 생략한 기존 편집 요청은 기존 검증을 적용한다.
 
 | 상태 | 오류 코드 |
 | --- | --- |

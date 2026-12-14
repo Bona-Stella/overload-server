@@ -110,10 +110,12 @@ ACTIVE의 `period.routines`는 계정·운동 세대의 디로딩 루틴 정의 
 | PUT /routines/{routine} | `name,weightPlacements,cardioPlacements`로 내용을 교체한다. 보관 상태는 유지하며 아직 시작하지 않은 오늘 이후 배정에만 목표를 반영한다. |
 | PUT /routines/{routine}/retention | `retained` 불리언으로 보관 여부만 저장한다. |
 | DELETE /routines/{routine} | 루틴과 아직 시작하지 않은 오늘 이후 배정을 목록에서 제거한다. 과거 또는 이미 시작한 배정과 세션은 보존한다. |
-| PUT /schedule | `assignments:[{date,routineId}]`로 명시된 날짜만 원자적으로 변경한다. `routineId=null`은 휴식, 동일 루틴의 복수 날짜 배정은 허용한다. 과거와 영속 수행 날짜를 보호하며 ACTIVE 운동 세션 중에는 거절한다. 기간 시간대의 오늘부터 1~7일차에는 권장 종료일까지, 8~10일차에는 최대 종료일까지 변경할 수 있다. 이 범위를 벗어나면 `DELOAD_DATE_CONFLICT`를 반환한다. |
+| PUT /schedule | `assignments:[{date,routineId}]`로 명시된 날짜만 원자적으로 변경한다. `routineId=null`은 휴식이며 동일 루틴의 복수 날짜 배정은 허용한다. 수동 편집은 과거·영속 수행일을 보호하며 ACTIVE 운동 중 거절한다. 오늘부터 1~7일차에는 권장 종료일까지, 8~10일차에는 최대 종료일까지 편집한다. `swap:true`는 아래 교환 계약을 적용한다. |
 | GET /method/options | 현재 기간·버전과 원본, 오늘, `availableDates`, 옵션의 추천 날짜·가능 여부를 반환한다. |
 | POST /method/preview | `dataGeneration,expectedVersion,method,split,dates`를 받아 현재 보호 날짜를 기준으로 새 편성과 `previewToken`을 반환한다. 읽기 전용이다. |
 | PUT /method | `method,split,dates,previewToken`으로 적용한다. 기존 루틴을 유지하고 새 추천은 새 ID의 미보관 루틴으로 추가한다. 변경 가능한 날짜만 재배정한다. |
+
+**WORK 10 날짜 교환.** `swap:true`와 서로 다른 실제 날짜의 배정 두 개를 보낸다. 두 값은 교환 전 상대 날짜의 루틴 ID 또는 휴식의 `null`과 일치해야 한다. 서버 기간 시간대의 1~7일차에는 최초 7일, 8~10일차에는 연장 3일 안에서만 교환할 수 있다. 범위를 벗어나면 `DELOAD_DATE_CONFLICT`이며, 기간 마감 이후에는 `DELOAD_PERIOD_WINDOW_CLOSED`다. 지원 구간의 과거일, 수행일, 진행 중인 운동의 날짜도 가능하다. 기존 배정을 논리 종료하고 저장된 내용과 출처를 복사해 새 날짜에 배정한다. 세션의 배정 참조, 수행 기록, 원본과 종료 표식은 그대로 두며 무수행 회차 정리를 호출하지 않는다. 이미 시작한 회차의 통계는 원래 배정을 사용한다. 계정·세대·기간 버전과 요청 ID 보호를 적용하며, 이 쓰기는 V75를 사용한다.
 
 `sourceRoutineIds`는 중복 없는 일반 루틴 UUID 한 개 이상이다. 서버는 같은 계정·운동 세대의 원본 각각에 기존 감량을 적용하고 원본의 태그를 복사해 새 UUID의 미보관·미배정 루틴을 만든다. 원본 하나라도 사용할 수 없으면 전체를 롤백한다. 성공하면 기간 버전을 한 번 올리고 최신 기간 전체를 반환한다. 같은 `requestId`와 본문의 재시도는 기존 요청 보호를 적용한다. 새 `requestId`를 사용하는 다음 요청에서는 같은 이름과 원본도 각각 새 루틴으로 추가할 수 있다.
 

@@ -2002,3 +2002,7 @@ V73은 기존 `deload_stopped_through(deload_periods)` 함수에 TEST의 마감 
 ## V74 계정별 디로딩 수치 설정
 
 `deload_policies`는 계정·세대별 선택 정책 한 행을 저장한다. PK `(user_id,data_generation)`은 `users(id,data_generation)`에 연결되며 계정 삭제 시 CASCADE한다. `version`은 양의 BIGINT이며 분석 버전, 기간 버전과 독립이다. `target_weeks`는 4~12, `weight_percent`와 `cardio_speed_percent`는 50~95, `cardio_time_percent`는 25~75의 INTEGER다. 비율의 5%p 단위를 CHECK로 검증한다. 기존 계정의 데이터는 V74에서 갱신하지 않는다. 계정·세대 행이 없을 때 서버는 버전 0과 8주·85%·50%·85%를 반환한다. 세대 정리와 공개 체험 복원은 기존 `WorkoutDataDeletion` 경로에서 행을 제거한다. [V74](../../src/main/resources/db/migration/V74__add_deload_policies.sql) · [설정 API](../api/deload-analysis.md#put-apiv1deload-analysispolicy)
+
+## V75 디로딩 교환과 시작 원본 보존
+
+V75는 `guard_deload_initial_plan()`의 함수 정의만 갱신한다. 시작된 배정의 `deleted_at`을 처음 기록해 달력 슬롯을 비울 수 있다. 배정의 기존 ID·날짜·계획, 세션 외래 키와 이미 기록한 종료 표식은 보존한다. 시작 원본의 현재 목표 수정과 논리 종료의 되돌리기도 기존 트리거가 차단한다. 교환 트랜잭션에서 새 배정을 삽입하고 기간 버전을 갱신한다. Migration 자체는 데이터에 쓰지 않는다. [V75](../../src/main/resources/db/migration/V75__preserve_started_deload_origins_during_swaps.sql) · [디로딩 일정 API](../api/deload-periods.md#디로딩-루틴과-일정-관리--g5-2)

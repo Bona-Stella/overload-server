@@ -27,6 +27,6 @@ public final class BaselineScheduleFixture {
         service.rename(owner, preset.id(), new WeeklySchedule.Rename(config, Long.parseLong(preset.presetVersion()), name));
         var renamed = service.read(owner);
         var version = renamed.presets().stream().filter(p -> p.id().equals(preset.id())).findFirst().orElseThrow().presetVersion();
-        service.edit(owner, preset.id(), new WeeklySchedule.Edit(config, Long.parseLong(version), zone, entries));
+        service.edit(owner, preset.id(), new WeeklySchedule.Edit(config, Long.parseLong(version), zone, entries, null));
     }
 }

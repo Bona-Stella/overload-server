@@ -68,11 +68,18 @@ final class DeloadPeriodRequests {
         return write(body);
     }
 
-    static DeloadTemporaryPlans.Schedule schedule(String raw) {
+    static DeloadTemporaryPlans.ScheduleChange schedule(String raw) {
         var body = parse(raw);
-        fields(body,"dataGeneration","expectedVersion","requestId","assignments");
+        boolean swap = body.has("swap");
+        if (swap) {
+            fields(body,"dataGeneration","expectedVersion","requestId","assignments","swap");
+            if (!body.get("swap").isBoolean() || !body.get("swap").asBoolean()) throw invalid();
+        } else {
+            fields(body,"dataGeneration","expectedVersion","requestId","assignments");
+        }
         var assignments = body.get("assignments");
         if (!assignments.isArray() || assignments.isEmpty() || assignments.size() > 10) throw invalid();
+        if (swap && assignments.size() != 2) throw invalid();
         var dates = new HashSet<LocalDate>();
         var result = new ArrayList<DeloadTemporaryPlans.Assignment>();
         for (var assignment : assignments) {
@@ -82,7 +89,7 @@ final class DeloadPeriodRequests {
             result.add(new DeloadTemporaryPlans.Assignment(day, assignment.get("routineId").isNull()
                 ? null : id(text(assignment,"routineId"))));
         }
-        return new DeloadTemporaryPlans.Schedule(write(body), List.copyOf(result));
+        return new DeloadTemporaryPlans.ScheduleChange(new DeloadTemporaryPlans.Schedule(write(body), List.copyOf(result)), swap);
     }
 
     private static DeloadTemporaryPlans.Write write(JsonNode body) {

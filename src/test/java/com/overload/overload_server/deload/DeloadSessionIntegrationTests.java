@@ -7,6 +7,8 @@ import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.routine.RoutineResponses;
 import com.overload.overload_server.workoutsession.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -237,6 +239,120 @@ class DeloadSessionIntegrationTests {
         assertThat(current().plans()).noneMatch(plan -> plan.plannedDate().equals(today.plannedDate()));
         assertThat(current().plans()).filteredOn(plan -> plan.routineId().equals(today.routineId())).hasSize(2);
         assertThat(current().routines()).extracting(DeloadPeriodRepository.SavedRoutine::id).contains(today.routineId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void dateSwapPreservesActiveOrFinishedWorkoutAndItsOriginalAssignment(boolean finishFirst) throws Exception {
+        var period = begin(7);
+        var origin = todayPlan();
+        var start = session(origin);
+        var snapshot = withSets(start, 1);
+        if (finishFirst) {
+            finish(start, 1, snapshot);
+            clock("2026-11-09T03:00:00Z");
+        } else {
+            ok(save(start, 1, snapshot));
+        }
+        var before = originals();
+        String overviewPath = "/api/v1/statistics/overview?sessionScope=DELOAD&fromDate=2026-11-08&toDateExclusive=2026-11-09";
+        var dayBefore = ok(browser.get(overviewPath)).at("/plannedDays/0");
+        assertThat(dayBefore.at("/plan/id").asString()).isEqualTo(origin.id().toString());
+        var oldPlan = jdbc.queryForMap("SELECT initial_plan,current_plan,planned_date FROM deload_temporary_plans WHERE id=?", origin.id());
+        var target = origin.plannedDate().plusDays(2);
+        var command = command();
+        command.put("swap", true);
+        command.put("assignments", List.of(assignment(origin.plannedDate(), null), assignment(target, origin.routineId())));
+        var path = PATH + "/" + period.id() + "/schedule";
+        var body = JSON.writeValueAsString(command);
+        var saved = ok(browser.send("PUT", path, body, browser.csrf()));
+        assertThat(ok(browser.send("PUT", path, body, browser.csrf()))).isEqualTo(saved);
+        assertThat(originals()).isEqualTo(before);
+        assertThat(jdbc.queryForMap("SELECT initial_plan,current_plan,planned_date FROM deload_temporary_plans WHERE id=?", origin.id())).isEqualTo(oldPlan);
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM deload_temporary_plans WHERE id=?", Boolean.class, origin.id())).isTrue();
+        assertThatThrownBy(() -> jdbc.update("UPDATE deload_temporary_plans SET current_plan='{}'::jsonb WHERE id=?", origin.id()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        var moved = current().plans().stream().filter(plan -> plan.plannedDate().equals(target)).findFirst().orElseThrow();
+        assertThat(moved.id()).isNotEqualTo(origin.id());
+        assertThat(moved.routineId()).isEqualTo(origin.routineId());
+        assertThat(moved.current()).isEqualTo(origin.current());
+        assertThat(moved.plan().weights()).isEqualTo(origin.plan().weights());
+        assertThat(detail(start).get("initialPlan")).isEqualTo(start.get("initialPlan"));
+        assertThat(ok(browser.get(overviewPath)).at("/plannedDays/0")).isEqualTo(dayBefore);
+        if (!finishFirst) finish(start, 2, snapshot);
+    }
+
+    @Test void invalidOrStaleDateSwapLeavesBothAssignmentsUntouched() throws Exception {
+        var period = begin(7, 2, 4);
+        var from = todayPlan();
+        var to = period.plans().get(1);
+        var path = PATH + "/" + period.id() + "/schedule";
+        var command = command();
+        command.put("swap", true);
+        command.put("assignments", List.of(assignment(from.plannedDate(), to.routineId()), assignment(period.maximumEndDate(), from.routineId())));
+        rejected(browser.send("PUT", path, JSON.writeValueAsString(command), browser.csrf()), "DELOAD_DATE_CONFLICT");
+        assertThat(current()).isEqualTo(period);
+
+        command.put("assignments", List.of(assignment(from.plannedDate(), to.routineId()), assignment(to.plannedDate(), from.routineId())));
+        var body = JSON.writeValueAsString(command);
+        // Permit retirement of the two old rows and the first insert. Fail only the second replacement insert.
+        jdbc.execute("""
+            ALTER TABLE deload_temporary_plans ADD CONSTRAINT fixture_reject_second_swap_insert
+            CHECK (period_id <> '%s'::uuid OR planned_date <> '%s'::date OR id = '%s'::uuid) NOT VALID
+            """.formatted(period.id(), to.plannedDate(), to.id()));
+        try {
+            assertThat(browser.send("PUT", path, body, browser.csrf()).statusCode()).isGreaterThanOrEqualTo(400);
+            assertThat(current()).isEqualTo(period);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_temporary_plans WHERE period_id=?", Integer.class, period.id()))
+                    .isEqualTo(period.plans().size());
+        } finally {
+            jdbc.execute("ALTER TABLE deload_temporary_plans DROP CONSTRAINT fixture_reject_second_swap_insert");
+        }
+        ok(browser.send("PUT", path, body, browser.csrf()));
+        assertThat(current().plans()).hasSize(period.plans().size());
+        assertThat(current().plans().stream().filter(plan -> plan.plannedDate().equals(from.plannedDate())).findFirst().orElseThrow().routineId())
+                .isEqualTo(to.routineId());
+        assertThat(current().plans().stream().filter(plan -> plan.plannedDate().equals(to.plannedDate())).findFirst().orElseThrow().routineId())
+                .isEqualTo(from.routineId());
+        command.put("requestId", UUID.randomUUID());
+        rejected(browser.send("PUT", path, JSON.writeValueAsString(command), browser.csrf()), "DELOAD_PERIOD_VERSION_CONFLICT");
+        rejected(browser.send("PUT", PATH + "/" + UUID.randomUUID() + "/schedule", body, browser.csrf()), "DELOAD_PERIOD_NOT_FOUND");
+    }
+
+    @Test void startingAndSwappingTheSameDeloadDateSerializeWithoutAbandoningTheSession() throws Exception {
+        var period = begin(7);
+        var origin = todayPlan();
+        var target = origin.plannedDate().plusDays(2);
+        var request = command();
+        request.put("swap", true);
+        request.put("assignments", List.of(assignment(origin.plannedDate(), null), assignment(target, origin.routineId())));
+        var id = UUID.randomUUID();
+        var start = JSON.writeValueAsString(startBody(origin, id, UUID.randomUUID()));
+        var body = JSON.writeValueAsString(request);
+        var csrf = browser.csrf();
+        var race = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var starting = pool.submit(() -> {
+                race.await();
+                return browser.send("POST", "/api/v1/workout-sessions/deload", start, csrf);
+            });
+            var swapping = pool.submit(() -> {
+                race.await();
+                return browser.send("PUT", PATH + "/" + period.id() + "/schedule", body, csrf);
+            });
+            race.countDown();
+            var response = starting.get(15, TimeUnit.SECONDS);
+            ok(swapping.get(15, TimeUnit.SECONDS));
+            assertThat(current().plans()).noneMatch(plan -> plan.plannedDate().equals(origin.plannedDate()));
+            if (response.statusCode() == 201) {
+                var row = jdbc.queryForMap("SELECT status,deload_plan_id,abandoned_at,deleted_at FROM workout_sessions WHERE id=?", id);
+                assertThat(row).containsEntry("status", "ACTIVE").containsEntry("deload_plan_id", origin.id())
+                        .containsEntry("abandoned_at", null).containsEntry("deleted_at", null);
+            } else {
+                rejected(response, "DELOAD_PLAN_DELETED");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE id=?", Integer.class, id)).isZero();
+            }
+        }
     }
 
     @Test void lastThreeDaysPermitNewGenerationUntilThereAreTooFewDates() throws Exception {

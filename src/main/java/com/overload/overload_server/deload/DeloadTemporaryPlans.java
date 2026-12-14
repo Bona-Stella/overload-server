@@ -25,6 +25,7 @@ public class DeloadTemporaryPlans {
     record Retain(Write write, UUID routine, boolean retained) { }
     record Assignment(LocalDate date, UUID routineId) { }
     record Schedule(Write write, List<Assignment> assignments) { }
+    record ScheduleChange(Schedule schedule, boolean swap) { }
     record Change(long generation,long version,UUID request,Choice choice,String previewToken) {
         Change(long generation,long version,UUID request,Choice choice) { this(generation,version,request,choice,null); }
     }
@@ -159,15 +160,27 @@ public class DeloadTemporaryPlans {
         return validateWeights(new Content(r.name(),weights,cardio,r.tag()),priorContent.weights());
     }
     @Transactional(transactionManager="workoutTransactionManager",isolation=Isolation.READ_COMMITTED,readOnly=false)
-    Object schedule(UUID owner, UUID id, Schedule input) {
+    Object schedule(UUID owner, UUID id, ScheduleChange change) {
+        var input = change.schedule();
         var write = input.write();
         var period = lock(owner, write.generation(), id);
-        var hash = DeloadPeriodService.hash(List.of("SCHEDULE", input));
+        var hash = DeloadPeriodService.hash(List.of(change.swap() ? "SCHEDULE_SWAP" : "SCHEDULE", input));
         if (retry(period, write, hash)) return view(owner, write.generation());
-        if (periods.activeWorkout(owner, write.generation())) throw DeloadPeriodFailure.conflict("ACTIVE_SESSION_EXISTS");
-        var frozen = performedDates(id);
         var at = clock.instant();
         var today = at.atZone(ZoneId.of(period.zone())).toLocalDate();
+        if (change.swap()) {
+            swap(period, input.assignments(), today, at);
+        } else {
+            replaceAssignments(owner, period, input, today, at);
+        }
+        finish(period, write.request(), hash);
+        return view(owner, write.generation());
+    }
+
+    private void replaceAssignments(UUID owner, Period period, Schedule input, LocalDate today, Instant at) {
+        var write = input.write();
+        if (periods.activeWorkout(owner, write.generation())) throw DeloadPeriodFailure.conflict("ACTIVE_SESSION_EXISTS");
+        var frozen = performedDates(period.id());
         var end = scheduleEnd(period, today);
         for (var assignment : input.assignments()) {
             if (assignment.date().isBefore(today) || assignment.date().isBefore(period.start()) || assignment.date().isAfter(end)) {
@@ -181,11 +194,66 @@ public class DeloadTemporaryPlans {
                 var snapshot = new Plan(content.label(), assignment.date(), content.weights().stream().map(w ->
                     new Weight(null, null, null, w, w.initialWeightKg(), w.setCount(), w.minReps(), w.maxReps())).toList(),
                     content.cardio().stream().map(c -> new Cardio(null, null, null, c, c.plan())).toList());
-                periods.insertAssignment(owner, write.generation(), id, period.start(), routine.id(), snapshot);
+                periods.insertAssignment(owner, write.generation(), period.id(), period.start(), routine.id(), snapshot);
             }
         }
-        finish(period, write.request(), hash);
-        return view(owner, write.generation());
+    }
+
+    private record SwapOrigin(UUID id, UUID routineId) { }
+
+    private void swap(Period period, List<Assignment> assignments, LocalDate today, Instant at) {
+        if (today.isAfter(period.start().plusDays(9))) {
+            throw DeloadPeriodFailure.conflict("DELOAD_PERIOD_WINDOW_CLOSED");
+        }
+        var end = scheduleEnd(period, today);
+        var firstDate = today.isAfter(period.start().plusDays(6)) ? period.start().plusDays(7) : period.start();
+        var first = assignments.get(0);
+        var second = assignments.get(1);
+        for (var assignment : assignments) {
+            if (assignment.date().isBefore(firstDate) || assignment.date().isAfter(end)) {
+                throw DeloadPeriodFailure.conflict("DELOAD_DATE_CONFLICT");
+            }
+        }
+        var left = swapOrigin(period.id(), first.date());
+        var right = swapOrigin(period.id(), second.date());
+        if ((left == null && right == null)
+                || !Objects.equals(first.routineId(), right == null ? null : right.routineId())
+                || !Objects.equals(second.routineId(), left == null ? null : left.routineId())) {
+            throw DeloadPeriodFailure.invalid();
+        }
+
+        // Retire the assignments without calling the closed-session cleanup path.
+        jdbc.update("""
+            UPDATE deload_temporary_plans SET deleted_at=?,version=version+1
+            WHERE period_id=? AND deleted_at IS NULL AND planned_date IN (?,?)
+            """, Timestamp.from(at), period.id(), first.date(), second.date());
+        if (right != null) copyAssignment(right.id(), period.start(), first.date());
+        if (left != null) copyAssignment(left.id(), period.start(), second.date());
+    }
+
+    private SwapOrigin swapOrigin(UUID period, LocalDate date) {
+        return jdbc.query("""
+            SELECT id,routine_id FROM deload_temporary_plans
+            WHERE period_id=? AND planned_date=? AND deleted_at IS NULL
+            """, (row, index) -> new SwapOrigin(row.getObject("id", UUID.class), row.getObject("routine_id", UUID.class)),
+            period, date).stream().findFirst().orElse(null);
+    }
+
+    private void copyAssignment(UUID origin, LocalDate start, LocalDate date) {
+        var id = UUID.randomUUID();
+        int position = Math.toIntExact(java.time.temporal.ChronoUnit.DAYS.between(start, date));
+        jdbc.update("""
+            INSERT INTO deload_temporary_plans(id,user_id,data_generation,period_id,position,planned_date,initial_plan,routine_id)
+            SELECT ?,user_id,data_generation,period_id,?,?,
+                jsonb_set(initial_plan,'{date}',to_jsonb(?::date)),routine_id
+            FROM deload_temporary_plans WHERE id=?
+            """, id, position, date, date, origin);
+        // INSERT derives current_plan from initial_plan. Carry forward any later goal edits on the assignment.
+        jdbc.update("""
+            UPDATE deload_temporary_plans target SET current_plan=source.current_plan
+            FROM deload_temporary_plans source
+            WHERE target.id=? AND source.id=? AND target.current_plan IS DISTINCT FROM source.current_plan
+            """, id, origin);
     }
 
     private void clearAssignment(UUID owner, long generation, Period period, LocalDate date, Instant at) {

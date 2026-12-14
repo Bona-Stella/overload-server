@@ -423,13 +423,13 @@ class PostgresMigrationTests {
 					"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
 					"workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("74");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("75");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(74);
+			assertThat(history).hasSize(75);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
@@ -454,7 +454,7 @@ class PostgresMigrationTests {
 			assertThat(history.get(70)).containsEntry("version", "71").containsEntry("script", "V71__separate_deload_routines_and_assignments.sql").containsEntry("success", true);
 			assertThat(history.get(71)).containsEntry("version", "72").containsEntry("script", "V72__protect_authentication_email_addresses.sql").containsEntry("success", true);
 			assertThat(history.get(72)).containsEntry("version", "73").containsEntry("script", "V73__preserve_delayed_deload_cancellation_protection.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "74").containsEntry("script", "V74__add_deload_policies.sql").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "75").containsEntry("script", "V75__preserve_started_deload_origins_during_swaps.sql").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -783,7 +783,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("74");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("75");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();

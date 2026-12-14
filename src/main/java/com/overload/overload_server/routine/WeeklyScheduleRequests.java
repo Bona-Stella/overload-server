@@ -5,7 +5,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -20,7 +22,20 @@ final class WeeklyScheduleRequests {
     }
 
     static WeeklySchedule.Edit edit(String raw) {
-        var body = body(raw, true, "dataGeneration", "expectedStateVersion", "expectedPresetVersion", "assignments");
+        var body = parse(raw);
+        var names = new ArrayList<>(List.of("dataGeneration", "expectedStateVersion", "expectedPresetVersion", "assignments"));
+        LocalDate swapWeekStart = null;
+        if (body != null && body.has("swapWeekStart")) {
+            names.add("swapWeekStart");
+            try {
+                String date = text(body.get("swapWeekStart"));
+                swapWeekStart = LocalDate.parse(date);
+                if (!date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) throw RoutineRequests.invalid();
+            } catch (DateTimeParseException failure) {
+                throw RoutineRequests.invalid();
+            }
+        }
+        fields(body, true, names.toArray(String[]::new));
         var values = body.get("assignments");
         if (!values.isArray() || values.size() > 7) throw RoutineRequests.invalid();
         var assignments = new ArrayList<WeeklySchedule.Assignment>();
@@ -33,7 +48,8 @@ final class WeeklyScheduleRequests {
             assignments.add(new WeeklySchedule.Assignment(day.intValue(), RoutineRequests.uuid(text(value.get("routineId")))));
         }
         assignments.sort(Comparator.comparingInt(WeeklySchedule.Assignment::dayOfWeek));
-        return new WeeklySchedule.Edit(configuration(body), counter(body.get("expectedPresetVersion")), zone(body), List.copyOf(assignments));
+        return new WeeklySchedule.Edit(configuration(body), counter(body.get("expectedPresetVersion")), zone(body),
+                List.copyOf(assignments), swapWeekStart);
     }
 
     static WeeklySchedule.Rename rename(String raw) {
@@ -85,9 +101,14 @@ final class WeeklyScheduleRequests {
     }
 
     private static JsonNode body(String raw, boolean optionalZone, String... names) {
+        var body = parse(raw);
+        fields(body, optionalZone, names);
+        return body;
+    }
+
+    private static JsonNode parse(String raw) {
         try (var parser = JSON.createParser(raw)) {
             var body = JSON.readTree(parser);
-            fields(body, optionalZone, names);
             if (parser.nextToken() != null) throw RoutineRequests.invalid();
             return body;
         } catch (tools.jackson.core.JacksonException failure) {

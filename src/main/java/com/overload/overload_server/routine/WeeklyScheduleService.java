@@ -7,6 +7,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -56,13 +59,23 @@ public class WeeklyScheduleService {
         var preset = preset(store.presets(scope), id);
         checkVersion(preset, request.expectedPresetVersion());
         boolean changed = !preset.assignments().equals(request.assignments());
+        var swap = request.swapWeekStart() != null;
+        var at = now();
+        if (swap) {
+            var zone = applied.resolveTimeZone(scope, applied.current(scope), request.timeZone());
+            if (zone == null) throw new RoutineFailure(SCHEDULE_TIME_ZONE_REQUIRED);
+            var week = at.atZone(ZoneId.of(zone)).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            if (!week.equals(request.swapWeekStart())) throw new RoutineFailure(SCHEDULE_WEEK_CONFLICT);
+            requireSwap(preset.assignments(), request.assignments());
+        }
 
         if (id.equals(state.activePresetId())) {
             var current = applied.current(scope);
             String zone = applied.resolveTimeZone(scope, current, request.timeZone());
             if (changed) store.edit(scope, id, request.assignments());
             if (current.isEmpty() || !current.get().assignments().equals(request.assignments())) {
-                applied.apply(scope, current, zone, request.assignments(), now());
+                if (swap) applied.recordApplication(scope, current, zone, request.assignments(), at);
+                else applied.apply(scope, current, zone, request.assignments(), at);
                 if (current.isEmpty()) store.changeState(scope, id, state.autoEnabled(), state.nextRotationAt());
             }
         } else if (changed) {
@@ -73,6 +86,17 @@ public class WeeklyScheduleService {
             store.edit(scope, id, request.assignments());
         }
         return view(scope);
+    }
+
+    private static void requireSwap(List<WeeklySchedule.Assignment> before, List<WeeklySchedule.Assignment> after) {
+        var previous = new UUID[8];
+        var next = new UUID[8];
+        before.forEach(assignment -> previous[assignment.dayOfWeek()] = assignment.routineId());
+        after.forEach(assignment -> next[assignment.dayOfWeek()] = assignment.routineId());
+        var changed = java.util.stream.IntStream.rangeClosed(1, 7)
+                .filter(day -> !java.util.Objects.equals(previous[day], next[day])).toArray();
+        if (changed.length != 2 || !java.util.Objects.equals(previous[changed[0]], next[changed[1]])
+                || !java.util.Objects.equals(previous[changed[1]], next[changed[0]])) throw RoutineRequests.invalid();
     }
 
     WeeklySchedule.View activate(UUID owner, WeeklySchedule.Activate request) {

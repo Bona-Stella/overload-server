@@ -16,7 +16,8 @@ public final class WeeklySchedule {
                        Instant nextRotationAt, String appliedScheduleVersion, Instant appliedAt, List<Preset> presets) { }
 
     record Configuration(long generation, long expectedStateVersion) { }
-    record Edit(Configuration configuration, long expectedPresetVersion, String timeZone, List<Assignment> assignments) { }
+    record Edit(Configuration configuration, long expectedPresetVersion, String timeZone, List<Assignment> assignments,
+                LocalDate swapWeekStart) { }
     record Rename(Configuration configuration, long expectedPresetVersion, String name) { }
     record Activate(Configuration configuration, UUID presetId, String timeZone) { }
     record RotationEntry(UUID id, boolean rotationIncluded) { }

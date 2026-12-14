@@ -68,10 +68,17 @@ class AppliedWeeklySchedule {
     /** Caller holds the owner lock in the same transaction as preset and routine changes. */
     void apply(WeeklyScheduleStore.Scope scope, Optional<WeeklySchedule.Version> current, String zone,
                List<WeeklySchedule.Assignment> assignments, Instant now) {
+        if (zone == null) throw new RoutineFailure(SCHEDULE_TIME_ZONE_REQUIRED);
+        plans.requireEditableSchedule(scope.owner(), scope.generation());
+        recordApplication(scope, current, zone, assignments, now);
+    }
+
+    /** A validated swap applies the new preset without editing any existing session or applied version. */
+    void recordApplication(WeeklyScheduleStore.Scope scope, Optional<WeeklySchedule.Version> current, String zone,
+                           List<WeeklySchedule.Assignment> assignments, Instant now) {
         UUID owner = scope.owner();
         long generation = scope.generation();
         if (zone == null) throw new RoutineFailure(SCHEDULE_TIME_ZONE_REQUIRED);
-        plans.requireEditableSchedule(owner, generation);
         calendars.requireOpenTime(owner, generation, now);
         if (current.isPresent() && now.isBefore(current.get().recordedAt())) throw new RoutineFailure(WRITE_CONFLICT);
 

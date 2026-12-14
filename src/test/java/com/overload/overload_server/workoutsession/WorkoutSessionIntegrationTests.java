@@ -863,6 +863,78 @@ class WorkoutSessionIntegrationTests {
         calendarAt("2026-11-09T19:00:00Z");reviewDates();assertThat(daily("2026-11-09").get("state")).isEqualTo("PERFORMED");
         var revision=daily("2026-11-09").get("revision");node(sendFinish(finished));assertThat(daily("2026-11-09").get("revision")).isEqualTo(revision);assertThat(daily("2026-11-09").get("needs_recheck")).isEqualTo(false);
     }
+    @Test void swappingPastWeekdayKeepsTheCompletedFactsAndAddsOneAppliedVersion() throws Exception {
+        calendarAt("2026-11-09T00:00:00Z");
+        node(browser.send("PUT", schedulePath(), json(scheduleBody("0", List.of(
+                Map.of("dayOfWeek", 1, "routineId", routine), Map.of("dayOfWeek", 3, "routineId", routine)))), csrf));
+        var started = startOn("2026-11-09");
+        finishOn(started, "2026-11-09", List.of(calendarSet(started, "2026-11-09", 1)));
+        var before = row();
+        var sets = jdbc.queryForList("SELECT to_jsonb(p)::text FROM performed_sets p WHERE session_id=? ORDER BY id", String.class, session);
+        assertThat(sets).hasSize(1);
+        calendarAt("2026-11-10T03:00:00Z");
+        var swap = new LinkedHashMap<>(scheduleBody("1", List.of(
+                Map.of("dayOfWeek", 3, "routineId", routine), Map.of("dayOfWeek", 5, "routineId", routine))));
+        swap.put("swapWeekStart", "2026-11-09");
+        var saved = node(browser.send("PUT", schedulePath(), json(swap), csrf));
+        assertThat(saved.at("/presets/0/assignments/0/dayOfWeek").asInt()).isEqualTo(3);
+        assertThat(saved.at("/presets/0/assignments/1/dayOfWeek").asInt()).isEqualTo(5);
+        assertThat(saved.get("appliedScheduleVersion").asString()).isEqualTo("2");
+        assertThat(row()).isEqualTo(before);
+        assertThat(jdbc.queryForList("SELECT to_jsonb(p)::text FROM performed_sets p WHERE session_id=? ORDER BY id", String.class, session)).isEqualTo(sets);
+        error(browser.send("PUT", schedulePath(), json(swap), csrf), 409, "PRESET_VERSION_CONFLICT");
+        swap.put("expectedPresetVersion", "2");
+        swap.put("swapWeekStart", "2026-11-16");
+        error(browser.send("PUT", schedulePath(), json(swap), csrf), 409, "SCHEDULE_WEEK_CONFLICT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void startAndWeekSwapSerializeWithIndependentOrigins(boolean startFirst) throws Exception {
+        calendarAt("2026-11-09T00:00:00Z");
+        node(browser.send("PUT", schedulePath(), json(scheduleBody("0", List.of(Map.of("dayOfWeek", 1, "routineId", routine)))), csrf));
+        String path = schedulePath();
+        var swappedBody = new LinkedHashMap<>(scheduleBody("1", List.of(Map.of("dayOfWeek", 5, "routineId", routine))));
+        swappedBody.put("swapWeekStart", "2026-11-09");
+        String swap = json(swappedBody);
+        calendarAt("2026-11-09T03:00:00Z");
+        var start = startBody();
+        start.put("startedAt", "2026-11-09T03:00:00Z");
+        start.put("workoutDate", "2026-11-09");
+        Callable<HttpResponse<String>> starting = () -> start(start);
+        Callable<HttpResponse<String>> swapping = () -> browser.send("PUT", path, swap, csrf);
+        var locked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var observed = new AtomicBoolean();
+        WorkoutReadFixtures.observer = event -> {
+            String sql = event.sql().toLowerCase(Locale.ROOT);
+            if (!event.before() && sql.contains("from users ") && sql.contains("for update") && observed.compareAndSet(false, true)) {
+                locked.countDown();
+                await(release);
+            }
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(startFirst ? starting : swapping);
+            try {
+                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+                var second = pool.submit(startFirst ? swapping : starting);
+                assertLockWait("users");
+                release.countDown();
+                var started = (startFirst ? first : second).get(15, TimeUnit.SECONDS);
+                var saved = (startFirst ? second : first).get(15, TimeUnit.SECONDS);
+                assertThat(started.statusCode()).as(started.body()).isEqualTo(201);
+                assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+                assertThat(row().get("schedule_version_at_start")).isEqualTo(startFirst ? 1L : 2L);
+                assertThat(node(started).get("status").asString()).isEqualTo("ACTIVE");
+                assertThat(node(saved).at("/presets/0/assignments/0/dayOfWeek").asInt()).isEqualTo(5);
+            } finally {
+                release.countDown();
+            }
+        } finally {
+            WorkoutReadFixtures.observer = null;
+        }
+    }
+
     @Test void activeDateIsDeferredAndExistingExpiryWakesTheSameDateWithoutRewritingItsOrigin() throws Exception {
         calendarAt("2026-11-09T00:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
         startOn("2026-11-09");var frozen=row().get("initial_plan_snapshot");calendarAt("2026-11-09T19:00:00Z");reviewDates();
