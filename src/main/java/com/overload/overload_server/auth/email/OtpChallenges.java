@@ -22,6 +22,9 @@ final class OtpChallenges {
 	static final Duration VALIDITY = Duration.ofMinutes(5);
 	static final Duration REQUEST_WINDOW = Duration.ofHours(1);
 	static final Duration RESEND_DELAY = Duration.ofSeconds(60);
+	private static final Duration VERIFICATION_WINDOW = Duration.ofMinutes(15);
+	private static final int IP_VERIFICATION_LIMIT = 100;
+	private static final int ACCOUNT_VERIFICATION_LIMIT = 20;
 	private final EmailOtpRepository repository;
 	private final TransactionTemplate transaction;
 	private final OtpCrypto crypto;
@@ -129,13 +132,13 @@ final class OtpChallenges {
 		var result = transaction.execute(status -> {
 			var nowAtIp = now();
 			var ip = repository.rate(context.purpose(), OtpCrypto.identifier(context.verificationScope("verify-ip"), remoteIp),
-					100, Duration.ofMinutes(15), nowAtIp);
+					IP_VERIFICATION_LIMIT, VERIFICATION_WINDOW, nowAtIp);
 			if (ip.blocked()) return new Outcome<T>(null, EmailOtpRepository.secondsUntil(nowAtIp, ip.until()), false);
 			// Bound OTP shares the account-first order with withdrawal and identity changes.
 			validateContext.run();
 			var now = now();
 			var email = repository.rate(context.purpose(), protection.digest(context.verificationScope("verify-email"), context.emailKey()),
-					20, Duration.ofMinutes(15), now);
+					ACCOUNT_VERIFICATION_LIMIT, VERIFICATION_WINDOW, now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
 			var challenge = repository.challenge(id, context);
 			boolean matches = MessageDigest.isEqual(crypto.verifier(context.purpose(), context.lookup(), id, code, context.bindingHash()),
@@ -161,6 +164,19 @@ final class OtpChallenges {
 		if (result.retryAfter() > 0) { throw new OtpFailure(429, "OTP_RATE_LIMITED", result.retryAfter()); }
 		if (!result.valid()) { throw new OtpFailure(401, "OTP_INVALID"); }
 		return result.value();
+	}
+
+	void limitPublicDemoLogin(String remoteIp, String lookup) {
+		var delay = transaction.execute(status -> {
+			var now = now();
+			var ip = repository.rate(OtpPurpose.LOGIN, OtpCrypto.identifier("public-demo-verify-ip", remoteIp),
+					IP_VERIFICATION_LIMIT, VERIFICATION_WINDOW, now);
+			if (ip.blocked()) return EmailOtpRepository.secondsUntil(now, ip.until());
+			var account = repository.rate(OtpPurpose.LOGIN, protection.digest("public-demo-verify-account", lookup),
+					ACCOUNT_VERIFICATION_LIMIT, VERIFICATION_WINDOW, now);
+			return account.blocked() ? EmailOtpRepository.secondsUntil(now, account.until()) : 0L;
+		});
+		if (delay > 0) throw new OtpFailure(429, "OTP_RATE_LIMITED", delay);
 	}
 
 	void releaseLogin(UUID id) { transaction.executeWithoutResult(status -> repository.releaseBrowser(id)); }

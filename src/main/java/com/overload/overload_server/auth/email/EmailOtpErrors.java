@@ -26,8 +26,9 @@ public class EmailOtpErrors {
 
 	@ExceptionHandler(DataAccessException.class)
 	ResponseEntity<Map<String, Object>> databaseUnavailable(jakarta.servlet.http.HttpServletRequest request, DataAccessException error) {
-		String code = request.getRequestURI().startsWith(request.getContextPath()+"/api/v1/auth/identities/")
-				? "IDENTITY_CHANGE_UNAVAILABLE" : "OTP_UNAVAILABLE";
+		var path = request.getServletPath();
+		String code = path.equals("/api/v1/auth/public-demo/login") ? "PUBLIC_DEMO_UNAVAILABLE"
+				: path.startsWith("/api/v1/auth/identities/") ? "IDENTITY_CHANGE_UNAVAILABLE" : "OTP_UNAVAILABLE";
 		OperationalLog.failure("auth", "auth.storage.failed", code, error, org.slf4j.event.Level.WARN);
 		return failure(new OtpFailure(503, code));
 	}

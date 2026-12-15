@@ -57,7 +57,10 @@ class BaselineTrainingPlanTests {
                         VALUES (?,?,0,?,0,DATE '2026-11-30','{}','{}')
                         """, UUID.randomUUID(), publicId, period);
                 jdbc.update("INSERT INTO deload_policies VALUES (?,0,1,12,95,75,50)", publicId);
-                var schemas = List.of("75");
+                var schemas = List.of("78");
+                var unrelated = app.getBean(com.overload.overload_server.account.AccountProvisioningService.class)
+                        .provision(com.overload.overload_server.account.VerifiedIdentity.email("untouched@fixture.invalid"), null);
+                var unrelatedBefore = jdbc.queryForObject("SELECT to_jsonb(u)::text FROM users u WHERE id=?", String.class, unrelated.id());
                 var result = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true, schemas));
                 assertThat(result).containsEntry("result", "APPLIED").containsEntry("generation", 1L);
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=? AND data_generation=1", Integer.class, publicId)).isEqualTo(85);
@@ -67,6 +70,27 @@ class BaselineTrainingPlanTests {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_policies WHERE user_id=?", Integer.class, publicId)).isZero();
                 var retry = writes.execute(tx -> BaselineCatalogDevApply.apply(app, source, plan, url, 0, publicId, true, schemas));
                 assertThat(retry).containsEntry("result", "UNCHANGED");
+                assertThat(PublicDemoMaintenance.restoreIfDue(app, source, plan, url))
+                        .containsEntry("result", "UNCHANGED").containsEntry("generation", 1L);
+
+                var next = source.generate(plan.today().plusDays(1));
+                jdbc.execute("""
+                        ALTER TABLE public_demo_baseline ADD CONSTRAINT simulated_failure CHECK (seeded_generation < 2)
+                        """);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> PublicDemoMaintenance.restoreIfDue(app, source, next, url))
+                        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                assertThat(jdbc.queryForObject("SELECT data_generation FROM users WHERE id=?", Long.class, publicId)).isEqualTo(1);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=? AND data_generation=1", Integer.class, publicId))
+                        .isEqualTo(85);
+                jdbc.execute("ALTER TABLE public_demo_baseline DROP CONSTRAINT simulated_failure");
+                assertThat(PublicDemoMaintenance.restoreIfDue(app, source, next, url))
+                        .containsEntry("result", "APPLIED").containsEntry("generation", 2L);
+                assertThat(PublicDemoMaintenance.restoreIfDue(app, source, next, url))
+                        .containsEntry("result", "UNCHANGED").containsEntry("generation", 2L);
+                assertThat(jdbc.queryForObject("SELECT baseline_date::text FROM public_demo_baseline WHERE user_id=?", String.class, publicId))
+                        .isEqualTo(next.today().toString());
+                assertThat(jdbc.queryForObject("SELECT to_jsonb(u)::text FROM users u WHERE id=?", String.class, unrelated.id()))
+                        .isEqualTo(unrelatedBefore);
             }
         }
     }

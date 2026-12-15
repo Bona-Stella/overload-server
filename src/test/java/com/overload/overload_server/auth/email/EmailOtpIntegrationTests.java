@@ -85,6 +85,19 @@ class EmailOtpIntegrationTests {
 		sender = application.getBean(EmailOtpFixtures.FakeSender.class);
 	}
 
+	@Test void publicDemoLoginIsUnavailableInOrdinaryEmailEnvironment() throws Exception {
+		var csrf = token();
+		var path = "/api/v1/auth/public-demo/login";
+		var disabled = send("POST", path, Map.of("email", "demo@overload.test"), csrf, null);
+		assertThat(disabled.statusCode()).isEqualTo(503);
+		assertThat(JSON.readTree(disabled.body()).get("code").asString()).isEqualTo("PUBLIC_DEMO_UNAVAILABLE");
+		assertThat(send("POST", path, Map.of("email", "ordinary@example.test"), csrf, null).statusCode()).isEqualTo(403);
+		assertThat(get("/api/v1/auth/session").statusCode()).isEqualTo(401);
+		assertThat(sender.messages).isEmpty();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges", Integer.class)).isZero();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_rate_limits", Integer.class)).isZero();
+	}
+
 	@BeforeEach
 	void isolate() {
 		CLOCK.reset(); sender.reset();

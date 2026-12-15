@@ -1,5 +1,6 @@
 package com.overload.overload_server.workoutsession;
 
+import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.BaselineAccountFixture;
 import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.InternalTestAccount;
@@ -28,7 +29,7 @@ import java.util.UUID;
 import static com.overload.overload_server.workoutsession.BaselineTrainingPlan.require;
 
 final class BaselineCatalogDevApply {
-    private static final String DATABASE = "overload_catalog_dev";
+    static final String DATABASE = "overload_catalog_dev";
 
     private BaselineCatalogDevApply() { }
 
@@ -44,6 +45,15 @@ final class BaselineCatalogDevApply {
         require(expected < Long.MAX_VALUE, "Cannot advance the expected generation");
         require(plan.today().equals(LocalDate.now(source.zone)), "Apply requires today's date in Asia/Seoul");
 
+        return withDedicatedDatabase(source, plan, (app, url) -> {
+            var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
+            return Objects.requireNonNull(transaction.execute(tx ->
+                    apply(app, source, plan, url, expected, id, demo, List.of("78"))));
+        });
+    }
+
+    static <T> T withDedicatedDatabase(BaselineTrainingPlan source, BaselineTrainingPlan.Plan plan,
+                                        java.util.function.BiFunction<ConfigurableApplicationContext, String, T> action) throws IOException {
         var config = new Properties();
         try (var reader = Files.newBufferedReader(Path.of(".env.catalog-dev"))) {
             config.load(reader);
@@ -55,10 +65,9 @@ final class BaselineCatalogDevApply {
         require(!user.isBlank() && !password.isBlank(), "Missing dedicated DB credentials");
         String url = "jdbc:postgresql://127.0.0.1:16484/" + DATABASE;
         BaselineTrainingReplay.clock(plan.days().getFirst().date().atStartOfDay(source.zone).toInstant());
-        try (var app = BaselineTrainingCommand.start(url, user, password, false)) {
-            var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
-            return Objects.requireNonNull(transaction.execute(tx ->
-                    apply(app, source, plan, url, expected, id, demo, List.of("67", "68", "69"))));
+        try (var app = BaselineTrainingCommand.start(url, user, password, false,
+                config.getProperty("EMAIL_AES_KEY"), config.getProperty("EMAIL_SEARCH_HMAC_KEY"))) {
+            return action.apply(app, url);
         }
     }
 
@@ -66,11 +75,6 @@ final class BaselineCatalogDevApply {
                                      BaselineTrainingPlan.Plan plan, String url, long expected, UUID id, boolean demo,
                                      List<String> supportedSchemas) {
         var jdbc = app.getBean(JdbcTemplate.class);
-        try {
-            BaselineCatalogFixture.requireCatalogDev(jdbc, url, supportedSchemas);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
         var locked = demo ? BaselineAccountFixture.lockPublicDemo(app, expected) : BaselineAccountFixture.lock(app, InternalTestAccount.EMAIL, id);
         if (locked.dataGeneration() == expected + 1) {
             var ids = jdbc.query("SELECT id FROM workout_sessions WHERE user_id=? AND data_generation=?",
@@ -82,6 +86,20 @@ final class BaselineCatalogDevApply {
         }
         require(locked.dataGeneration() == expected, "Expected workout generation no longer matches");
 
+        return replace(app, source, plan, url, locked, supportedSchemas);
+    }
+
+    static Map<String, Object> replace(ConfigurableApplicationContext app, BaselineTrainingPlan source,
+                                       BaselineTrainingPlan.Plan plan, String url, Account locked,
+                                       List<String> supportedSchemas) {
+        var jdbc = app.getBean(JdbcTemplate.class);
+        try {
+            BaselineCatalogFixture.requireCatalogDev(jdbc, url, supportedSchemas);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        var id = locked.id();
+        var expected = locked.dataGeneration();
         var protectedBefore = BaselineAccountFixture.protectedRows(jdbc, id);
         var oldRoutines = count(jdbc, "routines", id, expected);
         var oldSessions = count(jdbc, "workout_sessions", id, expected);
@@ -95,6 +113,7 @@ final class BaselineCatalogDevApply {
                 && count(jdbc, "workout_sessions", id, owner.dataGeneration()) == replay.sessionIds(plan).size(),
                 "Unexpected routine/session counts after generation replacement");
         require(protectedBefore.equals(BaselineAccountFixture.protectedRows(jdbc, id)), "Authentication or video grant changed");
+        PublicDemoMaintenance.markApplied(jdbc, owner, plan.today());
         verified.putAll(Map.of("result", "APPLIED", "database", DATABASE, "accountId", id,
                 "previousGeneration", expected, "generation", owner.dataGeneration(), "removedRoutines", oldRoutines,
                 "removedSessions", oldSessions, "routines", source.routines.size()));

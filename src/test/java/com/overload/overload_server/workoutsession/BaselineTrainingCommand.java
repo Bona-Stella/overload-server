@@ -35,12 +35,13 @@ public final class BaselineTrainingCommand {
     private BaselineTrainingCommand() { }
 
     public static void main(String[] args) throws Exception {
-        require(args.length >= 1, "Use validate, plan, apply-isolated, apply-catalog-dev or restore-public-demo");
+        require(args.length >= 1, "Use validate, plan, apply-isolated, apply-catalog-dev, restore-public-demo or maintain-public-demo");
         var options = new HashMap<String, String>();
         var mode = args[0];
-        require(Set.of("validate", "plan", "apply-isolated", "apply-catalog-dev", "restore-public-demo").contains(mode), "Unknown command");
+        require(Set.of("validate", "plan", "apply-isolated", "apply-catalog-dev", "restore-public-demo", "maintain-public-demo").contains(mode), "Unknown command");
         boolean demo = mode.equals("restore-public-demo");
-        boolean catalogDev = mode.equals("apply-catalog-dev") || demo;
+        boolean maintenance = mode.equals("maintain-public-demo");
+        boolean catalogDev = mode.equals("apply-catalog-dev") || demo || maintenance;
         for (int i = 1; i < args.length; i++) {
             var pair = args[i].split("=", 2);
             require(pair.length == 2 && !pair[1].isBlank()
@@ -55,6 +56,11 @@ public final class BaselineTrainingCommand {
         require(catalogDev || !options.containsKey("--account-id") && !options.containsKey("--expect-generation"),
                 "The account UUID and expected generation require apply-catalog-dev");
         var source = new BaselineTrainingPlan(SOURCE);
+        if (maintenance) {
+            require(options.keySet().equals(Set.of("--db", "--owner", "--account-id")), "Daily replay uses the current KST date and locked generation");
+            PublicDemoMaintenance.run(source, options);
+            return;
+        }
         var date = options.containsKey("--date") ? LocalDate.parse(options.get("--date")) : LocalDate.now(source.zone);
         require(date.getYear() >= 2000 && date.getYear() <= 9998, "Date outside fixture range");
         var plan = source.generate(date);
@@ -86,7 +92,7 @@ public final class BaselineTrainingCommand {
             try (var app = start(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword(), true)) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(DATABASE.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Wrong fixture database");
-                require("69".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
+                require("78".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
                         String.class)), "Wrong schema version");
                 var accountCreated = plan.days().getFirst().date().atStartOfDay(source.zone).toInstant();
                 jdbc.execute("""
@@ -127,21 +133,35 @@ public final class BaselineTrainingCommand {
     }
 
     static ConfigurableApplicationContext start(String url, String user, String password, boolean migrate) {
+        return start(url, user, password, migrate, null, null);
+    }
+
+    static ConfigurableApplicationContext start(String url, String user, String password, boolean migrate,
+                                                 String emailAesKey, String emailSearchKey) {
+        var extra = new ArrayList<String>();
+        if (emailAesKey != null || emailSearchKey != null) {
+            require(emailAesKey != null && emailSearchKey != null, "Both dedicated email protection keys are required");
+            extra.add("--EMAIL_AES_KEY=" + emailAesKey);
+            extra.add("--EMAIL_SEARCH_HMAC_KEY=" + emailSearchKey);
+        }
         byte[] key = new byte[32];
         new SecureRandom().nextBytes(key);
-        return new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class)
-                .web(migrate ? WebApplicationType.SERVLET : WebApplicationType.NONE)
-                .run("--spring.config.location=classpath:/application.yaml",
+        extra.addAll(List.of(
+
+                "--spring.config.location=classpath:/application.yaml",
                         "--spring.profiles.active=integration", "--spring.profiles.include=",
                         "--spring.datasource.url=" + url, "--spring.datasource.username=" + user,
                         "--spring.datasource.password=" + password, "--spring.flyway.enabled=" + migrate,
                         "--spring.flyway.url=" + url, "--spring.flyway.user=" + user,
                         "--spring.flyway.password=" + password, "--spring.flyway.clean-disabled=true",
                         "--server.address=127.0.0.1", "--server.port=0", "--overload.exercise-demo.enabled=false",
-                        "--overload.workout.review.enabled=false", "--overload.workout.expiry.enabled=false",
+                        "--overload.workout.review.enabled=false", "--overload.workout.expiry.enabled=false", "--overload.auth.cleanup.cron=-",
                         "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false",
                         "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
-                        "--logging.level.root=WARN", "--spring.main.banner-mode=off");
+                        "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
+        return new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class)
+                .web(migrate ? WebApplicationType.SERVLET : WebApplicationType.NONE)
+                .run(extra.toArray(String[]::new));
     }
 
     static Map<String, Object> verify(ConfigurableApplicationContext app, BaselineTrainingPlan source, Plan plan,

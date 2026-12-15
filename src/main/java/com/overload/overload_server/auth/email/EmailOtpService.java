@@ -2,6 +2,7 @@ package com.overload.overload_server.auth.email;
 
 import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.AccountProvisioningService;
+import com.overload.overload_server.account.AccountTiers;
 import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.security.EmailOwnershipProof;
@@ -42,7 +43,7 @@ public class EmailOtpService {
 
 	LoginChallenge requestLogin(String inputEmail, AuthEmailRequest request, String browserNonce) {
 		var email = normalizeEmail(inputEmail);
-		var fixedCode = localLogin.codeFor(email, request.ip());
+		var fixedCode = fixedOtpCode(email, request.ip());
 		var context = login(email, browserNonce, fixedCode);
 		return issue(context, request, fixedCode, () -> { }, () -> email);
 	}
@@ -80,15 +81,15 @@ public class EmailOtpService {
 	private VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce,
 			Runnable validateBrowser) {
 		var email = normalizeEmail(inputEmail);
-		var fixedCode = localLogin.codeFor(email, remoteIp);
+		var fixedCode = fixedOtpCode(email, remoteIp);
 		var context = login(email, browserNonce, fixedCode);
 		var browserClaim = OtpCrypto.identifier("browser", browserNonce);
 		var proofOfLogin = challenges.consume(context, issuanceId, code, remoteIp, validateBrowser, LoginProof::new, browserClaim);
 		try {
 			var identity = VerifiedIdentity.email(email);
 			if (fixedCode != null) {
-				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner(email));
-				if (!PublicDemoAccount.is(account.id())) contacts.registerLocalContact(account.id(), email, proofOfLogin.at());
+				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner());
+				contacts.registerLocalContact(account.id(), email, proofOfLogin.at());
 				return new VerifiedLogin(account, null, context.lookup(), proofOfLogin.generation());
 			}
 			var account = accounts.provisionForLogin(identity, proofOfLogin.generation());
@@ -104,6 +105,29 @@ public class EmailOtpService {
 		}
 		catch (RuntimeException exception) { challenges.releaseLogin(issuanceId); throw exception; }
 	}
+	long authorizePublicDemo(String inputEmail, String remoteIp) {
+		if (!PublicDemoAccount.EMAIL.equals(normalizeEmail(inputEmail))) throw new OtpFailure(403, "ACCESS_DENIED");
+		if (!localLogin.supportsPublicDemo(remoteIp)) throw new OtpFailure(503, "PUBLIC_DEMO_UNAVAILABLE");
+		challenges.limitPublicDemoLogin(remoteIp, protection.lookup(PublicDemoAccount.EMAIL));
+		long generation = accounts.loginGeneration();
+		try {
+			var demo = accounts.confirmExistingLogin(VerifiedIdentity.email(PublicDemoAccount.EMAIL), generation, PublicDemoAccount.ID);
+			if (!PublicDemoAccount.is(demo.id()) || !AccountTiers.isTest(demo.id())) throw new OtpFailure(503, "PUBLIC_DEMO_UNAVAILABLE");
+		} catch (AccountProvisioningService.LoginAttemptSuperseded changed) {
+			throw new OtpFailure(503, "PUBLIC_DEMO_UNAVAILABLE");
+		}
+		return generation;
+	}
+
+	void requireCurrentPublicDemo(long loginGeneration) {
+		accounts.requireCurrentEmailLogin(PublicDemoAccount.ID, protection.lookup(PublicDemoAccount.EMAIL), loginGeneration);
+	}
+
+	private String fixedOtpCode(String email, String remoteIp) {
+		if (PublicDemoAccount.EMAIL.equals(email)) throw new OtpFailure(503, "EMAIL_LOGIN_UNAVAILABLE");
+		return localLogin.codeFor(email, remoteIp);
+	}
+
 	private record LoginProof(java.time.Instant at, long generation) { }
 
 	void requireCurrentLogin(VerifiedLogin login) {

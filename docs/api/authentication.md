@@ -17,9 +17,12 @@
 
 ## 이메일 로그인·재인증·신원
 
+공개 체험은 전용 환경 플래그와 예약 계정의 활성을 확인한다. 일반 주소는 `403 ACCESS_DENIED`, 비활성 환경과 확인할 수 없는 예약 계정은 `503 PUBLIC_DEMO_UNAVAILABLE`, 기존 로그인 상태는 `409 LOGOUT_REQUIRED`다. 전용 시도 예산 초과 시 기존 `429 OTP_RATE_LIMITED`와 `Retry-After`를 사용한다. 대표 이메일 소유 증명은 발급하지 않는다.
+
 | 메서드와 경로 | 요청 | 성공 |
 | --- | --- | --- |
 | `POST /api/v1/auth/email-otp/request` | `{email}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답은 `localCode:true`를 추가할 수 있다. |
+| `POST /api/v1/auth/public-demo/login` | 익명 CSRF와 `{email:"demo@overload.test"}` | `204`, 회전된 인증 쿠키. 세션 조회에서 TEST와 서버 발급 기기 ID를 확인한다. |
 | `POST /api/v1/auth/email-otp/verify` | `{email,challengeId,code,deviceId}` | `204`, 회전된 인증 쿠키. |
 | `GET /api/v1/auth/identities` | 현재 인증 세션 | `200 {identities:[{id,provider}]}`. `provider`는 `email` 또는 `google`이다. |
 | `POST /api/v1/auth/reauth/email/request` | `{}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답에만 `localCode:true`가 가능하다. |

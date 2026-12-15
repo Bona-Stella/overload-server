@@ -79,7 +79,7 @@ java -jar build/libs/overload-server-0.0.1-SNAPSHOT.jar --spring.profiles.active
 
 계정과 데이터 적재는 다음 경로를 사용한다.
 
-- **공개 계정**은 [수동 복원 명령](#phase-1-09-c-공개-체험-계정)의 `--expect-generation=0`으로 빈 환경에 생성하고 같은 트랜잭션에서 기준 이력을 적용할 수 있다. 해당 호스트에 허용된 경우 별도 고정 코드를 비공개로 설정한 뒤 Spring을 기동하거나 재기동한다.
+- **공개 계정**은 [수동 복원 명령](#phase-1-09-c-공개-체험-계정)의 `--expect-generation=0`으로 빈 환경에 생성하고 같은 트랜잭션에서 기준 이력을 적용할 수 있다. 해당 호스트에 허용된 경우 공개 체험 플래그를 설정한 뒤 Spring을 기동하거나 재기동한다.
 - **내부 개발 계정**의 현재 고정 OTP와 `apply-catalog-dev`는 지정 UUID에 연결된 기존 이메일 신원을 요구한다. 적용 명령은 지정 대표 연락처의 `LOCAL_TEST` 증명 출처도 확인한다. 빈 Mac DB에서 이 내부 계정을 초기 구성하는 공식 명령은 없다. 승인된 기존 신원이 준비된 환경에서만 [내부 계정 절차](#phase-1-09-b-02-내부-계정-기준-이력-적용)를 사용한다. 이 TEST 계정은 디로딩 검수에 사용한다. 영상은 승인된 공급자 설정과 별도의 일반 PLUS 검수 계정을 사용한다.
 - **일회 검증**은 날짜를 지정할 수 있는 [`validate`, `plan`, `apply-isolated`](#phase-1-09-b-기준-운동-이력-생성-및-격리-적용)를 사용한다. 실제 적용 모드는 한국 시간의 오늘만 받는다. 이전 날짜를 비교할 때는 계획 또는 격리 재생을 사용한다.
 
@@ -271,7 +271,7 @@ Git 관리 원본은 `data/fixtures/baseline/`에 있다. [루틴 JSON v1](../..
 
 ### PHASE 1-09-C 공개 체험 계정
 
-공개 체험은 `demo@overload.test`(`19ba717d-5187-4386-bdaa-89945b66be68`) 한 계정을 공유한다. Spring은 루프백에서 실행하고 사용자가 승인한 기존 PC·LAN HTTPS 검수 주소를 제공한다. Git 제외 파일 `.env.catalog-dev`의 `OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true`와 별도 6자리 `OVERLOAD_PUBLIC_DEMO_LOGIN_CODE`를 읽는다. 내부 개발용 인증번호는 별도다. 메일 발송과 일반 발급 한도·대기시간은 적용하지 않으며 오답 제한, 쿠키 세션, CSRF를 유지한다. [인증 정책](email-otp.md#공개-체험-계정)
+공개 체험은 `demo@overload.test`(`19ba717d-5187-4386-bdaa-89945b66be68`) 한 계정을 공유한다. Spring은 루프백에서 실행하고 사용자가 승인한 기존 PC·LAN HTTPS 검수 주소를 제공한다. Git 제외 파일 `.env.catalog-dev`의 `OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true`를 읽는다. WORK 18-R01부터 기존 이메일 화면의 **데모 시작하기**로 로그인한다. 메일과 OTP 없이 기존 요청 제한, 쿠키 세션 및 CSRF를 적용한다. 내부 개발 계정은 별도의 기존 OTP를 사용한다. [인증 정책](email-otp.md#공개-체험-계정)
 
 루틴·일정 편집, 가져오기·내보내기, 운동, 기록 정정, 승인, 통계 및 일반 설정을 지원한다. 로그인된 기기 관리, 신원·연락처 변경, 독립 삭제, 전체 초기화, 탈퇴, 영상 및 Google 연결을 제한한다. 세션의 기기 ID는 서버에서 발급한다. 같은 로그인 세션의 앱 재접속은 운동을 이어갈 수 있고, 다른 로그인 세션은 같은 계정이어도 인계하거나 편집할 수 없다. 공개 운동의 유휴 만료는 10분이다. [세션 API](../api/workout-sessions.md#공개-체험-계정의-운동-세션)
 
@@ -442,3 +442,18 @@ PostgreSQL 18 공식 이미지의 데이터는 `/var/lib/postgresql`에 마운�
 - [Spring Boot Flyway 초기화](https://docs.spring.io/spring-boot/how-to/data-initialization.html)
 - [PostgreSQL 공식 이미지 · 18 데이터 경로](https://hub.docker.com/_/postgres)
 - [Testcontainers PostgreSQL 모듈](https://java.testcontainers.org/modules/databases/postgres/)
+
+<a id="work18-public-demo"></a>
+## WORK 18 공개 체험 자동 초기화
+
+기존 공개 로그인과 같은 예약 계정 UUID 및 전용 `overload_catalog_dev`를 사용한다. 별도 UI나 HTTP 초기화 엔드포인트를 사용하지 않는다. 전용 환경에는 PostgreSQL 18.6, Flyway V78, 카탈로그 6판과 V72 이후 이메일 보호 키를 마련한다. 전용 Spring에서 `OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true`를 설정한다. [전용 PC 주소](http://127.0.0.1:15184/)의 기존 이메일 화면에서 `demo@overload.test`를 입력하고 **데모 시작하기**를 누른다.
+
+```powershell
+.\gradlew.bat baselineTraining '--args=maintain-public-demo --db=overload_catalog_dev --owner=demo@overload.test --account-id=19ba717d-5187-4386-bdaa-89945b66be68'
+```
+
+전용 DB 및 Spring 준비 후 위 작업을 상시 프로세스로 시작한다. 기존 재생이 과거 운동 시각을 사용하는 동안 실제 Spring의 시계에 영향을 주지 않도록 작업은 별도 비웹 JVM에서 실행한다. 기동 시 오늘 KST 초기화가 필요한지 확인하고 다음 KST 00:00에 다시 실행한다. 작업 실패 시 1분마다 다시 시도한다. 호스트가 꺼진 동안 자정이 지났으면 기동 시 현재 KST 날짜로 한 번 복원한다. 같은 날 이미 복원된 세대는 건너뛴다.
+
+기존 세대 삭제·샘플 재생·판정 검증·완료 표시를 한 트랜잭션에서 커밋한다. 활성 운동은 과거 세대에 남지 않으며, 로그인 세션은 유지한다. 지연된 요청과 PWA 저장은 이전 세대로 되돌아갈 수 없다. 같은 계정·다른 로그인 세션에서는 유효한 ACTIVE를 인계하거나 수정할 수 없다. 일반 계정과 데이터, 로그인·연락처 권한을 변경하지 않는다. 기존 수동 복원은 같은 재생 경로를 사용하며, 성공한 날짜는 자동 작업에도 반영한다.
+
+기존 V71 전용 DB에 평문 이메일 신원이 있으면 V72가 마이그레이션을 차단한다. 현행 전용 DB는 빈 상태에서 초기화하고 카탈로그 6판을 적용한 뒤 같은 예약 공개 계정을 준비한다. 검수 시 기존 DB는 이름을 바꿔 보존할 수 있다. 개발자 공통 4175·LAN HTTPS 4176과 Google·이메일 3000은 검수 빌드를 공유한다. 전용 DEMO 검수 URL과 공통 검수 DB는 서로 다른 기존 환경이다.

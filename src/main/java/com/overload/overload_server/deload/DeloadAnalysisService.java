@@ -64,7 +64,8 @@ public class DeloadAnalysisService {
 
     private void bind(UUID owner,long generation,DeloadAnalysisState current,String zone) {
         DeloadAnalysisRequests.zone(zone);
-        var next=current.change(current.enabled(),zone,repository.now());
+        var now = repository.now();
+        var next = current.change(current.enabled(), zone, now.isBefore(current.recordedAt()) ? current.recordedAt() : now);
         if(next!=current)repository.append(owner,generation,next);
     }
     /** Internal, explicit adoption only. No controller, scheduler, startup hook or default T_adopt. */

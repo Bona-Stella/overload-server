@@ -37,7 +37,6 @@ import static com.overload.overload_server.deload.DeloadPlan.*;
 @Tag("postgres") @Testcontainers
 class DeloadSessionIntegrationTests {
     @Container static final PostgreSQLContainer POSTGRES=new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_catalog_dev").withUsername("overload_test").withPassword(UUID.randomUUID().toString());
-    private static final String FIXTURE_DEMO_CODE="912604";
     private static final String FIXTURE_INTERNAL_CODE="318502";
     static ConfigurableApplicationContext app;static JdbcTemplate jdbc;static final JsonMapper JSON=JsonMapper.builder().build();
     final LocalDate monday=LocalDate.of(2026,11,2);final Instant from=Instant.parse("2026-11-01T15:00:00Z");
@@ -56,7 +55,7 @@ class DeloadSessionIntegrationTests {
             "--spring.flyway.url="+fixtureUrl(),"--spring.flyway.user="+POSTGRES.getUsername(),"--spring.flyway.password="+POSTGRES.getPassword(),
             "--OVERLOAD_LOCAL_ENV_FILE=.env.catalog-dev","--OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED=true",
             "--OVERLOAD_LOCAL_CATALOG_LOGIN_CODE="+FIXTURE_INTERNAL_CODE,
-            "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true","--OVERLOAD_PUBLIC_DEMO_LOGIN_CODE="+FIXTURE_DEMO_CODE,
+            "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true",
             "--overload.workout.review.enabled=false","--overload.workout.expiry.enabled=false",
             "--server.address=127.0.0.1","--server.port=0","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
             "--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
@@ -668,6 +667,47 @@ class DeloadSessionIntegrationTests {
         return period;
     }
 
+    private static final String DEMO_LOGIN = "/api/v1/auth/public-demo/login";
+
+    @Test void publicDemoLoginRequiresCsrfAndReservedAccountWithoutIssuingOtp() throws Exception {
+        var tx = new TransactionTemplate(app.getBean(PlatformTransactionManager.class));
+        var demo = tx.execute(status -> BaselineAccountFixture.lockPublicDemo(app, 0));
+        var sender = app.getBean(EmailOtpFixtures.FakeSender.class);
+        var messages = sender.messages.size();
+        int challenges = jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges", Integer.class);
+        var body = JSON.writeValueAsString(Map.of("email", PublicDemoAccount.EMAIL));
+        try (var first = new Browser(); var second = new Browser()) {
+            assertThat(first.send("POST", DEMO_LOGIN, body, null).statusCode()).isEqualTo(401);
+            assertThat(first.send("POST", DEMO_LOGIN, "{\"email\":\"ordinary@example.test\"}", first.csrf()).statusCode()).isEqualTo(403);
+            assertThat(first.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
+            assertThat(first.send("POST", "/api/v1/auth/email-otp/request", body, first.csrf()).statusCode()).isEqualTo(503);
+            var oldCookie = first.client.cookieHandler().orElseThrow();
+            var oldId = ((CookieManager) oldCookie).getCookieStore().getCookies().getFirst().getValue();
+            assertThat(first.loginAsPublicDemo()).isNotEqualTo(second.loginAsPublicDemo());
+            var newId = ((CookieManager) oldCookie).getCookieStore().getCookies().getFirst().getValue();
+            assertThat(newId).isNotEqualTo(oldId);
+            assertThat(ok(first.get("/api/v1/auth/session")).get("userId").asString()).isEqualTo(demo.id().toString());
+            assertThat(first.send("POST", DEMO_LOGIN, body, first.csrf()).statusCode()).isEqualTo(409);
+            assertThat(first.send("POST", "/api/v1/auth/reauth/email/request", "{}", first.csrf()).statusCode()).isEqualTo(403);
+        }
+        assertThat(sender.messages).hasSize(messages);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges", Integer.class)).isEqualTo(challenges);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reauthentication_emails WHERE user_id=?", Integer.class, demo.id())).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM spring_session_attributes a JOIN spring_session s ON a.session_primary_id=s.primary_id
+                WHERE s.principal_name=? AND a.attribute_name=?
+                """, Integer.class, demo.id().toString(), com.overload.overload_server.security.EmailOwnershipProof.ATTRIBUTE)).isZero();
+        var protection = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class);
+        jdbc.update("UPDATE email_otp_rate_limits SET hits=20 WHERE purpose='LOGIN' AND bucket_key=?",
+                protection.digest("public-demo-verify-account", protection.lookup(PublicDemoAccount.EMAIL)));
+        try (var limited = new Browser()) {
+            var rejected = limited.send("POST", DEMO_LOGIN, body, limited.csrf());
+            assertThat(rejected.statusCode()).isEqualTo(429);
+            assertThat(rejected.headers().firstValue("Retry-After")).hasValue("900");
+            assertThat(limited.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
+        }
+    }
+
     @Test void publicSessionsCanManageDeloadWithoutOtherLoginControlAndRestoreRejectsOldWrites() throws Exception {
         var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
         owner = transaction.execute(tx -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
@@ -903,7 +943,8 @@ class DeloadSessionIntegrationTests {
                     "challengeId",challenge,"code",code,"deviceId",UUID.randomUUID())),token).statusCode()).isEqualTo(204);
         }
         UUID loginAsPublicDemo() throws Exception {
-            loginFixed(PublicDemoAccount.EMAIL, FIXTURE_DEMO_CODE);
+            var loggedIn = send("POST", DEMO_LOGIN, JSON.writeValueAsString(Map.of("email", PublicDemoAccount.EMAIL)), csrf());
+            assertThat(loggedIn.statusCode()).as(loggedIn.body()).isEqualTo(204);
             var session = JSON.readTree(get("/api/v1/auth/session").body());
             assertThat(session.get("publicDemo").asBoolean()).isTrue();
             assertThat(session.path("tier").asString()).isEqualTo("TEST");

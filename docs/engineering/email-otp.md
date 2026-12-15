@@ -149,7 +149,7 @@ PHASE 1-06은 `developer@overload.test`의 로그인과 대표 테스트 이메�
 
 ## 공개 체험 계정
 
-`demo@overload.test`는 지정 UUID에 이미 연결된 이메일 신원만 로그인할 수 있다. 내부 테스트 계정과 분리된 고정 코드를 기존 로컬 OTP 경로에서 소비한다. 발송·일반 발급 제한·대기시간 없이 요청할 수 있고, 세션에 묶인 챌린지와 오답 보호를 적용한다. 고정 코드는 이메일 소유권 증명이나 연락처 등록을 만들지 않는다. 공개 세션의 운동 기기 식별자는 로그인할 때 서버가 생성한다. [설정·수동 복원](local-postgresql.md#phase-1-09-c-공개-체험-계정)
+`demo@overload.test`는 `POST /api/v1/auth/public-demo/login`으로 로그인한다. 전용 환경에서만 활성화하며 이미 연결된 예약 UUID의 TEST 계정을 확인한다. 익명 세션의 CSRF, 로그인 시도 제한, JDBC 세션 회전과 서버 발급 기기 UUID를 적용한다. 로그인에는 이메일 발송·OTP 발급·입력이 없고 이메일 소유권 증명이나 재인증 권한을 제공하지 않는다. [인증 API](../api/authentication.md#이메일-로그인재인증신원) · [전용 환경](local-postgresql.md#work18-public-demo)
 
 ## Resend·HMAC 설정과 실발송 승인
 

@@ -25,7 +25,8 @@ class AccountRepository {
 	boolean hasEmailLogin(UUID owner, String lookup, long attemptGeneration) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT FROM auth_identities
-				WHERE user_id=? AND provider='email' AND issuer='overload:email' AND subject=? AND login_generation<=?)
+				WHERE user_id=? AND provider='email' AND issuer='overload:email' AND subject=? AND login_generation<=?
+				AND EXISTS (SELECT FROM users WHERE id=auth_identities.user_id AND NOT recovery_auth_locked))
 				""", Boolean.class, owner, lookup, attemptGeneration));
 	}
 

@@ -54,7 +54,7 @@ public class EmailOtpController {
 				browserNonce(browser), browser.getId());
 		try {
 			var owner = verified.account().id();
-			sessions.establish(request, response, owner, PublicDemoAccount.is(owner) ? UUID.randomUUID() : body.deviceId(),
+			sessions.establish(request, response, owner, body.deviceId(),
 					verified.proof(), () -> otp.requireCurrentLogin(verified));
 		} catch (RuntimeException exception) {
 			if (exception.getCause() instanceof com.overload.overload_server.account.AccountProvisioningService.LoginAttemptSuperseded) {
@@ -64,6 +64,19 @@ public class EmailOtpController {
 		}
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
+	@PostMapping("/api/v1/auth/public-demo/login")
+	ResponseEntity<Void> publicDemo(@RequestBody Request body, HttpServletRequest request, HttpServletResponse response) {
+		requireAnonymous();
+		long generation = otp.authorizePublicDemo(body.email(), clientAddress.resolve(request));
+		try {
+			sessions.establish(request, response, PublicDemoAccount.ID, UUID.randomUUID(), null,
+					() -> otp.requireCurrentPublicDemo(generation));
+		} catch (IllegalStateException unavailable) {
+			throw new OtpFailure(503, "PUBLIC_DEMO_UNAVAILABLE");
+		}
+		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+	}
+
 	private void requireEnabled(){if(!availability.emailEnabled()){throw new OtpFailure(503,"EMAIL_LOGIN_UNAVAILABLE");}}
 
 	private static void requireAnonymous() {
