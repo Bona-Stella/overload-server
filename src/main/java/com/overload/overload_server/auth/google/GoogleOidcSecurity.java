@@ -137,6 +137,8 @@ public class GoogleOidcSecurity {
 						SecurityContextHolder.clearContext();
 						var account = accounts.provisionForLogin(identity, loginGeneration);
 						sessions.establish(request, response, account.id(), deviceId, null);
+						OperationalLog.event(Level.INFO, "auth", "auth-oidc", "auth.oidc.session_established", "SUCCESS")
+								.log("Google login session established");
 						redirect(request, response, frontend.success());
 					} catch (RuntimeException exception) {
 						OperationalLog.failure("auth-oidc", "auth.oidc.session_failed", "SESSION_ESTABLISHMENT", exception, Level.WARN);

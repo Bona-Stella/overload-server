@@ -44,6 +44,11 @@ public class EmailOtpFixtures {
 	@Primary
 	Clock otpTestClock() { return CLOCK; }
 
+	public static OtpEmailSender.Message message(UUID issuance, String recipient, String code, com.overload.overload_server.auth.email.OtpPurpose purpose) {
+		return new OtpEmailSender.Message(issuance, recipient, code, purpose, CLOCK.instant(),
+				new com.overload.overload_server.auth.email.AuthEmailRequest(null, null));
+	}
+
 	@Bean
 	@Primary
 	FakeSender fakeSender() { return new FakeSender(); }
@@ -53,12 +58,24 @@ public class EmailOtpFixtures {
 		public volatile String mode = "ACCEPT";
 		public volatile boolean available = true;
 		public volatile Consumer<Message> action;
+		public final java.util.Queue<ContactChanged> contactNotices = new java.util.concurrent.ConcurrentLinkedQueue<>();
+		public volatile Consumer<ContactChanged> noticeAction;
 
 		public void reset() {
 			messages.clear(); mode = "ACCEPT"; available = true; action = null;
+			contactNotices.clear(); noticeAction = null;
 		}
 
 		@Override public boolean ready() { return available; }
+
+		@Override public void sendContactChanged(ContactChanged message) {
+			if (TransactionSynchronizationManager.isActualTransactionActive()) {
+				throw new AssertionError("Security notice must be outside a database transaction");
+			}
+			contactNotices.add(message);
+			var callback = noticeAction;
+			if (callback != null) callback.accept(message);
+		}
 
 		@Override public void send(Message message) {
 			var callback = action;

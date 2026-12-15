@@ -26,7 +26,7 @@ public class EmailOtpConfiguration {
 	@Bean
 	@ConditionalOnMissingBean(OtpEmailSender.class)
 	OtpEmailSender resendOtpEmailSender(@Value("${OTP_EMAIL_ENABLED:false}") String enabled,
-			@Value("${RESEND_API_KEY:}") String apiKey, @Value("${RESEND_FROM_EMAIL:}") String from,
+			@Value("${OVERLOAD_RESEND_API_KEY:}") String apiKey, @Value("${OVERLOAD_RESEND_FROM_EMAIL:}") String from,
 			HttpClient resendHttpClient) {
 		return new ResendOtpEmailSender(Boolean.parseBoolean(enabled), apiKey, from, resendHttpClient);
 	}

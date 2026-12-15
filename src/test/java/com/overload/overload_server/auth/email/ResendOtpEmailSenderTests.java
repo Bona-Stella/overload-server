@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ResendOtpEmailSenderTests {
 
 	@ParameterizedTest
-	@EnumSource(value = OtpPurpose.class, names = {"REAUTH", "CONTACT_CHANGE"})
+	@EnumSource(OtpPurpose.class)
 	void accountMailHasDistinctIntentAndIdempotencyNamespace(OtpPurpose purpose) throws Exception {
 		var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		var body = new AtomicReference<String>(); var key = new AtomicReference<String>();
@@ -34,15 +34,40 @@ class ResendOtpEmailSenderTests {
 		server.start();
 		try (var client = HttpClient.newHttpClient()) {
 			var sender = new ResendOtpEmailSender(true, UUID.randomUUID().toString(), "sender@example.invalid", client, endpoint(server), Duration.ofSeconds(1));
-			var message = new OtpEmailSender.Message(UUID.randomUUID(), "recipient@example.invalid", "000007", purpose);
+			var details = new AuthEmailRequest("203.0.113.106", com.overload.overload_server.security.DeviceAgent.from(
+					"Mozilla/5.0 (Windows NT 10.0) Chrome/159.0 Edg/159.0"));
+			var at = java.time.Instant.parse("2026-12-11T14:45:22Z");
+			var message = new OtpEmailSender.Message(UUID.randomUUID(), "recipient@example.invalid", "000007", purpose, at, details);
 			sender.send(message);
-			var namespace = purpose == OtpPurpose.REAUTH ? "reauth" : "contact-change";
-			var title = purpose == OtpPurpose.REAUTH ? "Overload 이메일 재인증 코드" : "Overload 대표 이메일 변경 인증 코드";
-			assertThat(key.get()).isEqualTo("email-otp/" + namespace + "/" + message.issuanceId());
+			var namespace = switch (purpose) {
+				case LOGIN -> "";
+				case REAUTH -> "reauth/";
+				case CONTACT_ENROLL -> "contact-enroll/";
+				case CONTACT_CHANGE -> "contact-change/";
+			};
+			var title = switch (purpose) {
+				case LOGIN -> "로그인·회원가입 인증 코드";
+				case REAUTH -> "대표 이메일 재인증 코드";
+				case CONTACT_ENROLL -> "대표 이메일 최초 등록 인증 코드";
+				case CONTACT_CHANGE -> "대표 이메일 변경 인증 코드";
+			};
+			assertThat(key.get()).isEqualTo("email-otp/" + namespace + message.issuanceId());
 			var payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree(body.get());
-			assertThat(payload.path("subject").asString()).isEqualTo(title);
-			assertThat(payload.path("text").asString()).contains("000007", "5분 안에 입력하세요");
-			assertThat(payload.has("html")).isFalse();
+			assertThat(payload.path("subject").asString()).isEqualTo("Overload " + title);
+			assertThat(payload.path("from").asString()).isEqualTo("OVERLOAD <sender@example.invalid>");
+			for (var field : new String[]{"html", "text"}) {
+				assertThat(payload.path(field).asString())
+						.contains("000007", "5분", "안녕하세요. OVERLOAD입니다. 아래 6자리 인증번호를 입력해주세요.",
+								"2026-12-11 23:45:22 (KST)", "203.0.113.106", "PC", "Windows", "Microsoft Edge 159")
+						.doesNotContain("Mozilla/", "Chrome/159");
+			}
+			assertThat(payload.path("html").asString()).contains("src=\"cid:overload-wordmark\"", "alt=\"OVERLOAD\"");
+			var attachment = payload.path("attachments").get(0);
+			assertThat(attachment.path("content_id").asString()).isEqualTo("overload-wordmark");
+			assertThat(attachment.path("content_type").asString()).isEqualTo("image/png");
+			try (var png = getClass().getResourceAsStream("/auth-email/overload-email-wordmark.png")) {
+				assertThat(java.util.Base64.getDecoder().decode(attachment.path("content").asString())).isEqualTo(png.readAllBytes());
+			}
 		} finally { server.stop(0); }
 	}
 
@@ -64,8 +89,7 @@ class ResendOtpEmailSenderTests {
 		try (var client = HttpClient.newHttpClient()) {
 			var sender = new ResendOtpEmailSender(true, UUID.randomUUID().toString(), "sender@example.invalid", client,
 					endpoint(server), Duration.ofSeconds(1));
-			var message = new OtpEmailSender.Message(UUID.randomUUID(), "recipient@example.invalid",
-					new OtpCrypto(OtpCryptoTests.randomKey()).newCode());
+			var message = message();
 			sender.send(message); sender.send(message);
 			assertThat(calls.get()).isEqualTo(2); assertThat(stable.get()).isTrue();
 			assertThat(firstKey.get()).isEqualTo("email-otp/" + message.issuanceId());
@@ -138,9 +162,42 @@ class ResendOtpEmailSenderTests {
 		} finally { server.stop(0); }
 	}
 
+	@Test
+	void securityNoticeUsesApprovedMaskedAddressesAndOnlyThePreviousRecipient() throws Exception {
+		var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		var body = new AtomicReference<String>();
+		var key = new AtomicReference<String>();
+		server.createContext("/emails", exchange -> {
+			body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+			key.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
+			var accepted = "{\"id\":\"local-notice\"}".getBytes(StandardCharsets.UTF_8);
+			exchange.sendResponseHeaders(200, accepted.length);
+			exchange.getResponseBody().write(accepted);
+			exchange.close();
+		});
+		server.start();
+		try (var client = HttpClient.newHttpClient()) {
+			var changeId = UUID.randomUUID();
+			var sender = new ResendOtpEmailSender(true, "test-only", "sender@example.invalid", client, endpoint(server), Duration.ofSeconds(1));
+			sender.sendContactChanged(new OtpEmailSender.ContactChanged(changeId, "previous@example.invalid",
+					"p•••@e•••.invalid", "n•••@e•••.invalid", java.time.Instant.parse("2026-12-11T14:45:22Z"),
+					new AuthEmailRequest(null, null)));
+			var payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree(body.get());
+			assertThat(key.get()).isEqualTo("auth-email/contact-changed/" + changeId);
+			assertThat(payload.path("subject").asString()).isEqualTo("Overload 대표 이메일 변경 완료 알림");
+			assertThat(payload.path("to").size()).isEqualTo(1);
+			assertThat(payload.path("to").get(0).asString()).isEqualTo("previous@example.invalid");
+			for (var field : new String[]{"html", "text"}) {
+				assertThat(payload.path(field).asString()).contains("p•••@e•••.invalid", "n•••@e•••.invalid",
+						"2026-12-11 23:45:22 (KST)", "확인 불가", "로그인 수단과 로그인된 기기를 확인해 주세요.")
+						.doesNotContain("previous@example.invalid", "인증번호");
+			}
+		} finally { server.stop(0); }
+	}
+
 	private static OtpEmailSender.Message message() {
-		return new OtpEmailSender.Message(UUID.randomUUID(), "recipient@example.invalid",
-				new OtpCrypto(OtpCryptoTests.randomKey()).newCode());
+		return com.overload.testfixture.EmailOtpFixtures.message(UUID.randomUUID(), "recipient@example.invalid",
+				new OtpCrypto(OtpCryptoTests.randomKey()).newCode(), OtpPurpose.LOGIN);
 	}
 	private static URI endpoint(HttpServer server) {
 		return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/emails");

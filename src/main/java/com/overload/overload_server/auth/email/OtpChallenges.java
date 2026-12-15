@@ -19,6 +19,7 @@ import java.util.function.Supplier;
 
 /** Shared challenge mechanics only. Account provisioning belongs solely to the LOGIN caller. */
 final class OtpChallenges {
+	static final Duration VALIDITY = Duration.ofMinutes(5);
 	static final Duration REQUEST_WINDOW = Duration.ofHours(1);
 	static final Duration RESEND_DELAY = Duration.ofSeconds(60);
 	private final EmailOtpRepository repository;
@@ -38,44 +39,54 @@ final class OtpChallenges {
 		this.protection = protection;
 	}
 
-	UUID request(Context context, String remoteIp, Runnable validateContext, Supplier<String> recipient) {
-		return request(context,remoteIp,validateContext,now->{ },recipient);
+	Issued request(Context context, AuthEmailRequest request, Runnable validateContext, Supplier<String> recipient) {
+		return request(context, request, validateContext, now -> { }, recipient);
 	}
 	boolean ready(){return crypto.ready()&&sender.ready();}
-	UUID request(Context context,String remoteIp,Runnable validateContext,java.util.function.Consumer<Instant> reserved,
+	Issued request(Context context, AuthEmailRequest request, Runnable validateContext, java.util.function.Consumer<Instant> reserved,
 			Supplier<String> recipient) {
 		requireNoTransaction();
 		if (!ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
+		var requestedAt = clock.instant();
+		var recipientBucket = context.purpose() == OtpPurpose.CONTACT_CHANGE
+				? protection.digest("change-recipient", context.lookup()) : null;
+		var emailBucket = protection.digest("request-email", context.emailKey());
 		var reservation = transaction.execute(status -> {
-			long ip = repository.rate(context.purpose(), OtpCrypto.identifier("request-ip", remoteIp), 20, REQUEST_WINDOW, now());
-			if (ip > 0) return new Reservation(null, ip);
+			var ip = repository.rate(context.purpose(), OtpCrypto.identifier("request-ip", request.ip()), 20, REQUEST_WINDOW, now());
+			if (ip.blocked()) {
+				// An exhausted IP must not create, increment or lock any recipient guard.
+				var current = repository.currentIssuanceLimits(context.purpose(), context.emailKey(), emailBucket, recipientBucket, now());
+				return new Reservation(null, current.cooldownUntil(), later(ip.until(), current.limitUntil()));
+			}
 			validateContext.run();
 			long loginGeneration = context.purpose() == OtpPurpose.LOGIN ? lockLoginGeneration.getAsLong() : 0;
 			var now = now();
-			long email = repository.rate(context.purpose(), protection.digest("request-email", context.emailKey()), 5, REQUEST_WINDOW, now);
-			long recipientWait = context.purpose() == OtpPurpose.CONTACT_CHANGE
-					? repository.rate(context.purpose(), protection.digest("change-recipient", context.lookup()), 5, REQUEST_WINDOW, now) : 0;
+			var email = repository.rate(context.purpose(), emailBucket, 5, REQUEST_WINDOW, now);
+			var target = recipientBucket == null ? EmailOtpRepository.Rate.OPEN
+					: repository.rate(context.purpose(), recipientBucket, 5, REQUEST_WINDOW, now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
-			long retry = Math.max(email, recipientWait);
-			if (guard.failures() >= 5) { retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.failureWindowEnd())); }
-			if (guard.lastIssuedAt() != null && now.isBefore(guard.lastIssuedAt().plus(RESEND_DELAY))) {
-				retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.lastIssuedAt().plus(RESEND_DELAY)));
+			var cooldown = guard.lastIssuedAt() == null ? Instant.MIN : guard.lastIssuedAt().plus(RESEND_DELAY);
+			var failures = guard.failures() >= 5 ? guard.failureWindowEnd() : Instant.MIN;
+			var limit = later(ip.until(), email.until(), target.until(), failures);
+			if (email.blocked() || target.blocked() || cooldown.isAfter(now) || failures.isAfter(now)) {
+				return new Reservation(null, cooldown, limit);
 			}
-			if (retry > 0) { return new Reservation(null, retry); }
 			var id = UUID.randomUUID(); var code = crypto.newCode();
 			repository.reserve(id, context, crypto.verifier(context.purpose(), context.lookup(), id, code, context.bindingHash()), now, loginGeneration);
 			reserved.accept(now);
 			try {
-				return new Reservation(new OtpEmailSender.Message(id, recipient.get(), code, context.purpose()), 0);
+				return new Reservation(new OtpEmailSender.Message(id, recipient.get(), code, context.purpose(), requestedAt, request), now.plus(RESEND_DELAY), limit);
 			} catch (IllegalStateException unavailable) {
 				throw new OtpFailure(503, "OTP_UNAVAILABLE");
 			}
 		});
-		if (reservation.retryAfter() > 0) { throw new OtpFailure(429, "OTP_RATE_LIMITED", reservation.retryAfter()); }
+		if (reservation.message() == null) {
+			throw new OtpFailure(429, "OTP_RATE_LIMITED", reservation.waitAt(now()));
+		}
 		try { sender.send(reservation.message()); }
 		catch (RuntimeException exception) {
 			transaction.executeWithoutResult(status -> repository.deliveryFailed(reservation.message().issuanceId(), context.purpose()));
-			throw new OtpFailure(503, "OTP_UNAVAILABLE");
+			throw new OtpFailure(503, "OTP_UNAVAILABLE", reservation.waitAt(now()));
 		}
 		boolean active = Boolean.TRUE.equals(transaction.execute(status -> {
 			validateContext.run();
@@ -83,8 +94,8 @@ final class OtpChallenges {
 			repository.lock(context.purpose(), context.emailKey(), now);
 			return repository.activate(reservation.message().issuanceId(), context, now);
 		}));
-		if (!active) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
-		return reservation.message().issuanceId();
+		if (!active) { throw new OtpFailure(503, "OTP_UNAVAILABLE", reservation.waitAt(now())); }
+		return new Issued(reservation.message().issuanceId(), reservation.waitAt(now()));
 	}
 
 	UUID requestLocal(Context context, String code, Runnable validateContext, java.util.function.Consumer<Instant> reserved) {
@@ -116,19 +127,20 @@ final class OtpChallenges {
 		if (id == null || code == null || !code.matches("[0-9]{6}")) { throw new OtpFailure(400, "INVALID_REQUEST"); }
 		if (!crypto.ready()) { throw new OtpFailure(503, "OTP_UNAVAILABLE"); }
 		var result = transaction.execute(status -> {
-			long ip = repository.rate(context.purpose(), OtpCrypto.identifier(context.verificationScope("verify-ip"), remoteIp),
-					100, Duration.ofMinutes(15), now());
-			if (ip > 0) return new Outcome<T>(null, ip, false);
+			var nowAtIp = now();
+			var ip = repository.rate(context.purpose(), OtpCrypto.identifier(context.verificationScope("verify-ip"), remoteIp),
+					100, Duration.ofMinutes(15), nowAtIp);
+			if (ip.blocked()) return new Outcome<T>(null, EmailOtpRepository.secondsUntil(nowAtIp, ip.until()), false);
 			// Bound OTP shares the account-first order with withdrawal and identity changes.
 			validateContext.run();
 			var now = now();
-			long email = repository.rate(context.purpose(), protection.digest(context.verificationScope("verify-email"), context.emailKey()),
+			var email = repository.rate(context.purpose(), protection.digest(context.verificationScope("verify-email"), context.emailKey()),
 					20, Duration.ofMinutes(15), now);
 			var guard = repository.lock(context.purpose(), context.emailKey(), now);
 			var challenge = repository.challenge(id, context);
 			boolean matches = MessageDigest.isEqual(crypto.verifier(context.purpose(), context.lookup(), id, code, context.bindingHash()),
 					challenge.map(EmailOtpRepository.Challenge::verifier).orElseGet(() -> new byte[32]));
-			long retry = email;
+			long retry = email.blocked() ? EmailOtpRepository.secondsUntil(now, email.until()) : 0;
 			if (guard.failures() >= 5) { retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, guard.failureWindowEnd())); }
 			if (challenge.isPresent() && challenge.get().failures() >= 5 && now.isBefore(challenge.get().expiresAt())) {
 				retry = Math.max(retry, EmailOtpRepository.secondsUntil(now, challenge.get().expiresAt()));
@@ -176,6 +188,18 @@ final class OtpChallenges {
 		String verificationScope(String scope) { return localLogin ? "local-catalog-" + scope : scope; }
 		@Override public String toString() { return "OtpContext[redacted]"; }
 	}
-	private record Reservation(OtpEmailSender.Message message, long retryAfter) { }
+	static Instant later(Instant... values) {
+		var latest = Instant.MIN;
+		for (var value : values) if (value.isAfter(latest)) latest = value;
+		return latest;
+	}
+	record Issued(UUID id, OtpRequestWait requestWait) { }
+	private record Reservation(OtpEmailSender.Message message, Instant cooldown, Instant limit) {
+		OtpRequestWait waitAt(Instant now) {
+			return cooldown.isAfter(limit)
+					? new OtpRequestWait("RESEND_COOLDOWN", cooldown, now)
+					: new OtpRequestWait("REQUEST_LIMIT", limit, now);
+		}
+	}
 	private record Outcome<T>(T value, long retryAfter, boolean valid) { }
 }

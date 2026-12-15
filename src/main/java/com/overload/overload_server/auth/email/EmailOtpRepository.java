@@ -16,7 +16,7 @@ final class EmailOtpRepository {
 	private final JdbcTemplate jdbc;
 	EmailOtpRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-	long rate(OtpPurpose purpose, String key, int limit, Duration window, Instant now) {
+	Rate rate(OtpPurpose purpose, String key, int limit, Duration window, Instant now) {
 		List<Map<String, Object>> rows;
 		do {
 			jdbc.update("""
@@ -33,12 +33,33 @@ final class EmailOtpRepository {
 		var started = ((Timestamp) state.get("window_started_at")).toInstant();
 		int hits = (Integer) state.get("hits");
 		if (!now.isBefore(started.plus(window))) { started = now; hits = 0; }
-		if (hits >= limit) return secondsUntil(now, started.plus(window));
+		if (hits >= limit) return new Rate(true, started.plus(window));
 		jdbc.update("""
 				UPDATE email_otp_rate_limits SET window_started_at = ?, hits = ? WHERE bucket_key = ? AND purpose = ?
 				""", Timestamp.from(started), hits + 1, key, purpose.name());
-		return 0;
+		return new Rate(false, hits + 1 == limit ? started.plus(window) : Instant.MIN);
 	}
+
+	IssuanceLimits currentIssuanceLimits(OtpPurpose purpose, String key, String emailBucket, String recipientBucket, Instant now) {
+		return jdbc.queryForObject("""
+				SELECT budget.started, g.last_issued_at, g.failed_attempts, g.failure_window_end
+				FROM (SELECT max(window_started_at) AS started FROM email_otp_rate_limits
+				      WHERE purpose = ? AND bucket_key IN (?, ?) AND hits >= 5) budget
+				LEFT JOIN email_otp_limits g ON g.email_key = ? AND g.purpose = ?
+				""", (row, index) -> {
+			var started = row.getTimestamp(1);
+			var issued = row.getTimestamp(2);
+			var failure = row.getInt(3) >= 5 ? row.getTimestamp(4).toInstant() : Instant.MIN;
+			var budget = started == null ? Instant.MIN : started.toInstant().plus(OtpChallenges.REQUEST_WINDOW);
+			return new IssuanceLimits(issued == null ? Instant.MIN : issued.toInstant().plus(OtpChallenges.RESEND_DELAY),
+					OtpChallenges.later(failure, budget, now));
+		}, purpose.name(), emailBucket, recipientBucket, key, purpose.name());
+	}
+
+	record Rate(boolean blocked, Instant until) {
+		static final Rate OPEN = new Rate(false, Instant.MIN);
+	}
+	record IssuanceLimits(Instant cooldownUntil, Instant limitUntil) {}
 
 	Guard lock(OtpPurpose purpose, String emailKey, Instant now) {
 		List<Guard> rows;
@@ -74,7 +95,7 @@ final class EmailOtpRepository {
 				(id, email_key, purpose, binding_hash, verifier, state, issued_at, expires_at, reauth_user_id, reauth_identity_id, reauth_contact_id, login_generation)
 				VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
 				""", id, context.emailKey(), context.purpose().name(), context.bindingHash(), verifier,
-				Timestamp.from(now), Timestamp.from(now.plusSeconds(300)), context.userId(), context.identityId(), context.contactId(), loginGeneration);
+				Timestamp.from(now), Timestamp.from(now.plus(OtpChallenges.VALIDITY)), context.userId(), context.identityId(), context.contactId(), loginGeneration);
 		jdbc.update("""
 				UPDATE email_otp_limits SET active_challenge_id = ?, last_issued_at = ? WHERE email_key = ? AND purpose = ?
 				""", id, Timestamp.from(now), context.emailKey(), context.purpose().name());

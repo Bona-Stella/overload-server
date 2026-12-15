@@ -37,23 +37,33 @@ public class EmailOtpService {
 	}
 
 	public UUID request(String inputEmail, String remoteIp, String browserNonce) {
-		return requestLogin(inputEmail, remoteIp, browserNonce).challengeId();
+		return requestLogin(inputEmail, new AuthEmailRequest(remoteIp, null), browserNonce).challengeId();
 	}
 
-	LoginChallenge requestLogin(String inputEmail, String remoteIp, String browserNonce) {
+	LoginChallenge requestLogin(String inputEmail, AuthEmailRequest request, String browserNonce) {
 		var email = normalizeEmail(inputEmail);
-		var fixedCode = localLogin.codeFor(email, remoteIp);
+		var fixedCode = localLogin.codeFor(email, request.ip());
 		var context = login(email, browserNonce, fixedCode);
-		return issue(context, remoteIp, fixedCode, () -> { }, () -> email);
+		return issue(context, request, fixedCode, () -> { }, () -> email);
 	}
 
-	LoginChallenge issue(OtpChallenges.Context context, String remoteIp, String fixedCode, Runnable validate, Supplier<String> recipient) {
-		var id = fixedCode == null ? challenges.request(context, remoteIp, validate, recipient)
-				: challenges.requestLocal(context, fixedCode, validate, now -> { });
-		return new LoginChallenge(id, context.localLogin());
+	LoginChallenge issue(OtpChallenges.Context context, AuthEmailRequest request, String fixedCode, Runnable validate, Supplier<String> recipient) {
+		if (fixedCode != null) {
+			return new LoginChallenge(challenges.requestLocal(context, fixedCode, validate, now -> { }), true, null);
+		}
+		return new LoginChallenge(challenges.request(context, request, validate, recipient));
 	}
 
-	record LoginChallenge(UUID challengeId, boolean localCode) { }
+	record LoginChallenge(UUID challengeId, boolean localCode, OtpRequestWait requestWait) {
+		LoginChallenge(OtpChallenges.Issued issued) { this(issued.id(), false, issued.requestWait()); }
+
+		java.util.Map<String, Object> response() {
+			var result = new java.util.HashMap<String, Object>(java.util.Map.of("status", "ACCEPTED", "challengeId", challengeId));
+			if (localCode) result.put("localCode", true);
+			if (requestWait != null) result.put("requestWait", requestWait);
+			return result;
+		}
+	}
 
 	public Account verify(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce) {
 		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce).account();

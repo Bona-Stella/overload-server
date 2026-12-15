@@ -43,9 +43,7 @@ public class EmailReauthenticationController {
 			@RequestBody Request body, HttpServletRequest request) {
 		rejectQuery(request);
 		var challenge = reauthentication.request(principal.userId(), request);
-		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(challenge.localCode()
-				? Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId(), "localCode", true)
-				: Map.of("status", "ACCEPTED", "challengeId", challenge.challengeId()));
+		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(challenge.response());
 	}
 
 	@PostMapping("/api/v1/auth/reauth/email/verify")
@@ -72,7 +70,7 @@ public class EmailReauthenticationController {
 	@PostMapping("/api/v1/auth/reauth/email/registration/request")
 	ResponseEntity<Map<String,Object>> enroll(@AuthenticationPrincipal SessionPrincipal principal,@RequestBody Enrollment body,HttpServletRequest request){
 		rejectQuery(request);
-		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(Map.of("status","ACCEPTED","challengeId",reauthentication.enrollRequest(principal.userId(),body.candidateId(),request)));
+		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(reauthentication.enrollRequest(principal.userId(),body.candidateId(),request).response());
 	}
 	@PostMapping("/api/v1/auth/reauth/email/registration/verify")
 	ResponseEntity<Void> enrolled(@AuthenticationPrincipal SessionPrincipal principal,@RequestBody EnrollmentVerification body,HttpServletRequest request,HttpServletResponse response){
@@ -94,8 +92,8 @@ public class EmailReauthenticationController {
 	ResponseEntity<Map<String,Object>> requestChange(@AuthenticationPrincipal SessionPrincipal principal,
 			@RequestBody ChangeRequest body, HttpServletRequest request) {
 		rejectQuery(request);
-		var challengeId = emailChange.request(principal.userId(), body.email(), request);
-		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(Map.of("status", "ACCEPTED", "challengeId", challengeId));
+		var challenge = emailChange.request(principal.userId(), body.email(), request);
+		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(challenge.response());
 	}
 
 	@PostMapping("/api/v1/auth/reauth/email/change/verify")

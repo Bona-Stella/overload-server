@@ -146,7 +146,7 @@ class EmailOtpIntegrationTests {
 				VALUES (?, 'LOGIN', ?, 5), (?, 'LOGIN', ?, 20)
 				""", emailBucket, start, ipBucket, start);
 		var old = local.request(email, ip, nonce);
-		var issued = local.requestLogin(email, ip, nonce);
+		var issued = local.requestLogin(email, new AuthEmailRequest(ip, null), nonce);
 		assertThat(issued.localCode()).isTrue();
 		var issuance = issued.challengeId();
 		assertThat(issuance).isNotEqualTo(old);
@@ -334,6 +334,38 @@ class EmailOtpIntegrationTests {
 		assertLimited(() -> issue("a@example.com", "ip", "browser"));
 		CLOCK.advance(Duration.ofHours(1).minusSeconds(300));
 		assertThat(issue("a@example.com", "ip", "browser").issuanceId()).isNotNull();
+	}
+
+	@Test
+	void requestWaitDistinguishesCooldownAndUsesTheLatestActiveLimit() throws Exception {
+		var csrf = token();
+		var email = "timing@example.test";
+		var body = Map.of("email", email);
+		var first = post("request", body, csrf);
+		assertThat(first.statusCode()).isEqualTo(202);
+		var issued = JSON.readTree(first.body()).get("requestWait");
+		assertThat(issued.get("kind").asString()).isEqualTo("RESEND_COOLDOWN");
+		assertThat(issued.get("checkedAt").asString()).isEqualTo(CLOCK.instant().toString());
+		assertThat(issued.get("retryAt").asString()).isEqualTo(CLOCK.instant().plusSeconds(60).toString());
+		var cooldown = post("request", body, csrf);
+		assertThat(cooldown.statusCode()).isEqualTo(429);
+		assertThat(JSON.readTree(cooldown.body()).get("requestWait")).isEqualTo(issued);
+
+		var emailKey = protection().digest("request-email", protection().lookup(email));
+		assertThat(jdbc.update("UPDATE email_otp_rate_limits SET window_started_at = ?, hits = 20 WHERE bucket_key <> ?",
+				Timestamp.from(CLOCK.instant().minusSeconds(3570)), emailKey)).isOne();
+		assertThat(jdbc.update("UPDATE email_otp_rate_limits SET window_started_at = ?, hits = 5 WHERE bucket_key = ?",
+				Timestamp.from(CLOCK.instant().minusSeconds(2728)), emailKey)).isOne();
+		var limited = post("request", body, csrf);
+		assertThat(limited.statusCode()).isEqualTo(429);
+		assertThat(limited.headers().firstValue("Retry-After")).contains("872");
+		var wait = JSON.readTree(limited.body()).get("requestWait");
+		assertThat(wait.get("kind").asString()).isEqualTo("REQUEST_LIMIT");
+		assertThat(wait.get("retryAt").asString()).isEqualTo(CLOCK.instant().plusSeconds(872).toString());
+		assertThat(sender.messages).hasSize(1);
+		CLOCK.advance(Duration.ofSeconds(872));
+		assertThat(post("request", body, csrf).statusCode()).isEqualTo(202);
+		assertThat(sender.messages).hasSize(2);
 	}
 
 	@Test

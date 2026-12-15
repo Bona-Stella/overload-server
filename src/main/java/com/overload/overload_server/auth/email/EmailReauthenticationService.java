@@ -34,7 +34,7 @@ public class EmailReauthenticationService {
 		var contact = contact(user);
 		var fixedCode = fixedCode(contact, user, request);
 		var context = context(snapshot, contact, fixedCode);
-		return login.issue(context, clientAddress.resolve(request), fixedCode, () -> validate(context, snapshot, request),
+		return login.issue(context, AuthEmailRequest.from(request, clientAddress.resolve(request)), fixedCode, () -> validate(context, snapshot, request),
 				() -> protection.decrypt(contact.ciphertext(), contact.lookup()));
 	}
 
@@ -80,11 +80,11 @@ public class EmailReauthenticationService {
 		var snapshot = sessions.capture(request, user);
 		return contacts.status(snapshot, request.getSession(false).getAttribute(EmailOwnershipProof.ATTRIBUTE), emailAvailable);
 	}
-	public UUID enrollRequest(UUID user,UUID candidateId,HttpServletRequest request) {
+	public EmailOtpService.LoginChallenge enrollRequest(UUID user,UUID candidateId,HttpServletRequest request) {
 		var snapshot=sessions.capture(request,user);var candidate=contacts.candidate(snapshot,candidateId);
 		var context=challenges.context(OtpPurpose.CONTACT_ENROLL,candidate.lookup(),candidate.binding(),user,candidate.identity(),null,false);
-		return challenges.request(context,clientAddress.resolve(request),()->validateCandidate(snapshot,candidate),now->contacts.reservedCandidate(snapshot,candidate.id(),now),
-				() -> protection.decrypt(candidate.ciphertext(), candidate.lookup()));
+		return new EmailOtpService.LoginChallenge(challenges.request(context,AuthEmailRequest.from(request, clientAddress.resolve(request)),()->validateCandidate(snapshot,candidate),now->contacts.reservedCandidate(snapshot,candidate.id(),now),
+				() -> protection.decrypt(candidate.ciphertext(), candidate.lookup())));
 	}
 	public void enrollVerify(UUID user,UUID candidateId,UUID challenge,String code,HttpServletRequest request,HttpServletResponse response) {
 		var snapshot=sessions.capture(request,user);var candidate=contacts.candidate(snapshot,candidateId);

@@ -57,6 +57,14 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-15 · WORK 16 Phase F-R01.** Google 토큰 교환과 Resend 발송의 간헐적 TLS 검증 실패를 확인했다. Windows 실연동 검수 JVM이 기존 Windows 신뢰 저장소를 사용하도록 구성했다. TLS 분류와 공급자 수락·Google 세션 생성 정보를 기존 구조화 로그에 추가하고 실연동 진단 경로를 활성화했다. 세 검수 환경은 v0.10.2, 최소 v0.4.1, V76이다. [오류 분석 및 검증](../../../overload-pwa/docs/engineering/reports/WORK16-PHASE-F-R01-AUTH-REVIEW.md)
+
+**2026-12-15 · WORK 16 Phase E-R01.** 네 OTP 발급 경로의 응답에 실제 제한 해제 시각을 추가했다. 여러 발급 제한이 겹치면 판정 시점 기준 가장 늦은 해제를 선택한다. 격리 PostgreSQL 모의 발송 검사 2건을 통과했다. PC·iPhone 공통 검수와 Google·이메일 실연동에서 v0.10.1, 최소 v0.4.1, V76, 정상 응답을 확인했다. [발급 응답 계약](email-otp.md#http-계약)
+
+**2026-12-15 · WORK 16 Phase E 준비.** Google 실연동 검수(3000/8080)에서 OVERLOAD 전용 발송기 준비 상태와 `OVERLOAD <auth@notify.comma.my>`를 확인했다. 검수 PWA v0.10.0과 V76을 유지했다. 공통 PC 4175·LAN HTTPS 4176은 기존 모의 인증을 사용한다. 준비 과정에서 실제 발송 및 Resend API 호출은 없었으며, 수신과 인증은 사용자 검수 항목이다. [실발송 설정](email-otp.md#resendhmac-설정과-실발송-승인)
+
+**2026-12-15 · WORK 16 Phase C·D.** 승인된 HTML 네 OTP와 변경 보안 알림을 기존 발송기에 연결했다. HTML·일반 텍스트 및 공식 CID 워드마크를 제공하고 요청 정보는 기존 인증 경계에서 가져온다. 신규 migration은 없다. 로컬 발송·OTP 단위 31건과 격리 PostgreSQL·Spring 통합 4건을 통과했다. 공통 PC/LAN 및 Google 검수 Spring에 적용했고 V76, v0.10.0/최소 v0.4.1, 기존 PWA 릴리스와 Spring Health를 확인했다. 검수 실발송은 비활성 상태다. OVERLOAD 전용 키와 외부 사서함 수신·CID 표시는 Phase E 범위다. [이메일 계약](email-otp.md#승인된-인증-이메일과-변경-알림) · [변경 완료 통지](reauthentication-email.md#대표-재인증-이메일-변경--work-16)
+
 **2026-12-15 · WORK 16 Phase B.** V76의 대표 이메일 변경 전용 OTP와 세션 증명 버전을 사용한다. EMAIL 로그인 신원은 별도 원자적 교체에서 공용 로그인 세대를 전진시킨다. 기존 계정·운동 세대·Google 신원·다른 기기 로그인과 편집권을 유지한다. PC/LAN 공통 검수 DB와 Google 검수 DB에 V76 적용을 확인했다. [대표 이메일 계약](reauthentication-email.md#대표-재인증-이메일-변경--work-16) · [EMAIL 로그인 주소 교체](email-identities.md#email-로그인-주소-교체--work-16) · [검증·적용 범위](../../../overload-pwa/docs/engineering/reports/WORK16-PHASE-B-EMAIL-CHANGE.md)
 
 **2026-12-13 · WORK 11 Phase B.** Request ID와 대표 request dispatch, 안전한 예외 원인 및 쓰기 트랜잭션 결과, 작업 실행 정보, 제한된 PWA 진단 수신 및 루프백 준비 상태·지표를 제공한다. 공통 검수 v0.9.1은 기존 V74를 사용한다. [관측성 명세](../../../overload-pwa/docs/engineering/observability.md) · [진단 API](../api/client-diagnostics.md)

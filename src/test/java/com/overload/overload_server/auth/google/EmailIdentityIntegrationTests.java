@@ -82,6 +82,7 @@ class EmailIdentityIntegrationTests {
             assertThat(metadata(browser).absoluteExpiresAt()).isEqualTo(oldSession.absoluteExpiresAt());
             assertThat(metadata(browser).loginStartedAt()).isEqualTo(oldSession.loginStartedAt());
             assertThat(proof(browser).source()).isEqualTo(EmailOwnershipProof.Source.CONTACT_CHANGE);
+            assertThat(sender.contactNotices).hasSize(1);
             assertThat(emailIdentity(browser)).isEqualTo(identity);
             assertThat(other.cookie()).isEqualTo(otherCookie);
             assertThat(metadata(other).userId()).isEqualTo(oldSession.userId());
@@ -122,6 +123,78 @@ class EmailIdentityIntegrationTests {
         CLOCK.advance(Duration.ofMinutes(4));
         assertError(verifyChange(browser, replacement, reissued, reissued.code()), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
         assertThat(JSON.readTree(get(browser, REAUTH + "contact").body()).get("emailLoginLinked").asBoolean()).isTrue();
+        assertThat(sender.contactNotices).isEmpty();
+    }
+
+    @Test void allOtpPurposesCarryServerTimeAndRecognizedRequestFields() throws Exception {
+        googleLogin(browser);
+        var candidateId = candidate(browser);
+        var enrollment = issueWithRequestInfo(browser, REAUTH + "registration/request", Map.of("candidateId", candidateId), OtpPurpose.CONTACT_ENROLL);
+        assertThat(post(browser, REAUTH + "registration/verify", Map.of("candidateId", candidateId,
+                "challengeId", enrollment.issuanceId(), "code", enrollment.code())).statusCode()).isEqualTo(204);
+        issueWithRequestInfo(browser, REAUTH + "request", Map.of(), OtpPurpose.REAUTH);
+        issueWithRequestInfo(browser, REAUTH + "change/request", Map.of("email", "next@example.test"), OtpPurpose.CONTACT_CHANGE);
+        try (var anonymous = new Browser()) {
+            issueWithRequestInfo(anonymous, "/api/v1/auth/email-otp/request", Map.of("email", "login@example.test"), OtpPurpose.LOGIN);
+        }
+    }
+
+    private OtpEmailSender.Message issueWithRequestInfo(Browser current, String path, Object body, OtpPurpose purpose) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(base + path)).header("Content-Type", "application/json")
+                .header("X-CSRF-TOKEN", csrf(current)).header("X-Overload-Client-IP", "203.0.113.106")
+                .header("User-Agent", "Mozilla/5.0 (iPhone) FxiOS/141.0 Mobile")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
+        var result = current.client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(result.statusCode()).isEqualTo(202);
+        var message = sender.messages.get(UUID.fromString(JSON.readTree(result.body()).path("challengeId").asString()));
+        assertThat(message.purpose()).isEqualTo(purpose);
+        assertThat(message.requestedAt()).isEqualTo(CLOCK.instant());
+        assertThat(message.request().ip()).isEqualTo("127.0.0.1");
+        assertThat(message.request().device().os()).isEqualTo("iOS");
+        assertThat(message.request().device().type()).isEqualTo("MOBILE");
+        assertThat(message.request().device().browser()).isEqualTo("Firefox");
+        assertThat(message.request().device().browserMajor()).isEqualTo("141");
+        return message;
+    }
+
+    @Test void changeNoticeUsesTheVerificationRequestAndDeliveryFailureCannotUndoTheCommittedChange() throws Exception {
+        String previous = "previous@example.test", next = "next@example.test";
+        emailLogin(browser, previous);
+        var owner = metadata(browser).userId();
+        var oldCookie = browser.cookie();
+        var message = issue(browser, REAUTH + "change/request", Map.of("email", next));
+        var incomingAt = CLOCK.instant();
+        assertThat(message.requestedAt()).isEqualTo(incomingAt);
+        assertThat(message.request().ip()).isEqualTo("127.0.0.1");
+
+        var verifyBody = Map.of("email", next, "challengeId", message.issuanceId(), "code", message.code());
+        CLOCK.advance(Duration.ofSeconds(9));
+        String csrf = csrf(browser);
+        sender.noticeAction = notice -> {
+            var stored = jdbc.queryForObject("SELECT masked_email FROM user_reauthentication_emails WHERE user_id=?", String.class, owner);
+            assertThat(stored).isEqualTo("n•••@e•••.test");
+            throw new IllegalStateException("simulated delivery failure");
+        };
+        var changeRequest = HttpRequest.newBuilder(URI.create(base + REAUTH + "change/verify"))
+                .header("Content-Type", "application/json").header("X-CSRF-TOKEN", csrf)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/159.0 Edg/159.0")
+                .header("X-Overload-Client-IP", "203.0.113.106")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(verifyBody))).build();
+        assertThat(browser.client.send(changeRequest, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(204);
+        assertThat(browser.cookie()).isNotEqualTo(oldCookie);
+        assertThat(metadata(browser).userId()).isEqualTo(owner);
+        var notification = sender.contactNotices.remove();
+        assertThat(notification.recipient()).isEqualTo(previous);
+        assertThat(notification.previousMaskedEmail()).isEqualTo("p•••@e•••.test");
+        assertThat(notification.currentMaskedEmail()).isEqualTo("n•••@e•••.test");
+        assertThat(notification.changedAt()).isEqualTo(CLOCK.instant()).isAfter(incomingAt);
+        assertThat(notification.request().ip()).isEqualTo("127.0.0.1");
+        assertThat(notification.request().device().browser()).isEqualTo("Edge");
+        assertThat(notification.request().device().browserMajor()).isEqualTo("159");
+        assertThat(notification.request().device().os()).isEqualTo("Windows");
+        assertThat(notification.request().device().type()).isEqualTo("DESKTOP");
+        assertError(post(browser, REAUTH + "change/verify", verifyBody), 409, "EMAIL_UNCHANGED");
+        assertThat(sender.contactNotices).isEmpty();
     }
 
     @Test void replacementIsAtomicAndRevokesPendingLoginChallengesAtBothAddresses() throws Exception {

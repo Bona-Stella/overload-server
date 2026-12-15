@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 
+import javax.net.ssl.SSLHandshakeException;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -72,6 +73,24 @@ class ObservabilityTests {
             assertThat(line).contains("\"sqlState\":\"40P01\"", "DB_DEADLOCK", "IllegalStateException", "SQLException");
             assertThat(line).doesNotContain("synthetic@email.test", "password=test", "SELECT secret");
         } finally { logger.detachAppender(logs); }
+    }
+
+    @Test
+    void tlsHandshakeFailureRetainsTheRequestIdWithoutExceptionText() {
+        var logger = (Logger) LoggerFactory.getLogger("overload.operations");
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        String requestId = "18b7cd82-fbce-475d-8f72-8a2c9b545300";
+        try (var request = MDC.putCloseable("requestId", requestId)) {
+            var failure = new java.io.IOException(new SSLHandshakeException("synthetic-certificate-detail"));
+            OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_IO", failure);
+            String line = new OperationalJson().format(logs.list.getFirst());
+            assertThat(line).contains(requestId, "TLS_HANDSHAKE", "SSLHandshakeException")
+                    .doesNotContain("synthetic-certificate-detail");
+        } finally {
+            logger.detachAppender(logs);
+        }
     }
 
     @Test

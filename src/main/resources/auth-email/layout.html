@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+{{previewComment}}  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="supported-color-schemes" content="dark">
+{{previewPolicy}}  <title>{{title}}</title>
+  <style>
+    :root { color-scheme: dark; }
+    #otp { -webkit-user-select: text; user-select: text; }
+    @media only screen and (max-width: 480px) {
+      .canvas { padding: 16px 10px !important; }
+      .content { padding: 24px 18px 26px !important; }
+      .brand { padding: 26px 12px !important; }
+    }
+    @media (prefers-color-scheme: dark) {
+      .canvas { background-color: #111216 !important; }
+      .mail { background-color: #1b1d22 !important; }
+      .code-card, .address-card { background-color: #25282e !important; }
+      .code { color: #f0f1f4 !important; }
+    }
+  </style>
+</head>
+<body bgcolor="#111216" style="margin:0; padding:0; background-color:#111216; color:#f0f1f4; font-family:Arial, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#111216" style="background-color:#111216;">
+    <tr>
+      <td align="center" class="canvas" style="padding:32px 16px;">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" bgcolor="#1b1d22" class="mail"
+          style="width:100%; max-width:560px; background-color:#1b1d22; border:1px solid #343841; border-radius:12px; table-layout:fixed;">
+          <tr>
+            <td align="center" bgcolor="#08090b" class="brand" style="padding:34px 16px; background-color:#08090b; border-radius:11px 11px 0 0;">
+              <img src="{{wordmark}}" width="242" height="29" alt="OVERLOAD"
+                style="display:block; width:242px; max-width:100%; height:auto; margin:0 auto; border:0; color:#f0f1f4;">
+            </td>
+          </tr>
+          <tr>
+            <td class="content" style="padding:36px 38px 34px; word-break:keep-all; overflow-wrap:anywhere;">
+              <p lang="en" style="margin:0 0 12px; color:#0085fd; font-size:11px; font-weight:bold; letter-spacing:1.2px; line-height:1.5;">{{label}}</p>
+              <h1 style="margin:0 0 14px; color:#f0f1f4; font-size:24px; line-height:1.35;">{{heading}}</h1>
+              <div style="margin:0 0 30px; color:#a9adb7; font-size:14px; line-height:1.75;">
+                {{intro}}
+              </div>
+              {{body}}
+              <div class="request-details" style="margin-top:22px; padding-top:16px; border-top:1px solid #343841;">
+                <h2 id="request-heading" style="margin:0 0 8px; color:#f0f1f4; font-size:14px; line-height:1.5;">{{detailsHeading}}</h2>
+                <table aria-labelledby="request-heading" width="100%" cellpadding="0" cellspacing="0" border="0"
+                  style="width:100%; table-layout:fixed; font-size:12px; line-height:1.6;">
+                  <tbody>
+                    <tr>
+                      <th scope="row" width="23%" align="left" style="padding:3px 5px 3px 0; vertical-align:top; color:#a9adb7; font-weight:normal;">시간</th>
+                      <td style="padding:3px 0; color:#f0f1f4; vertical-align:top; overflow-wrap:anywhere;"><time datetime="{{dateTime}}">{{time}}</time></td>
+                    </tr>
+                    <tr>
+                      <th scope="row" width="23%" align="left" style="padding:3px 5px 3px 0; vertical-align:top; color:#a9adb7; font-weight:normal;">IP 주소</th>
+                      <td style="padding:3px 0; color:#f0f1f4; vertical-align:top; overflow-wrap:anywhere;">{{ip}}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" width="23%" align="left" style="padding:3px 5px 3px 0; vertical-align:top; color:#a9adb7; font-weight:normal;">기기</th>
+                      <td style="padding:3px 0; color:#f0f1f4; vertical-align:top; overflow-wrap:anywhere;">{{device}}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" width="23%" align="left" style="padding:3px 5px 3px 0; vertical-align:top; color:#a9adb7; font-weight:normal;">운영체제</th>
+                      <td style="padding:3px 0; color:#f0f1f4; vertical-align:top; overflow-wrap:anywhere;">{{platform}}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" width="23%" align="left" style="padding:3px 5px 3px 0; vertical-align:top; color:#a9adb7; font-weight:normal;">브라우저</th>
+                      <td style="padding:3px 0; color:#f0f1f4; vertical-align:top; overflow-wrap:anywhere;">{{browser}}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:22px 16px 24px; border-top:1px solid #343841; word-break:keep-all; overflow-wrap:anywhere;">
+              <p style="margin:0; color:#a9adb7; font-size:12px; line-height:1.75;">{{footerNotice}}</p>
+              <p style="margin:0; color:#a9adb7; font-size:12px; line-height:1.75;">{{footerNoReply}}</p>
+              <table role="presentation" width="44" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:16px auto 13px;">
+                <tr><td bgcolor="#343841" height="1" style="background-color:#343841; height:1px; font-size:1px; line-height:1px;">&nbsp;</td></tr>
+              </table>
+              <p style="margin:0; color:#a9adb7; font-size:12px; line-height:1.75;">© OVERLOAD</p>
+              <p style="margin:0; color:#a9adb7; font-size:12px; line-height:1.75;">{{slogan}}</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

@@ -41,31 +41,39 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 
 	@Override
 	public void send(Message message) {
-		if (!ready()) {
-			OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_UNAVAILABLE", null, Level.WARN);
-			throw new OtpFailure(503, "OTP_UNAVAILABLE");
-		}
-		boolean reauth = message.purpose() == OtpPurpose.REAUTH;
-		var subject = switch (message.purpose()) {
-			case LOGIN -> "Overload 로그인 인증 코드";
-			case REAUTH -> "Overload 이메일 재인증 코드";
-			case CONTACT_ENROLL -> "Overload 재인증 이메일 등록 코드";
-			case CONTACT_CHANGE -> "Overload 대표 이메일 변경 인증 코드";
-		};
+		requireReady();
 		var intent = switch (message.purpose()) {
 			case LOGIN -> "email-otp/";
 			case REAUTH -> "email-otp/reauth/";
 			case CONTACT_ENROLL -> "email-otp/contact-enroll/";
 			case CONTACT_CHANGE -> "email-otp/contact-change/";
 		};
-		var body = JSON.createObjectNode().put("from", from)
-				.put("subject", subject)
-				.put("text", (reauth ? "이메일 재인증 코드: " : "인증 코드: ") + message.code()
-						+ "\n5분 안에 입력하세요. 요청하지 않았다면 무시하세요.");
-		body.putArray("to").add(message.recipient());
+		send(message.recipient(), intent + message.issuanceId(), AuthEmailTemplate.otp(message));
+	}
+
+	@Override
+	public void sendContactChanged(ContactChanged message) {
+		requireReady();
+		send(message.recipient(), "auth-email/contact-changed/" + message.changeId(), AuthEmailTemplate.notice(message));
+	}
+
+	private void requireReady() {
+		if (!ready()) {
+			OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_UNAVAILABLE", null, Level.WARN);
+			throw new OtpFailure(503, "OTP_UNAVAILABLE");
+		}
+	}
+
+	private void send(String recipient, String idempotencyKey, AuthEmailTemplate.Rendered rendered) {
+		var body = JSON.createObjectNode().put("from", "OVERLOAD <" + from + ">")
+				.put("subject", rendered.subject()).put("html", rendered.html()).put("text", rendered.text());
+		body.putArray("to").add(recipient);
+		body.putArray("attachments").addObject().put("filename", AuthEmailTemplate.WORDMARK_FILE)
+				.put("content_type", "image/png").put("content_id", AuthEmailTemplate.WORDMARK_ID)
+				.put("content", AuthEmailTemplate.wordmark());
 		var request = HttpRequest.newBuilder(endpoint).timeout(timeout)
 				.header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
-				.header("Idempotency-Key", intent + message.issuanceId())
+				.header("Idempotency-Key", idempotencyKey)
 				.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
 		try {
 			var response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -79,6 +87,8 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 				OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_RESPONSE_INVALID", null, Level.WARN);
 				throw new OtpFailure(503, "OTP_UNAVAILABLE");
 			}
+			OperationalLog.event(Level.INFO, "auth", "auth-email", "auth.email.delivery_accepted", "ACCEPTED")
+					.addKeyValue("providerStatus", response.statusCode()).log("Email provider accepted delivery");
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
 			OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_INTERRUPTED", exception, Level.WARN);

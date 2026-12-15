@@ -206,26 +206,4 @@ public class AuthDeviceSessions {
 	private record Membership(String sessionId, UUID deviceId, String os, String browser, String type, String environment, Instant started,
 			Instant activity) { }
 
-	private record DeviceAgent(String os, String browser, String type) {
-		static DeviceAgent from(String agent) {
-			if (agent == null) return new DeviceAgent(null, null, null);
-			String os = null, type = null;
-			if (agent.contains("iPad")) { os = "iPadOS"; type = "TABLET"; }
-			else if (agent.contains("iPhone") || agent.contains("iPod")) { os = "iOS"; type = "MOBILE"; }
-			else if (agent.contains("Android")) { os = "Android"; type = agent.contains("Mobile") ? "MOBILE" : null; }
-			else if (agent.contains("Windows NT")) { os = "Windows"; type = "DESKTOP"; }
-			else if (agent.contains("CrOS")) { os = "ChromeOS"; type = "DESKTOP"; }
-			else if (agent.contains("Macintosh")) { os = "macOS"; type = "DESKTOP"; }
-			else if (agent.contains("X11") && agent.contains("Linux")) { os = "Linux"; type = "DESKTOP"; }
-
-			String browser = null;
-			if (agent.contains("Edg/") || agent.contains("EdgiOS/") || agent.contains("EdgA/")) browser = "Edge";
-			else if (agent.contains("SamsungBrowser/")) browser = "Samsung Internet";
-			else if (agent.contains("OPR/")) browser = "Opera";
-			else if (agent.contains("Firefox/") || agent.contains("FxiOS/")) browser = "Firefox";
-			else if (agent.contains("Chrome/") || agent.contains("CriOS/")) browser = "Chrome";
-			else if (agent.contains("Version/") && agent.contains("Safari/")) browser = "Safari";
-			return new DeviceAgent(os, browser, type);
-		}
-	}
 }

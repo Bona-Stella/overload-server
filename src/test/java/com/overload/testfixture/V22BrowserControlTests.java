@@ -15,7 +15,7 @@ class V22BrowserControlTests {
         var sender = new EmailOtpFixtures.FakeSender();
         var jdbc = mock(JdbcTemplate.class);
         UUID issuance = UUID.randomUUID();
-        sender.messages.put(issuance, new OtpEmailSender.Message(issuance, "synthetic@example.invalid", "123456", OtpPurpose.LOGIN));
+        sender.messages.put(issuance, EmailOtpFixtures.message(issuance, "synthetic@example.invalid", "123456", OtpPurpose.LOGIN));
         try (var control = new V22BrowserControl(sender, jdbc, java.util.Map.of()); var client = HttpClient.newHttpClient()) {
             String body = "{\"issuanceId\":\"" + issuance + "\"}";
             var request = HttpRequest.newBuilder(URI.create(control.origin() + "/otp")).POST(HttpRequest.BodyPublishers.ofString(body));
@@ -45,8 +45,8 @@ class V22BrowserControlTests {
         String email = "review@example.invalid";
         String key = UUID.randomUUID().toString();
         UUID allowed = UUID.randomUUID(), foreign = UUID.randomUUID();
-        sender.messages.put(allowed, new OtpEmailSender.Message(allowed, email, "123456", OtpPurpose.LOGIN));
-        sender.messages.put(foreign, new OtpEmailSender.Message(foreign, "other@example.invalid", "123456", OtpPurpose.LOGIN));
+        sender.messages.put(allowed, EmailOtpFixtures.message(allowed, email, "123456", OtpPurpose.LOGIN));
+        sender.messages.put(foreign, EmailOtpFixtures.message(foreign, "other@example.invalid", "123456", OtpPurpose.LOGIN));
         try (var control = new V22BrowserControl(sender, jdbc, java.util.Map.of(), email, key);
              var client = HttpClient.newHttpClient()) {
             var uri = URI.create(control.origin() + "/otp");

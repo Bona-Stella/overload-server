@@ -9,7 +9,7 @@ public final class EmailOtpRequestFixture {
 	private EmailOtpRequestFixture() { }
 
 	public static void stubLoginChallenge(EmailOtpService otp, UUID challenge) {
-		when(otp.requestLogin(anyString(), anyString(), anyString()))
-				.thenReturn(new EmailOtpService.LoginChallenge(challenge, false));
+		when(otp.requestLogin(anyString(), org.mockito.ArgumentMatchers.any(AuthEmailRequest.class), anyString()))
+				.thenReturn(new EmailOtpService.LoginChallenge(challenge, false, null));
 	}
 }

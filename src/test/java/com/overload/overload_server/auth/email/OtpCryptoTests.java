@@ -55,7 +55,7 @@ class OtpCryptoTests {
 		assertThat(MessageDigest.isEqual(verifier, crypto.verifier("b@example.com", id, code))).isFalse();
 		assertThat(MessageDigest.isEqual(verifier, crypto.verifier("a@example.com", UUID.randomUUID(), code))).isFalse();
 		assertThat(MessageDigest.isEqual(verifier, new OtpCrypto(randomKey()).verifier("a@example.com", id, code))).isFalse();
-		assertThat(new OtpEmailSender.Message(id, "a@example.com", code).toString().contains(code)).isFalse();
+		assertThat(com.overload.testfixture.EmailOtpFixtures.message(id, "a@example.com", code, OtpPurpose.LOGIN).toString().contains(code)).isFalse();
 	}
 
 	@Test

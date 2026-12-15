@@ -1,6 +1,8 @@
 package com.overload.overload_server.auth.email;
 
 import com.overload.overload_server.auth.identity.IdentityChangeAuthorization;
+import com.overload.overload_server.observability.OperationalLog;
+import org.slf4j.event.Level;
 import com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired;
 import com.overload.overload_server.security.SessionReauthentication;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,10 +23,11 @@ class RepresentativeEmailChange {
 	private final SessionReauthentication sessions;
 	private final EmailProtection protection;
 	private final OtpClientAddress address;
+	private final OtpEmailSender sender;
 	private final TransactionTemplate transaction;
 
 	RepresentativeEmailChange(EmailOtpService otp, ReauthenticationEmails contacts, IdentityChangeAuthorization authorization,
-			SessionReauthentication sessions, EmailProtection protection, OtpClientAddress address,
+			SessionReauthentication sessions, EmailProtection protection, OtpClientAddress address, OtpEmailSender sender,
 			PlatformTransactionManager manager) {
 		this.challenges = otp.challenges();
 		this.contacts = contacts;
@@ -32,16 +35,17 @@ class RepresentativeEmailChange {
 		this.sessions = sessions;
 		this.protection = protection;
 		this.address = address;
+		this.sender = sender;
 		this.transaction = new TransactionTemplate(manager);
 	}
 
-	UUID request(UUID owner, String input, HttpServletRequest request) {
+	EmailOtpService.LoginChallenge request(UUID owner, String input, HttpServletRequest request) {
 		var email = EmailOtpService.normalizeEmail(input);
 		var snapshot = sessions.capture(request, owner);
 		var contact = currentContact(owner);
 		var lookup = protection.lookup(email);
 		var context = context(snapshot, contact, lookup);
-		return challenges.request(context, address.resolve(request), () -> validate(snapshot, contact, lookup), () -> email);
+		return new EmailOtpService.LoginChallenge(challenges.request(context, AuthEmailRequest.from(request, address.resolve(request)), () -> validate(snapshot, contact, lookup), () -> email));
 	}
 
 	void verify(UUID owner, String input, UUID challengeId, String code, HttpServletRequest request, HttpServletResponse response) {
@@ -50,7 +54,8 @@ class RepresentativeEmailChange {
 		var contact = currentContact(owner);
 		var lookup = protection.lookup(email);
 		var context = context(snapshot, contact, lookup);
-		var rotation = challenges.consume(context, challengeId, code, address.resolve(request),
+		var requestDetails = AuthEmailRequest.from(request, address.resolve(request));
+		var rotation = challenges.consume(context, challengeId, code, requestDetails.ip(),
 				() -> validate(snapshot, contact, lookup), (now, ignored) -> {
 					// The owner and source session are still locked; check the old proof immediately before replacing it.
 					var oldProof = authorization.validateRecentEmailOwnership(snapshot).proof();
@@ -61,7 +66,26 @@ class RepresentativeEmailChange {
 					contacts.checkChangeAtCommit(oldProof.verifiedAt(), rotated, sessions);
 					return rotated;
 				});
-		sessions.complete(request, response, rotation);
+		try {
+			sessions.complete(request, response, rotation);
+		} finally {
+			notifyPreviousAddress(contact, email, rotation, requestDetails);
+		}
+	}
+
+	private void notifyPreviousAddress(ReauthenticationEmails.Contact previous, String email,
+			SessionReauthentication.Rotation rotation, AuthEmailRequest request) {
+		try {
+			if (!sender.ready()) return;
+			var recipient = protection.decrypt(previous.ciphertext(), previous.lookup());
+			var proof = rotation.emailProof();
+			sender.sendContactChanged(new OtpEmailSender.ContactChanged(proof.contactId(), recipient,
+					previous.maskedEmail(), ReauthenticationEmails.mask(email), proof.verifiedAt(), request));
+		} catch (RuntimeException failure) {
+			// The change has committed. Mail failure does not alter its result or disclose recipient data.
+			OperationalLog.failure("auth-email", "auth.email.contact_change_notice_failed",
+					"NOTICE_UNAVAILABLE", null, Level.WARN);
+		}
 	}
 
 	void cancel(UUID owner, HttpServletRequest request) {

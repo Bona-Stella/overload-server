@@ -33,7 +33,7 @@ challengeId는 발급 UUID다. code는 선행 0을 유지하는 **6자리 문자
 응답에는 OTP/이메일/계정 존재 여부를 넣지 않는다. 이메일은 도메인만 소문자화하고 로컬 부분의
 대소문자·점·플러스 태그를 보존한다. 공백 제거·Gmail 별칭 정리·Google 자동 병합은 하지 않는다.
 
-오류는 no-store JSON `{code}`다:
+오류는 no-store JSON `{code}`다. 발급 제한과 예약 이후 일부 발송 오류에는 `requestWait`도 제공한다.
 
 | 상태 | code / 의미 |
 |---|---|
@@ -46,6 +46,8 @@ challengeId는 발급 UUID다. code는 선행 0을 유지하는 **6자리 문자
 | 503 | OTP_UNAVAILABLE: 설정/발송/DB/계정/세션 저장 문제, 성공으로 간주하지 않음 |
 
 일반 202는 메일 제공자 요청 수락과 DB 활성화를 의미한다. 전용 로컬 계정은 별도 챌린지의 DB 활성화가 끝나면 202와 `localCode: true`를 받는다. 프런트엔드는 이 필드를 받았을 때 설정된 코드를 안내하고 즉시 다시 요청할 수 있게 한다.
+`requestWait`은 `kind` (`RESEND_COOLDOWN` 또는 `REQUEST_LIMIT`), `retryAt` (재요청 가능 시각), `checkedAt` (응답 계산 시각)을 제공한다. 두 시각은 ISO 8601 UTC다. 일반 발급의 `202`와 발급 단계 `429`는 재전송 간격, 발급 버킷, 오답 누적 제한 중 가장 늦게 끝나는 시각을 반환한다. 검증 단계의 `429`는 기존 `Retry-After`를 유지한다. 코드는 로그인, 대표 이메일 최초 등록·재인증·변경 발급에 같은 계약을 적용한다.
+
 없는 challenge와 오답에도 HMAC 계산·상수시간 비교를 수행한다. SQL/네트워크까지 완전히 같은
 응답 시간을 보장하지는 않는다. OTP 확인 전에는 계정 존재를 조회하지 않는다.
 
@@ -70,7 +72,7 @@ SecureRandom의 `nextInt(1_000_000)`으로 균등 생성한다. 유효 **5분**,
 | 개별 발급 오답 | 최대 5회, 관찰 기간이 바뀌어도 복구되지 않음 |
 
 고정 창 제한은 PostgreSQL에 저장하므로 재시작으로 초기화되지 않는다. IP 예산이 먼저 소진된
-요청은 해당 IP 버킷 검사 뒤 즉시 429를 반환하고 이메일 버킷·가드와 챌린지 작업을 생략한다.
+요청은 해당 IP 버킷 검사 뒤 429를 반환한다. 해제 시각 계산에는 활성 주소 제한과 가드를 읽기 전용으로 확인하며, 주소 예산 소비·가드 잠금·챌린지 생성은 생략한다.
 직접 접속은 연결 IP를 사용한다. Caddy에서 전달한 검증 IP는 `AUTH_TRUSTED_PROXY_IPS`에 명시된
 연결에서만 적용한다. [배포 프록시 계약](auth-deployment.md#tls와-프록시)
 
@@ -151,11 +153,11 @@ PHASE 1-06은 `developer@overload.test`의 로그인과 대표 테스트 이메�
 
 ## Resend·HMAC 설정과 실발송 승인
 
-`RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `OTP_HMAC_KEY`가 필요하고 live 활성화는 `OTP_EMAIL_ENABLED=true`다.
+`OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `OTP_HMAC_KEY`가 필요하고 live 활성화는 `OTP_EMAIL_ENABLED=true`다. WORK 16 Phase E는 Google 실연동 검수(3000/8080)에 OVERLOAD 전용 키를 공급하고 발신을 `OVERLOAD <auth@notify.comma.my>`로 설정했다. 공통 PC·iPhone 검수는 모의 인증을 사용한다. 실제 수신은 승인된 검수자가 앱에서 직접 요청한 경우에 확인한다.
 기본 false이며 누락 시 성공을 가장하지 않는다. HMAC 키는 다른 자격정보와 공유하지 않는
 **32바이트 이상 CSPRNG의 Base64**다. Git·채팅·로그에 출력하지 않는다.
 키 변경 후 재시작하면 기존 발급 코드가 무효가 되지만 rate 식별자는 키와 독립적이므로 예산은 유지된다.
-local은 기존 .env import를 사용한다. from은 따옴표·표시명 없는 주소, Base64의 +/=/는 그대로 입력한다.
+local은 기존 .env import를 사용한다. 발신 설정에는 따옴표·표시명 없는 주소를 넣고 키의 Base64 문자는 그대로 입력한다.
 
 실발송에는 Resend 계정·인증된 발신 도메인·발송 전용 최소 권한 키·승인된 수신자가 필요하다.
 **실제 발송과 수신 검증은 별도 사용자 승인 후 진행한다.** 현재 이 외부 준비가 완료됐다고 주장하지 않는다.
@@ -165,6 +167,12 @@ connect 3초/request 5초, redirect·자동 재시도 없음. `Idempotency-Key: 
 같은 intent의 payload는 유지한다. Resend 키 보존은 24시간이다. 재시작 후 평문을 복구하는 큐는 없다.
 401/403/422/429/5xx/timeout/불명확한 2xx는 OTP_UNAVAILABLE이며 provider 본문/인증 헤더를 노출하지 않는다.
 2xx와 message id가 있어야 수락으로 인정하지만 최종 전달과는 다르다.
+
+## 승인된 인증 이메일과 변경 알림
+
+네 OTP와 대표 이메일 변경 완료 알림은 [공통 레이아웃](../../src/main/resources/auth-email/layout.html)과 승인 문구를 사용한다. Resend 요청은 `html`과 같은 내용을 담은 `text`를 함께 보낸다. 공식 PNG는 `cid:overload-wordmark`와 Base64 첨부로 짝지으며, 이미지 차단 시 `OVERLOAD` 대체 텍스트가 있다. [Resend CID 계약](https://resend.com/changelog/embed-images-using-cid)
+
+상세 정보는 서버가 받은 시간(KST), 신뢰 프록시를 반영한 요청 IP, 기존 기기 분류의 유형·OS·브라우저와 인식된 주 버전이다. 식별할 수 없는 항목은 **확인 불가**로 표시한다. 요청 헤더 원문과 별도 접속 이력은 저장하지 않는다. 변경 완료 알림에는 OTP 요청 시각 대신 주소 변경 확정 시각과 검증 요청의 접속 정보를 사용한다. [변경 알림 계약](reauthentication-email.md#대표-재인증-이메일-변경--work-16)
 
 ## 프론트 최소 연동 (이번에는 미수정)
 

@@ -6,6 +6,7 @@ import org.slf4j.MDC;
 import org.slf4j.event.Level;
 import org.slf4j.spi.LoggingEventBuilder;
 
+import javax.net.ssl.SSLHandshakeException;
 import java.net.ConnectException;
 import java.net.http.HttpTimeoutException;
 import java.sql.SQLException;
@@ -88,7 +89,8 @@ public final class OperationalLog {
             if (classification == null) {
                 classification = cause instanceof SQLTimeoutException || cause instanceof org.springframework.dao.QueryTimeoutException
                         ? "DB_QUERY_TIMEOUT" : cause instanceof org.springframework.transaction.CannotCreateTransactionException
-                        ? "DB_TRANSACTION_START" : cause instanceof HttpTimeoutException ? "UPSTREAM_TIMEOUT"
+                        ? "DB_TRANSACTION_START" : cause instanceof SSLHandshakeException ? "TLS_HANDSHAKE"
+                        : cause instanceof HttpTimeoutException ? "UPSTREAM_TIMEOUT"
                         : cause instanceof ConnectException ? "CONNECTION_FAILURE"
                         : cause instanceof org.springframework.dao.DataAccessResourceFailureException ? "DB_UNAVAILABLE" : null;
             }
