@@ -16,6 +16,9 @@ public class RoutineRepository {
 	private final com.overload.overload_server.deload.DeloadPeriods periods;
 	RoutineRepository(JdbcTemplate jdbc, RoutinePlanHistory history,com.overload.overload_server.deload.DeloadPeriods periods,
                       com.overload.overload_server.catalog.StandardCardioCatalog cardioCatalog) { this.cardioCatalog=cardioCatalog; this.jdbc = jdbc; this.history = history;this.periods=periods; }
+	String resetGeneration(UUID owner) {
+		return jdbc.queryForObject("SELECT recovery_reset_generation::text FROM users WHERE id = ?", String.class, owner);
+	}
 	void requireGeneralWrite(UUID owner, long generation) {
 		if (generalWriteBlocked(owner, generation)) throw new RoutineFailure(RoutineFailure.Reason.DELOAD_ACTIVE_PERIOD);
 	}

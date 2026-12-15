@@ -1,0 +1,338 @@
+package com.overload.overload_server.recovery;
+
+import com.overload.overload_server.OverloadServerApplication;
+import com.overload.overload_server.account.AccountProvisioningService;
+import com.overload.overload_server.account.VerifiedIdentity;
+import com.overload.overload_server.auth.email.EmailProtection;
+import com.overload.testfixture.EmailOtpFixtures;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.Network;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Tag("postgres")
+class BackupRecoveryIntegrationTests {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String HEALTH = "/api/v1/health";
+    private static final String SESSION = "/api/v1/auth/session";
+    private static final String CSRF = "/api/v1/auth/csrf";
+    private static final String ROUTINES = "/api/v1/routines";
+    private static final String LOGIN = "/api/v1/auth/email-otp/";
+    private static final String REAUTH = "/api/v1/auth/reauth/email/";
+    private final String otpKey = Base64.getEncoder().encodeToString(randomBytes());
+    private final String routineKey = Base64.getEncoder().encodeToString(randomBytes());
+    @TempDir Path files;
+
+    @Test void restoresOnlyVerifiedDataAndFencesOldCredentialsClientsAndFailedRestores() throws Exception {
+        String linkPassword = UUID.randomUUID().toString();
+        try (var network = Network.newNetwork();
+             var guard = database(network, linkPassword).withNetworkAliases("overload-guard");
+             var source = database(network, linkPassword);
+             var first = database(network, linkPassword);
+             var second = database(network, linkPassword)) {
+            guard.start();
+            source.start();
+            first.start();
+            second.start();
+            try (var application = app(source); var browser = new Browser(application)) {
+                assertThat(browser.get(HEALTH).statusCode()).isEqualTo(503);
+            }
+            command(true, "init-control", guard);
+            command(true, "enroll", guard, source.getContainerId());
+
+            var archive = files.resolve("backup.ovpg");
+            var key = Files.writeString(files.resolve("backup.key"), HexFormat.of().formatHex(randomBytes()));
+            UUID withdrawn;
+            UUID reset;
+            UUID changed;
+            UUID kept;
+            UUID keptRoutine;
+            UUID session;
+            UUID savedEditor = UUID.randomUUID();
+            String revokedCookie;
+            String backupId;
+            String job;
+            try (var application = app(source);
+                 var withdrawing = new Browser(application); var resetting = new Browser(application);
+                 var stale = new Browser(application); var revoked = new Browser(application); var pendingLogin = new Browser(application)) {
+                var jdbc = jdbc(source);
+                assertThat(stale.get(HEALTH).statusCode()).isEqualTo(200);
+                withdrawn = addUser(application, "withdrawn@example.test");
+                reset = addUser(application, "reset@example.test");
+                changed = addUser(application, "changed@example.test");
+                kept = addUser(application, "kept@example.test");
+                var withdrawnRoutine = routine(jdbc, withdrawn);
+                var resetRoutine = routine(jdbc, reset);
+                keptRoutine = UUID.randomUUID();
+                var exercise = com.overload.testfixture.CatalogFixtures.reviewedExercise(jdbc);
+                application.getBean(com.overload.overload_server.routine.RoutineService.class).create(kept,
+                        new com.overload.overload_server.routine.RoutineRequests.Create(keptRoutine, 0, "Recovery fixture",
+                                java.util.List.of(new com.overload.overload_server.routine.RoutineRequests.Weight(
+                                        com.overload.overload_server.routine.RoutineRequests.Mode.NEW, UUID.randomUUID(),
+                                        exercise, null, "STACK", 1, 5, 10, java.math.BigDecimal.TEN)), java.util.List.of()));
+                session = UUID.randomUUID();
+                jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google','https://accounts.google.com','work17')",
+                        UUID.randomUUID(), changed);
+
+                assertThat(withdrawing.login("withdrawn@example.test")).isEqualTo(204);
+                assertThat(resetting.login("reset@example.test")).isEqualTo(204);
+                assertThat(stale.login("changed@example.test")).isEqualTo(204);
+                assertThat(revoked.login("kept@example.test")).isEqualTo(204);
+                var startedAt = EmailOtpFixtures.CLOCK.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+                var started = revoked.send("POST", "/api/v1/workout-sessions", Map.of(
+                        "id", session, "dataGeneration", "0", "routineId", keptRoutine, "editorDeviceId", savedEditor,
+                        "startedAt", startedAt.toString(), "workoutDate", java.time.LocalDate.ofInstant(startedAt, java.time.ZoneOffset.UTC).toString(),
+                        "startedTimeZone", "UTC"), revoked.csrf(), true);
+                assertThat(started.statusCode()).as(started.body()).isEqualTo(201);
+                revokedCookie = revoked.cookies.getCookieStore().getCookies().getFirst().toString();
+                withdrawing.reauthenticate();
+                resetting.reauthenticate();
+                pendingLogin.issue(LOGIN, Map.of("email", "old-attempt@example.test"));
+                backupId = field(command(true, "backup", guard, source.getContainerId(), archive.toString(), key.toString()), "backup");
+
+                try (var tx = jdbc.getDataSource().getConnection()) {
+                    tx.setAutoCommit(false);
+                    try (var stage = tx.prepareStatement("SELECT recovery_stage(?, 'WITHDRAW', gen_random_uuid(), NULL)")) {
+                        stage.setObject(1, kept);
+                        stage.execute();
+                    }
+                    tx.rollback();
+                }
+                assertThat(withdrawing.send("DELETE", "/api/v1/account",
+                        Map.of("expectedUserId", withdrawn, "expectedDataGeneration", "0"), withdrawing.csrf(), true).statusCode()).isEqualTo(204);
+                assertThat(resetting.send("POST", "/api/v1/account/workout-reset",
+                        Map.of("expectedDataGeneration", "0"), resetting.csrf(), true).statusCode()).isEqualTo(200);
+                assertThat(jdbc.queryForList("SELECT id FROM routines WHERE id IN (?, ?)", UUID.class, withdrawnRoutine, resetRoutine)).isEmpty();
+                changeAuthentication(application, jdbc, changed);
+                assertThat(revoked.send("POST", "/api/v1/auth/logout", null, revoked.csrf(), true).statusCode()).isEqualTo(204);
+                job = field(command(true, "close", guard), "job");
+                assertThat(stale.get(HEALTH).statusCode()).isEqualTo(503);
+            }
+            // The source is offline to Spring. Without it, an unresolved transaction cannot be assumed aborted or committed.
+            var control = jdbc(guard);
+            var sourceJdbc = jdbc(source);
+            sourceJdbc.queryForList("SELECT recovery_settle()");
+            assertThat(control.queryForObject("""
+                SELECT count(*) FROM recovery_guard.events WHERE owner=? AND operation='WITHDRAW' AND outcome='ABORTED'
+                """, Long.class, kept)).isEqualTo(1);
+            // Stage an unresolved case while the source is closed via the operator's isolated fixture.
+            var pendingId = UUID.randomUUID();
+            control.update("""
+                UPDATE recovery_guard.state SET event_count = event_count + 1
+                """);
+            control.update("""
+                INSERT INTO recovery_guard.events(number,event_id,token,owner,operation,local_xid,outcome)
+                SELECT event_count,?,token,?,'WITHDRAW','999999999'::xid8,'PENDING' FROM recovery_guard.state
+                """, pendingId, kept);
+            assertThat(command(false, "restore", guard, first.getContainerId(), job, backupId, archive.toString(), key.toString(), "-"))
+                    .contains("unresolved transactions");
+            assertThat(command(false, "resume", guard, first.getContainerId(), job)).isNotEmpty();
+            control.update("UPDATE recovery_guard.events SET outcome = 'ABORTED', local_xid = NULL WHERE event_id = ?", pendingId);
+            var event = control.queryForMap("SELECT * FROM recovery_guard.events WHERE operation='WITHDRAW' AND outcome='COMMITTED'");
+            control.update("DELETE FROM recovery_guard.events WHERE number = ?", event.get("number"));
+            assertThat(command(false, "restore", guard, first.getContainerId(), job, backupId, archive.toString(), key.toString(), "-"))
+                    .contains("history is incomplete");
+            control.update("""
+                INSERT INTO recovery_guard.events(number,event_id,token,owner,operation,outcome)
+                VALUES (?,?,?,?,'WITHDRAW','COMMITTED')
+                """, event.get("number"), event.get("event_id"), event.get("token"), event.get("owner"));
+
+            var damaged = files.resolve("damaged.ovpg");
+            var bytes = Files.readAllBytes(archive);
+            bytes[35] ^= 1;
+            Files.write(damaged, bytes);
+            assertThat(command(false, "restore", guard, first.getContainerId(), job, backupId, damaged.toString(), key.toString(), "-"))
+                    .contains("reservation was rejected");
+            assertThat(command(false, "resume", guard, first.getContainerId(), job)).isNotEmpty();
+            command(true, "restore", guard, first.getContainerId(), job, backupId, archive.toString(), key.toString(), "-");
+            try (var application = app(first); var browser = new Browser(application)) {
+                assertThat(browser.get(HEALTH).statusCode()).isEqualTo(503);
+            }
+            command(true, "resume", guard, first.getContainerId(), job);
+            var firstDb = jdbc(first);
+            long generation = assertRestored(firstDb, withdrawn, reset, changed, kept, keptRoutine, session, savedEditor);
+            try (var application = app(first); var browser = new Browser(application); var outdated = new Browser(application)) {
+                assertThat(browser.get(HEALTH).statusCode()).isEqualTo(200);
+                assertThat(browser.withCookie(SESSION, revokedCookie).statusCode()).isEqualTo(401);
+                assertThat(browser.login("changed@example.test")).isEqualTo(401);
+                var provisioning = application.getBean(AccountProvisioningService.class);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> provisioning.provision(
+                        VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER, "work17"), null))
+                        .isInstanceOf(AccountProvisioningService.LoginAttemptSuperseded.class);
+                assertThat(outdated.login("kept@example.test")).isEqualTo(204);
+                assertThat(outdated.send("GET", ROUTINES, null, null, false).statusCode()).isEqualTo(426);
+                var listing = outdated.get(ROUTINES);
+                assertThat(JSON.readTree(listing.body()).get("dataGeneration").asString()).isEqualTo(Long.toString(generation));
+                assertThat(JSON.readTree(listing.body()).get("resetGeneration").asString()).isEqualTo("0");
+                var oldWrite = outdated.send("DELETE", ROUTINES + "/" + keptRoutine,
+                        Map.of("dataGeneration", "0", "expectedVersion", "0"), outdated.csrf(), true);
+                assertThat(oldWrite.statusCode()).isEqualTo(409);
+                assertThat(oldWrite.body()).contains("DATA_GENERATION_MISMATCH");
+            }
+
+            var repeat = field(command(true, "close", guard), "job");
+            command(true, "restore", guard, second.getContainerId(), repeat, backupId, archive.toString(), key.toString(), "-");
+            command(true, "resume", guard, second.getContainerId(), repeat);
+            assertThat(assertRestored(jdbc(second), withdrawn, reset, changed, kept, keptRoutine, session, savedEditor))
+                    .isGreaterThan(generation);
+            assertThat(firstDb.queryForObject("SELECT recovery_service_open(true)", Boolean.class)).isFalse();
+        }
+    }
+
+    private void changeAuthentication(ConfigurableApplicationContext app, JdbcTemplate jdbc, UUID owner) {
+        // Apply the same identity and contact row transitions as unlink, replace and contact-change.
+        var emails = app.getBean(EmailProtection.class);
+        String next = "new-address@example.test";
+        String lookup = emails.lookup(next);
+        jdbc.update("DELETE FROM auth_identities WHERE user_id=? AND provider='google'", owner);
+        jdbc.update("UPDATE auth_identities SET subject=?, email_ciphertext=? WHERE user_id=? AND provider='email'",
+                lookup, emails.encrypt(next, lookup), owner);
+        jdbc.update("""
+                UPDATE user_reauthentication_emails SET proof_id=gen_random_uuid(), email_lookup=?, email_ciphertext=?,
+                masked_email='n•••@e•••', verification_source='CONTACT_CHANGE_OTP' WHERE user_id=?
+                """, lookup, emails.encrypt(next, lookup), owner);
+    }
+
+    private long assertRestored(JdbcTemplate jdbc, UUID withdrawn, UUID reset, UUID changed, UUID kept, UUID routine, UUID session, UUID editor) {
+        assertThat(jdbc.queryForList("SELECT id FROM users WHERE id=?", UUID.class, withdrawn)).isEmpty();
+        assertThat(jdbc.queryForList("SELECT id FROM routines WHERE user_id=?", UUID.class, reset)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT recovery_reset_generation FROM users WHERE id=?", Long.class, reset)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?", Boolean.class, changed)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?", Boolean.class, kept)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT editor_device_id FROM workout_sessions WHERE id=?", UUID.class, session)).isNotEqualTo(editor);
+        assertThat(jdbc.queryForObject("SELECT writer_epoch FROM workout_sessions WHERE id=?", Long.class, session)).isEqualTo(1);
+        return jdbc.queryForObject("SELECT data_generation FROM routines WHERE id=?", Long.class, routine);
+    }
+
+    private static UUID addUser(ConfigurableApplicationContext app, String email) {
+        return app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null).id();
+    }
+
+    private static UUID routine(JdbcTemplate jdbc, UUID owner) {
+        var id = UUID.randomUUID();
+        jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'Recovery fixture',now(),now())", id, owner);
+        return id;
+    }
+
+    private static PostgreSQLContainer database(Network network, String linkPassword) {
+        return new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_recovery_isolated")
+                .withUsername("overload_test").withPassword(UUID.randomUUID().toString()).withNetwork(network)
+                .withEnv("RECOVERY_LINK_PASSWORD", linkPassword).withEnv("RECOVERY_GUARD_HOST", "overload-guard")
+                .withEnv("RECOVERY_GUARD_DB", "overload_recovery_isolated").withEnv("RECOVERY_GUARD_SSLMODE", "disable");
+    }
+
+    private ConfigurableApplicationContext app(PostgreSQLContainer database) {
+        return new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class)
+                .run("--spring.profiles.active=local,integration", "--spring.datasource.url=" + database.getJdbcUrl(),
+                        "--spring.datasource.username=" + database.getUsername(), "--spring.datasource.password=" + database.getPassword(),
+                        "--server.address=127.0.0.1", "--server.port=0", "--OTP_HMAC_KEY=" + otpKey,
+                        "--ROUTINE_SHARE_HMAC_KEY=" + routineKey, "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
+                        "--GOOGLE_REAUTH_ENABLED=false", "--OVERLOAD_RECOVERY_REQUIRED=true",
+                        "--overload.recovery.settlement-delay-ms=60000", "--spring.session.jdbc.cleanup-cron=-",
+                        "--logging.level.root=WARN", "--spring.main.banner-mode=off");
+    }
+
+    private static JdbcTemplate jdbc(PostgreSQLContainer database) {
+        return new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword()));
+    }
+
+    private static String command(boolean success, String action, PostgreSQLContainer guard, String... args) throws Exception {
+        var command = new java.util.ArrayList<>(java.util.List.of("node", "scripts/database-recovery.mjs", action, guard.getContainerId()));
+        command.addAll(java.util.List.of(args));
+        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        if (!process.waitFor(60, TimeUnit.SECONDS)) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.destroyForcibly();
+            throw new AssertionError("Recovery command timed out: " + action);
+        }
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(process.exitValue() == 0).as(action + "\n" + output).isEqualTo(success);
+        return output;
+    }
+
+    private static String field(String text, String name) {
+        var match = Pattern.compile(name + "=([a-f0-9-]{36})").matcher(text);
+        assertThat(match.find()).as(text).isTrue();
+        return match.group(1);
+    }
+
+    private static byte[] randomBytes() {
+        var bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return bytes;
+    }
+
+    private static final class Browser implements AutoCloseable {
+        final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
+        final ConfigurableApplicationContext app;
+        final String base;
+        Browser(ConfigurableApplicationContext app) {
+            this.app = app;
+            this.base = "http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort();
+        }
+        String csrf() throws Exception { return JSON.readTree(get(CSRF).body()).get("token").asString(); }
+        HttpResponse<String> get(String path) throws Exception { return send("GET", path, null, null, true); }
+        HttpResponse<String> withCookie(String path, String cookie) throws Exception {
+            try (var direct = HttpClient.newHttpClient()) {
+                return direct.send(HttpRequest.newBuilder(URI.create(base + path)).header("Cookie", cookie).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+            }
+        }
+        com.overload.overload_server.auth.email.OtpEmailSender.Message issue(String route, Map<String, Object> body) throws Exception {
+            var request = send("POST", route + "request", body, csrf(), true);
+            assertThat(request.statusCode()).as(request.body()).isEqualTo(202);
+            return app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(
+                    UUID.fromString(JSON.readTree(request.body()).get("challengeId").asString()));
+        }
+        int login(String email) throws Exception {
+            var otp = issue(LOGIN, Map.of("email", email));
+            return send("POST", LOGIN + "verify",
+                    Map.of("email", email, "challengeId", otp.issuanceId(), "code", otp.code(), "deviceId", UUID.randomUUID()),
+                    csrf(), true).statusCode();
+        }
+        void reauthenticate() throws Exception {
+            var otp = issue(REAUTH, Map.of());
+            assertThat(send("POST", REAUTH + "verify", Map.of("challengeId", otp.issuanceId(), "code", otp.code()),
+                    csrf(), true).statusCode()).isEqualTo(204);
+        }
+        HttpResponse<String> send(String method, String path, Object body, String token, boolean recoveryCapable) throws Exception {
+            var request = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(20));
+            if (token != null) request.header("X-CSRF-TOKEN", token);
+            if (recoveryCapable) request.header("X-Workout-Recovery", "1");
+            if (body != null) request.header("Content-Type", "application/json");
+            return client.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(), HttpResponse.BodyHandlers.ofString());
+        }
+        @Override public void close() { client.close(); }
+    }
+}
+

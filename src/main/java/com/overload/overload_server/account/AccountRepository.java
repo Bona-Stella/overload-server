@@ -44,12 +44,14 @@ class AccountRepository {
 	Optional<Account> findByIdentity(VerifiedIdentity identity, Long attemptGeneration) {
 		var subject = identity.provider() == VerifiedIdentity.Provider.EMAIL ? emails.lookup(identity.subject()) : identity.subject();
 		var result=jdbc.query("""
-				SELECT u.id, u.data_generation, u.nickname
+				SELECT u.id, u.data_generation, u.nickname, u.recovery_auth_locked
 				FROM users u JOIN auth_identities a ON a.user_id = u.id
 				WHERE a.provider = ? AND a.issuer = ? AND a.subject = ?
 				FOR UPDATE OF u
-				""", (row, index) -> new Account(row.getObject("id", UUID.class),
-				row.getLong("data_generation"), row.getString("nickname")),
+				""", (row, index) -> {
+					if (row.getBoolean("recovery_auth_locked")) throw new AccountProvisioningService.LoginAttemptSuperseded();
+					return new Account(row.getObject("id", UUID.class), row.getLong("data_generation"), row.getString("nickname"));
+				},
 				identity.provider().databaseValue(), identity.issuer(), subject).stream().findFirst();
 		// A SELECT waiting for the user lock may have seen a credential deleted by unlink.
 		// Re-read its ownership in this READ COMMITTED transaction after the lock was acquired.

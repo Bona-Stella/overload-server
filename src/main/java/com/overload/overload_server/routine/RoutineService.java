@@ -40,7 +40,7 @@ public class RoutineService {
 	public RoutineResponses.Listing list(UUID user) {
 		return TransactionExecution.execute(reads, () -> {
 			long generation = repository.generation(user, false);
-			return new RoutineResponses.Listing(user, Long.toString(generation), repository.list(user, generation));
+			return new RoutineResponses.Listing(user, Long.toString(generation), repository.list(user, generation), repository.resetGeneration(user));
 		});
 	}
 	public RoutineResponses.Detail detail(UUID user, UUID id, boolean removed) {

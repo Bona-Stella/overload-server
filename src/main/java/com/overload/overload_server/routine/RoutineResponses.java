@@ -12,7 +12,8 @@ public final class RoutineResponses {
             ScheduleSummary scheduleSummary, String firstCardioExerciseName) { }
     public record ScheduleSummary(int weightExerciseCount, int cardioExerciseCount, String plannedWeightSets,
                                   List<String> representativeExerciseNames) { }
-	public record Listing(UUID userId, String dataGeneration, List<Summary> routines) { }
+	public record Listing(UUID userId, String dataGeneration, List<Summary> routines,
+			@JsonInclude(JsonInclude.Include.NON_NULL) String resetGeneration) { }
 	public record Weight(UUID id, UUID standardExerciseId, String exerciseName, UUID manufacturerId, String loadType, int setCount, int minReps,
 			int maxReps, String initialWeightKg, String approvedWeightKg, Instant deletedAt,
             @JsonInclude(JsonInclude.Include.NON_NULL)
