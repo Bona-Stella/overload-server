@@ -139,7 +139,7 @@ async function enroll(guard, target) {
 async function backup(guard, target, output, keyFile) {
   const token = await sql(target, 'SELECT token FROM recovery_binding WHERE recovery_service_open(true);')
   requireResult(uuid(token), 'Backing up requires an enrolled and open application database')
-  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '78',
+  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '79',
     'Application schema is outside the supported release')
   const key = await loadKey(keyFile)
   const started = await sql(guard, 'SELECT clock_timestamp();')
@@ -200,7 +200,7 @@ async function restore(guard, target, job, backupId, archivePath, keyFile, sourc
   requireResult(await digest(archivePath) === sha, 'Backup changed during restore')
   requireResult(await sql(target, 'SELECT token FROM recovery_binding;') === backupToken,
     'Backup lineage does not match the registry')
-  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '78',
+  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '79',
     'Backup schema is outside the supported release')
 
   const facts = await sql(guard,

@@ -110,7 +110,7 @@ public class RecentWorkoutPerformance {
 
     // Keep the existing optional cardio estimates after removing the shared history download.
     @Transactional(transactionManager = "workoutTransactionManager", readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public View<CardioItem> cardio(UUID owner, List<CardioLookup> items) {
+    public View<CardioItem> cardio(UUID owner, List<CardioLookup> items, boolean averageBpmEnabled) {
         long generation = sessions.generation(owner, false);
         var result = jdbc.query("""
                 SELECT k.key, prior.distance, prior.average_bpm, prior.speed, prior.matches
@@ -118,7 +118,7 @@ public class RecentWorkoutPerformance {
                     key text, "standardExerciseId" uuid, "activityId" uuid, kind text
                 )) WITH ORDINALITY AS k
                 LEFT JOIN LATERAL (
-                    SELECT min(c.distance) AS distance, min(c.average_bpm) AS average_bpm,
+                    SELECT min(c.distance) AS distance, CASE WHEN ? THEN min(c.average_bpm) END AS average_bpm,
                         min(c.measurement->>'actualSpeedKmh') AS speed, count(*) AS matches
                     FROM workout_sessions s
                     JOIN cardio_results c ON c.session_id = s.id AND c.deleted_at IS NULL AND c.status = 'COMPLETED'
@@ -137,7 +137,7 @@ public class RecentWorkoutPerformance {
                 ORDER BY k.ordinality
                 """, (row, index) -> new CardioItem(row.getString("key"), row.getInt("matches") == 1
                 ? new CardioSuggestion(decimal(row.getBigDecimal("distance")), row.getObject("average_bpm", Integer.class),
-                row.getString("speed")) : null), json(items), owner, generation);
+                row.getString("speed")) : null), json(items), averageBpmEnabled, owner, generation);
         return new View<>(owner, Long.toString(generation), result);
     }
 }

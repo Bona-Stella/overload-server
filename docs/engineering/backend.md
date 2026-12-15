@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-15 · WORK 19 (V79).** Google·이메일 최초 가입에서 인증 시작에 묶은 문서 두 버전과 서버 UTC 시각을 계정 생성 거래에 함께 기록한다. 평균 BPM은 API 기본 비활성이며 V79와 복원 경로가 평균값 및 정정 이력의 평균값을 정리한다. [가입 API](../api/authentication.md) · [WORK 19 검수](../../../overload-pwa/docs/engineering/reports/WORK19-LEGAL-AND-SIGNUP.md)
+
 **2026-12-15 · WORK 18-R01 (V78).** 전용 환경과 예약 TEST 신원을 확인한 뒤 공개 체험 로그인에 회전된 쿠키와 서버 발급 기기 UUID를 제공한다. 공개 로그인 시도는 기존 제한 저장소를 별도 범위로 사용한다. [인증 API](../api/authentication.md#이메일-로그인재인증신원)
 
 **2026-12-15 · WORK 18 (V78).** 기존 공개 체험 기준 재생을 KST 자정 작업에 연결했다. 같은 날 재시작, 실패 롤백 및 WORK 17 복원 경계를 확인했다. [전용 DEMO 운영](local-postgresql.md#work18-public-demo)

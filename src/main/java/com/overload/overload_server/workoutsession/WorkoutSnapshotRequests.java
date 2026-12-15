@@ -15,17 +15,23 @@ final class WorkoutSnapshotRequests {
     static final int MAX_SNAPSHOT_BYTES = 6_000_000;
 
     static Finish finish(String raw) {
+        return finish(raw, true);
+    }
+    static Finish finish(String raw, boolean averageBpmEnabled) {
         var body=parseSnapshot(raw);
         fields(body,"dataGeneration","editorDeviceId","writerEpoch","localRevision","snapshot","endedAt");
-        return new Finish(snapshotBody(body),time(body,"endedAt"));
+        return new Finish(snapshotBody(body, averageBpmEnabled),time(body,"endedAt"));
     }
     static Save save(String raw) {
+        return save(raw, true);
+    }
+    static Save save(String raw, boolean averageBpmEnabled) {
         var body = parseSnapshot(raw);
         fields(body, "dataGeneration", "editorDeviceId", "writerEpoch", "localRevision", "snapshot");
-        return snapshotBody(body);
+        return snapshotBody(body, averageBpmEnabled);
     }
 
-    private static Save snapshotBody(JsonNode body) {
+    private static Save snapshotBody(JsonNode body, boolean averageBpmEnabled) {
         long revision = counter(body, "localRevision");
         if (revision==0) throw invalid();
         var s = body.get("snapshot");
@@ -72,7 +78,7 @@ final class WorkoutSnapshotRequests {
             sets.add(value);
         }
         var cardio = new ArrayList<Cardio>();
-        for (var p:array(s, "cardioResults")) cardio.add(cardio(p));
+        for (var p:array(s, "cardioResults")) cardio.add(cardio(p, averageBpmEnabled));
         var approvals = new ArrayList<Approval>();
         for (var p:array(s, "approvalRequests")) approvals.add(approval(p));
         unique(identities.stream().map(Exercise::id).toList());
@@ -112,7 +118,7 @@ final class WorkoutSnapshotRequests {
     static void validateBodyweightLoad(String load,BodyweightLoad extra){
         if ("BODYWEIGHT".equals(load) != (extra != null)) throw invalid();
     }
-    static Cardio cardio(JsonNode p) {
+    static Cardio cardio(JsonNode p, boolean averageBpmEnabled) {
         fields(p, "id", "sessionActivityId", "status", "startedAt", "occurredAt", "result");
         String status = text(p, "status");
         Instant started = p.get("startedAt").isNull()?null:time(p, "startedAt");
@@ -121,17 +127,20 @@ final class WorkoutSnapshotRequests {
         if (status.equals("COMPLETED")) {
             optionalFields(r,"measurement", "timerMs", "activeMs", "corrected", "distanceKm", "averageBpm");
             if (started==null) throw invalid();
-            result=cardioNumbers(r,duration(r,"timerMs",0,9007199254740991L));
+            result=cardioNumbers(r,duration(r,"timerMs",0,9007199254740991L), averageBpmEnabled);
         }
         else if (!status.equals("SKIPPED")||!r.isNull()) throw invalid();
         return new Cardio(uuid(p, "id"), uuid(p, "sessionActivityId"), status, started, time(p, "occurredAt"), result);
     }
     static CardioValue cardioNumbers(JsonNode r,Long timer) {
+        return cardioNumbers(r, timer, true);
+    }
+    private static CardioValue cardioNumbers(JsonNode r, Long timer, boolean averageBpmEnabled) {
         long active = duration(r, "activeMs", 1000, 86400000);
         if (!r.get("corrected").isBoolean()) throw invalid();
         boolean corrected = r.get("corrected").asBoolean();
         String distance = nullableCardioDecimal(r, "distanceKm");
-        Integer bpm = nullableCardioBpm(r);
+        Integer bpm = averageBpmEnabled ? nullableCardioBpm(r) : null;
         CardioMeasurement measurement=null;
         if(r.has("measurement")&&!r.get("measurement").isNull()){
             var m=r.get("measurement");

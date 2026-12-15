@@ -5,6 +5,7 @@ import com.overload.overload_server.security.AuthDeviceSessions;
 import com.overload.overload_server.security.SessionPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -21,7 +22,9 @@ public class WorkoutSessionController {
     private final WorkoutReviewService reviews;
     private final RecentWorkoutPerformance recent;
     private final AuthDeviceSessions devices;
-    WorkoutSessionController(WorkoutSessionService service,WorkoutSnapshotService snapshots,WorkoutRecordService records,WorkoutReviewService reviews,RecentWorkoutPerformance recent,AuthDeviceSessions devices) { this.service = service; this.snapshots=snapshots;this.records=records;this.reviews=reviews;this.recent=recent;this.devices=devices; }
+    private final boolean averageBpmEnabled;
+    WorkoutSessionController(WorkoutSessionService service,WorkoutSnapshotService snapshots,WorkoutRecordService records,WorkoutReviewService reviews,RecentWorkoutPerformance recent,AuthDeviceSessions devices,
+            @Value("${OVERLOAD_CARDIO_AVERAGE_BPM_ENABLED:false}") boolean averageBpmEnabled) { this.service = service; this.snapshots=snapshots;this.records=records;this.reviews=reviews;this.recent=recent;this.devices=devices; this.averageBpmEnabled=averageBpmEnabled; }
 
     @PostMapping(value="/recent-performance/lookup", consumes="application/json")
     ResponseEntity<RecentWorkoutPerformance.View<RecentWorkoutPerformance.Item>> recentPerformance(
@@ -34,7 +37,7 @@ public class WorkoutSessionController {
     ResponseEntity<RecentWorkoutPerformance.View<RecentWorkoutPerformance.CardioItem>> recentCardio(
             @AuthenticationPrincipal SessionPrincipal principal, @RequestBody String body, HttpServletRequest request) {
         validate(request, false);
-        return ok(recent.cardio(principal.userId(), WorkoutSessionRequests.recentCardio(body)));
+        return ok(recent.cardio(principal.userId(), WorkoutSessionRequests.recentCardio(body), averageBpmEnabled));
     }
     @GetMapping("/{id}/weight-review")
     ResponseEntity<WorkoutReviewService.View> weightReview(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String id,HttpServletRequest request){validate(request,true);return ok(reviews.get(p.userId(),WorkoutSessionRequests.uuid(id)));}
@@ -43,7 +46,7 @@ public class WorkoutSessionController {
     @PatchMapping(value="/{id}/records",consumes="application/json")
     ResponseEntity<WorkoutRecordData.Ack> edit(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,
             @RequestBody String body,HttpServletRequest request) {
-        validate(request,false);return ok(records.edit(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutRecordRequests.edit(body)));
+        validate(request,false);return ok(records.edit(principal.userId(),WorkoutSessionRequests.uuid(id),WorkoutRecordRequests.edit(body, averageBpmEnabled)));
     }
     @DeleteMapping(value="/{id}",consumes="application/json")
     ResponseEntity<WorkoutRecordData.Ack> delete(@AuthenticationPrincipal SessionPrincipal principal,@PathVariable String id,
@@ -71,7 +74,7 @@ public class WorkoutSessionController {
     ResponseEntity<WorkoutSnapshotData.FinishAck> finish(@AuthenticationPrincipal SessionPrincipal principal,
             @PathVariable String id,HttpServletRequest request) {
         validate(request,false);
-        var input = WorkoutSnapshotRequests.finish(snapshotBody(request));
+        var input = WorkoutSnapshotRequests.finish(snapshotBody(request), averageBpmEnabled);
         requireDevice(principal, request, input.state().editorDeviceId());
         return ok(snapshots.finish(principal.userId(),WorkoutSessionRequests.uuid(id),input));
     }
@@ -79,7 +82,7 @@ public class WorkoutSessionController {
     ResponseEntity<WorkoutSnapshotData.Ack> snapshot(@AuthenticationPrincipal SessionPrincipal principal,
             @PathVariable String id,HttpServletRequest request){
         validate(request,false);
-        var input = WorkoutSnapshotRequests.save(snapshotBody(request));
+        var input = WorkoutSnapshotRequests.save(snapshotBody(request), averageBpmEnabled);
         requireDevice(principal, request, input.editorDeviceId());
         return ok(snapshots.save(principal.userId(),WorkoutSessionRequests.uuid(id),input));
     }

@@ -1,5 +1,7 @@
 package com.overload.overload_server.auth.google;
 
+import com.overload.overload_server.account.SignupDocuments;
+
 import com.overload.overload_server.observability.OperationalLog;
 import org.slf4j.event.Level;
 import com.overload.overload_server.account.AccountProvisioningService;
@@ -135,7 +137,9 @@ public class GoogleOidcSecurity {
 						}
 						var identity = VerifiedIdentity.google(user.getIdToken().getIssuer().toString(), user.getIdToken().getSubject());
 						SecurityContextHolder.clearContext();
-						var account = accounts.provisionForLogin(identity, loginGeneration);
+						var presented = request.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE);
+						var account = accounts.provisionForLogin(identity, loginGeneration,
+								presented instanceof SignupDocuments.Presented documents ? documents : null);
 						sessions.establish(request, response, account.id(), deviceId, null);
 						OperationalLog.event(Level.INFO, "auth", "auth-oidc", "auth.oidc.session_established", "SUCCESS")
 								.log("Google login session established");
@@ -181,9 +185,21 @@ public class GoogleOidcSecurity {
 			throw new OAuth2AuthorizationException(new OAuth2Error("invalid_device"));
 		}
 		UUID device = UUID.fromString(values[0]);
+		var terms = request.getParameterValues("termsVersion");
+		var privacy = request.getParameterValues("privacyNoticeVersion");
+		SignupDocuments documents = null;
+		if (terms != null || privacy != null) {
+			if (terms == null || terms.length != 1 || privacy == null || privacy.length != 1) {
+				throw new OAuth2AuthorizationException(new OAuth2Error("invalid_signup_documents"));
+			}
+			documents = new SignupDocuments(terms[0], privacy[0]);
+			if (!documents.current()) throw new OAuth2AuthorizationException(new OAuth2Error("invalid_signup_documents"));
+		}
+		var presented = documents == null ? null : documents.presentedNow();
 		return OAuth2AuthorizationRequest.from(pending)
 				.attributes(attributes -> {
 					attributes.put(JdbcAuthorizationRequestRepository.DEVICE_ID, device);
+					if (presented != null) attributes.put(SignupDocuments.ATTEMPT_ATTRIBUTE, presented);
 					attributes.put(JdbcAuthorizationRequestRepository.LOGIN_GENERATION, accounts.loginGeneration());
 				}).build();
 	}

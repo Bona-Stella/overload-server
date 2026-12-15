@@ -68,6 +68,15 @@ class AccountRepository {
 				}));
 	}
 
+	void recordSignupDocuments(UUID owner, SignupDocuments.Presented documents) {
+		jdbc.update("""
+				INSERT INTO account_signup_documents
+				    (user_id, terms_version, terms_agreed_at, privacy_notice_version, privacy_notified_at)
+				VALUES (?, ?, ?, ?, ?)
+				""", owner, documents.versions().termsVersion(), java.sql.Timestamp.from(documents.presentedAt()),
+				documents.versions().privacyNoticeVersion(), java.sql.Timestamp.from(documents.presentedAt()));
+	}
+
 	Account createUser(String nickname) {
 		return createUser(UUID.randomUUID(), nickname);
 	}

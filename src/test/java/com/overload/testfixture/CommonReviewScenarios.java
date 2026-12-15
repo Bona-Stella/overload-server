@@ -278,7 +278,7 @@ final class CommonReviewScenarios {
             clock.at(date.minusDays(1), 20);
             call("PATCH", recordPath + "/records", Map.of("dataGeneration", generation, "expectedVersion", record.get("version").asString(),
                     "setCorrections", List.of(), "cardioCorrections", List.of(Map.of("id", key("cardio-correction/cardio/0"),
-                            "activeMs", 660_000, "corrected", true, "averageBpm", 143,
+                            "activeMs", 660_000, "corrected", true,
                             "measurement", Map.of("actualInclinePercent", "2.812345"))),
                     "deletedPerformedSetIds", List.of(), "deletedCardioResultIds", List.of()), 200);
         }

@@ -51,3 +51,9 @@ OTP는 숫자 여섯 자리의 문자열이고 챌린지·후보·신원·기기
 | 로그인 수단 연결 | `POST /oauth2/link/google`. 빈 form 또는 `_csrf`만 | `GET /login/oauth2/code/google-link` | `GET /auth/google/link/failure`, `401 GOOGLE_LINK_FAILED` |
 
 활성인 플로우는 서버 Security 필터가 시작·콜백을 처리한다. 시작 시 Google로 302, 콜백 성공 시 서버 설정에서 검증한 고정 도착점으로 302를 사용한다. 비활성인 플로우가 Controller에 도달하면 `503 GOOGLE_LOGIN_UNAVAILABLE`, `GOOGLE_REAUTH_UNAVAILABLE`, `GOOGLE_CONTACT_UNAVAILABLE`, `GOOGLE_LINK_UNAVAILABLE` 중 해당 코드를 반환한다. LOGIN 외 시작·콜백은 기존 인증 세션의 경계를 적용한다. 콜백 query는 공급자 프로토콜의 `code,state` 또는 오류 응답이며 PWA가 직접 작성하지 않는다. PWA는 LOGIN·CONTACT·LINK를 최상위 탐색으로 진행한 뒤 각 JSON 상태를 재확인한다. 현재 PWA에서 조건부 Google 재인증 시작을 직접 호출하는 경로는 확인되지 않았다. [Google 로그인 및 복귀](../engineering/google-oidc.md) · [Google 재인증](../engineering/google-reauthentication.md) · [CONTACT](../engineering/reauthentication-email.md) · [LINK](../engineering/google-identities.md) · [PWA 인증](../../../overload-pwa/docs/engineering/authentication.md)
+
+## 최초 가입의 약관 동의 및 개인정보 처리방침 고지
+
+이메일 발급 요청은 화면에 표시한 `signupDocuments: { termsVersion, privacyNoticeVersion }`를 보낸다. 서버는 두 버전을 발급 ID 및 익명 세션에 묶는다. Google 인가 시작은 같은 이름의 query 파라미터를 사용하며 두 버전은 OAuth 요청 상태에 묶이고 콜백 query에서 읽지 않는다. 이 릴리스의 두 버전은 `1.0`이다. 버전이 없거나 현재 버전과 다르면 새 계정을 만들 수 없다. 이메일은 `409 SIGNUP_DOCUMENTS_REQUIRED`를, Google은 기존 실패 복귀를 사용한다.
+
+최초 가입에만 계정 UUID, 이용약관 동의 버전·시각, 개인정보 처리방침 고지 버전·시각을 계정 생성과 한 거래에 기록한다. 두 시각은 같은 화면의 계속 동작을 서버에서 받은 UTC 시각이다. 로그인에서는 이전 값을 갱신하지 않는다. 검수용 내부 프로비저닝과 공개 DEMO 로그인에는 개인 회원의 가입 기록이 생기지 않는다. 개인정보 처리방침 고지는 개인정보 처리 동의와 별개다.

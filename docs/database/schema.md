@@ -2008,3 +2008,7 @@ V73은 기존 `deload_stopped_through(deload_periods)` 함수에 TEST의 마감 
 ## V75 디로딩 교환과 시작 원본 보존
 
 V75는 `guard_deload_initial_plan()`의 함수 정의만 갱신한다. 시작된 배정의 `deleted_at`을 처음 기록해 달력 슬롯을 비울 수 있다. 배정의 기존 ID·날짜·계획, 세션 외래 키와 이미 기록한 종료 표식은 보존한다. 시작 원본의 현재 목표 수정과 논리 종료의 되돌리기도 기존 트리거가 차단한다. 교환 트랜잭션에서 새 배정을 삽입하고 기간 버전을 갱신한다. Migration 자체는 데이터에 쓰지 않는다. [V75](../../src/main/resources/db/migration/V75__preserve_started_deload_origins_during_swaps.sql) · [디로딩 일정 API](../api/deload-periods.md#디로딩-루틴과-일정-관리--g5-2)
+
+## V79 최초 가입 문서 기록과 평균 심박수 파기
+
+`account_signup_documents`는 `user_id` PK 및 `users.id` 삭제 연쇄 FK로 최초 가입 계정마다 최대 한 행을 둔다. 이용약관 동의 버전과 시각, 개인정보 처리방침 고지 버전과 시각을 저장하며 두 시각은 `timestamptz`다. 기존 회원과 공개 DEMO에 대한 소급 입력은 없다. V79는 `cardio_results.average_bpm` 값과 운동 정정 이력의 해당 키를 제거한다. 평균값 컬럼과 다른 측정값은 유지하며 로컬·복원 경계도 별도로 적용한다. [V79 migration](../../src/main/resources/db/migration/V79__record_signup_documents_and_clear_average_bpm.sql) · [가입 API](../api/authentication.md)

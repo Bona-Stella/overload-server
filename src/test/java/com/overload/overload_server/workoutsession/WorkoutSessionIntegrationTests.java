@@ -2166,7 +2166,7 @@ class WorkoutSessionIntegrationTests {
         plan.put("heartRateBpm", Map.of("min", 120, "max", 150));
         var applied = new Plan(2, base.appliedPlan().weightExercises(), List.of(new CardioPlan(activity, JSON.valueToTree(plan))));
         var recorded = new Cardio(UUID.randomUUID(), activity, "COMPLETED", Instant.parse("2026-10-31T16:01:00Z"),
-                Instant.parse("2026-10-31T16:31:00Z"), new CardioValue(1800000L, 1800000L, false, null, null,
+                Instant.parse("2026-10-31T16:31:00Z"), new CardioValue(1800000L, 1800000L, false, null, 137,
                 new CardioMeasurement(null, null, "0")));
         var state = new State(base.sessionExercises(), applied, List.of(), List.of(recorded), List.of(), List.of(), List.of());
         node(save(1, state));
@@ -2177,6 +2177,7 @@ class WorkoutSessionIntegrationTests {
         var result = detail.at("/snapshot/state/cardioResults/0/result");
         assertThat(result.get("distanceKm").isNull()).isTrue();
         assertThat(result.get("averageBpm").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT average_bpm FROM cardio_results WHERE id=?", Integer.class, recorded.id())).isNull();
         assertThat(result.at("/measurement/actualInclinePercent").asString()).isEqualTo("0");
         assertThatThrownBy(() -> jdbc.update("UPDATE cardio_results SET average_bpm=251 WHERE id=?", recorded.id()))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
@@ -2309,10 +2310,12 @@ class WorkoutSessionIntegrationTests {
     }
     @Test void cardioManualCorrectionsKeepProvenanceAndNeverRewriteTheInitialPlanOrSealedEvaluation() throws Exception {
         var base=initialState();UUID activity=base.appliedPlan().cardioActivities().getFirst().sessionActivityId(),id=UUID.randomUUID();
-        var actual=new Cardio(id,activity,"COMPLETED",Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:31:00Z"),new CardioValue(1800000L,1800000L,false,"3.8",null,new CardioMeasurement("8","MANUAL","3.512345")));
+        var actual=new Cardio(id,activity,"COMPLETED",Instant.parse("2026-10-31T16:01:00Z"),Instant.parse("2026-10-31T16:31:00Z"),new CardioValue(1800000L,1800000L,false,"3.8",145,new CardioMeasurement("8","MANUAL","3.512345")));
         var finish=finishBody(1,state(base,List.of(),List.of(actual),List.of(),List.of(),List.of()));finish.put("endedAt","2026-10-31T16:40:00Z");node(sendFinish(finish));
         var sealed=jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session);
+        assertThat(jdbc.queryForObject("SELECT average_bpm FROM cardio_results WHERE id=?", Integer.class, id)).isNull();
         node(patchRecords(List.of(),List.of(Map.of("id", id, "activeMs", 3600000, "corrected", true, "averageBpm", 120)),List.of(),List.of()));
+        assertThat(jdbc.queryForObject("SELECT average_bpm FROM cardio_results WHERE id=?", Integer.class, id)).isNull();
         var stored=jdbc.queryForMap("SELECT distance,measurement::text FROM cardio_results WHERE id=?",id);assertThat(stored.get("distance").toString()).isEqualTo("3.800000");assertThat(stored.get("measurement").toString()).contains("MANUAL","8","3.512345");
         node(patchRecords(List.of(),List.of(Map.of("id", id, "distanceKm", "3.5", "measurement", Map.of("actualSpeedKmh", "10"))),List.of(),List.of()));
         assertThat(jdbc.queryForObject("SELECT distance FROM cardio_results WHERE id=?",java.math.BigDecimal.class,id)).isEqualByComparingTo("3.5");

@@ -1,5 +1,7 @@
 package com.overload.overload_server.auth.google;
 
+import com.overload.overload_server.account.SignupDocuments;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -100,6 +102,7 @@ final class JdbcAuthorizationRequestRepository implements AuthorizationRequestRe
 				session.invalidate();
 				request.setAttribute(DEVICE_ID, claimed.getAttribute(DEVICE_ID));
 				request.setAttribute(LOGIN_GENERATION, claimed.getAttribute(LOGIN_GENERATION));
+				request.setAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE, claimed.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE));
 			}
 			return claimed;
 		} catch (RuntimeException exception) {

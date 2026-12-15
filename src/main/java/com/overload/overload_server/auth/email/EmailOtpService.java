@@ -1,5 +1,7 @@
 package com.overload.overload_server.auth.email;
 
+import com.overload.overload_server.account.SignupDocuments;
+
 import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.AccountTiers;
@@ -71,15 +73,15 @@ public class EmailOtpService {
 	}
 
 	VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce) {
-		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce, () -> { });
+		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce, () -> { }, null);
 	}
 
-	VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce, String sessionId) {
-		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce, () -> challenges.lockLoginSession(sessionId));
+	VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce, String sessionId, SignupDocuments.Presented documents) {
+		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce, () -> challenges.lockLoginSession(sessionId), documents);
 	}
 
 	private VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce,
-			Runnable validateBrowser) {
+			Runnable validateBrowser, SignupDocuments.Presented documents) {
 		var email = normalizeEmail(inputEmail);
 		var fixedCode = fixedOtpCode(email, remoteIp);
 		var context = login(email, browserNonce, fixedCode);
@@ -92,12 +94,16 @@ public class EmailOtpService {
 				contacts.registerLocalContact(account.id(), email, proofOfLogin.at());
 				return new VerifiedLogin(account, null, context.lookup(), proofOfLogin.generation());
 			}
-			var account = accounts.provisionForLogin(identity, proofOfLogin.generation());
+			var account = accounts.provisionForLogin(identity, proofOfLogin.generation(), documents);
 			var provedAt = proofOfLogin.at();
 			var contact=contacts.verifiedEmailLogin(account.id(),email,provedAt);
 			var proof=contact.lookup().equals(context.lookup())
 					? EmailOwnershipProof.verified(contact.proofId(),contact.lookup(),provedAt,EmailOwnershipProof.Source.EMAIL_LOGIN) : null;
 			return new VerifiedLogin(account, proof, context.lookup(), proofOfLogin.generation());
+		}
+		catch (AccountProvisioningService.SignupDocumentsRequired missing) {
+			challenges.releaseLogin(issuanceId);
+			throw new OtpFailure(409, "SIGNUP_DOCUMENTS_REQUIRED");
 		}
 		catch (AccountProvisioningService.LoginAttemptSuperseded superseded) {
 			challenges.releaseLogin(issuanceId);

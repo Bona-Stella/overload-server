@@ -42,14 +42,14 @@ public class AccountProvisioningService {
 	}
 
 	public Account provision(VerifiedIdentity identity, String nickname) {
-		return provisionVerified(identity, nickname, null);
+		return provisionVerified(identity, nickname, null, null);
 	}
 
-	public Account provisionForLogin(VerifiedIdentity identity, long loginGeneration) {
+	public Account provisionForLogin(VerifiedIdentity identity, long loginGeneration, SignupDocuments.Presented documents) {
 		Objects.requireNonNull(identity, "identity");
 		// An existing credential can be confirmed under its owner's locks without waiting on other withdrawals.
 		var existing = transaction.execute(status -> repository.findByIdentity(identity, loginGeneration));
-		return existing.orElseGet(() -> provisionVerified(identity, null, loginGeneration));
+		return existing.orElseGet(() -> provisionVerified(identity, null, loginGeneration, documents));
 	}
 
 	public Account confirmExistingLogin(VerifiedIdentity identity, long loginGeneration, java.util.UUID owner) {
@@ -57,7 +57,7 @@ public class AccountProvisioningService {
 				.filter(account -> owner.equals(account.id())).orElseThrow(LoginAttemptSuperseded::new));
 	}
 
-	private Account provisionVerified(VerifiedIdentity identity, String nickname, Long loginGeneration) {
+	private Account provisionVerified(VerifiedIdentity identity, String nickname, Long loginGeneration, SignupDocuments.Presented documents) {
 		Objects.requireNonNull(identity, "identity");
 		var account = transaction.execute(status -> {
 			long currentGeneration = repository.lockLoginGeneration();
@@ -68,6 +68,9 @@ public class AccountProvisioningService {
 			if (loginGeneration != null && loginGeneration != currentGeneration) {
 				throw new LoginAttemptSuperseded();
 			}
+			if (loginGeneration != null && (documents == null || !documents.versions().current())) {
+				throw new SignupDocumentsRequired();
+			}
 			var created = repository.createUser(nickname);
 			if (!repository.claimIdentity(created, identity, currentGeneration)) {
 				// A concurrent winner committed this credential. Roll back the losing user as well.
@@ -75,6 +78,7 @@ public class AccountProvisioningService {
 				return null;
 			}
 			repository.insertInitialWorkoutData(created.id(), created.dataGeneration());
+			if (loginGeneration != null) repository.recordSignupDocuments(created.id(), documents);
 			return created;
 		});
 		if (account != null) {
@@ -84,6 +88,8 @@ public class AccountProvisioningService {
 		return transaction.execute(status -> repository.findByIdentity(identity, loginGeneration)
 				.orElseThrow(LoginAttemptSuperseded::new));
 	}
+
+	public static final class SignupDocumentsRequired extends RuntimeException {}
 
 	public static final class LoginAttemptSuperseded extends RuntimeException {
 		public LoginAttemptSuperseded() {

@@ -175,6 +175,11 @@ class GoogleOidcIntegrationTests {
 		assertSuccess(complete(browser, flow));
 		assertThat(flow.oldCookie.equals(browser.cookie())).isFalse();
 		assertThat(count("SELECT count(*) FROM users")).isEqualTo(1);
+		assertThat(count("""
+				SELECT count(*) FROM account_signup_documents d JOIN users u ON u.id = d.user_id
+				WHERE terms_version = '1.0' AND privacy_notice_version = '1.0'
+				    AND terms_agreed_at = privacy_notified_at
+				""")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='google' AND issuer='https://accounts.google.com'")).isEqualTo(1);
 		assertThat(count("SELECT count(*) FROM routines")).isZero();
 		assertThat(count("""
@@ -462,7 +467,7 @@ class GoogleOidcIntegrationTests {
 	}
 
 	private Flow begin(Browser current) throws Exception {
-		var start = get(current, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"); assertThat(start.statusCode()).isEqualTo(302);
+		var start = get(current, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0"); assertThat(start.statusCode()).isEqualTo(302);
 		var old = current.cookie();
 		try (var providerBrowser = HttpClient.newHttpClient()) {
 			var authorization = URI.create(start.headers().firstValue("Location").orElseThrow());

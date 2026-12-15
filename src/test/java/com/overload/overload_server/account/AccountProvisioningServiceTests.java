@@ -47,7 +47,9 @@ class AccountProvisioningServiceTests {
 		when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 		when(repository.findByIdentity(identity, 2L)).thenReturn(Optional.of(existing));
 
-		assertThat(service.provisionForLogin(identity, 2)).isEqualTo(existing);
+		assertThat(service.provisionForLogin(identity, 2, null)).isEqualTo(existing);
+		assertThat(service.provisionForLogin(identity, 2, new SignupDocuments("1.0", "1.0").presentedNow())).isEqualTo(existing);
+		verify(repository, never()).recordSignupDocuments(any(), any());
 		verify(repository, never()).lockLoginGeneration();
 		verify(repository, never()).createUser(any());
 	}
@@ -58,9 +60,23 @@ class AccountProvisioningServiceTests {
 		when(repository.findByIdentity(identity, 2L)).thenReturn(Optional.empty());
 		when(repository.lockLoginGeneration()).thenReturn(3L);
 
-		assertThatThrownBy(() -> service.provisionForLogin(identity, 2))
+		assertThatThrownBy(() -> service.provisionForLogin(identity, 2, null))
 				.isInstanceOf(AccountProvisioningService.LoginAttemptSuperseded.class);
 		verify(repository, never()).createUser(any());
+	}
+
+	@Test
+	void firstSignupRequiresTheCurrentVersionsBeforeCreatingTheAccount() {
+		when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+		when(repository.findByIdentity(identity, 2L)).thenReturn(Optional.empty());
+		when(repository.lockLoginGeneration()).thenReturn(2L);
+
+		assertThatThrownBy(() -> service.provisionForLogin(identity, 2, null))
+				.isInstanceOf(AccountProvisioningService.SignupDocumentsRequired.class);
+		assertThatThrownBy(() -> service.provisionForLogin(identity, 2, new SignupDocuments("1.0", "0.9").presentedNow()))
+				.isInstanceOf(AccountProvisioningService.SignupDocumentsRequired.class);
+		verify(repository, never()).createUser(any());
+		verify(repository, never()).recordSignupDocuments(any(), any());
 	}
 
 	@Test

@@ -202,7 +202,8 @@ class EmailOtpIntegrationTests {
 	@Test
 	void realOtpCreatesAccountOnlyAfterVerificationAndRestoresJdbcSession() throws Exception {
 		var csrf = token(); var anonymousId = cookie();
-		var request = post("request", Map.of("email", "First.Last+tag@EXAMPLE.COM"), csrf);
+		var request = post("request", Map.of("email", "First.Last+tag@EXAMPLE.COM", "signupDocuments",
+				Map.of("termsVersion", "1.0", "privacyNoticeVersion", "1.0")), csrf);
 		assertThat(request.statusCode()).isEqualTo(202);
 		assertCounts(0, 0, 0, 0);
 		var id = UUID.fromString(JSON.readTree(request.body()).get("challengeId").asString());
@@ -219,6 +220,11 @@ class EmailOtpIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT device_id FROM auth_device_sessions", UUID.class)).isEqualTo(deviceId);
 		assertThat(cookie()).isNotEqualTo(anonymousId);
 		assertCounts(1, 1, 0, 1);
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM account_signup_documents d JOIN users u ON u.id = d.user_id
+				WHERE terms_version = '1.0' AND privacy_notice_version = '1.0'
+				    AND terms_agreed_at = privacy_notified_at
+				""", Integer.class)).isEqualTo(1);
 		assertThat(get("/__otp_test__/me").statusCode()).isEqualTo(200);
 		assertThat(jdbc.queryForObject("SELECT principal_name IS NOT NULL FROM spring_session", Boolean.class)).isTrue();
 		assertThat(send("POST", "/__otp_test__/mutate", Map.of(), csrf, null).statusCode()).isEqualTo(403);
@@ -605,7 +611,7 @@ class EmailOtpIntegrationTests {
 		String nonce = stored.getAttribute(EmailOtpController.class.getName() + ".browserNonce");
 		var interruptedAccounts = org.mockito.Mockito.spy(application.getBean(AccountProvisioningService.class));
 		org.mockito.Mockito.doThrow(new EmailOtpFixtures.SimulatedCrash()).when(interruptedAccounts)
-				.provisionForLogin(org.mockito.ArgumentMatchers.any(VerifiedIdentity.class), org.mockito.ArgumentMatchers.anyLong());
+				.provisionForLogin(org.mockito.ArgumentMatchers.any(VerifiedIdentity.class), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.nullable(com.overload.overload_server.account.SignupDocuments.Presented.class));
 		var interrupted = new EmailOtpService(jdbc, application.getBean(PlatformTransactionManager.class),
 				new OtpCrypto(HMAC_KEY), sender, interruptedAccounts, CLOCK, protection());
 		assertThatThrownBy(() -> interrupted.verify(message.recipient(), message.issuanceId(), message.code(), "ip", nonce))

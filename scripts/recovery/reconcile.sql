@@ -105,6 +105,7 @@ BEGIN
         OR EXISTS (SELECT FROM spring_session) OR EXISTS (SELECT FROM email_otp_challenges) THEN
         RAISE EXCEPTION 'Restore verification failed';
     END IF;
+    PERFORM clear_average_bpm();
     UPDATE recovery_binding SET token = job_token, restored = true;
 END;
 $reconcile$;

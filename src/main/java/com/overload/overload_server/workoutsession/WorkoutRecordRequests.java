@@ -3,6 +3,7 @@ package com.overload.overload_server.workoutsession;
 import java.util.*;
 import com.overload.overload_server.workout.WorkoutInputLimits;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import static com.overload.overload_server.workoutsession.WorkoutSnapshotRequests.*;
 import static com.overload.overload_server.workoutsession.WorkoutRecordData.*;
 
@@ -12,6 +13,9 @@ final class WorkoutRecordRequests {
         var b=parse(raw);fields(b,"dataGeneration","expectedVersion");return scope(b);
     }
     static Edit edit(String raw) {
+        return edit(raw, true);
+    }
+    static Edit edit(String raw, boolean averageBpmEnabled) {
         var b=parse(raw);fields(b,"dataGeneration","expectedVersion","setCorrections","cardioCorrections","deletedPerformedSetIds","deletedCardioResultIds");
         var sets=new ArrayList<SetCorrection>();var cardio=new ArrayList<CardioCorrection>();
         for(var p:array(b,"setCorrections")) {
@@ -26,7 +30,9 @@ final class WorkoutRecordRequests {
                         || !Set.of("actualSpeedKmh", "actualInclinePercent", "distanceSource").containsAll(measurement.propertyNames())
                         || (measurement.has("distanceSource") && !p.has("distanceKm"))) throw invalid();
             }
-            cardio.add(new CardioCorrection(uuid(p, "id"), p));
+            var id = uuid(p, "id");
+            if (!averageBpmEnabled) ((ObjectNode) p).remove("averageBpm");
+            cardio.add(new CardioCorrection(id, p));
         }
         var deletedSets=ids(b,"deletedPerformedSetIds");var deletedCardio=ids(b,"deletedCardioResultIds");
         var setIds=new ArrayList<>(sets.stream().map(SetCorrection::id).toList());setIds.addAll(deletedSets);unique(setIds);

@@ -1,6 +1,7 @@
 package com.overload.overload_server.auth.email;
 
 import com.overload.overload_server.account.PublicDemoAccount;
+import com.overload.overload_server.account.SignupDocuments;
 import com.overload.overload_server.security.VerifiedSessionLogin;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -39,7 +40,12 @@ public class EmailOtpController {
 	ResponseEntity<Map<String, Object>> request(@RequestBody Request body, HttpServletRequest request) {
 		requireEnabled();
 		requireAnonymous();
-		var challenge = otp.requestLogin(body.email(), AuthEmailRequest.from(request, clientAddress.resolve(request)), browserNonce(request.getSession()));
+		var documents = body.signupDocuments();
+		if (documents != null && !documents.current()) throw new OtpFailure(409, "SIGNUP_DOCUMENTS_REQUIRED");
+		var presented = documents == null ? null : documents.presentedNow();
+		var browser = request.getSession();
+		var challenge = otp.requestLogin(body.email(), AuthEmailRequest.from(request, clientAddress.resolve(request)), browserNonce(browser));
+		if (presented != null) browser.setAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE + ":" + challenge.challengeId(), presented);
 		return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
 				.body(challenge.response());
 	}
@@ -50,8 +56,10 @@ public class EmailOtpController {
 		requireAnonymous();
 		if (body.deviceId() == null) throw new OtpFailure(400, "INVALID_REQUEST");
 		var browser = request.getSession();
+		var presented = browser.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE + ":" + body.challengeId());
+		var documents = presented instanceof SignupDocuments.Presented attempt ? attempt : null;
 		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), clientAddress.resolve(request),
-				browserNonce(browser), browser.getId());
+				browserNonce(browser), browser.getId(), documents);
 		try {
 			var owner = verified.account().id();
 			sessions.establish(request, response, owner, body.deviceId(),
@@ -97,7 +105,7 @@ public class EmailOtpController {
 		}
 	}
 
-	public record Request(String email) {
+	public record Request(String email, SignupDocuments signupDocuments) {
 		@Override public String toString() { return "OtpRequest[redacted]"; }
 	}
 
