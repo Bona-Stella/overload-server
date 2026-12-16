@@ -82,6 +82,143 @@ class WorkoutSessionIntegrationTests {
     }
     @AfterAll static void stop() { if (app != null) app.close(); }
 
+    @Test void noticeOperatorSeedsIdempotentlyAndUpdatesRevisionOnlyWhenRequested(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+        var input = directory.resolve("notice.json");
+        var keys = List.of("public-testbed", "public-v1", "legal-v1", "about-and-guide");
+        var titles = List.of("OVERLOAD 공개 테스트베드 운영 안내", "OVERLOAD v1.0 공개 안내",
+                "이용약관 및 개인정보 처리방침 안내", "OVERLOAD 소개 및 사용법 안내");
+        var types = List.of("GENERAL", "UPDATE", "POLICY", "GUIDE");
+        var batch = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < keys.size(); i++) {
+            var row = new HashMap<String, Object>(Map.of("key", keys.get(i), "title", titles.get(i), "type", types.get(i),
+                    "publishedAt", "2026-12-20T00:00:00+09:00", "body", "Synthetic isolated notice fixture"));
+            if (i == 2) { row.put("termsVersion", "1.0"); row.put("privacyVersion", "1.0"); }
+            batch.add(row);
+        }
+        try {
+            java.nio.file.Files.writeString(input, json(batch));
+            var first = noticeCommand("seed", input);
+            assertThat(first.lines().count()).isEqualTo(4);
+            assertThat(noticeCommand("seed", input)).isEqualTo(first);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM notices", Long.class)).isEqualTo(4);
+
+            java.nio.file.Files.writeString(input, json(Map.of("key", "operator-draft", "title", "Draft",
+                    "body", "Fixture", "type", "GENERAL")));
+            var created = operatorNotice(noticeCommand("create", input), "operator-draft");
+            assertThat(created.path("status").asString()).isEqualTo("DRAFT");
+            java.nio.file.Files.writeString(input, json(Map.of("key", "operator-draft", "title", "Draft spelling",
+                    "revisionChange", "KEEP", "expectedUpdatedAt", created.path("updatedAt").asString())));
+            var corrected = operatorNotice(noticeCommand("edit", input), "operator-draft");
+            assertThat(corrected.path("revision").asInt()).isEqualTo(1);
+            java.nio.file.Files.writeString(input, json(Map.of("key", "operator-draft", "body", "Changed information",
+                    "revisionChange", "INCREASE", "expectedUpdatedAt", corrected.path("updatedAt").asString())));
+            var revised = operatorNotice(noticeCommand("edit", input), "operator-draft");
+            assertThat(revised.path("revision").asInt()).isEqualTo(2);
+            java.nio.file.Files.writeString(input, json(Map.of("key", "operator-draft",
+                    "expectedUpdatedAt", revised.path("updatedAt").asString(), "publishedAt", "2026-12-20T00:00:00+09:00")));
+            var published = operatorNotice(noticeCommand("publish", input), "operator-draft");
+            assertThat(published.path("status").asString()).isEqualTo("PUBLISHED");
+            assertThat(published.path("publishedAt").asString()).startsWith("2026-12-19T15:00:00");
+        } finally {
+            jdbc.update("DELETE FROM notices WHERE notice_key IN ('public-testbed','public-v1','legal-v1','about-and-guide','operator-draft')");
+        }
+    }
+
+    private static String noticeCommand(String operation, java.nio.file.Path input) throws Exception {
+        var process = new ProcessBuilder("node", "scripts/notices.mjs", operation, POSTGRES.getContainerId(),
+                POSTGRES.getDatabaseName(), input.toString()).redirectErrorStream(true).start();
+        if (!process.waitFor(40, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError("Notice operator command timed out");
+        }
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(process.exitValue()).as(output).isZero();
+        return output;
+    }
+
+    private static JsonNode operatorNotice(String output, String key) {
+        return output.lines().map(JSON::readTree).filter(row -> key.equals(row.path("key").asString())).findFirst().orElseThrow();
+    }
+
+    @Test void noticesRespectPublicationRevisionAccountAndWorkoutLifecycles() throws Exception {
+        String endpoint = "/api/v1/notices";
+        var active = UUID.randomUUID();
+        var next = UUID.randomUUID();
+        var draft = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO notices(id,notice_key,title,body,type,status,published_at)
+                VALUES (?,?,'Review notice','Original body','POLICY','PUBLISHED',now() - interval '1 day'),
+                       (?,?,'Future notice','Press Embargo','UPDATE','PUBLISHED',now() + interval '4 days'),
+                       (?,?,'Draft notice','Draft text','GENERAL','DRAFT',NULL)
+                """, active, "active-" + active, next, "next-" + next, draft, "draft-" + draft);
+        String item = endpoint + "/" + active;
+        String revisionOne = json(Map.of("expectedUserId", owner.id(), "revision", 1));
+        try (var guest = new Browser(); var second = new Browser(); var other = new Browser(); var demo = new Browser()) {
+            assertThat(guest.get(endpoint).statusCode()).isEqualTo(401);
+            assertThat(node(browser.get(endpoint)).at("/items/0/id").asString()).isEqualTo(active.toString());
+            assertThat(node(browser.get(endpoint)).path("items").size()).isEqualTo(1);
+            assertThat(node(browser.get(item)).path("body").asString()).isEqualTo("Original body");
+            assertThat(browser.get(endpoint + "/" + next).statusCode()).isEqualTo(404);
+            assertThat(browser.get(endpoint + "/" + draft).statusCode()).isEqualTo(404);
+            assertThat(browser.send("PUT", endpoint + "/" + next + "/read", revisionOne, csrf).statusCode()).isEqualTo(404);
+            assertThat(browser.send("POST", endpoint, "{}", csrf).statusCode()).isEqualTo(405);
+            assertThat(browser.send("PATCH", item, "{}", csrf).statusCode()).isEqualTo(405);
+            assertThat(browser.send("DELETE", item, null, csrf).statusCode()).isEqualTo(405);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM account_notice_reads WHERE notice_id=?", Long.class, active)).isZero();
+
+            assertThat(browser.send("PUT", item + "/read", revisionOne, null).statusCode()).isEqualTo(403);
+            assertThat(browser.send("PUT", item + "/read", revisionOne, csrf).statusCode()).isEqualTo(204);
+            var firstRead = jdbc.queryForMap("SELECT * FROM account_notice_reads WHERE notice_id=?", active);
+            assertThat(browser.send("PUT", item + "/read", revisionOne, csrf).statusCode()).isEqualTo(204);
+            assertThat(jdbc.queryForMap("SELECT * FROM account_notice_reads WHERE notice_id=?", active)).isEqualTo(firstRead);
+
+            EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+            second.login(email);
+            assertThat(node(second.get(item)).at("/notice/read").asBoolean()).isTrue();
+            String foreignEmail = UUID.randomUUID() + "@example.test";
+            app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(foreignEmail), null);
+            other.login(foreignEmail);
+            assertThat(node(other.get(item)).at("/notice/read").asBoolean()).isFalse();
+            assertThat(other.send("PUT", item + "/read", revisionOne, other.csrf()).statusCode()).isEqualTo(409);
+
+            String demoEmail = UUID.randomUUID() + "@example.test";
+            var testAccount = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(demoEmail), null);
+            jdbc.update("INSERT INTO users(id) VALUES (?)", PublicDemoAccount.ID);
+            jdbc.update("UPDATE auth_identities SET user_id=? WHERE user_id=?", PublicDemoAccount.ID, testAccount.id());
+            demo.login(demoEmail);
+            assertThat(node(demo.get(item)).at("/notice/read").asBoolean()).isFalse();
+            assertThat(demo.send("PUT", item + "/read", json(Map.of("expectedUserId", PublicDemoAccount.ID, "revision", 1)),
+                    demo.csrf()).statusCode()).isEqualTo(403);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM account_notice_reads WHERE user_id=?", Long.class, PublicDemoAccount.ID)).isZero();
+
+            jdbc.update("UPDATE notices SET body='Corrected spelling',updated_at=now() WHERE id=?", active);
+            assertThat(node(second.get(item)).at("/notice/read").asBoolean()).isTrue();
+            jdbc.update("UPDATE notices SET revision=2,updated_at=now() WHERE id=?", active);
+            assertThat(node(second.get(item)).at("/notice/read").asBoolean()).isFalse();
+            assertThat(browser.send("PUT", item + "/read", revisionOne, csrf).statusCode()).isEqualTo(409);
+            assertThat(browser.send("PUT", item + "/read", json(Map.of("expectedUserId", owner.id(), "revision", 2)), csrf).statusCode()).isEqualTo(204);
+            assertThat(node(second.get(item)).at("/notice/read").asBoolean()).isTrue();
+            assertThat(jdbc.queryForObject("SELECT read_revision FROM account_notice_reads WHERE notice_id=?", Integer.class, active)).isEqualTo(2);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM account_signup_documents WHERE user_id=?", Long.class, owner.id())).isZero();
+
+            assertThat(browser.send("POST", "/api/v1/auth/logout", "{}", csrf).statusCode()).isEqualTo(204);
+            assertThat(browser.get(item).statusCode()).isEqualTo(401);
+            EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
+            browser.login(email);
+            csrf = browser.csrf();
+            assertThat(node(browser.get(item)).at("/notice/read").asBoolean()).isTrue();
+
+            assertThat(node(resetWorkout(browser, csrf, "0")).path("dataGeneration").asString()).isEqualTo("1");
+            assertThat(node(second.get(item)).at("/notice/read").asBoolean()).isTrue();
+            assertThat(withdraw(browser, csrf, "1").statusCode()).isEqualTo(204);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM account_notice_reads WHERE user_id=?", Long.class, owner.id())).isZero();
+            assertThat(other.get(item).statusCode()).isEqualTo(200);
+        } finally {
+            jdbc.update("DELETE FROM notices WHERE id IN (?,?,?)", active, next, draft);
+        }
+    }
+
     @Test void publicDemoExpiresAtTenMinutesWithoutExtendingOnReadOrUnchangedSave() {
         var transaction = new org.springframework.transaction.support.TransactionTemplate(
                 app.getBean(org.springframework.transaction.PlatformTransactionManager.class));

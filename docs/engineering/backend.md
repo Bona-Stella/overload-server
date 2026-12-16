@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-16 · WORK 19-R01 (V80).** 게시 조건과 revision을 검증하는 공지 읽기 API 및 계정별 읽음 기록을 추가했다. 공지 등록·수정·게시는 운영 CLI를 사용한다. [API와 운영 명령](../api/notices.md)
+
 **2026-12-15 · WORK 19 (V79).** Google·이메일 최초 가입에서 인증 시작에 묶은 문서 두 버전과 서버 UTC 시각을 계정 생성 거래에 함께 기록한다. 평균 BPM은 API 기본 비활성이며 V79와 복원 경로가 평균값 및 정정 이력의 평균값을 정리한다. [가입 API](../api/authentication.md) · [WORK 19 검수](../../../overload-pwa/docs/engineering/reports/WORK19-LEGAL-AND-SIGNUP.md)
 
 **2026-12-15 · WORK 18-R01 (V78).** 전용 환경과 예약 TEST 신원을 확인한 뒤 공개 체험 로그인에 회전된 쿠키와 서버 발급 기기 UUID를 제공한다. 공개 로그인 시도는 기존 제한 저장소를 별도 범위로 사용한다. [인증 API](../api/authentication.md#이메일-로그인재인증신원)

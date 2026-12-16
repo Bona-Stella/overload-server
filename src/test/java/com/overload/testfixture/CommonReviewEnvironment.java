@@ -120,6 +120,7 @@ public final class CommonReviewEnvironment {
                     "--spring.config.location=classpath:/application.yaml",
                     "--spring.datasource.url=" + url, "--spring.datasource.username=" + USER,
                     "--spring.datasource.password=" + password, "--server.address=" + HOST, "--server.port=0",
+                    "--OVERLOAD_NOTICES_PREVIEW=true",
                     "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(otpKey), "--OTP_EMAIL_ENABLED=false",
                     "--EMAIL_AES_KEY=" + config.path("emailAesKey").asString(),
                     "--EMAIL_SEARCH_HMAC_KEY=" + config.path("emailSearchKey").asString(),
