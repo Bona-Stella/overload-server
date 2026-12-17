@@ -41,9 +41,11 @@ import java.util.List;
 public class SecurityConfiguration {
 
 	private final ObjectProvider<GoogleOidcSecurity> google;
+	private final ObjectProvider<PrivateReviewAccess> privateReview;
 
-	public SecurityConfiguration(ObjectProvider<GoogleOidcSecurity> google) {
+	public SecurityConfiguration(ObjectProvider<GoogleOidcSecurity> google, ObjectProvider<PrivateReviewAccess> privateReview) {
 		this.google = google;
+		this.privateReview = privateReview;
 	}
 
 	@Bean
@@ -123,7 +125,7 @@ public class SecurityConfiguration {
 								"/login/oauth2/code/google", "/auth/google/failure", "/auth/google/reauth/failure", "/auth/google/contact/failure", "/auth/google/link/failure").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST,
 								"/api/v1/auth/email-otp/request", "/api/v1/auth/email-otp/verify",
-								"/api/v1/auth/public-demo/login").permitAll()
+								"/api/v1/auth/public-demo/login", PrivateReviewAccess.LOGIN_PATH).permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/exercises").denyAll()
 						.requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/exercises/*").denyAll()
 						.anyRequest().authenticated())
@@ -141,6 +143,8 @@ public class SecurityConfiguration {
 			.addFilterAfter(new PublicDemoRestrictions(() -> !production || publicDemo && demo.demoReady()),
 					org.springframework.security.web.csrf.CsrfFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
+		var review = privateReview.getIfAvailable();
+		if (review != null) http.addFilterAfter(review.filter(), SessionExpiryFilter.class);
 		var oidc = google.getIfAvailable();
 		if (oidc != null) {
 			oidc.configure(http);

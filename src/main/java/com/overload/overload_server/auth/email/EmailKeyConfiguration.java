@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 @Component
 @DependsOnDatabaseInitialization
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-final class EmailKeyConfiguration implements InitializingBean {
+public final class EmailKeyConfiguration implements InitializingBean {
 	private final JdbcTemplate jdbc;
 	private final EmailProtection protection;
 
@@ -23,6 +23,10 @@ final class EmailKeyConfiguration implements InitializingBean {
 
 	@Override
 	public void afterPropertiesSet() {
+		initializeAndVerify(jdbc, protection);
+	}
+
+	public static void initializeAndVerify(JdbcTemplate jdbc, EmailProtection protection) {
 		var check = protection.keyCheck();
 		jdbc.update("""
 				INSERT INTO email_key_configuration (key_check)

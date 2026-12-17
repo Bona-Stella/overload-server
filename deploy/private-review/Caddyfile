@@ -1,0 +1,51 @@
+https://{$REVIEW_HOST} {
+	route {
+		@static {
+			method GET HEAD
+			path /index.html /sw.js /release.json /manifest.webmanifest /icons.svg /assets/* /icons/* /startup/* /licenses/*
+		}
+		handle @static {
+			header Cache-Control "no-store"
+			header X-Content-Type-Options "nosniff"
+			root * {$REVIEW_PWA_ROOT}
+			file_server
+		}
+
+		basic_auth {
+			developer@overload.test {$REVIEW_DEVELOPER_HASH}
+			demo@overload.test {$REVIEW_DEMO_HASH}
+		}
+
+		header {
+			Cache-Control "private, no-store"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
+			-Server
+		}
+
+		@disabled path /api/v1/auth/email-otp/* /api/v1/auth/public-demo/* /oauth2 /oauth2/* /login/oauth2/* /auth/google/* /actuator /actuator/* /__review /__review/* /.* /*/.*
+		handle @disabled {
+			respond 404
+		}
+
+		@api path /api /api/*
+		handle @api {
+			request_body {
+				max_size 6000000
+			}
+			reverse_proxy 127.0.0.1:{$REVIEW_APP_PORT:8080} {
+				header_up -Authorization
+				header_up X-Overload-Review-Email {http.auth.user.id}
+				header_up X-Overload-Review-Key {$OVERLOAD_PRIVATE_REVIEW_PROXY_KEY}
+			}
+		}
+
+		handle {
+			root * {$REVIEW_PWA_ROOT}
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}

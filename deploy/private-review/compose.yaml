@@ -1,0 +1,22 @@
+name: overload-private-review
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: overload_catalog_dev
+      POSTGRES_USER: overload_review
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a private database password in review.env}
+    ports:
+      - "127.0.0.1:${REVIEW_POSTGRES_PORT:-16484}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "overload_review", "-d", "overload_catalog_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres_data:
+

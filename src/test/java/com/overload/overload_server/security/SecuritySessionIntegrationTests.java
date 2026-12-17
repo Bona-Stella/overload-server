@@ -2,6 +2,7 @@ package com.overload.overload_server.security;
 
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.testfixture.SecurityFixtures;
+import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -9,10 +10,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderNotFoundException;
@@ -207,7 +212,7 @@ class SecuritySessionIntegrationTests {
 
 	@Test
 	void productionHasNoTestLoginProviderAndEnforcesSecureCookieEvenWithLocalOverride() throws Exception {
-		try (var production = startApplication(false, false)) {
+		try (var production = startApplication(false, false, "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1")) {
 			assertThat(production.getBean(RequestMappingHandlerMapping.class).getHandlerMethods().keySet().toString())
 					.doesNotContain("__test__");
 			assertThat(production.getBeansOfType(UserDetailsService.class)).isEmpty();
@@ -215,8 +220,12 @@ class SecuritySessionIntegrationTests {
 					UsernamePasswordAuthenticationToken.unauthenticated("user", "invalid")))
 					.isInstanceOf(ProviderNotFoundException.class);
 			try (var browser = HttpClient.newHttpClient()) {
-				var response = browser.send(HttpRequest.newBuilder(uri(production, false, "/api/v1/auth/csrf")).GET().build(),
-						HttpResponse.BodyHandlers.ofString());
+				var csrf = uri(production, false, "/api/v1/auth/csrf");
+				assertThat(browser.send(HttpRequest.newBuilder(csrf).GET().build(),
+						HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+				var response = browser.send(HttpRequest.newBuilder(csrf)
+						.header("X-Overload-Client-IP", "192.0.2.20").GET().build(), HttpResponse.BodyHandlers.ofString());
+				assertThat(response.statusCode()).isEqualTo(200);
 				assertThat(response.headers().allValues("Set-Cookie").toString()).contains("Secure", "HttpOnly", "SameSite=Lax")
 						.doesNotContain("Max-Age=");
 			}
@@ -249,17 +258,21 @@ class SecuritySessionIntegrationTests {
 		var tls = SSLContext.getInstance("TLS");
 		tls.init(null, trust.getTrustManagers(), null);
 		try (var https = startApplication(true, true, "--server.ssl.key-store=" + keyStoreFile.toUri(),
-				"--server.ssl.key-store-password=" + password, "--server.ssl.key-store-type=PKCS12")) {
+				"--server.ssl.key-store-password=" + password, "--server.ssl.key-store-type=PKCS12",
+				"--AUTH_TRUSTED_PROXY_IPS=127.0.0.1")) {
 			var jar = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
 			try (var browser = HttpClient.newBuilder().sslContext(tls).cookieHandler(jar).build()) {
-				var csrf = browser.send(HttpRequest.newBuilder(uri(https, true, "/api/v1/auth/csrf")).GET().build(),
-						HttpResponse.BodyHandlers.ofString());
+				var csrf = browser.send(HttpRequest.newBuilder(uri(https, true, "/api/v1/auth/csrf"))
+						.header("X-Overload-Client-IP", "192.0.2.20").GET().build(), HttpResponse.BodyHandlers.ofString());
+				assertThat(csrf.statusCode()).isEqualTo(200);
 				var response = browser.send(HttpRequest.newBuilder(uri(https, true, "/__test__/login"))
+						.header("X-Overload-Client-IP", "192.0.2.20")
 						.header("X-CSRF-TOKEN", JSON.readTree(csrf.body()).get("token").asString())
 						.POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
 				assertThat(response.statusCode()).isEqualTo(204);
 				assertPersistentCookie(response, 90 * 24 * 60 * 60, true);
-				assertThat(browser.send(HttpRequest.newBuilder(uri(https, true, "/__test__/me")).GET().build(),
+				assertThat(browser.send(HttpRequest.newBuilder(uri(https, true, "/__test__/me"))
+						.header("X-Overload-Client-IP", "192.0.2.20").GET().build(),
 						HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
 			}
 		}
@@ -535,7 +548,8 @@ class SecuritySessionIntegrationTests {
 	}
 
 	private static ConfigurableApplicationContext startApplication(boolean fixture, boolean https, String... extra) {
-		var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + (fixture && !https ? "local,integration" : "local,production"),
+		boolean production = !fixture || https;
+		var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + (production ? "local,production" : "local,integration"),
 				"--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
 				"--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
 				"--overload.session.cookie.secure=false", "--spring.session.jdbc.cleanup-cron=-"));
@@ -544,9 +558,23 @@ class SecuritySessionIntegrationTests {
 		if (fixture) {
 			builder.sources(SecurityFixtures.class);
 		}
+		if (production) {
+			builder.sources(ProductionSessionFixture.class);
+		}
 		var context = builder.run(arguments.toArray(String[]::new));
 		com.overload.testfixture.MixedPersistenceAssertions.verify(context);
 		return context;
+	}
+
+	@TestConfiguration(proxyBeanMethods = false)
+	static class ProductionSessionFixture {
+		@Bean
+		FilterRegistrationBean<Filter> recoveryFixture(@Qualifier("recoveryBoundary") Filter recoveryBoundary) {
+			// Session tests use an isolated database with no external recovery ledger.
+			var registration = new FilterRegistrationBean<>(recoveryBoundary);
+			registration.setEnabled(false);
+			return registration;
+		}
 	}
 
 }

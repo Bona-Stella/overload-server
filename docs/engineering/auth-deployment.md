@@ -1,74 +1,36 @@
 # 인증 운영 배포
 
-계획된 경로는 브라우저 → Cloudflare → Caddy → Spring Boot다. PostgreSQL은 Spring 전용 내부
-네트워크에 둔다. 아래 절차는 배포 준비용이며 운영 적용 결과는 별도로 기록한다.
+DNS-only 경로는 브라우저 → Caddy → Spring Boot다. PostgreSQL과 독립 복원 보호 원장은 내부에 둔다. 전환 전에 실제 검수 호스트가 WORK 20의 `production` 구성인지, WORK 21의 `private-review` 패키지인지 확인한다. 아래 절차는 HOMELAB 인수 기준이며 운영 적용 결과는 별도로 기록한다.
 
 ## TLS와 프록시
 
-1. Cloudflare에서 앱 호스트를 프록시하고 **Full (strict)**와 HTTPS 리디렉션을 켠다. Caddy는 앱 호스트의
-   공개 ACME 인증서를 발급받고 자동 갱신한다. Caddy의 데이터 볼륨을 영속화하고 갱신 실패를 감시한다.
-   Cloudflare만 허용하는 방화벽·mTLS 경계에서도 ACME가 동작하도록 DNS-01을 우선 검토한다.
-   DNS-01을 쓰면 Cloudflare DNS 모듈을 포함한 Caddy와 해당 DNS 영역에만 권한이 있는 토큰을 사용한다.
-   [Cloudflare Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) · [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
-2. 원본 방화벽에서는 공식 Cloudflare 원본 연결 주소 범위만 허용하고 변경을 추적한다. 앱 영역 또는
-   호스트 전용 Authenticated Origin Pulls 인증서와 해당 전용 CA를 사용해 Cloudflare 연결을 인증한다.
-   Cloudflare에서 클라이언트 IP를 바꾸는 Worker·Transform과 Pseudo IPv4의 헤더 덮어쓰기를 사용하지
-   않는다. [Cloudflare 원본 IP](https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/) · [Cloudflare 원본 mTLS](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/) · [IP 범위](https://www.cloudflare.com/ips/)
-3. Caddy 서버 설정에만 Cloudflare CIDR 목록을 넣는다. Spring의 `AUTH_TRUSTED_PROXY_IPS`에는 실제로
-   Spring에 연결하는 **Caddy의 사설 IP 리터럴**만 쉼표로 구분해 넣는다. 앱 포트와 PostgreSQL 포트는
-   Docker 호스트에 publish하지 않고, Caddy–Spring 네트워크에 다른 컨테이너를 연결하지 않는다. 로컬
-   직접 접속 환경에서는 설정을 비워 연결 IP를 사용한다.
+### production의 Caddy 직접 연결
 
-Caddy의 인증·API 프록시 부분은 다음을 기준으로 구성한다. 환경 변수의 실제 값은 배포 시 확정한다.
-SPA의 고정 OAuth 복귀 경로는 정적 앱 셸로 라우팅한다. [Caddy 서버 옵션](https://caddyserver.com/docs/caddyfile/options#trusted-proxies) · [upstream 헤더](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers) · [Caddy TLS](https://caddyserver.com/docs/caddyfile/directives/tls#client-auth)
+[직접 연결 설정](../../deploy/production/Caddyfile.dns-only)과 [공통 앱 라우팅](../../deploy/production/Caddyfile.app)을 같은 디렉터리에 둔다. 직접 연결 설정의 `APP_HOST`는 기존 공개 호스트명, `SPRING_UPSTREAM`은 Caddy에서만 접근할 수 있는 Spring 주소와 포트, `PWA_ROOT`는 기존 검수 번들의 정적 파일 경로다. Caddy 서비스 환경에 이 세 값을 주입한다.
 
-```caddyfile
-{
-    servers {
-        trusted_proxies static {$CLOUDFLARE_ORIGIN_CIDRS}
-        trusted_proxies_strict
-        client_ip_headers CF-Connecting-IP
-    }
-}
+- 해당 호스트의 공개 TCP 443을 Caddy에서 종료하고 공개 CA의 전체 인증서 체인과 자동 갱신을 확인한다. TCP 80은 Caddy의 HTTPS 리디렉션과 HTTP-01에만 사용한다. TLS-ALPN-01은 TCP 443을 사용한다. Caddy 인증서 저장소를 영속화하고 갱신 실패를 감시한다. Cloudflare Origin CA 인증서는 브라우저 TLS에 사용하지 않는다. [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https) · [Cloudflare Origin CA](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/)
+- 이 호스트의 Caddy 설정에서 Cloudflare CIDR 신뢰, `client_ip_headers CF-Connecting-IP`, Origin Pull 클라이언트 인증을 적용하지 않는다. 직접 연결 설정은 Caddy의 소켓 상대 주소 `{remote_host}`로 `X-Overload-Client-IP`를 단일 값으로 덮어쓴다. `CF-Connecting-IP`, `X-Real-IP`, `Forwarded`, `X-Overload-Management-Key`는 업스트림에서 제거한다. Caddy는 `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`의 외부 입력을 무시하고 자체 값을 생성한다. Spring의 신뢰 판정은 `X-Overload-Client-IP` 하나에 한정한다. [Caddy 요청 주소](https://caddyserver.com/docs/caddyfile/concepts#placeholders) · [upstream 헤더](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers)
+- NAT, 컨테이너 포트 전달, IPv6 라우팅이 Caddy에서 관찰하는 사용자 주소를 보존하는지 확인한다. 같은 집계 장비 주소로 보이면 진입 구성을 수정하고 다시 확인한다. 별도 프록시나 PROXY protocol을 도입하면 그 신뢰 경계를 먼저 검토한다.
+- Spring은 `SPRING_PROFILES_ACTIVE=production`, `server.forward-headers-strategy=none`을 사용한다. `AUTH_TRUSTED_PROXY_IPS`에는 Spring의 소켓에서 실제로 보이는 Caddy의 루프백 또는 전용 사설 **IP 리터럴**만 쉼표로 구분해 넣는다. 동일 호스트에서는 기본 루프백 바인드를 쓰고, 별도 네트워크에서는 `OVERLOAD_PRIVATE_BIND_ADDRESS`를 전용 사설 IP로 지정해 Caddy만 접근하게 한다. 공유 네트워크의 다른 컨테이너·프로세스에 프록시 권한을 부여하지 않는다.
+- 운영 요청에 신뢰된 Caddy 연결과 단일 유효 IP 리터럴 중 하나라도 없으면 Spring은 `403 ACCESS_DENIED`를 반환한다. 일반 요청 180건/10초, 인증 경로 40건/10초, 동시 처리 48건, 본문 6,000,000바이트의 기존 제한과 OTP 계정·IP 제한을 적용한다. [운영 트래픽 필터](../../src/main/java/com/overload/overload_server/http/ProductionTrafficGuard.java) · [OTP 제한](email-otp.md)
+- Caddy 외부 공개 범위는 HTTPS와 그 리디렉션으로 한정한다. HTTP/3을 쓸 경우 UDP 443도 Caddy로만 연결한다. Spring 앱 포트, PostgreSQL, 원장 DB, Spring 관리 포트, Caddy Admin API(기본 루프백 2019)를 WAN에 공개하지 않는다. `/actuator`, `/_ops`와 하위 경로는 Caddy에서 404로 차단한다. 내부 지표가 필요하면 독립 비밀키를 쓰는 전용 루프백 관리 포트로 접근한다. 외부 uptime은 `/api/v1/health`를 사용한다. [Health와 접근 정책](../../../overload-pwa/docs/engineering/observability.md#일반-health와-내부-지표)
+- 기존 호스트의 동일 출처 HTTPS를 유지한다. Google을 사용하면 `GOOGLE_REDIRECT_URI=https://<APP_HOST>/login/oauth2/code/google`과 Google Console의 등록값을 정확히 맞춘다. 설정한 `AUTH_FRONTEND_RETURN_URI`, `AUTH_CONTACT_FRONTEND_RETURN_URI`, `AUTH_LINK_FRONTEND_RETURN_URI`는 같은 호스트의 기존 HTTPS 고정 경로를 유지한다. Caddy는 OAuth 시작·콜백과 오류 API를 Spring으로, 프론트 복귀를 앱 셸로 전달한다. Spring은 운영 세션에 `Secure`, `HttpOnly`, `SameSite=Lax`를 적용한다. [Google OIDC](google-oidc.md) · [세션·CSRF](security-session.md)
 
-{$APP_HOST} {
-    tls {
-        dns cloudflare {env.CLOUDFLARE_ACME_TOKEN}
-        client_auth {
-            mode require_and_verify
-            trust_pool file {$CLOUDFLARE_APP_CLIENT_CA_FILE}
-        }
-    }
-    @private_management path /actuator /actuator/* /_ops /_ops/*
-    handle @private_management {
-        header Cache-Control "no-store"
-        respond 404
-    }
-    @backend path /api/* /oauth2/* /login/oauth2/* /auth/google/*
-    handle @backend {
-        reverse_proxy {$SPRING_UPSTREAM} {
-            header_up X-Overload-Client-IP {client_ip}
-            header_up -CF-Connecting-IP
-            header_up -X-Real-IP
-            header_up -Forwarded
-            header_up -X-Overload-Management-Key
-        }
-    }
+### Cloudflare 프록시 복귀
 
-    handle {
-        root * {$PWA_ROOT}
-        try_files {path} /index.html
-        file_server
-    }
-}
-```
+[Cloudflare 프록시 설정](../../deploy/production/Caddyfile)은 공통 앱 라우팅을 사용한다. 이 경로를 복구할 때 Cloudflare **Full (strict)**, Cloudflare 원본 CIDR만 허용하는 방화벽, 호스트 전용 Origin Pull 클라이언트 인증서와 전용 CA, `CF-Connecting-IP` 신뢰 범위를 함께 복원한다. DNS-01을 사용하면 Caddy DNS 모듈과 해당 Zone에 제한한 토큰을 사용한다. Worker·Transform·Pseudo IPv4의 주소 덮어쓰기를 피하고 API·OAuth·앱 셸의 Edge 캐시 우회를 확인한다. Spring의 Caddy 피어 설정은 두 경로에 공통이다. [Cloudflare 프록시 상태](https://developers.cloudflare.com/dns/proxy-status/) · [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) · [Origin Pull](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/) · [IP 범위](https://www.cloudflare.com/ips/)
 
-Spring은 `server.forward-headers-strategy=none`을 유지한다. 인증 제한은 신뢰된 연결의 단일
-`X-Overload-Client-IP` 리터럴만 사용하고, 값이 없거나 잘못됐으면 연결 IP의 제한을 사용한다.
-`X-Forwarded-For` 등 다른 헤더는 제한에 사용하지 않는다. 전용 네트워크에서 Caddy IP가 바뀌면
-허용 목록을 함께 갱신한다. Spring 포트에 직접 접근할 수 없는지도 배포 네트워크 바깥에서 확인한다.
+### WORK 21 비공개 검수 패키지
 
-Actuator 관리 포트는 기본 비활성 상태다. 운영에서 활성화할 때 전용 루프백 포트와 독립 비밀키를 사용하며 일반 Caddy upstream과 호스트 공개 포트로 연결하지 않는다. 관리 URL의 정규화 표본과 SPA 폴백을 확인한다. 외부 uptime은 기존 공개 Health를 조회한다. 관리 수집기와 저장소는 도입 시 해당 내부 경계에서 검증한다. [Health와 접근 정책](../../../overload-pwa/docs/engineering/observability.md#일반-health와-내부-지표)
+WORK 21에서 공개 주소로 접속해 측정한 검수본에는 별도 `private-review` 패키지의 운영 안내가 연결돼 있다. 실제 호스트가 이 패키지를 사용하면 패키지의 Caddyfile과 `REVIEW_HOST`, 검수자별 Caddy Basic 인증, Spring 루프백 바인딩 및 내부 키를 유지하고 Caddy의 공개 인증서와 네트워크만 전환한다. 일반 OTP·Google 경로는 이 패키지에서 차단된다. 패키지의 전용 인증은 `production`과 별도이며, WORK 20의 Spring IP별 필터는 `production` 및 `prod`에서 작동한다. 운영자에게 공개용 Caddyfile을 비공개 패키지 위에 적용하지 않도록 전달한다. 외부에서 승인 전 API 401, 검수 인증 후 같은 계정의 세션, 인증값 위조 차단, OTP·Google 비공개와 기존 Edge 보호 공백을 확인한다. [WORK 21 배포 확인](../../../overload-pwa/docs/engineering/reports/WORK21-PERFORMANCE-AND-LOAD.md#검증-및-산출물) · [비공개 검수 절차](../../deploy/private-review/README.md)
+
+### HOMELAB 전환과 확인
+
+1. 현재 설정과 방화벽·DNS 복귀 절차, 배포 버전, 활성 Edge 규칙을 기록한다. Caddy 인증서와 갱신 방식, 실제 Spring 피어, IPv4 및 게시한 IPv6 경로를 확인한다. 운영에 사용할 바이너리와 서비스 환경에서 `caddy validate --config <적용할 Caddyfile> --adapter caddyfile`을 실행한다. `production`에는 `Caddyfile.dns-only`와 `Caddyfile.app`을 함께 배치한다.
+2. 전환 창에 해당 호스트의 Caddy TLS 및 인입 정책과 DNS 레코드를 함께 바꾼다. 이전 DNS 응답이 남아 있을 수 있으므로 직접 연결 설정으로 들어오는 이전 프록시 트래픽을 격리하고, 두 경로가 섞이면 전환을 중단한다. 외부 리졸버에서 관련 A/AAAA/CNAME과 실제 도달 경로를 확인한다. 포트·인증서·헤더·로그 검증에 실패하면 방화벽과 Origin Pull을 포함해 프록시 경로를 복구한다.
+3. 승인된 검수 계정과 외부 IPv4 및 사용 가능한 IPv6에서 인증서 체인과 HTTP 리디렉션, Health, 세션·CSRF를 확인한다. `production`에서는 OTP 발급·검증 제한과 활성 Google 로그인 왕복, 위조·중복 전달 헤더 무시, 같은 출구 IP와 다른 출구 IP의 제한을 확인한다. 외부 관리 경로의 404와 검증 헤더 없는 Spring 요청의 403을 확인한다. `private-review`에서는 위의 전용 인증 검사를 적용한다. 두 환경 모두 외부에서 비공개 포트 접근 거부를 확인한다.
+4. API·OAuth·앱 셸·`sw.js`·`release.json` 캐시, 정적 해시 자산, 동일 출처 세션 재사용과 설치형 PWA의 운동 복귀를 확인한다. 브라우저 네트워크 시간과 요청 ID로 대조한 Spring 시간을 동일 호스트·번들·응답 조건에서 비교한다. WORK 21의 합성 부하 수치를 DNS-only 지연 개선량으로 사용하지 않는다.
+5. 공개 원본 IP에 대한 직접 TLS·정적 트래픽과 회선 공격은 Spring 제한의 적용 범위 밖이다. 기존 Edge 요청·연결·WAF 규칙의 실제 적용 범위를 확인하고 공개 조건에 맞는 HOMELAB 쪽 제한·감시·대응을 검증한다. 공유 NAT·IPv6에 대한 실제 영향을 측정한다. DNS-only는 Cloudflare HTTP 프록시의 캐시·WAF·DDoS 완화를 제공하지 않는다. [Cloudflare DNS proxy status](https://developers.cloudflare.com/dns/proxy-status/)
 
 ## 비밀·백업·회전
 
@@ -123,14 +85,6 @@ secrets:
 - 운영에서 `local` 프로필과 두 고정 OTP 활성화 설정을 끈다. DB 계정과 백업의 읽기 권한을 제한하고
   배포·복원에 사용하는 백업을 암호화한다. V72는 평문 인증 데이터가 있는 DB를 거절한다. V1 검수에서는
   명시적으로 준비한 새 DB에서 마이그레이션·시드를 실행한다.
-- Cloudflare에서 API·OAuth 경로를 캐시 우회하고 배포된 응답의 `Cache-Control: no-store` 및
-  Service Worker 캐시 제외를 확인한다. 정적 자산과 인증 응답에 같은 캐시 규칙을 적용하지 않는다.
-- Caddy/Cloudflare에 HSTS를 설정하고 HTTPS·리디렉션·`Secure`/`HttpOnly`/`SameSite=Lax` 쿠키를
-  확인한다. CSP는 배포 빌드로 검증하고 적용한다. 기본 출처를 자기 사이트로 제한하고
-  `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`을 적용한다. OAuth form action,
-  PWA worker, 화면 인라인 스타일, 미디어 동작을 Report-Only에서 검증한 뒤 강제한다.
-- Cloudflare·Caddy·Spring·APM·DB의 원문 헤더·요청 및 응답 본문 로깅을 끈다. OAuth 콜백 쿼리,
-  전달 IP, 이메일, OTP 및 SESSION/CSRF/Google 자격정보를 로그에 남기지 않는다. 문제 진단은
-  요청 ID와 상태·제한 건수로 수행한다.
-- 서로 다른 접속 IP의 제한이 분리되는지, 위조한 헤더가 무시되는지, Spring이 Caddy 외부에서
-  접근 불가능한지, 실제 이메일·Google·세션·기기 철회와 인증 정리 일일 스케줄을 확인한다.
+- Caddy 업스트림 응답의 `Cache-Control: no-store`와 Service Worker의 보호 응답 캐시 제외를 확인한다. HSTS와 CSP는 공개 배포 빌드에서 확인한다. OAuth 양식, PWA worker, 화면 인라인 스타일 및 미디어의 CSP 동작을 검증한다.
+- 활성 운영 계층에서 원문 헤더·요청 및 응답 본문의 로깅을 끈다. OAuth 콜백 쿼리, 전달 IP, 이메일, OTP 및 SESSION/CSRF/Google 자격정보를 로그에 남기지 않는다. 진단은 요청 ID·상태·제한 건수로 수행하고 Caddy·Spring·수집기의 일반/오류 7일과 별도 진단 30일 기준을 적용한다. [보존과 파기](../../deploy/production/PRIVACY-AND-RECOVERY.md#보존파기와-권리행사)
+- 공개 검수 계정에서 기기 철회와 인증 정리 일일 스케줄을 기존 운영 기준에 따라 확인한다.

@@ -63,6 +63,12 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 **2026-12-17 · WORK 21.** PostgreSQL 18.7·V83 격리 DB에서 기준·1년·3년·다계정 데이터와 최대 50개 가상 기기의 혼합 요청을 측정했다. 50개에서 초당 223건, p95 317ms, 5xx와 타임아웃 0건을 관측했다. 쿼리·스키마·연결 풀 설정은 유지했다. 운영 처리 한계와 장시간 부하는 후속 검증 범위다. [측정 범위와 실행계획, 자원 증빙](../../../overload-pwa/docs/engineering/reports/WORK21-PERFORMANCE-AND-LOAD.md)
 
+**2026-12-17 · Cloudflare DNS-only 검수 준비.** Backend HEAD `7313854`의 운영 프로필과 검수 작업 트리에서 Caddy 직접 연결 설정을 확인했다. Spring의 신뢰 Caddy 피어와 단일 검증 IP 계약을 사용한다. Caddy 2.10.2 격리 실행에서 IPv4·IPv6, 전달 헤더 덮어쓰기, OAuth 라우팅, 관리 경로 차단, HTTPS·캐시 정책을 확인했다. 기존 비공개 검수 Caddy의 Basic 인증과 보호 경로도 격리 검증했다. 집중 단위 67건과 세션·OTP·대역 Google PostgreSQL 통합 61건이 통과했다. 실제 배포 프로필·공개 인증서·외부 포트·활성 Edge 보호·전환 후 지연은 HOMELAB 검증 대기다. [전환 절차](auth-deployment.md#homelab-전환과-확인) · [외부 공급자 고지 범위](../../deploy/production/PRIVACY-AND-RECOVERY.md#dns-only-전환과-외부-공급자-고지)
+
+OTP 클래스 전체에서 실패한 20건은 같은 HEAD의 격리 복사본에서 재현했다. 일부 가입 테스트가 현행 가입 문서 확인 값을 공급하지 않는다. 집중 검사는 요청 IP·이메일 제한, CSRF, 실제 OTP 검증과 세션 생성을 포함했다.
+
+**2026-12-17 · 비공개 서버 검수 패키지.** 전용 `private-review` 프로필은 Caddy 검수 신원과 이미 초기화된 두 예약 계정을 대조해 기존 세션 경로로 로그인한다. 검수 패키지에서는 일반 이메일·Google 가입을 차단한다. 데이터베이스는 PostgreSQL 18.7·V83이다. [수동 배포 및 초기화](../../deploy/private-review/README.md)
+
 **2026-12-16 · WORK 19-R01 (V80).** 게시 조건과 revision을 검증하는 공지 읽기 API 및 계정별 읽음 기록을 추가했다. 기존 운영 CLI로 공통·실인증·DEMO 검수 DB에 승인 공지 4종을 각각 등록했다. 승인 JSON과 게시 일정은 운영에서 재사용할 수 있도록 저장소에 보관했다. [API와 운영 명령](../api/notices.md) · [초기 등록 및 검수 기록](../../../overload-pwa/docs/engineering/reports/WORK19-R01-NOTICES.md)
 
 **2026-12-15 · WORK 19 (V79).** Google·이메일 최초 가입에서 인증 시작에 묶은 문서 두 버전과 서버 UTC 시각을 계정 생성 거래에 함께 기록한다. 평균 BPM은 API 기본 비활성이며 V79와 복원 경로가 평균값 및 정정 이력의 평균값을 정리한다. [가입 API](../api/authentication.md) · [WORK 19 검수](../../../overload-pwa/docs/engineering/reports/WORK19-LEGAL-AND-SIGNUP.md)

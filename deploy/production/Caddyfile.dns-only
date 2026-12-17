@@ -1,0 +1,13 @@
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 30s
+		}
+	}
+}
+
+https://{$APP_HOST} {
+	import Caddyfile.app {remote_host}
+}

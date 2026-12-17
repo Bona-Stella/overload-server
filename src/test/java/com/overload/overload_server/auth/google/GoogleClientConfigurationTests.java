@@ -32,7 +32,7 @@ class GoogleClientConfigurationTests {
 		assertThat(registration.getRedirectUri()).isEqualTo(GoogleClientConfiguration.LOCAL_CALLBACK);
 		assertThat(registration.getProviderDetails().getIssuerUri()).isEqualTo("https://accounts.google.com");
 		assertThat(registration.getProviderDetails().getAuthorizationUri()).isEqualTo("https://accounts.google.com/o/oauth2/v2/auth");
-		assertThat(registration.getScopes()).containsExactlyInAnyOrder("openid", "email", "profile");
+		assertThat(registration.getScopes()).containsExactlyInAnyOrder("openid", "email");
 	}
 
 	@Test
