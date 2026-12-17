@@ -75,7 +75,7 @@ public class EmailOtpController {
 	@PostMapping("/api/v1/auth/public-demo/login")
 	ResponseEntity<Void> publicDemo(@RequestBody Request body, HttpServletRequest request, HttpServletResponse response) {
 		requireAnonymous();
-		long generation = otp.authorizePublicDemo(body.email(), clientAddress.resolve(request));
+		long generation = otp.authorizePublicDemo(body.email(), clientAddress.resolve(request), clientAddress.fromTrustedProxy(request));
 		try {
 			sessions.establish(request, response, PublicDemoAccount.ID, UUID.randomUUID(), null,
 					() -> otp.requireCurrentPublicDemo(generation));

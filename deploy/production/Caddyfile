@@ -1,0 +1,64 @@
+{
+    servers {
+        trusted_proxies static {$CLOUDFLARE_ORIGIN_CIDRS}
+        trusted_proxies_strict
+        client_ip_headers CF-Connecting-IP
+        timeouts {
+            read_header 10s
+            read_body 30s
+            idle 30s
+        }
+    }
+}
+
+{$APP_HOST} {
+    tls {
+        dns cloudflare {env.CLOUDFLARE_ACME_TOKEN}
+        client_auth {
+            mode require_and_verify
+            trust_pool file {$CLOUDFLARE_APP_CLIENT_CA_FILE}
+        }
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; media-src 'self' https://cdn.exercisedb.dev"
+        -Server
+    }
+
+    @private path /actuator /actuator/* /_ops /_ops/* /.* /*/.*
+    handle @private {
+        header Cache-Control "no-store"
+        respond 404
+    }
+
+    @backend path /api /api/* /oauth2 /oauth2/* /login/oauth2/* /auth/google/*
+    handle @backend {
+        request_body {
+            max_size 6000000
+        }
+        reverse_proxy {$SPRING_UPSTREAM} {
+            header_up X-Overload-Client-IP {client_ip}
+            header_up -CF-Connecting-IP
+            header_up -X-Real-IP
+            header_up -Forwarded
+            header_up -X-Overload-Management-Key
+            header_down Cache-Control "no-store"
+        }
+    }
+
+    @shell path / /index.html /sw.js /release.json /terms /privacy /account /account/* /auth/complete
+    header @shell Cache-Control "no-store"
+    @assets path /assets/*
+    header @assets Cache-Control "public, max-age=31536000, immutable"
+
+    handle {
+        root * {$PWA_ROOT}
+        try_files {path} /index.html
+        file_server
+    }
+}

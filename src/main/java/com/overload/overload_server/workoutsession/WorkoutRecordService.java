@@ -61,11 +61,11 @@ public class WorkoutRecordService {
             }
             for(UUID key:input.deletedPerformedSetIds()) {
                 var row=present(sets,key);
-                if(row.deletedAt==null) { audit(session,"SET",key,"DELETED",row.value(),null,events);row.deletedAt=now(); }
+                if(row.deletedAt==null) { audit(session,"SET",key,"DELETED",Map.of(),null,events);row.deletedAt=now(); }
             }
             for(UUID key:input.deletedCardioResultIds()) {
                 var row=present(cardio,key);
-                if(row.deletedAt==null) { audit(session,"CARDIO",key,"DELETED",row.value(),null,events);row.deletedAt=now(); }
+                if(row.deletedAt==null) { audit(session,"CARDIO",key,"DELETED",Map.of(),null,events);row.deletedAt=now(); }
             }
             changed(session,!events.isEmpty());data.flush();return ack(session,events);
         });

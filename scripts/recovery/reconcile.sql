@@ -22,6 +22,16 @@ BEGIN
         reauth_email_candidates, recovery_receipts;
     UPDATE account_login_boundary SET generation = generation + 1;
 
+    PERFORM set_config('overload.recovery_reconciling', 'on', true);
+    UPDATE workout_sessions s SET deleted_at=statement_timestamp()
+        FROM recovery_erasures e WHERE e.operation='ERASE_SESSION' AND s.id=e.record_id AND s.user_id=e.owner AND s.deleted_at IS NULL;
+    UPDATE performed_sets p SET deleted_at=statement_timestamp()
+        FROM workout_sessions s, recovery_erasures e WHERE p.session_id=s.id AND p.deleted_at IS NULL
+          AND e.operation='ERASE_SET' AND e.record_id=p.id AND e.owner=s.user_id;
+    UPDATE cardio_results c SET deleted_at=statement_timestamp()
+        FROM workout_sessions s, recovery_erasures e WHERE c.session_id=s.id AND c.deleted_at IS NULL
+          AND e.operation='ERASE_CARDIO' AND e.record_id=c.id AND e.owner=s.user_id;
+
     FOR item IN
         SELECT u.id, u.data_generation, f.withdrawn, f.reset_generation
         FROM users u JOIN recovery_facts f ON f.owner = u.id
@@ -106,6 +116,7 @@ BEGIN
         RAISE EXCEPTION 'Restore verification failed';
     END IF;
     PERFORM clear_average_bpm();
+    IF to_regprocedure('public.clear_goal_heart_rate()') IS NOT NULL THEN PERFORM clear_goal_heart_rate(); END IF;
     UPDATE recovery_binding SET token = job_token, restored = true;
 END;
 $reconcile$;

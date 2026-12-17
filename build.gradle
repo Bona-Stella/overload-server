@@ -1,8 +1,19 @@
+buildscript {
+	configurations.classpath.resolutionStrategy.eachDependency {
+		if (requested.group == 'org.apache.commons' && requested.name == 'commons-lang3') {
+			useVersion '3.18.0'
+			because 'CVE-2025-48924 in the Boot buildpack toolchain'
+		}
+	}
+}
+
 plugins {
 	id 'java'
 	id 'org.springframework.boot' version '4.1.3'
 	id 'io.spring.dependency-management' version '1.1.7'
 }
+
+ext['tomcat.version'] = '11.0.30'
 
 group = 'com.overload'
 version = '0.0.1-SNAPSHOT'
@@ -97,4 +108,21 @@ tasks.register('baselineTraining', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.overload.overload_server.workoutsession.BaselineTrainingCommand'
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+// Ship individual notices with the executable JAR using the actual runtime inputs.
+tasks.register('runtimeNotices', Zip) {
+    group = 'distribution'
+    description = 'Archives the application license and runtime dependency license/notice files.'
+    archiveBaseName = 'overload-server-runtime-notices'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    from('LICENSE')
+    configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+        from(zipTree(artifact.file)) {
+            include { entry ->
+                !entry.directory && entry.name ==~ /(?i)(licen[cs]e|notice|copying)([._-].*)?/
+            }
+            into(artifact.moduleVersion.id.toString().replace(':', '/'))
+        }
+    }
 }

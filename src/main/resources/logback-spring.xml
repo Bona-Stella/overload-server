@@ -6,7 +6,7 @@
     <springProperty scope="context" name="buildId" source="overload.observability.build-id"/>
     <springProperty scope="context" name="releaseId" source="overload.observability.release-id"/>
     <springProperty scope="context" name="instanceId" source="overload.observability.instance-id"/>
-    <springProfile name="common-review | ops-file">
+    <springProfile name="common-review | ops-file | production | prod">
         <springProperty name="OPS_LOG_DIR" source="overload.observability.log-directory" defaultValue="logs/observability"/>
         <appender name="OPERATIONS_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
             <file>${OPS_LOG_DIR}/backend.jsonl</file>
@@ -30,7 +30,30 @@
             <appender-ref ref="OPERATIONS_FILE"/>
         </appender>
     </springProfile>
-    <springProfile name="!common-review &amp; !ops-file">
+    <springProfile name="production | prod">
+        <springProperty name="DIAGNOSTIC_LOG_DIR" source="overload.observability.log-directory" defaultValue="/var/log/overload"/>
+        <appender name="DIAGNOSTICS" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>${DIAGNOSTIC_LOG_DIR}/diagnostics/client.jsonl</file>
+            <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                <fileNamePattern>${DIAGNOSTIC_LOG_DIR}/diagnostics/client.%d{yyyy-MM-dd,UTC}.%i.jsonl.gz</fileNamePattern>
+                <maxFileSize>2MB</maxFileSize>
+                <maxHistory>29</maxHistory>
+                <totalSizeCap>60MB</totalSizeCap>
+                <cleanHistoryOnStart>true</cleanHistoryOnStart>
+            </rollingPolicy>
+            <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+                <format>com.overload.overload_server.observability.OperationalJson</format>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+        <logger name="overload.diagnostics" level="INFO" additivity="false">
+            <appender-ref ref="DIAGNOSTICS"/>
+        </logger>
+    </springProfile>
+    <springProfile name="!production &amp; !prod">
+        <logger name="overload.diagnostics" level="INFO" additivity="false"><appender-ref ref="OPERATIONS"/></logger>
+    </springProfile>
+    <springProfile name="!common-review &amp; !ops-file &amp; !production &amp; !prod">
         <appender name="OPERATIONS" class="ch.qos.logback.core.ConsoleAppender">
             <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
                 <format>com.overload.overload_server.observability.OperationalJson</format>
@@ -50,7 +73,10 @@
             <charset>UTF-8</charset>
         </encoder>
     </appender>
-    <root level="WARN">
-        <appender-ref ref="FRAMEWORK"/>
-    </root>
+    <springProfile name="production | prod">
+        <root level="WARN"><appender-ref ref="OPERATIONS"/></root>
+    </springProfile>
+    <springProfile name="!production &amp; !prod">
+        <root level="WARN"><appender-ref ref="FRAMEWORK"/></root>
+    </springProfile>
 </configuration>

@@ -13,9 +13,20 @@ public final class BaselineCatalogFixture {
         var store = new CatalogLoadStore(jdbc);
         store.guardWrites();
         var target = store.target(url);
+        requireCatalog(store, supportedSchemas, target.flyway());
+    }
+
+    public static void requirePublicDemoCatalog(JdbcTemplate jdbc, List<String> supportedSchemas) throws IOException {
+        var store = new CatalogLoadStore(jdbc);
+        jdbc.execute("LOCK TABLE public.manufacturer, public.standard_exercise, public.exercise_alias, public.exercise_muscle IN SHARE MODE");
+        var flyway = jdbc.queryForObject("SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1", String.class);
+        requireCatalog(store, supportedSchemas, flyway);
+    }
+
+    private static void requireCatalog(CatalogLoadStore store, List<String> supportedSchemas, String flyway) throws IOException {
         var source = CatalogLoadSource.read(Path.of("data/catalog"));
         var stored = store.state();
-        if (!supportedSchemas.contains(target.flyway()) || source.version() != 6
+        if (!supportedSchemas.contains(flyway) || source.version() != 6
                 || !source.exercises().equals(stored.exercises()) || !source.manufacturers().equals(stored.manufacturers())) {
             throw new IllegalArgumentException("Expected Flyway " + supportedSchemas + " and the unchanged v6 catalog");
         }

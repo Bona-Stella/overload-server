@@ -437,7 +437,7 @@ public class WorkoutSnapshotService {
             var row = oldSets.get(id);
             if (row==null)throw failure(RECORD_NOT_FOUND);
             if (row.deletedAt==null) {
-                audit(session, "SET", id, row.value(), null);
+                audit(session, "SET", id, Map.of(), null);
                 row.deletedAt = now;
                 changed = true;
             }
@@ -446,7 +446,7 @@ public class WorkoutSnapshotService {
             var row = oldCardio.get(id);
             if (row==null)throw failure(RECORD_NOT_FOUND);
             if (row.deletedAt==null) {
-                audit(session, "CARDIO", id, row.value(), null);
+                audit(session, "CARDIO", id, Map.of(), null);
                 row.deletedAt = now;
                 changed = true;
             }

@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
-final class OtpClientAddress {
+public final class OtpClientAddress {
 	static final String HEADER = "X-Overload-Client-IP";
 	private final Set<InetAddress> trustedPeers;
 
@@ -23,24 +23,33 @@ final class OtpClientAddress {
 		}
 	}
 
-	String resolve(HttpServletRequest request) {
+	public String resolve(HttpServletRequest request) {
+		var forwarded = forwarded(request);
+		return forwarded == null ? peer(request).getHostAddress() : forwarded.getHostAddress();
+	}
+	public boolean fromTrustedProxy(HttpServletRequest request) {
+		return forwarded(request) != null;
+	}
+	private InetAddress peer(HttpServletRequest request) {
 		var remote = request.getRemoteAddr();
 		int zone = remote.indexOf('%');
-		var peer = literal(zone < 0 ? remote : remote.substring(0, zone));
-		if (trustedPeers.contains(peer)) {
+		return literal(zone < 0 ? remote : remote.substring(0, zone));
+	}
+	private InetAddress forwarded(HttpServletRequest request) {
+		if (trustedPeers.contains(peer(request))) {
 			var values = request.getHeaders(HEADER);
 			if (values != null && values.hasMoreElements()) {
 				var value = values.nextElement();
 				if (!values.hasMoreElements()) {
 					try {
-						return literal(value).getHostAddress();
+						return literal(value);
 					} catch (IllegalArgumentException invalid) {
 						// Share the peer's bucket when the trusted hop supplies an invalid address.
 					}
 				}
 			}
 		}
-		return peer.getHostAddress();
+		return null;
 	}
 
 	private static InetAddress literal(String value) {

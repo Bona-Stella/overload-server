@@ -63,7 +63,7 @@ public class GoogleOidcFixtures {
 				.authorizationUri(provider.base() + "/authorize").tokenUri(provider.base() + "/token")
 				.jwkSetUri(provider.base() + "/jwks").redirectUri("{baseUrl}/login/oauth2/code/google")
 				// The official Google issuer is intentionally NOT relaxed to a mock issuer.
-				.scope("openid", "email", "profile").build());
+				.scope("openid", "email").build());
 	}
 
 	@Bean
@@ -203,7 +203,7 @@ public class GoogleOidcFixtures {
 				String access = UUID.randomUUID().toString();
 				secrets.add(access); secrets.add(idToken);
 				var body = JSON.createObjectNode().put("access_token", access).put("token_type", "Bearer")
-						.put("expires_in", 300).put("scope", "openid email profile");
+						.put("expires_in", 300).put("scope", "openid email");
 				if (ticket.fault != Fault.MISSING_ID_TOKEN) { body.put("id_token", idToken); }
 				reply(exchange, 200, body);
 			} catch (Exception exception) {

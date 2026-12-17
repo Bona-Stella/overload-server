@@ -180,7 +180,8 @@ final class ClientDiagnostics {
     }
 
     private static void emit(JsonNode client) {
-        var event = OperationalLog.event(Level.INFO, "client", text(client, "component"), text(client, "event"), "REPORTED")
+        var event = OperationalLog.event(org.slf4j.LoggerFactory.getLogger("overload.diagnostics"), Level.INFO,
+                "client", text(client, "component"), text(client, "event"), "REPORTED")
                 .addKeyValue("diagnosticId", text(client, "diagnosticId")).addKeyValue("errorCode", text(client, "errorCode"))
                 .addKeyValue("clientOccurredAt", text(client, "occurredAt")).addKeyValue("clientBuildVersion", text(client, "buildVersion"))
                 .addKeyValue("execution", text(client, "execution"));

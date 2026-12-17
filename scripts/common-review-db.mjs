@@ -6,7 +6,7 @@ import { setTimeout } from 'node:timers/promises'
 
 const database = 'overload_common_review'
 const user = 'overload_review'
-const image = 'postgres:18.6-alpine'
+const image = 'postgres:18.7-alpine'
 const label = 'com.overload.common-review'
 const mount = '/var/lib/postgresql'
 const reviewEmail = 'overload-review@example.invalid'

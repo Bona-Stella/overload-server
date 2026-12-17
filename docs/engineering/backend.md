@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-16 · WORK 20 Phase B (V82).** Tomcat 11.0.30과 PostgreSQL 18.7 기준, Google scope 최소화, 운영 복원 게이트 및 원본·프록시 제한, 목표 심박수 비활성화, 삭제 운동의 값 정리 및 독립 원장 체크포인트를 반영했다. 격리 환경과 실제 검수 호스트의 적용을 구분한다. v0.14.0 검수 환경 배포는 미완료다. [운영 절차](../../deploy/production/PRIVACY-AND-RECOVERY.md) · [Phase B 검수](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-B-PUBLIC-OPERATIONS.md)
+
 **2026-12-16 · WORK 19-R01 (V80).** 게시 조건과 revision을 검증하는 공지 읽기 API 및 계정별 읽음 기록을 추가했다. 기존 운영 CLI로 공통·실인증·DEMO 검수 DB에 승인 공지 4종을 각각 등록했다. 승인 JSON과 게시 일정은 운영에서 재사용할 수 있도록 저장소에 보관했다. [API와 운영 명령](../api/notices.md) · [초기 등록 및 검수 기록](../../../overload-pwa/docs/engineering/reports/WORK19-R01-NOTICES.md)
 
 **2026-12-15 · WORK 19 (V79).** Google·이메일 최초 가입에서 인증 시작에 묶은 문서 두 버전과 서버 UTC 시각을 계정 생성 거래에 함께 기록한다. 평균 BPM은 API 기본 비활성이며 V79와 복원 경로가 평균값 및 정정 이력의 평균값을 정리한다. [가입 API](../api/authentication.md) · [WORK 19 검수](../../../overload-pwa/docs/engineering/reports/WORK19-LEGAL-AND-SIGNUP.md)

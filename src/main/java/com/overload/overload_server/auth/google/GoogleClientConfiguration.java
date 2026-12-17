@@ -54,7 +54,7 @@ public class GoogleClientConfiguration {
 			throw new IllegalStateException("Google OIDC callback must match the approved local URI or an explicit HTTPS deployment URI");
 		}
 		return new InMemoryClientRegistrationRepository(CommonOAuth2Provider.GOOGLE.getBuilder("google")
-				.clientId(id).clientSecret(secret).scope("openid", "email", "profile").redirectUri(callback).build());
+				.clientId(id).clientSecret(secret).scope("openid", "email").redirectUri(callback).build());
 	}
 
 }

@@ -65,6 +65,14 @@ class BackupRecoveryIntegrationTests {
             }
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
+            try (var production = app(source, "--spring.profiles.active=production",
+                    "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1", "--OVERLOAD_LOG_DIRECTORY=" + files.resolve("production-logs"));
+                 var browser = new Browser(production)) {
+                assertThat(browser.get(HEALTH).statusCode()).isEqualTo(403);
+                var trusted = HttpRequest.newBuilder(URI.create(browser.base + HEALTH))
+                        .header("X-Overload-Client-IP", "192.0.2.1").GET().build();
+                assertThat(browser.client.send(trusted, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+            }
 
             var archive = files.resolve("backup.ovpg");
             var key = Files.writeString(files.resolve("backup.key"), HexFormat.of().formatHex(randomBytes()));
@@ -75,6 +83,7 @@ class BackupRecoveryIntegrationTests {
             UUID keptRoutine;
             UUID session;
             UUID savedEditor = UUID.randomUUID();
+            UUID erasedSet = UUID.randomUUID();
             String revokedCookie;
             String backupId;
             String job;
@@ -110,6 +119,23 @@ class BackupRecoveryIntegrationTests {
                         "startedAt", startedAt.toString(), "workoutDate", java.time.LocalDate.ofInstant(startedAt, java.time.ZoneOffset.UTC).toString(),
                         "startedTimeZone", "UTC"), revoked.csrf(), true);
                 assertThat(started.statusCode()).as(started.body()).isEqualTo(201);
+                assertThat(jdbc.update("""
+                    INSERT INTO performed_sets(id,session_id,session_exercise_id,ordinal,weight,reps,completed_at,
+                                               context_kind,approval_state_at_recording,load_type)
+                    SELECT ?,session_id,id,1,55,8,now(),'TODAY_ONLY','TODAY_ONLY','STACK'
+                      FROM session_exercises WHERE session_id=? AND kind='WEIGHT' LIMIT 1
+                    """, erasedSet, session)).isEqualTo(1);
+                jdbc.update("""
+                    UPDATE workout_sessions SET applied_plan_snapshot=applied_plan_snapshot ||
+                      '{"legacy":[{"heartRateBpm":{"min":100,"max":140},"cadence":{"min":60,"max":90}}]}'::jsonb
+                    WHERE id=?
+                    """, session);
+                jdbc.queryForList("SELECT clear_goal_heart_rate()");
+                assertThat(jdbc.queryForObject("""
+                    SELECT applied_plan_snapshot->'legacy'->0
+                         = '{"cadence":{"min":60,"max":90}}'::jsonb FROM workout_sessions WHERE id=?
+                    """, Boolean.class, session)).isTrue();
+                jdbc.update("UPDATE workout_sessions SET applied_plan_snapshot=applied_plan_snapshot-'legacy' WHERE id=?", session);
                 revokedCookie = revoked.cookies.getCookieStore().getCookies().getFirst().toString();
                 withdrawing.reauthenticate();
                 resetting.reauthenticate();
@@ -129,6 +155,8 @@ class BackupRecoveryIntegrationTests {
                 assertThat(resetting.send("POST", "/api/v1/account/workout-reset",
                         Map.of("expectedDataGeneration", "0"), resetting.csrf(), true).statusCode()).isEqualTo(200);
                 assertThat(jdbc.queryForList("SELECT id FROM routines WHERE id IN (?, ?)", UUID.class, withdrawnRoutine, resetRoutine)).isEmpty();
+                jdbc.update("UPDATE performed_sets SET deleted_at=clock_timestamp() WHERE id=?", erasedSet);
+                assertErasedSet(jdbc, erasedSet);
                 changeAuthentication(application, jdbc, changed);
                 assertThat(revoked.send("POST", "/api/v1/auth/logout", null, revoked.csrf(), true).statusCode()).isEqualTo(204);
                 job = field(command(true, "close", guard), "job");
@@ -176,6 +204,7 @@ class BackupRecoveryIntegrationTests {
             }
             command(true, "resume", guard, first.getContainerId(), job);
             var firstDb = jdbc(first);
+            assertErasedSet(firstDb, erasedSet);
             long generation = assertRestored(firstDb, withdrawn, reset, changed, kept, keptRoutine, session, savedEditor);
             try (var application = app(first); var browser = new Browser(application); var outdated = new Browser(application)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(200);
@@ -202,7 +231,55 @@ class BackupRecoveryIntegrationTests {
             assertThat(assertRestored(jdbc(second), withdrawn, reset, changed, kept, keptRoutine, session, savedEditor))
                     .isGreaterThan(generation);
             assertThat(firstDb.queryForObject("SELECT recovery_service_open(true)", Boolean.class)).isFalse();
+            try (var checkpointTarget = database(network, linkPassword)) {
+                checkpointTarget.start();
+                var checkpointArchive = files.resolve("checkpoint.ovpg");
+                var witness = files.resolve("independent-witness");
+                var witnessKey = Files.writeString(files.resolve("independent.key"), HexFormat.of().formatHex(randomBytes()));
+                var checkpointJob = field(command(true, "close", guard), "job");
+                var checkpointId = field(command(true, "checkpoint-backup", guard, second.getContainerId(),
+                        checkpointArchive.toString(), key.toString()), "checkpoint-backup");
+                command(true, "restore", guard, checkpointTarget.getContainerId(), checkpointJob, checkpointId,
+                        checkpointArchive.toString(), key.toString(), "-");
+                var witnessEnvironment = Map.of("OVERLOAD_RECOVERY_CHECKPOINT_FILE", witness.toString(),
+                        "OVERLOAD_RECOVERY_CHECKPOINT_KEY_FILE", witnessKey.toString());
+                command(true, witnessEnvironment, "checkpoint", guard, checkpointTarget.getContainerId(), checkpointJob);
+                assertThat(command(false, "resume", guard, checkpointTarget.getContainerId(), checkpointJob))
+                        .contains("independent checkpoint witness");
+                var activeWitness = Map.of("OVERLOAD_RECOVERY_CHECKPOINT_FILE", witness + "." + checkpointId,
+                        "OVERLOAD_RECOVERY_CHECKPOINT_KEY_FILE", witnessKey.toString(), "OVERLOAD_RECOVERY_CHECKPOINT_REQUIRED", "true");
+                command(true, activeWitness, "resume", guard, checkpointTarget.getContainerId(), checkpointJob);
+                assertThat(control.queryForObject("SELECT count(*) FROM recovery_guard.backups WHERE id=?", Long.class,
+                        UUID.fromString(backupId))).isZero();
+                assertThat(control.queryForObject("SELECT count(*) FROM recovery_guard.events", Long.class)).isZero();
+                var archives = Files.createDirectory(files.resolve("archive-vault"));
+                var archiveKeys = Files.createDirectory(files.resolve("key-vault"));
+                var oldArchive = Files.copy(archive, archives.resolve(backupId + ".ovpg"));
+                var oldKey = Files.copy(key, archiveKeys.resolve(backupId + ".key"));
+                var liveArchive = Files.copy(checkpointArchive, archives.resolve(checkpointId + ".ovpg"));
+                var old = java.nio.file.attribute.FileTime.from(java.time.Instant.now().minus(Duration.ofHours(2)));
+                Files.setLastModifiedTime(oldArchive, old);
+                Files.setLastModifiedTime(oldKey, old);
+                assertThat(command(true, activeWitness, "dispose-archives", guard, archives.toRealPath().toString(),
+                        archiveKeys.toRealPath().toString(), "--check")).contains("archive-vault-files=2");
+                assertThat(Files.exists(oldArchive)).isTrue();
+                command(true, activeWitness, "dispose-archives", guard, archives.toRealPath().toString(), archiveKeys.toRealPath().toString(), "--apply");
+                assertThat(Files.exists(oldArchive)).isFalse();
+                assertThat(Files.exists(oldKey)).isFalse();
+                assertThat(Files.exists(liveArchive)).isTrue();
+                assertErasedSet(jdbc(checkpointTarget), erasedSet);
+                assertThat(jdbc(checkpointTarget).queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",
+                        Boolean.class, changed)).isTrue();
+            }
+
         }
+    }
+
+    private static void assertErasedSet(JdbcTemplate jdbc, UUID id) {
+        assertThat(jdbc.queryForObject("""
+            SELECT deleted_at IS NOT NULL AND weight=0 AND reps=1 AND completed_at=deleted_at AND load_type IS NULL
+            FROM performed_sets WHERE id=?
+            """, Boolean.class, id)).isTrue();
     }
 
     private void changeAuthentication(ConfigurableApplicationContext app, JdbcTemplate jdbc, UUID owner) {
@@ -243,21 +320,25 @@ class BackupRecoveryIntegrationTests {
     }
 
     private static PostgreSQLContainer database(Network network, String linkPassword) {
-        return new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_recovery_isolated")
+        return new PostgreSQLContainer("postgres:18.7-alpine").withDatabaseName("overload_recovery_isolated")
                 .withUsername("overload_test").withPassword(UUID.randomUUID().toString()).withNetwork(network)
                 .withEnv("RECOVERY_LINK_PASSWORD", linkPassword).withEnv("RECOVERY_GUARD_HOST", "overload-guard")
                 .withEnv("RECOVERY_GUARD_DB", "overload_recovery_isolated").withEnv("RECOVERY_GUARD_SSLMODE", "disable");
     }
 
-    private ConfigurableApplicationContext app(PostgreSQLContainer database) {
-        return new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class)
-                .run("--spring.profiles.active=local,integration", "--spring.datasource.url=" + database.getJdbcUrl(),
+    private ConfigurableApplicationContext app(PostgreSQLContainer database, String... overrides) {
+        var settings = new java.util.ArrayList<>(java.util.List.of(
+                        "--spring.datasource.url=" + database.getJdbcUrl(),
                         "--spring.datasource.username=" + database.getUsername(), "--spring.datasource.password=" + database.getPassword(),
                         "--server.address=127.0.0.1", "--server.port=0", "--OTP_HMAC_KEY=" + otpKey,
                         "--ROUTINE_SHARE_HMAC_KEY=" + routineKey, "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
                         "--GOOGLE_REAUTH_ENABLED=false", "--OVERLOAD_RECOVERY_REQUIRED=true",
                         "--overload.recovery.settlement-delay-ms=60000", "--spring.session.jdbc.cleanup-cron=-",
-                        "--logging.level.root=WARN", "--spring.main.banner-mode=off");
+                        "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
+        if (overrides.length == 0) settings.add("--spring.profiles.active=local,integration");
+        settings.addAll(java.util.List.of(overrides));
+        return new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class)
+                .run(settings.toArray(String[]::new));
     }
 
     private static JdbcTemplate jdbc(PostgreSQLContainer database) {
@@ -265,9 +346,16 @@ class BackupRecoveryIntegrationTests {
     }
 
     private static String command(boolean success, String action, PostgreSQLContainer guard, String... args) throws Exception {
+        return command(success, Map.of(), action, guard, args);
+    }
+
+    private static String command(boolean success, Map<String,String> environment, String action,
+                                  PostgreSQLContainer guard, String... args) throws Exception {
         var command = new java.util.ArrayList<>(java.util.List.of("node", "scripts/database-recovery.mjs", action, guard.getContainerId()));
         command.addAll(java.util.List.of(args));
-        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var builder = new ProcessBuilder(command).redirectErrorStream(true);
+        builder.environment().putAll(environment);
+        var process = builder.start();
         if (!process.waitFor(60, TimeUnit.SECONDS)) {
             process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();

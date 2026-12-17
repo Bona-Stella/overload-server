@@ -250,7 +250,7 @@ class GoogleOidcIntegrationTests {
 		var query = MockProvider.parameters(uri.getRawQuery());
 		assertThat((provider.base() + "/authorize").equals(uri.getScheme() + "://" + uri.getAuthority() + uri.getPath())).isTrue();
 		assertThat((base + "/login/oauth2/code/google").equals(query.get("redirect_uri"))).isTrue();
-		assertThat(List.of(query.get("scope").split(" "))).containsExactlyInAnyOrder("openid", "email", "profile");
+		assertThat(List.of(query.get("scope").split(" "))).containsExactlyInAnyOrder("openid", "email");
 		assertThat(query.containsKey("state") && query.containsKey("nonce") && query.containsKey("code_challenge")).isTrue();
 		assertThat(query.get("code_challenge_method")).isEqualTo("S256");
 		assertThat(query.containsKey("next") || query.containsKey("returnUrl") || query.containsKey("access_type") || query.containsKey("userId") || query.containsKey("deviceId")).isFalse();
@@ -504,7 +504,7 @@ class GoogleOidcIntegrationTests {
 	}
 	private void otpLogin(Browser current, String email) throws Exception {
 		String csrf = csrf(current);
-		var issued = post(current, "/api/v1/auth/email-otp/request", Map.of("email", email), csrf); assertThat(issued.statusCode()).isEqualTo(202);
+		var issued = post(current, "/api/v1/auth/email-otp/request", Map.of("email", email, "signupDocuments", Map.of("termsVersion", "1.0", "privacyNoticeVersion", "1.0")), csrf); assertThat(issued.statusCode()).isEqualTo(202);
 		var id = UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());
 		OtpEmailSender.Message message = application.getBean(EmailOtpFixtures.FakeSender.class).messages.get(id);
 		assertThat(post(current, "/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", id, "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf).statusCode()).isEqualTo(204);

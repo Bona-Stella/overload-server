@@ -1,6 +1,7 @@
 package com.overload.overload_server.security;
 
 import com.overload.overload_server.auth.google.GoogleOidcSecurity;
+import com.overload.overload_server.auth.email.LocalCatalogLogin;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -97,7 +98,10 @@ public class SecurityConfiguration {
 
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionPolicy policy,
-			HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices) throws Exception {
+			HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices,
+			Environment environment, LocalCatalogLogin demo) throws Exception {
+		boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
+		boolean publicDemo = environment.getProperty("OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED", Boolean.class, false);
 		AccessDeniedHandler denied = (request, response, exception) -> {
 			var authentication = SecurityContextHolder.getContext().getAuthentication();
 			boolean anonymous = authentication == null || !authentication.isAuthenticated()
@@ -134,7 +138,8 @@ public class SecurityConfiguration {
 						})
 						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)))
 				.addFilterAfter(new SessionExpiryFilter(policy, devices), SecurityContextHolderFilter.class)
-				.addFilterAfter(new PublicDemoRestrictions(), org.springframework.security.web.csrf.CsrfFilter.class)
+			.addFilterAfter(new PublicDemoRestrictions(() -> !production || publicDemo && demo.demoReady()),
+					org.springframework.security.web.csrf.CsrfFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
 		var oidc = google.getIfAvailable();
 		if (oidc != null) {

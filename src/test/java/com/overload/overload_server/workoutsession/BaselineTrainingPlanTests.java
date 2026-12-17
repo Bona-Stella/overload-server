@@ -29,7 +29,7 @@ class BaselineTrainingPlanTests {
     @Test @Tag("postgres")
     void publicRestoreReplaysBaselineAndRemovesDeloadStateInThePriorGeneration() throws IOException {
         var plan = source.generate(source.reference);
-        try (var postgres = new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName("overload_catalog_dev")
+        try (var postgres = new PostgreSQLContainer("postgres:18.7-alpine").withDatabaseName("overload_catalog_dev")
                 .withUsername("overload_fixture").withPassword(UUID.randomUUID().toString())) {
             postgres.start();
             int port = postgres.getMappedPort(5432);
@@ -57,7 +57,7 @@ class BaselineTrainingPlanTests {
                         VALUES (?,?,0,?,0,DATE '2026-11-30','{}','{}')
                         """, UUID.randomUUID(), publicId, period);
                 jdbc.update("INSERT INTO deload_policies VALUES (?,0,1,12,95,75,50)", publicId);
-                var schemas = List.of("78");
+                var schemas = List.of("82");
                 var unrelated = app.getBean(com.overload.overload_server.account.AccountProvisioningService.class)
                         .provision(com.overload.overload_server.account.VerifiedIdentity.email("untouched@fixture.invalid"), null);
                 var unrelatedBefore = jdbc.queryForObject("SELECT to_jsonb(u)::text FROM users u WHERE id=?", String.class, unrelated.id());
@@ -89,6 +89,12 @@ class BaselineTrainingPlanTests {
                         .containsEntry("result", "UNCHANGED").containsEntry("generation", 2L);
                 assertThat(jdbc.queryForObject("SELECT baseline_date::text FROM public_demo_baseline WHERE user_id=?", String.class, publicId))
                         .isEqualTo(next.today().toString());
+                assertThat(PublicDemoMaintenance.restore(app, source, next, url, 2L))
+                        .containsEntry("result", "APPLIED").containsEntry("generation", 3L);
+                org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                        .isThrownBy(() -> PublicDemoMaintenance.restore(app, source, next, url, 2L));
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=? AND data_generation=2",
+                        Integer.class, publicId)).isZero();
                 assertThat(jdbc.queryForObject("SELECT to_jsonb(u)::text FROM users u WHERE id=?", String.class, unrelated.id()))
                         .isEqualTo(unrelatedBefore);
             }

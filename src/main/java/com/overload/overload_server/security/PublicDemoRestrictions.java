@@ -10,20 +10,30 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.regex.Pattern;
+import java.util.function.BooleanSupplier;
 
 final class PublicDemoRestrictions extends OncePerRequestFilter {
+    private final BooleanSupplier available;
     private static final String UUID_SEGMENT = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
     private static final Pattern DELOAD_ROUTINE = Pattern.compile("/api/v1/deload-periods/" + UUID_SEGMENT + "/routines/" + UUID_SEGMENT);
     private static final Pattern DELOAD_ABANDON = Pattern.compile("/api/v1/workout-sessions/" + UUID_SEGMENT + "/abandon");
+
+    PublicDemoRestrictions(BooleanSupplier available) { this.available = available; }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof SessionPrincipal principal
-                && PublicDemoAccount.is(principal.userId()) && denied(request.getServletPath(), request.getMethod())) {
-            SecurityConfiguration.writeError(response, 403, "ACCESS_DENIED");
-            return;
+                && PublicDemoAccount.is(principal.userId())) {
+            if (denied(request.getServletPath(), request.getMethod())) {
+                SecurityConfiguration.writeError(response, 403, "ACCESS_DENIED");
+                return;
+            }
+            if (!"/api/v1/auth/logout".equals(request.getServletPath()) && !available.getAsBoolean()) {
+                SecurityConfiguration.writeError(response, 503, "PUBLIC_DEMO_UNAVAILABLE");
+                return;
+            }
         }
         chain.doFilter(request, response);
     }

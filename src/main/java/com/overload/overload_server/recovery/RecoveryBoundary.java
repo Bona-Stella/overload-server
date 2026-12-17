@@ -15,6 +15,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -79,7 +81,8 @@ final class RecoveryBoundary extends OncePerRequestFilter {
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class RecoveryConfiguration {
     @Bean
-    RecoveryBoundary recoveryBoundary(JdbcTemplate jdbc, @Value("${OVERLOAD_RECOVERY_REQUIRED:false}") boolean required) {
-        return new RecoveryBoundary(jdbc, required);
+    RecoveryBoundary recoveryBoundary(JdbcTemplate jdbc, @Value("${OVERLOAD_RECOVERY_REQUIRED:false}") boolean required,
+                                      Environment environment) {
+        return new RecoveryBoundary(jdbc, required || environment.acceptsProfiles(Profiles.of("prod", "production")));
     }
 }

@@ -1,0 +1,21 @@
+server:
+  address: ${OVERLOAD_PRIVATE_BIND_ADDRESS:127.0.0.1}
+  http2:
+    enabled: false
+  tomcat:
+    max-connections: 128
+    max-keep-alive-requests: 100
+    accept-count: 32
+    connection-timeout: 10s
+    keep-alive-timeout: 10s
+    threads:
+      max: 48
+      min-spare: 4
+spring:
+  servlet:
+    multipart:
+      enabled: false
+overload:
+  observability:
+    environment: production
+    log-directory: ${OVERLOAD_LOG_DIRECTORY:/var/log/overload}

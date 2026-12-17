@@ -31,6 +31,7 @@ public final class RoutineResponses {
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID standardExerciseId,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) GoalRange heartRateBpm,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) GoalRange cadence) {
+        public Plan { heartRateBpm = null; }
         public Plan(String k,String n,int t,String d,Intensity i,String incline,String resistance,UUID a,UUID standard){
             this(k,n,t,d,i,incline,resistance,a,standard,null,null);
         }

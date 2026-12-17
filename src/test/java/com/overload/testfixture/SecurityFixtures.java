@@ -59,10 +59,11 @@ public class SecurityFixtures {
 		@Order(0)
 		SecurityFilterChain fixtureLoginChain(HttpSecurity http, SecurityConfiguration configuration,
 				SessionPolicy policy, HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts,
-				AuthDeviceSessions devices) throws Exception {
+				AuthDeviceSessions devices, org.springframework.core.env.Environment environment,
+                com.overload.overload_server.auth.email.LocalCatalogLogin catalogLogin) throws Exception {
 			http.securityMatcher("/__test__/login")
 					.authorizeHttpRequests(authorize -> authorize.requestMatchers("/__test__/login").permitAll());
-			return configuration.securityFilterChain(http, policy, csrf, contexts, devices);
+			return configuration.securityFilterChain(http, policy, csrf, contexts, devices, environment, catalogLogin);
 		}
 	}
 

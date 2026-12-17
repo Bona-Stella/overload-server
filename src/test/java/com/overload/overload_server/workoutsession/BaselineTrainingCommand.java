@@ -35,13 +35,15 @@ public final class BaselineTrainingCommand {
     private BaselineTrainingCommand() { }
 
     public static void main(String[] args) throws Exception {
-        require(args.length >= 1, "Use validate, plan, apply-isolated, apply-catalog-dev, restore-public-demo or maintain-public-demo");
+        require(args.length >= 1, "Use validate, plan, apply-isolated, apply-catalog-dev, restore-public-demo, maintain-public-demo, maintain-production-demo or reset-production-demo");
         var options = new HashMap<String, String>();
         var mode = args[0];
-        require(Set.of("validate", "plan", "apply-isolated", "apply-catalog-dev", "restore-public-demo", "maintain-public-demo").contains(mode), "Unknown command");
+        require(Set.of("validate", "plan", "apply-isolated", "apply-catalog-dev", "restore-public-demo", "maintain-public-demo",
+                "maintain-production-demo", "reset-production-demo").contains(mode), "Unknown command");
         boolean demo = mode.equals("restore-public-demo");
         boolean maintenance = mode.equals("maintain-public-demo");
-        boolean catalogDev = mode.equals("apply-catalog-dev") || demo || maintenance;
+        boolean production = mode.endsWith("-production-demo");
+        boolean catalogDev = mode.equals("apply-catalog-dev") || demo || maintenance || production;
         for (int i = 1; i < args.length; i++) {
             var pair = args[i].split("=", 2);
             require(pair.length == 2 && !pair[1].isBlank()
@@ -56,6 +58,10 @@ public final class BaselineTrainingCommand {
         require(catalogDev || !options.containsKey("--account-id") && !options.containsKey("--expect-generation"),
                 "The account UUID and expected generation require apply-catalog-dev");
         var source = new BaselineTrainingPlan(SOURCE);
+        if (production) {
+            PublicDemoMaintenance.production(source, options, mode.equals("reset-production-demo"));
+            return;
+        }
         if (maintenance) {
             require(options.keySet().equals(Set.of("--db", "--owner", "--account-id")), "Daily replay uses the current KST date and locked generation");
             PublicDemoMaintenance.run(source, options);
@@ -85,14 +91,14 @@ public final class BaselineTrainingCommand {
 
     static Map<String, Object> apply(BaselineTrainingPlan source, Plan plan) throws Exception {
         // This process owns the container and accepts neither a data source URL nor a real account.
-        try (var postgres = new PostgreSQLContainer("postgres:18.6-alpine").withDatabaseName(DATABASE)
+        try (var postgres = new PostgreSQLContainer("postgres:18.7-alpine").withDatabaseName(DATABASE)
                 .withUsername("overload_fixture").withPassword(UUID.randomUUID().toString())) {
             postgres.start();
             BaselineTrainingReplay.clock(plan.days().getFirst().date().atStartOfDay(source.zone).toInstant());
             try (var app = start(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword(), true)) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(DATABASE.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Wrong fixture database");
-                require("78".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
+                require("82".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
                         String.class)), "Wrong schema version");
                 var accountCreated = plan.days().getFirst().date().atStartOfDay(source.zone).toInstant();
                 jdbc.execute("""

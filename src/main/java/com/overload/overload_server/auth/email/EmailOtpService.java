@@ -111,9 +111,9 @@ public class EmailOtpService {
 		}
 		catch (RuntimeException exception) { challenges.releaseLogin(issuanceId); throw exception; }
 	}
-	long authorizePublicDemo(String inputEmail, String remoteIp) {
+	long authorizePublicDemo(String inputEmail, String remoteIp, boolean fromTrustedProxy) {
 		if (!PublicDemoAccount.EMAIL.equals(normalizeEmail(inputEmail))) throw new OtpFailure(403, "ACCESS_DENIED");
-		if (!localLogin.supportsPublicDemo(remoteIp)) throw new OtpFailure(503, "PUBLIC_DEMO_UNAVAILABLE");
+		if (!localLogin.supportsPublicDemo(remoteIp, fromTrustedProxy)) throw new OtpFailure(503, "PUBLIC_DEMO_UNAVAILABLE");
 		challenges.limitPublicDemoLogin(remoteIp, protection.lookup(PublicDemoAccount.EMAIL));
 		long generation = accounts.loginGeneration();
 		try {
@@ -126,6 +126,7 @@ public class EmailOtpService {
 	}
 
 	void requireCurrentPublicDemo(long loginGeneration) {
+		if (!localLogin.demoReady()) throw new IllegalStateException("Public demo replay is unavailable");
 		accounts.requireCurrentEmailLogin(PublicDemoAccount.ID, protection.lookup(PublicDemoAccount.EMAIL), loginGeneration);
 	}
 

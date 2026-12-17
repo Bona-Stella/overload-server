@@ -48,7 +48,7 @@ final class BaselineCatalogDevApply {
         return withDedicatedDatabase(source, plan, (app, url) -> {
             var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
             return Objects.requireNonNull(transaction.execute(tx ->
-                    apply(app, source, plan, url, expected, id, demo, List.of("78"))));
+                    apply(app, source, plan, url, expected, id, demo, List.of("81", "82"))));
         });
     }
 
@@ -94,7 +94,11 @@ final class BaselineCatalogDevApply {
                                        List<String> supportedSchemas) {
         var jdbc = app.getBean(JdbcTemplate.class);
         try {
-            BaselineCatalogFixture.requireCatalogDev(jdbc, url, supportedSchemas);
+            if (url != null) BaselineCatalogFixture.requireCatalogDev(jdbc, url, supportedSchemas);
+            else {
+                require(PublicDemoAccount.is(locked.id()), "Expected the reserved public demo owner");
+                BaselineCatalogFixture.requirePublicDemoCatalog(jdbc, supportedSchemas);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -114,7 +118,7 @@ final class BaselineCatalogDevApply {
                 "Unexpected routine/session counts after generation replacement");
         require(protectedBefore.equals(BaselineAccountFixture.protectedRows(jdbc, id)), "Authentication or video grant changed");
         PublicDemoMaintenance.markApplied(jdbc, owner, plan.today());
-        verified.putAll(Map.of("result", "APPLIED", "database", DATABASE, "accountId", id,
+        verified.putAll(Map.of("result", "APPLIED", "database", jdbc.queryForObject("SELECT current_database()", String.class), "accountId", id,
                 "previousGeneration", expected, "generation", owner.dataGeneration(), "removedRoutines", oldRoutines,
                 "removedSessions", oldSessions, "routines", source.routines.size()));
         return verified;

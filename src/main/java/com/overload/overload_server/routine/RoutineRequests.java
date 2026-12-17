@@ -34,6 +34,7 @@ public final class RoutineRequests {
 	public record Plan(String kind, String name, int targetSeconds, BigDecimal targetDistanceKm,
 			String intensityMode, BigDecimal intensityValue, BigDecimal inclinePercent, BigDecimal resistance, UUID activityId, UUID standardExerciseId,
             RoutineResponses.GoalRange heartRateBpm, RoutineResponses.GoalRange cadence) {
+        public Plan { heartRateBpm = null; }
         public Plan(String k,String n,int t,BigDecimal d,String m,BigDecimal v,BigDecimal i,BigDecimal r,UUID a,UUID standard){
             this(k,n,t,d,m,v,i,r,a,standard,null,null);
         }
@@ -209,13 +210,12 @@ public final class RoutineRequests {
 			intensityValue = optionalDecimal(intensity, "value", "0.1", intensityMode.equals("SPEED") ? "100" : "60");
 			if (intensityValue == null) throw invalid();
 		}
-        var heartRate = goalRange(plan.get("heartRateBpm"), 1, 250);
         var cadence = goalRange(plan.get("cadence"), 1, 300);
         UUID activityId = plan.has("activityId") ? uuid(text(plan, "activityId")) : null;
 		if ((!Set.of("TREADMILL", "BIKE", "OUTDOOR").contains(kind) && (distance != null || intensityMode != null || cadence != null))
 				|| (!kind.equals("TREADMILL") && incline != null) || (resistance != null && (!kind.equals("BIKE") || OUTDOOR_CYCLING.equals(activityId)))) throw invalid();
 		return new Plan(kind, name, seconds, distance, intensityMode, intensityValue, incline, resistance, activityId,
-                plan.has("standardExerciseId") ? uuid(text(plan, "standardExerciseId")) : null, heartRate, cadence);
+                plan.has("standardExerciseId") ? uuid(text(plan, "standardExerciseId")) : null, null, cadence);
 	}
     private static RoutineResponses.GoalRange goalRange(JsonNode range, int lower, int upper) {
         if (range == null || range.isNull()) return null;
