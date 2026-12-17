@@ -74,11 +74,12 @@ public class WorkoutBenchmarks {
         if(contexts.isEmpty()) return Map.of();
         var keys=contexts.stream().distinct().collect(Collectors.toMap(WorkoutBenchmarks::key,c->c));
         var results=new HashMap<Context,Benchmark>();
-        // The rank index picks one live winner per key before opening that winner's sealed JSON.
+        // Ranking stores only the total. The selected record values come from the referenced sets.
         jdbc.query("""
                 SELECT k.context_key, winner.session_id, winner.ended_at,
                        s.completion_assessment_snapshot->>'sessionVersion',
-                       item->'evaluatedPerformedSetIds', item->'evaluatedReps',
+                       item->'evaluatedPerformedSetIds',
+                       workout_evidence_reps(winner.session_id,item->'evaluatedPerformedSetIds',s.completion_assessment_snapshot->>'sessionVersion'),
                        winner.reps_sum, winner.rule_version
                 FROM jsonb_array_elements_text(?::jsonb) AS k(context_key)
                 CROSS JOIN LATERAL (

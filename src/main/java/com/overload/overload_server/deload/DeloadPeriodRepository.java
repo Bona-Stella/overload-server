@@ -159,7 +159,7 @@ class DeloadPeriodRepository {
     }
     boolean hasActivity(UUID period) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-            SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE deload_period_id=? AND first_deload_activity_at IS NOT NULL)
+            SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE deload_period_id=? AND had_deload_activity)
             """,Boolean.class,period));
     }
     record DuePeriod(UUID owner, long generation, UUID period) {}
@@ -201,7 +201,7 @@ class DeloadPeriodRepository {
             """, DeloadPeriodRepository::savedRoutine, owner, generation) : List.<SavedRoutine>of();
         var performedDates = jdbc.queryForList("""
             SELECT DISTINCT workout_date FROM workout_sessions
-            WHERE deload_period_id=? AND first_deload_activity_at IS NOT NULL ORDER BY workout_date
+            WHERE deload_period_id=? AND had_deload_activity ORDER BY workout_date
             """, LocalDate.class, id);
         return new Stored(id,r.getObject("user_id",UUID.class),r.getString("data_generation"),r.getString("version"),r.getString("status"),r.getTimestamp("started_at").toInstant(),r.getObject("start_date",LocalDate.class),r.getString("time_zone"),r.getObject("recommended_end_date",LocalDate.class),r.getObject("maximum_end_date",LocalDate.class),Method.valueOf(r.getString("method")),Split.valueOf(r.getString("split")),r.getString("source_hash"),JSON.readValue(r.getString("source_snapshot"),Source.class),List.copyOf(plans),currentMethod,Split.valueOf(r.getString("current_split")),hasActivity(id),
             closedAt,r.getObject("closed_date",LocalDate.class),r.getString("end_reason"),closedAt==null?null:instant(r,"updated_at"),r.getBoolean("returned_to_general"),routines,performedDates);

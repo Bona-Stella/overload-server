@@ -54,7 +54,7 @@ public class DeloadTemporaryPlans {
     private Set<LocalDate> performedDates(UUID period) {
         return new HashSet<>(jdbc.queryForList("""
             SELECT DISTINCT workout_date FROM workout_sessions
-            WHERE deload_period_id=? AND first_deload_activity_at IS NOT NULL
+            WHERE deload_period_id=? AND had_deload_activity
             """, LocalDate.class, period));
     }
     /** The caller already owns FOR UPDATE in a workout transaction. */

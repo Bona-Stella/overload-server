@@ -126,7 +126,7 @@ public class WorkoutReviewService {
     });}
     private WorkoutSession find(UUID owner,long generation,UUID id,boolean lock){return sessions.find(owner,generation,id,lock).orElseThrow(()->fail(SESSION_NOT_FOUND));}
     private View view(WorkoutSession session){
-        var frozen=session.completionWeightReview==null?null:JSON.readValue(session.completionWeightReview,Frozen.class);
+        var frozen=session.completionWeightReview==null?null:JSON.readValue(data.reviewEvidence(session.id),Frozen.class);
         var versions=jdbc.query("SELECT version FROM routines WHERE id=? AND user_id=? AND data_generation=? AND deleted_at IS NULL",(r,i)->r.getLong(1),session.sourceRoutineId,session.userId,session.dataGeneration);
         var current=new ArrayList<Current>();
         for(var p:InitialPlan.read(session.initialPlan).weightExercises()){

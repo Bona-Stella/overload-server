@@ -31,13 +31,13 @@ public final class WorkoutSessionResponses {
     public record RoutineCandidates(UUID userId, String dataGeneration, List<RoutineCandidate> items, String nextCursor) { }
     record Started(boolean created, Detail session) { }
     static Detail detail(WorkoutSession value,WorkoutSnapshotData.View snapshot, boolean recordCorrected, InitialPlanCompletion.Result achievement,
-                         Map<UUID, LoadSemantics> loadSemanticsByExercise) {
+                         Map<UUID, LoadSemantics> loadSemanticsByExercise, JsonNode assessment) {
         long cardioMs = snapshot.state().cardioResults().stream().filter(c -> c.status().equals("COMPLETED"))
                 .mapToLong(c -> c.result().activeMs()).sum();
         return new Detail(value.userId, Long.toString(value.dataGeneration), value.id, value.status, Long.toString(value.version),
                 value.startedAt, value.workoutDate, value.startedTimeZone, value.editorDeviceId, Long.toString(value.writerEpoch),
                 Long.toString(value.localRevision), value.lastWorkoutSyncedAt, InitialPlan.read(value.initialPlan),value.lastSnapshotSavedAt,snapshot,loadSemanticsByExercise,
-                value.endedAt,value.closedAt,value.completionAssessment==null?null:WorkoutSnapshotData.JSON.readTree(value.completionAssessment),value.deletedAt,value.timingEditorStartedAt,WorkoutTiming.summarize(value,cardioMs),
+                value.endedAt,value.closedAt,assessment,value.deletedAt,value.timingEditorStartedAt,WorkoutTiming.summarize(value,cardioMs),
                 achievement == null ? null : achievement.achievement(), achievement == null ? List.of() : achievement.details(),value.status.equals("ACTIVE")?null:recordCorrected,value.deloadPeriodId,value.deloadPlanId);
     }
 }

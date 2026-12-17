@@ -57,7 +57,7 @@ class BaselineTrainingPlanTests {
                         VALUES (?,?,0,?,0,DATE '2026-11-30','{}','{}')
                         """, UUID.randomUUID(), publicId, period);
                 jdbc.update("INSERT INTO deload_policies VALUES (?,0,1,12,95,75,50)", publicId);
-                var schemas = List.of("82");
+                var schemas = List.of("83");
                 var unrelated = app.getBean(com.overload.overload_server.account.AccountProvisioningService.class)
                         .provision(com.overload.overload_server.account.VerifiedIdentity.email("untouched@fixture.invalid"), null);
                 var unrelatedBefore = jdbc.queryForObject("SELECT to_jsonb(u)::text FROM users u WHERE id=?", String.class, unrelated.id());

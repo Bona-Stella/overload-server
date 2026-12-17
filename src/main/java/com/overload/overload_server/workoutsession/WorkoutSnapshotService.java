@@ -78,8 +78,8 @@ public class WorkoutSnapshotService {
             if (duplicateSnapshot) { incrementable(session);session.version++; }
             Instant now=clock.instant().truncatedTo(ChronoUnit.MICROS);session.updatedAt=now;
             var assessment=assessments.assess(session,now,locked.scope());
-            session.completionAssessment=json(assessment);
-            session.completionWeightReview=json(WorkoutReviewService.freeze(session,assessments.weightReview(session,now),locked.scope(),locked.definitions()));
+            session.completionAssessment=data.assessmentReferences(assessment);
+            session.completionWeightReview=data.reviewReferences(WorkoutReviewService.freeze(session,assessments.weightReview(session,now),locked.scope(),locked.definitions()));
             session.endedAt=input.endedAt();session.closedAt=now;session.status="FINISHED";
             data.flush();
             benchmarks.publish(session,assessment);
@@ -90,7 +90,7 @@ public class WorkoutSnapshotService {
     }
 
     private FinishAck finishAck(WorkoutSession session,boolean duplicate) {
-        var assessment=JSON.readValue(session.completionAssessment,WorkoutAssessment.Result.class);
+        var assessment=JSON.readValue(data.assessmentEvidence(session.id),WorkoutAssessment.Result.class);
         return new FinishAck(session.userId,Long.toString(session.dataGeneration),session.id,session.status,Long.toString(session.writerEpoch),
                 Long.toString(session.localRevision),assessment.sessionVersion(),Long.toString(session.version),session.deletedAt,session.lastSnapshotSavedAt,session.lastWorkoutSyncedAt,
                 session.endedAt,session.closedAt,duplicate,data.results(session.id,data.approvals(session.id)),assessment,

@@ -208,8 +208,9 @@ public class WorkoutSessionService {
         boolean corrected = !value.status.equals("ACTIVE")
                 && sessions.correctedSessions(value.userId,value.dataGeneration,java.util.List.of(value.id)).contains(value.id);
         var view = snapshots.view(value);
+        var assessment = value.completionAssessment == null ? null : WorkoutSnapshotData.JSON.readTree(snapshots.assessmentEvidence(value.id));
         return WorkoutSessionResponses.detail(value, view, corrected,
-                value.deletedAt == null ? snapshots.achievement(value, view) : null, snapshots.loadSemantics(value.id));
+                value.deletedAt == null ? snapshots.achievement(value, view) : null, snapshots.loadSemantics(value.id), assessment);
     }
     private void owner(UUID owner, long expected) {
         if (sessions.generation(owner, true) != expected) throw new WorkoutSessionFailure(DATA_GENERATION_MISMATCH);

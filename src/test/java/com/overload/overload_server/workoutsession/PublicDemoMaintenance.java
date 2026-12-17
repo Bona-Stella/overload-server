@@ -127,7 +127,7 @@ final class PublicDemoMaintenance {
                     return Map.of("result", "UNCHANGED", "generation", demo.dataGeneration());
                 }
             }
-            return BaselineCatalogDevApply.replace(app, source, plan, localUrl, demo, localUrl == null ? List.of("82") : List.of("78", "81", "82"));
+            return BaselineCatalogDevApply.replace(app, source, plan, localUrl, demo, localUrl == null ? List.of("83") : List.of("78", "81", "82", "83"));
         });
     }
 

@@ -9,6 +9,7 @@ import java.util.UUID;
 import static com.overload.overload_server.workoutsession.WorkoutSessionFailure.Reason.*;
 
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "workout_sessions")
 public class WorkoutSession {
     @Id UUID id;
@@ -45,7 +46,7 @@ public class WorkoutSession {
     @Column(name="timing_editor_started_at") Instant timingEditorStartedAt;
     @Column(name="deload_period_id",updatable=false) UUID deloadPeriodId;
     @Column(name="deload_plan_id",updatable=false) UUID deloadPlanId;
-    @Column(name="first_deload_activity_at",insertable=false,updatable=false) Instant firstDeloadActivityAt;
+    @Column(name="had_deload_activity",insertable=false,updatable=false) boolean hadDeloadActivity;
     @Column(name="abandoned_at") Instant abandonedAt;
     @Column(name = "original_combination_changed") boolean originalCombinationChanged;
 

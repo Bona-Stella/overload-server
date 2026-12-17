@@ -28,7 +28,7 @@ class PlanningRepository {
                     coalesce(ws.initial_plan_snapshot->>'routineVersion',p.version::text), p.planned_date, p.current_plan::text
                 FROM deload_temporary_plans p JOIN deload_periods d ON d.id=p.period_id
                 LEFT JOIN workout_sessions ws ON ws.deload_plan_id=p.id AND ws.workout_date=p.planned_date
-                    AND ws.abandoned_at IS NULL AND (ws.deleted_at IS NULL OR ws.first_deload_activity_at IS NOT NULL)
+                    AND ws.abandoned_at IS NULL AND (ws.deleted_at IS NULL OR ws.had_deload_activity)
                 WHERE d.user_id=? AND d.data_generation=? AND d.status IN ('ACTIVE','COMPLETED')
                   AND (p.deleted_at IS NULL OR ws.id IS NOT NULL) AND p.planned_date>=? AND p.planned_date<?
                   AND p.planned_date>=d.start_date AND p.planned_date<=coalesce(d.closed_date,d.maximum_end_date)

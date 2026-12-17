@@ -112,7 +112,7 @@ public class WorkoutRecordService {
                 .<JsonNode>map(p->JSON.valueToTree(p.plan())).findFirst().orElseThrow(()->failure(INVALID_SNAPSHOT));
     }
     private WorkoutSession lock(UUID owner,UUID id,Scope scope) {
-        if(sessions.generation(owner,true)!=scope.dataGeneration())throw failure(DATA_GENERATION_MISMATCH);
+        if(sessions.lockOwnerForStart(owner)!=scope.dataGeneration())throw failure(DATA_GENERATION_MISMATCH);
         var session=sessions.find(owner,scope.dataGeneration(),id,true).orElseThrow(()->failure(SESSION_NOT_FOUND));
         sessions.requireSessionWrite(session);closed(session,scope.expectedVersion());return session;
     }

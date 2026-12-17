@@ -23,7 +23,7 @@ public class WorkoutSessionRepository {
         if(!session.deload()&&periods.generalWriteBlocked(session.userId,session.dataGeneration))
             throw new WorkoutSessionFailure(WorkoutSessionFailure.Reason.DELOAD_ACTIVE_PERIOD);
     }
-    boolean hadActivity(UUID session){return Boolean.TRUE.equals(jdbc.queryForObject("SELECT first_deload_activity_at IS NOT NULL FROM workout_sessions WHERE id=?",Boolean.class,session));}
+    boolean hadActivity(UUID session){return Boolean.TRUE.equals(jdbc.queryForObject("SELECT had_deload_activity FROM workout_sessions WHERE id=?",Boolean.class,session));}
     List<WorkoutSession> period(UUID owner,long generation,UUID period) {
         if(!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM deload_periods WHERE user_id=? AND data_generation=? AND id=?)",Boolean.class,owner,generation,period)))throw new WorkoutSessionFailure(WorkoutSessionFailure.Reason.SESSION_NOT_FOUND);
         return entityManager.createQuery("select s from WorkoutSession s where s.userId=:u and s.dataGeneration=:g and s.deloadPeriodId=:p and s.abandonedAt is null order by s.startedAt,s.id",WorkoutSession.class).setParameter("u",owner).setParameter("g",generation).setParameter("p",period).getResultList();
@@ -46,7 +46,7 @@ public class WorkoutSessionRepository {
         if (date != null) query.setParameter("date", date);
         var closed = query.setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
         for (var session : closed) {
-            if (session.firstDeloadActivityAt != null || session.version == Long.MAX_VALUE || at.isBefore(session.startedAt)) {
+            if (session.hadDeloadActivity || session.version == Long.MAX_VALUE || at.isBefore(session.startedAt)) {
                 return false;
             }
         }

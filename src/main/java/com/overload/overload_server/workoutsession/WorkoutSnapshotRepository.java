@@ -18,6 +18,22 @@ public class WorkoutSnapshotRepository {
         this.jdbc = jdbc;
         this.cardioCatalog = cardioCatalog;
     }
+    String assessmentReferences(WorkoutAssessment.Result assessment) {
+        return jdbc.queryForObject("SELECT workout_assessment_references(?::jsonb)::text", String.class, json(assessment));
+    }
+    String reviewReferences(WorkoutReviewService.Frozen review) {
+        return jdbc.queryForObject("SELECT workout_review_references(?::jsonb)::text", String.class, json(review));
+    }
+    String assessmentEvidence(UUID id) {
+        return jdbc.queryForObject("""
+                SELECT workout_assessment_evidence(id,completion_assessment_snapshot)::text FROM workout_sessions WHERE id=?
+                """, String.class, id);
+    }
+    String reviewEvidence(UUID id) {
+        return jdbc.queryForObject("""
+                SELECT workout_review_evidence(id,completion_weight_review_snapshot)::text FROM workout_sessions WHERE id=?
+                """, String.class, id);
+    }
     UUID source(UUID owner, long generation, UUID session) {
         var rows = jdbc.query("SELECT source_routine_id FROM workout_sessions WHERE user_id=? AND data_generation=? AND id=?", (r, i) -> r.getObject(1, UUID.class), owner, generation, session);
         if (rows.isEmpty())throw new WorkoutSessionFailure(WorkoutSessionFailure.Reason.SESSION_NOT_FOUND);
@@ -158,6 +174,6 @@ public class WorkoutSnapshotRepository {
             sets.stream().filter(s -> s.deletedAt==null).map(PerformedSet::value).toList(), cardio.stream().filter(s -> s.deletedAt==null).map(CardioResult::value).toList(),
             sets.stream().filter(s -> s.deletedAt!=null).map(s -> s.id).toList(), cardio.stream().filter(s -> s.deletedAt!=null).map(s -> s.id).toList(),
             requests.stream().map(WeightApprovalRequest::value).toList(),session.weightTiming==null?null:JSON.readValue(session.weightTiming,WeightTiming.class),session.originalCombinationChanged?Boolean.TRUE:null,WorkoutTiming.readTimeline(session.workoutTimeline)), results(session.id, requests),
-            sets.stream().map(s -> new RecordedContext(s.id, s.approvalState, decimal(s.approvedWeight))).toList());
+            sets.stream().filter(s -> s.deletedAt==null).map(s -> new RecordedContext(s.id, s.approvalState, decimal(s.approvedWeight))).toList());
     }
 }

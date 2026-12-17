@@ -136,6 +136,17 @@ class BackupRecoveryIntegrationTests {
                          = '{"cadence":{"min":60,"max":90}}'::jsonb FROM workout_sessions WHERE id=?
                     """, Boolean.class, session)).isTrue();
                 jdbc.update("UPDATE workout_sessions SET applied_plan_snapshot=applied_plan_snapshot-'legacy' WHERE id=?", session);
+                jdbc.update("""
+                    INSERT INTO workout_sessions(id,user_id,data_generation,source_routine_id,status,started_at,workout_date,
+                      started_time_zone,started_device_id,editor_device_id,initial_plan_snapshot,last_workout_synced_at,
+                      created_at,updated_at,applied_plan_snapshot,ended_at,closed_at,completion_assessment_snapshot)
+                    SELECT gen_random_uuid(),user_id,data_generation,source_routine_id,'FINISHED',started_at,workout_date,
+                      started_time_zone,started_device_id,editor_device_id,initial_plan_snapshot,last_workout_synced_at,
+                      created_at,updated_at,applied_plan_snapshot,started_at,started_at,
+                      jsonb_build_object('schemaVersion',2,'exercises',jsonb_build_array(jsonb_build_object(
+                        'benchmarkEvidence',jsonb_build_object('sessionId',id,'performedSetIds',jsonb_build_array(?::uuid)))))
+                    FROM workout_sessions WHERE id=?
+                    """, erasedSet, session);
                 revokedCookie = revoked.cookies.getCookieStore().getCookies().getFirst().toString();
                 withdrawing.reauthenticate();
                 resetting.reauthenticate();
@@ -277,9 +288,15 @@ class BackupRecoveryIntegrationTests {
 
     private static void assertErasedSet(JdbcTemplate jdbc, UUID id) {
         assertThat(jdbc.queryForObject("""
-            SELECT deleted_at IS NOT NULL AND weight=0 AND reps=1 AND completed_at=deleted_at AND load_type IS NULL
+            SELECT deleted_at IS NOT NULL AND weight=0 AND reps=1 AND completed_at=deleted_at
+               AND load_type IS NULL AND session_exercise_id IS NULL
             FROM performed_sets WHERE id=?
             """, Boolean.class, id)).isTrue();
+        assertThat(jdbc.queryForObject("""
+            SELECT count(*) FROM workout_sessions
+            WHERE completion_assessment_snapshot @> jsonb_build_object('exercises',jsonb_build_array(
+                jsonb_build_object('benchmarkEvidence',jsonb_build_object('performedSetIds',jsonb_build_array(?::uuid)))))
+            """, Long.class, id)).isZero();
     }
 
     private void changeAuthentication(ConfigurableApplicationContext app, JdbcTemplate jdbc, UUID owner) {

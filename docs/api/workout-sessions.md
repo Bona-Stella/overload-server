@@ -291,7 +291,7 @@ sequence가 뒤인 승인 시각이 선행 보존 요청보다 앞서면 CLOCK_C
 
 - AppliedPlan은 전체 교체한다. 기존 완료 수행이 있는 종목을 빼려면 같은 snapshot에서 해당 수행 전부를 삭제 ID로 명시해야 한다. 완료 수행을 그대로 둔 제외는422 PERFORMED_EXERCISE_IN_USE다.
 - 기존 유효 수행을 active 배열과 삭제 배열 양쪽에서 누락하면422 SNAPSHOT_INCOMPLETE다. 누락을 삭제 의도로 해석하지 않는다.
-- 명시 삭제는 deleted_at과 before audit를 남긴다. 이미 삭제한 ID 재확인은 무변경이다. 일반 snapshot은 삭제한 UUID를 부활시키지 않는다.
+- 명시 삭제는 삭제 시각과 UUID를 남기고 실제 값과 이전 정정 이력을 파기한다. 이미 삭제한 ID 재확인은 무변경이다. 일반 snapshot은 삭제한 UUID를 부활시키지 않는다.
 - 같은 ordinal/활동의 교체는 이전 UUID를 명시 삭제하고 새 UUID로 완료 사실을 추가한다. 기존 삭제 UUID의 재사용은 금지한다.
 - 기존 세트 UUID·종목·ordinal·완료 시각·승인 참조/최초 승인 문맥·제조사·부하는 불변이다. 중량·반복만 정정하며 before/after audit를 남긴다.
 - 유산소 UUID·활동·status·시작/완료 시각·timerMs는 불변이다. activeMs/정정 플래그/거리/BPM만 허용 범위 안에서 정정한다.
@@ -316,7 +316,7 @@ ApprovalResult = {id,sessionExerciseId,sequence,status:"APPLIED"|"PENDING"|"NOT_
 ```
 
 START/상세/takeover의 추가 `snapshot`은 `{state:위 snapshot 전체 구조,approvalResults:[ApprovalResult],recordedContexts:[{setId,approvalStateAtRecording,approvedWeightKgAtRecording:Decimal|null}]}`다.
-state는 유효 수행·전체 삭제 ID·전체 보존 요청을 반환한다. recordedContexts는 삭제된 세트까지 최초 문맥을 보존한다. 승인 상태는 전송 필드가 아니라 서버 응답이다.
+state는 유효 수행·전체 삭제 ID·보존 요청을 반환한다. recordedContexts는 유효한 세트의 최초 문맥만 포함한다. 승인 상태는 서버 응답으로 제공한다.
 lastSnapshotSavedAt은 아직 해당 epoch에서 snapshot을 수락하지 않았다면 null이다.
 
 ## 명시 승인 적용·충돌·온라인 해결
@@ -445,7 +445,7 @@ Benchmark = {sessionId,sessionVersion,endedAt,performedSetIds:[UUID],reps:[Count
 ```
 
 Counter는 기존과 같은 정규 문자열이다. 유산소만 있는 세션은 overallWeightPlanComplete=null, exercises=[]이며 가짜 웨이트 평가를 만들지 않는다.
-APPLIED_PLAN은 별도 사본 없이 기존 applied_plan_snapshot을 종료와 동시에 동결한다. JSONB 최초 평가의 선택 UUID·반복 배열·합계는 불변 판단 근거이며 편집 가능한 수행 원본이 아니다. 관계형 실제 수행을 평가 JSON으로 수정하지 않는다.
+APPLIED_PLAN은 기존 applied_plan_snapshot을 종료와 동시에 동결한다. V83부터 최초 평가·권고와 비교 근거는 선택한 세트의 UUID를 사용한다. 반복 수는 유효한 수행과 평가 리비전 이후의 첫 정정 이력에서 조합하고 합계는 응답에서 계산한다. Benchmark 검색 색인은 순위에 필요한 합계를 보관하며 관련 수행을 삭제하면 제거한다.
 최초 평가의 sessionVersion 및 finish 응답 version은 최초 종료 version이다. 향후 허용 정정으로 현재 상세 version이 달라지더라도 최초 종료 결과를 바꾸지 않는다.
 currentVersion은 현재 세션 version이다. approvalResults는 현재 승인 해결 결과를 반환한다. 최초 평가·endedAt·closedAt·종료 식별 hash/epoch/revision과 현재 승인 결과를 구분한다. 전체 논리 삭제 뒤에도 원래 FINISH 재확인은200이며 deletedAt을 함께 반환한다. 이는 저장·복원·평가 재실행이 아니고 삭제 기록을 다시 노출하는 근거가 아니다. 다른 종료 내용과 구 기기/epoch는 계속 거절한다.
 START·snapshot·종료의 서버 저장 메타 시각은 PostgreSQL과 동일한 microsecond 정밀도로 기록하여 최초 응답과 재조회/중복 ACK를 일치시킨다. 클라이언트 실제 발생 시각은 기존 millisecond 입력 그대로 보존하며 서버 시각으로 보정하지 않는다. 만료 여부는 정밀도를 줄이기 전 서버 Clock으로 판정한다.
@@ -544,7 +544,7 @@ PATCH records의 정확한 필드:
 
 `cardioCorrections`는 `id`와 함께 `activeMs,corrected,distanceKm,averageBpm,measurement` 중 하나 이상을 명시한다. 생략과 명시적 null은 [유산소 실측 정정](cardio-actual-measurements.md#사후-정정생략-필드의-보호)을 적용한다. 타이머 원본은 입력받지 않는다. COMPLETED 수치만 정정하며 corrected=false이면 Snapshot과 같은 정수 초 반올림 계약을 적용한다. 유산소 kind에 따른 거리 허용과 기존 범위도 검사한다.
 배열 네 개는 필수이며 적어도 한 대상을 지정한다. 같은 종류의 UUID를 정정/삭제 양쪽에 넣지 않는다. 누락된 수행은 변경하지 않는다. UUID·종목·ordinal·실제 완료 시각·원래 weightContext·최초 승인 상태/중량과 유산소 status/시작·완료 시각/timerMs는 변경하지 않는다.
-각 변경은 before/after 이력을 저장하고 논리 삭제는 deleted_at을 기록한다. 같은 값 정정이나 이미 삭제된 ID의 삭제 확인은 expectedVersion이 현재일 때 changed=false이며 이력·version을 추가하지 않는다. tombstone의 값 정정은422 RECORD_DELETED다.
+정정은 before/after 이력을 저장한다. 논리 삭제는 삭제 확인에 필요한 ID·시각·변경 버전을 보존하고 해당 수행의 전후 값과 정정 행을 파기한다. 영향을 받은 완료 평가·권고, 다른 운동의 Benchmark 참조 및 종료 타임라인 집계를 무효화한다. 같은 값 정정이나 이미 삭제된 ID의 삭제 확인은 expectedVersion이 현재일 때 changed=false이며 이력·version을 추가하지 않는다. tombstone의 값 정정은422 RECORD_DELETED다.
 
 복수 웨이트·유산소 정정과 양쪽의 삭제 배열은 한 요청에 함께 전달할 수 있다. `WorkoutRecordService.edit`는 동일 세션 락과 버전에서 전체를 처리하며, 검증 실패 시 변경과 감사 행을 모두 롤백한다. 실제 변경 전후 행은 같은 새 `changeContext.sessionVersion`을 사용하고, 세션 버전은 한 번 증가한다. FRONT는 이 버전을 근거로 일괄 변경을 한 이력으로 표시한다.
 
@@ -554,7 +554,7 @@ PATCH records의 정확한 필드:
 
 ### 세션 전체 논리 삭제
 
-DELETE body는 정확히 `{dataGeneration,expectedVersion}`이다. 세션 deletedAt만 기록하고 상태·종료 메타·계획·최초 평가·하위 수행·승인 사건은 보존한다. SESSION/DELETED 사건을 하나 기록한다. 상세 GET은 본인 tombstone과 보존 사실을 반환한다. deletedAt이 있으면 수정·승인 해결을 거절하고 다른 세션의 비교 후보에서 제외한다. 원래 FINISH 확인 외 일반 쓰기는 SESSION_DELETED다. 전체 삭제 해제 API는 제공하지 않는다.
+DELETE body는 정확히 `{dataGeneration,expectedVersion}`이다. 세션과 하위 수행의 재사용을 차단할 식별자와 기존 START·FINISH 확인에 필요한 메타데이터를 보존한다. 수행값과 세션의 계획 상세·권고·비교 근거·타임라인을 제거하고, 실제 승인 사건은 운동 연결을 끊어 루틴 승인 이력에 보존한다. 사용자가 확정한 루틴과 현재 승인 중량을 수정하지 않는다. SESSION/DELETED 사건은 삭제 사실과 버전만 전달한다. 일반 쓰기는 SESSION_DELETED이며 원래 FINISH 확인은 재실행 없이 삭제 상태를 반환한다.
 
 정정·전체 삭제의 성공 응답:
 
@@ -579,7 +579,7 @@ POST closed-approval-resolutions body는 `{dataGeneration,expectedVersion,sessio
 ### 동시성·롤백·응답 유실
 
 실제 변경 트랜잭션당 세션 version/updatedAt만 한 번 갱신한다. InitialPlan·봉인 AppliedPlan·최초 평가·종료 시각·writerEpoch·localRevision·hash·lastSnapshotSavedAt·lastWorkoutSyncedAt은 변경하지 않는다. stale expectedVersion은 무변경/동일 재요청에도409 SESSION_VERSION_CONFLICT다. ACK 유실 시 상세·이력·승인 해결 사실을 재조회하고 사용자 확인 없이 새 version을 붙여 재적용하지 않는다. 새 영구 요청 영수증은 없다.
-일반 정정/삭제는 users FOR SHARE→session FOR UPDATE, 재승인은 users→routine FOR UPDATE→session 순서다. 표준 운동 잠금이 필요한 ACTIVE/루틴 경로의 UUID순 규칙은 유지하며 세션을 잠근 뒤 루틴을 잠그지 않는다. JPA/JDBC workoutTransactionManager 하나에서 수행·이력·승인·version을 원자 처리한다. DB 실패는 전체 롤백하며 PENDING으로 위장하지 않는다.
+종료 후 정정·삭제는 사용자 행을 쓰기 잠근 뒤 세션을 잠근다. 재승인은 사용자 → 루틴 → 세션 순서를 사용한다. 동일 workoutTransactionManager에서 수행·이력·평가·버전·일별 및 주별 파생 판정을 함께 정리한다. 독립 원장은 같은 삭제 UUID 범위를 기록하고 복원에서 동일한 파기를 적용한다.
 추가 오류는409 SESSION_NOT_CLOSED/SESSION_DELETED/SESSION_VERSION_CONFLICT/RECORD_SLOT_CONFLICT이다. 기존404 RECORD_NOT_FOUND·409 SOURCE_NOT_APPROVABLE/RESOLUTION_CONFLICT·422 RECORD_DELETED/CLOCK_CONTEXT_INVALID 및 인증·CSRF·소유권·세대·503 경계를 유지한다.
 
 V33 유산소 Plan은 기존 optional activityId와 새 optional standardExerciseId를 최초·적용 계획에 전달한다. 신규 세션 종목은 Plan과 registry의 표준 UUID가 같고 신규 선택 조건을 만족해야 한다. 기존 종목은 서버에 저장된 종목 UUID와 당시 기록 설정·종류·이름으로 확인한다. 이미 저장된 루틴에서 START하는 경우도 최신 카탈로그 이름이나 활성 여부를 다시 요구하지 않는다. 연결 없는 과거 계획은 원래 JSON을 보존한다. 기존 schemaVersion=2, 고정 요청 본문·hash·ACK·writerEpoch 및 완료 수행의 불변 계약을 유지한다.
@@ -632,7 +632,7 @@ V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴
 
 FINISHED/AUTO_CLOSED가 확정된 무수행 세션은 [기간 취소 트랜잭션](deload-periods.md#완료취소자동-종료--g5-3)에서도 같은 정리 표식으로 제외할 수 있다. 명시적 기간 취소 요청, 해당 기간·세대의 소속, ACTIVE 부재와 최초 수행 표식을 확인한다. 기존 봉인 FINISH 재요청은 같은 ACK를 확인할 수 있다. 진행 중 세션의 정리는 현재 편집 로그인에서 처리하며, 일반·공개 계정 모두 동일한 기간 취소 절차를 사용한다.
 
-실제 수행 표식 `first_deload_activity_at`은 유효 웨이트 세트 또는 양의 COMPLETED 유산소와 같은 트랜잭션에서 한 번 저장한다. START·SKIPPED·무수행 종료만으로는 설정하지 않는다. 정정·논리삭제·종료 이후에도 처음 저장한 표식을 바꾸지 않는다. 기록 저장이 롤백되면 표식도 롤백된다. 기간 `hasActivity`는 이 표식의 존재이며 현재 화면의 세트 개수와 별개다.
+실제 수행 표식 `had_deload_activity`는 유효 웨이트 세트 또는 양의 COMPLETED 유산소와 같은 트랜잭션에서 한 번 설정한다. V83에서 실제 최초 활동 시각을 파기하고 수행 여부만 일정 보호에 사용한다. START·SKIPPED·무수행 종료는 표식을 설정하지 않는다. 기록 저장이 롤백되면 표식도 롤백된다. 최초 수행 이후에는 정정·삭제·종료에 관계없이 기간의 일정 보호에 사용한다.
 
 ## 일반 운동 PWA 소비 확인 — 2026-11-13
 

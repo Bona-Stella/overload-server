@@ -220,7 +220,7 @@ class DeloadSessionIntegrationTests {
         var patch=new LinkedHashMap<String,Object>();patch.put("dataGeneration","0");patch.put("expectedVersion",currentSession.get("version").asString());patch.put("setCorrections",List.of());patch.put("cardioCorrections",List.of());patch.put("deletedPerformedSetIds",List.of(state.performedSets().getFirst().id()));patch.put("deletedCardioResultIds",List.of());
         ok(browser.send("PATCH","/api/v1/workout-sessions/"+id+"/records",JSON.writeValueAsString(patch),browser.csrf()));assertThat(current().hasActivity()).isTrue();currentSession=detail(s);
         ok(browser.send("DELETE","/api/v1/workout-sessions/"+id,JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",currentSession.get("version").asString())),browser.csrf()));assertThat(current().hasActivity()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT first_deload_activity_at FROM workout_sessions WHERE id=?",Timestamp.class,id)).isNotNull();assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET first_deload_activity_at=NULL WHERE id=?",id)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT had_deload_activity FROM workout_sessions WHERE id=?",Boolean.class,id)).isTrue();assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET had_deload_activity=false WHERE id=?",id)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         var options = ok(browser.get(PATH+"/"+current().id()+"/method/options"));
         assertThat(options.get("availableDates").toString()).doesNotContain(todayPlan().plannedDate().toString());
     }
@@ -445,9 +445,9 @@ class DeloadSessionIntegrationTests {
     }
     @Test void positiveCardioEvenWithoutGoalCompletionPermanentlyPreventsAbandonment()throws Exception {
         begin(7);var s=session(todayPlan());var base=state(s);var at=Instant.parse(s.get("startedAt").asString());var result=new WorkoutSnapshotData.Cardio(UUID.randomUUID(),base.appliedPlan().cardioActivities().getFirst().sessionActivityId(),"COMPLETED",at.plusSeconds(60),at.plusSeconds(120),new WorkoutSnapshotData.CardioValue(60000L,60000L,false,null,null));
-        var state=new WorkoutSnapshotData.State(base.sessionExercises(),base.appliedPlan(),List.of(),List.of(result),List.of(),List.of(),List.of());finish(s,1,state);assertThat(current().hasActivity()).isTrue();var id=UUID.fromString(s.get("id").asString());var marker=jdbc.queryForObject("SELECT first_deload_activity_at FROM workout_sessions WHERE id=?",Timestamp.class,id);
+        var state=new WorkoutSnapshotData.State(base.sessionExercises(),base.appliedPlan(),List.of(),List.of(result),List.of(),List.of(),List.of());finish(s,1,state);assertThat(current().hasActivity()).isTrue();var id=UUID.fromString(s.get("id").asString());
         var patch=Map.of("dataGeneration","0","expectedVersion",detail(s).get("version").asString(),"setCorrections",List.of(),"cardioCorrections",List.of(),"deletedPerformedSetIds",List.of(),"deletedCardioResultIds",List.of(result.id()));ok(browser.send("PATCH","/api/v1/workout-sessions/"+id+"/records",JSON.writeValueAsString(patch),browser.csrf()));
-        assertThat(current().hasActivity()).isTrue();assertThat(jdbc.queryForObject("SELECT first_deload_activity_at FROM workout_sessions WHERE id=?",Timestamp.class,id)).isEqualTo(marker);
+        assertThat(current().hasActivity()).isTrue();assertThat(jdbc.queryForObject("SELECT had_deload_activity FROM workout_sessions WHERE id=?",Boolean.class,id)).isTrue();
         var latest=detail(s);var abandon=Map.of("dataGeneration","0","expectedVersion",latest.get("version").asString(),"editorDeviceId",latest.get("editorDeviceId").asString(),"writerEpoch",latest.get("writerEpoch").asString(),"localRevision",latest.get("localRevision").asString(),"confirm",true);assertThat(browser.send("POST","/api/v1/workout-sessions/"+id+"/abandon",JSON.writeValueAsString(abandon),browser.csrf()).statusCode()).isEqualTo(409);
     }
     @Test void actualDeloadVolumeAndMusclesAreIncludedWhileGeneralPlanningAndG4CandidatesExcludeIt()throws Exception {
@@ -929,7 +929,8 @@ class DeloadSessionIntegrationTests {
         final HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
         void login()throws Exception {
             String token=csrf(),email=UUID.randomUUID()+"@example.test";
-            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
+            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email,
+                    "signupDocuments",Map.of("termsVersion","1.0","privacyNoticeVersion","1.0"))),token);assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
         }

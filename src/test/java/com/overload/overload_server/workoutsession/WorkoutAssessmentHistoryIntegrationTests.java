@@ -55,7 +55,7 @@ class WorkoutAssessmentHistoryIntegrationTests {
     @AfterEach void clearObserver() { WorkoutReadFixtures.observer=null; }
     @AfterAll static void stopApp() { if(app!=null)app.close(); }
 
-    @Test void picksOneSealedWinnerPerContextWithoutReadingHistoricalSets() {
+    @Test void resolvesTheSealedWinnerThroughSourceSetsAndErasesDependentEvidence() {
         var older=start(at);
         var olderState=state(older,true);
         var olderAck=finish(older,olderState);
@@ -79,16 +79,35 @@ class WorkoutAssessmentHistoryIntegrationTests {
         assertThat(winner.reps()).containsExactly(8,8,8);
         assertThat(winner.performedSetIds()).contains(set.id());
         assertThat(select.stream().filter(sql->sql.contains("workout_assessment_benchmarks"))).hasSize(1);
-        assertThat(select).noneMatch(sql->sql.contains(" from performed_sets "));
 
         records.delete(owner,newer.id(),new WorkoutRecordData.Scope(0,2));
         var alternative=records.benchmarks(owner,current.id()).items().getFirst().benchmark();
         assertThat(alternative.sessionId()).isEqualTo(older.id());
         assertThat(alternative.sessionVersion()).isEqualTo(olderAck.version());
         var currentAck=finish(current,state(current,true));
-        records.delete(owner,older.id(),new WorkoutRecordData.Scope(0,1));
-        assertThat(JSON.readValue(jdbc.queryForObject("SELECT completion_assessment_snapshot::text FROM workout_sessions WHERE id=?",
-                String.class,current.id()),WorkoutAssessment.Result.class)).isEqualTo(currentAck.completionAssessment());
+        assertThat(currentAck.completionAssessment().exercises().getFirst().benchmarkEvidence().sessionId()).isEqualTo(older.id());
+        var erased=olderState.performedSets().getFirst().id();
+        records.edit(owner,older.id(),new WorkoutRecordData.Edit(new WorkoutRecordData.Scope(0,1),
+                List.of(),List.of(),List.of(erased),List.of()));
+        var evidence=sessions.detail(owner,current.id()).completionAssessment().get("exercises").get(0);
+        assertThat(evidence.get("benchmarkEvidence").isNull()).isTrue();
+        assertThat(evidence.get("evaluatedReps").valueStream().map(n->n.asInt()).toList()).containsExactly(8,8,8);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=? AND deleted_at IS NULL",
+                Integer.class,older.id())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT approved_weight FROM routine_weight_placements WHERE routine_id=?",
+                BigDecimal.class,routine)).isEqualByComparingTo("60");
+        assertThat(jdbc.queryForObject("""
+                SELECT NOT jsonb_path_exists(completion_assessment_snapshot,'$.**.evaluatedReps')
+                   AND NOT jsonb_path_exists(completion_assessment_snapshot,'$.**.reps')
+                   AND NOT jsonb_path_exists(completion_weight_review_snapshot,'$.**.reps')
+                FROM workout_sessions WHERE id=?
+                """,Boolean.class,current.id())).isTrue();
+        records.delete(owner,older.id(),new WorkoutRecordData.Scope(0,2));
+        assertThat(jdbc.queryForObject("""
+                SELECT workout_timeline IS NULL AND weight_timing_snapshot IS NULL AND completion_weight_review_snapshot IS NULL
+                   AND completion_assessment_snapshot->'exercises'='[]'
+                FROM workout_sessions WHERE id=?
+                """,Boolean.class,older.id())).isTrue();
     }
 
     @Test void futureAndOtherPlacementAreExcludedAndEqualTimestampUsesUuidAscending() {

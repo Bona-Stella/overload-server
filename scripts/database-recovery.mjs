@@ -170,7 +170,7 @@ async function backup(guard, target, output, keyFile) {
   await assertPostgres(target)
   const token = await sql(target, 'SELECT token FROM recovery_binding WHERE recovery_service_open(true);')
   requireResult(uuid(token), 'Backing up requires an enrolled and open application database')
-  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '82',
+  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '83',
     'Application schema is outside the supported release')
   const key = await loadKey(keyFile)
   const identity = await targetIdentity(target)
@@ -238,7 +238,7 @@ async function restore(guard, target, job, backupId, archivePath, keyFile, sourc
   requireResult(await sql(target, 'SELECT token FROM recovery_binding;') === backupToken,
     'Backup lineage does not match the registry')
   const restoredVersion = await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;")
-  requireResult(['79', '80', '81', '82'].includes(restoredVersion), 'Backup schema is outside the supported release')
+  requireResult(['79', '80', '81', '82', '83'].includes(restoredVersion), 'Backup schema is outside the supported release')
 
   const facts = await sql(guard,
     'COPY (SELECT owner, bool_or(operation = \'WITHDRAW\'), max(generation) FILTER (WHERE operation = \'RESET\'),' +
@@ -246,7 +246,7 @@ async function restore(guard, target, job, backupId, archivePath, keyFile, sourc
     " FROM (SELECT owner, operation, generation, event_id, number FROM recovery_guard.events WHERE outcome = 'COMMITTED'" +
     " UNION ALL SELECT owner, 'AUTH', NULL, auth_version, 0 FROM recovery_guard.checkpoint_auth) r GROUP BY owner ORDER BY owner) TO STDOUT;")
   const erasures = await sql(guard, "COPY (SELECT DISTINCT owner, operation, record_id FROM recovery_guard.events WHERE outcome='COMMITTED' AND record_id IS NOT NULL ORDER BY owner, operation, record_id) TO STDOUT;")
-  requireResult(restoredVersion === '82' || !erasures, 'This legacy archive predates workout erasure protection; use an eligible V82 baseline')
+  requireResult(Number(restoredVersion) >= 82 || !erasures, 'This legacy archive predates workout erasure protection; use an eligible V83 baseline')
   await sql(target, 'BEGIN; SET LOCAL overload.recovery_generation = ' + quote(floor) +
     '; SET LOCAL overload.recovery_token = ' + quote(job) +
     '; CREATE TEMP TABLE recovery_facts(owner uuid PRIMARY KEY, withdrawn boolean NOT NULL, reset_generation bigint, auth_version uuid) ON COMMIT DROP;\n' +
@@ -265,8 +265,8 @@ async function resume(guard, target, job) {
   requireResult(uuid(job), 'Invalid restore job')
   await assertIdle(target)
   await verifyCheckpoint(guard)
-  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '82',
-    'Apply and verify V82 while the target remains fenced before resuming')
+  requireResult(await sql(target, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '83',
+    'Apply and verify V83 while the target remains fenced before resuming')
   requireResult(await sql(target, 'SELECT token FROM recovery_binding WHERE restored AND NOT recovery_service_open(true);') === job,
     'Restore target is not prepared and fenced')
   const identity = await targetIdentity(target)
@@ -283,7 +283,7 @@ async function checkpointBackup(guard, source, output, keyFile) {
   const identity = await targetIdentity(source)
   const token = await sql(source, 'SELECT token FROM recovery_binding;')
   requireResult(uuid(token) && await sql(source, 'SELECT NOT recovery_service_open(true);') === 't', 'Checkpoint source must be enrolled and fenced')
-  requireResult(await sql(source, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '82', 'Checkpoint source must be V82')
+  requireResult(await sql(source, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;") === '83', 'Checkpoint source must be V83')
   const state = await sql(guard, 'SELECT recovery_guard.verify_history(); ' +
     "SELECT job || '|' || event_count || '|' || clock_timestamp() FROM recovery_guard.state WHERE NOT open AND target IS NULL AND active_source=" + quote(identity) + " AND token = " + quote(token));
   const [job, count, begun] = state.split('|');
