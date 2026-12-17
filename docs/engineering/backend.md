@@ -57,6 +57,10 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-18 · 실사용 스냅샷 저장 수정.** V83이 삭제된 세트의 종목 참조를 파기한 뒤에도 ACTIVE 운동의 과거 타이밍이 해당 ID를 포함할 수 있다. 저장 트랜잭션은 검증된 현재 스냅샷의 세트를 타이밍 수행 근거로 사용하며, 삭제 표식의 ID 예약과 기존 타이밍 검증을 적용한다. 격리 PostgreSQL 집중 검사 14건에 완료 취소·다시 수행·중복 ACK·FINISH 및 공개 DEMO와 일반 계정 만료 경계를 포함했다. [실사용 사건과 배포](../../../overload-pwa/docs/engineering/reports/WORKOUT-SAVE-INCIDENT-2026-12-17.md)
+
+**2026-12-17 · HOMELAB 공통 인프라 연동.** Backend HEAD `fbf7643`의 작업 트리에서 저장소의 독립 운영용 Caddy 진입 파일 두 개를 정리했다. 기존 사이트와 대조할 앱 경로·헤더 조각과 별도 비공개 검수 실행 설정을 사용한다. HOMELAB은 기존 Caddy·ACME·DNS·방화벽과 CI/CD를 운영하고 Spring은 신뢰 프록시·인증·요청 제한을 담당한다. 외부 검수 호스트의 앱·API 응답에서 Cloudflare 경유가 관찰됐다. DNS-only 적용, 이전 로그 파기, 원본 ACME 발급기관은 운영 확인 대기다. [운영 책임](auth-deployment.md#운영-책임) · [외부 공급자 고지](../../deploy/production/PRIVACY-AND-RECOVERY.md#dns-only-전환과-외부-공급자-고지)
+
 **2026-12-16 · WORK 20 Phase B (V82).** Tomcat 11.0.30과 PostgreSQL 18.7 기준, Google scope 최소화, 운영 복원 게이트 및 원본·프록시 제한, 목표 심박수 비활성화, 삭제 운동의 값 정리 및 독립 원장 체크포인트를 반영했다. 격리 환경과 실제 검수 호스트의 적용을 구분한다. v0.14.0 검수 환경 배포는 미완료다. [운영 절차](../../deploy/production/PRIVACY-AND-RECOVERY.md) · [Phase B 검수](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-B-PUBLIC-OPERATIONS.md)
 
 **2026-12-17 · WORK 20 Phase B-R01 (V83).** 완료 평가·권고·Benchmark의 수행 참조와 삭제 연쇄를 적용했다. 운영 DB의 삭제와 독립 원장 복원에서 동일하게 파기한다. 검수 DB 3개는 PostgreSQL 18.7·V83이며 네 검수 주소의 Spring Health UP을 확인했다. [저장·검증 계약](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-B-R01.md)

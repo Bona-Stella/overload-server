@@ -235,7 +235,9 @@ public final class V22BrowserEnvironment implements AutoCloseable {
             var csrf = JSON.readTree(send(client, origin, "/api/v1/auth/csrf", "GET", null, null, 200).body());
             send(client, origin, "/api/v1/auth/session", "GET", null, null, 401);
             String email = "v22-" + runId + "@example.invalid";
-            var issued = JSON.readTree(send(client, origin, "/api/v1/auth/email-otp/request", "POST", Map.of("email", email), csrf, 202).body());
+            var signup = Map.of("termsVersion", "1.0", "privacyNoticeVersion", "1.0");
+            var issued = JSON.readTree(send(client, origin, "/api/v1/auth/email-otp/request", "POST",
+                    Map.of("email", email, "signupDocuments", signup), csrf, 202).body());
             var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(issued.get("challengeId").asString()));
             require(message != null, "Fake delivery missing");
             send(client, origin, "/api/v1/auth/email-otp/verify", "POST", Map.of("email", email, "challengeId", message.issuanceId().toString(), "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf, 204);

@@ -206,8 +206,9 @@ public class WorkoutSnapshotService {
         var weight = input.snapshot().weightTiming();
         Instant latest = clock.instant().plus(WorkoutTiming.CLOCK_SKEW);
         WorkoutTiming.validateTimeline(session,previousTimeline,timeline,items,latest);
+        // The validated live sets retain their timing context. Erased rows only reserve their IDs.
         WorkoutTiming.validateWeight(session,previousTimeline,timeline,WorkoutTiming.readWeight(session.weightTiming),
-                weight, items, weight == null ? List.of() : data.sets(id).stream().map(PerformedSet::value).toList(), latest);
+                weight, items, input.snapshot().performedSets(), latest);
         if (timeline != null) {
             session.workoutTimeline = json(timeline);
             session.timingCompletedAtCheckpoint = WorkoutTiming.completedAtCheckpoint(input.snapshot(),timeline.throughAt());

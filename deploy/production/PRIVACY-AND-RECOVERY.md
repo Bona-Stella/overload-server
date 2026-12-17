@@ -2,7 +2,7 @@
 
 ## 공개 서비스 계정과 네트워크
 
-공개 검수의 DNS-only 구성은 Caddy에서 HTTPS를 종료한다. 실제 Caddy 피어, 비공개 포트, 요청 제한, Cloudflare 프록시 복귀는 [인증 운영 배포](../../docs/engineering/auth-deployment.md#tls와-프록시)를 따른다. Caddy 접근 경로 전환 전에 활성 Edge 보호와 로그 수집을 조사하고, HOMELAB의 대응과 실제 적용을 확인한다.
+HOMELAB은 기존 Caddy와 ACME, DNS·방화벽, CI/CD 및 실제 운영 배포를 관리한다. Backend는 내부 Spring 서비스의 인증·권한·요청 제한과 신뢰 프록시 검증을 담당한다. [운영 연동 계약](../../docs/engineering/auth-deployment.md#tls와-프록시)
 
 호스트 운영 계정, Caddy 서비스 계정, 앱 실행 계정, 스키마 소유/마이그레이션 계정, 백업 읽기 계정, 복원 권한 및 별도 원장 관리 계정을 분리한다. 애플리케이션 DB 역할은 일반 애플리케이션 DML과 필요한 함수·시퀀스만 갖고 DDL·역할 생성·백업 파일·키 저장소·Docker 소켓 접근을 갖지 않는다. 통제 DB의 역할은 기존 `overload_recovery_link` 함수 실행 범위에 한정한다. 분리된 앱 DB 역할은 recovery_link 스키마 사용, foreign server 사용 및 전용 USER MAPPING이 필요하다. 전용 역할로 `recovery_service_open`, `recovery_settle`, DELETE·인증 변경·DEMO 초기화를 실제 권한으로 검증한 뒤 활성화한다. 현재 복구 CLI는 Docker 실행과 복원 DB 소유자 권한이 필요한 작업이 있으므로 권한이 분리된 운영자 실행 환경에서만 제공한다. 앱 컨테이너에 CLI나 운영 키를 전달하지 않는다.
 
@@ -10,8 +10,9 @@
 
 ## DNS-only 전환과 외부 공급자 고지
 
-- 실제 전환과 이전 프록시 경로 종료를 확인한 뒤 [개인정보 처리방침 v1.0](../../../overload-pwa/docs/product/legal/OVERLOAD-PRIVACY-v1.0.md)의 제7조 Cloudflare 행에서 HTTPS 프록시·CDN·보안 중계 및 IP·요청 헤더·본문 처리 설명을 현행 경로에 맞춘다. Cloudflare 권한 DNS와 활성 DNS 제품의 처리 범위, 로그·지역·계약을 확인해 남은 DNS 역할을 표시한다. Caddy의 TLS 종료와 자체 호스팅 운영, 외부 ACME CA 및 활성 호스팅·모니터링·수집 서비스의 실제 데이터 흐름을 확인한다. [Cloudflare DNS-only](https://developers.cloudflare.com/dns/proxy-status/) · [Caddy 인증서 관리](https://caddyserver.com/docs/automatic-https)
-- 제8조의 Cloudflare HTTPS 국외 이전 설명과 프록시 거부 효과를 종료된 경로에 맞게 정리한다. DNS·인증서·운영 수집에서 실제 개인정보 국외 이전이 남으면 항목·국가·시기·방법·수신자·연락처·목적·보유 기간·근거·거부 효과를 확인해 반영한다. 이전 Edge 로그·내보내기·수집 사본의 보유 및 파기 조건과 전환일을 별도로 기록한다. Cloudflare 프록시 복귀 시 고지 범위를 다시 확인한다. [WORK 20 Phase C](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-C-LEGAL-CLOSEOUT.md#공급자별-처리와-국외-이전-판단) · [개인정보 보호법 제28조의8](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029332483)
+- 2026-12-17 외부 확인에서 `overload.comma.my`의 권한 DNS는 Cloudflare였다. 앱 셸과 Health API 모두 `server: cloudflare`, `CF-RAY`와 Caddy 경유 헤더를 반환했다. 외부에 제시된 Google Trust Services 인증서는 Cloudflare 경유 응답에서 관찰됐다. HOMELAB의 Caddy가 발급·갱신하는 원본 인증서의 발급기관은 운영에서 확인한다.
+- HOMELAB은 DNS-only 적용 시각, 실제 HTTP/API 중계 종료, 새 Edge 로그 생성·내보내기 중단, 기존 로그·수집 사본의 보유 및 파기 조건을 확인한다. Cloudflare 권한 DNS의 활성 데이터셋·로그·지역·계약·보유 기간을 대조한다. 기존 Caddy의 실제 ACME 발급기관과 예비 발급기관 사용 여부, 검증 방식, 도메인·운영 연결 정보·연락처 등 전달 항목, 처리 지역과 보유 기간을 확인한다. [Cloudflare DNS-only](https://developers.cloudflare.com/dns/proxy-status/) · [권한 DNS 통계](https://developers.cloudflare.com/dns/additional-options/analytics/) · [Caddy 인증서 관리](https://caddyserver.com/docs/automatic-https)
+- [개인정보 처리방침 v1.0](../../../overload-pwa/docs/product/legal/OVERLOAD-PRIVACY-v1.0.md) 제7·8조 검수본은 확인한 프록시 경로와 DNS-only 전환 이후의 처리 범위를 설명한다. 최초 공개 전에 실제 경로, 외부 공급자별 항목·국가·시기·방법·수신자·연락처·목적·보유 기간·근거·거부 효과를 확인해 반영한다. DNS·인증서 및 기존 공급자의 국외 처리 여부는 각각 판단한다. Cloudflare 프록시로 복귀하면 실제 처리와 고지를 다시 대조한다. [WORK 20 Phase C](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-C-LEGAL-CLOSEOUT.md#공급자별-처리와-국외-이전-판단) · [개인정보 보호법 제28조의8](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029332483)
 
 ## 보존·파기와 권리행사
 

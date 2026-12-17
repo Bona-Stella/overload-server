@@ -222,9 +222,9 @@ class WorkoutSessionIntegrationTests {
     @Test void publicDemoExpiresAtTenMinutesWithoutExtendingOnReadOrUnchangedSave() {
         var transaction = new org.springframework.transaction.support.TransactionTemplate(
                 app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
-        var demo = transaction.execute(status -> BaselineAccountFixture.lockPublicDemo(app, 0));
+        var demo = transaction.execute(status -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
         var source = UUID.randomUUID();
-        app.getBean(com.overload.overload_server.routine.RoutineService.class).create(demo.id(),
+        app.getBean(com.overload.overload_server.routine.RoutineService.class).create(demo,
                 new com.overload.overload_server.routine.RoutineRequests.Create(source, 0, "공개 체험 루틴",
                         List.of(new com.overload.overload_server.routine.RoutineRequests.Weight(
                                 com.overload.overload_server.routine.RoutineRequests.Mode.NEW, UUID.randomUUID(),
@@ -235,17 +235,17 @@ class WorkoutSessionIntegrationTests {
         var start = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, source, UUID.randomUUID(), SCENARIO_START, date, "Asia/Seoul");
         var normal = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, routine, device, SCENARIO_START, date, "Asia/Seoul");
         service.start(owner.id(), normal);
-        var first = service.start(demo.id(), start).session();
+        var first = service.start(demo, start).session();
         setClock(SCENARIO_START.plusSeconds(599));
         var unchanged = new WorkoutSnapshotData.Save(0, start.editorDeviceId(), 0, 1, first.snapshot().state());
-        assertThat(writes.save(demo.id(), first.id(), unchanged).lastWorkoutSyncedAt()).isEqualTo(first.lastWorkoutSyncedAt());
-        assertThat(service.active(demo.id()).session().id()).isEqualTo(first.id());
+        assertThat(writes.save(demo, first.id(), unchanged).lastWorkoutSyncedAt()).isEqualTo(first.lastWorkoutSyncedAt());
+        assertThat(service.active(demo).session().id()).isEqualTo(first.id());
         setClock(SCENARIO_START.plusSeconds(600));
         var next = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, source, UUID.randomUUID(),
                 SCENARIO_START.plusSeconds(600), date, "Asia/Seoul");
-        assertThat(service.start(demo.id(), next).created()).isTrue();
-        assertThat(service.detail(demo.id(), first.id()).status()).isEqualTo("AUTO_CLOSED");
-        assertThatThrownBy(() -> writes.save(demo.id(), first.id(), unchanged))
+        assertThat(service.start(demo, next).created()).isTrue();
+        assertThat(service.detail(demo, first.id()).status()).isEqualTo("AUTO_CLOSED");
+        assertThatThrownBy(() -> writes.save(demo, first.id(), unchanged))
                 .isInstanceOf(WorkoutSessionFailure.class).hasMessage("SESSION_AUTO_CLOSED");
         assertThat(service.active(owner.id()).session().id()).isEqualTo(normal.id());
         setClock(SCENARIO_START.plus(Duration.ofHours(24)));
@@ -2881,6 +2881,34 @@ class WorkoutSessionIntegrationTests {
         error(save(2,rewrite),422,"INVALID_SNAPSHOT");assertThat(node(browser.get(path())).get("snapshot").get("state").get("weightTiming").get("intervals").get(0).get("startedAt").asString()).isEqualTo(a.startedAt().toString());
         assertThat(save(2,measuredState(base,true,List.of(a,a))).statusCode()).isEqualTo(400);
         error(finish(2,measuredState(base,true,List.of(new WeightInterval(a.startedAt(),Instant.parse("2026-10-31T16:11:00Z"),a.sessionExerciseId(),a.setOrdinal(),a.attemptId())))),422,"CLOCK_CONTEXT_INVALID");
+    }
+
+    @Test void timedSetCancellationKeepsTheTimelineAndAllowsReplacementAndFinish() throws Exception {
+        var start = SCENARIO_START;
+        var saved = measuredSetAt(start.plusSeconds(30), start.plusSeconds(20));
+        var original = saved.performedSets().getFirst();
+        node(save(1, saved));
+
+        var cancelled = measuredState(state(saved, List.of(), List.of(), List.of(original.id()), List.of(), List.of()),
+                true, saved.weightTiming().intervals());
+        assertThat(node(save(2, cancelled)).get("acceptedLocalRevision").asString()).isEqualTo("2");
+        assertThat(jdbc.queryForMap("SELECT session_exercise_id, deleted_at FROM performed_sets WHERE id=?", original.id()))
+                .containsEntry("session_exercise_id", null).hasEntrySatisfying("deleted_at", value -> assertThat(value).isNotNull());
+
+        var replacement = new SetValue(UUID.randomUUID(), original.sessionExerciseId(), original.ordinal(),
+                "65", 9, start.plusSeconds(27), original.weightContext(), original.manufacturerId(), original.loadType());
+        var intervals = List.of(saved.weightTiming().intervals().getFirst(),
+                new WeightInterval(start.plusSeconds(22), replacement.completedAt(), replacement.sessionExerciseId(), replacement.ordinal(), replacement.id()));
+        var next = measuredState(state(saved, List.of(replacement), List.of(), List.of(original.id()), List.of(), List.of()), true, intervals);
+        assertThat(node(save(3, next)).get("acceptedLocalRevision").asString()).isEqualTo("3");
+        assertThat(node(save(3, next)).get("duplicate").asBoolean()).isTrue();
+        var finish = finishBody(4, next);
+        finish.put("endedAt", start.plusSeconds(30).toString());
+        node(sendFinish(finish));
+        var snapshot = node(browser.get(path())).get("snapshot").get("state");
+        assertThat(JSON.treeToValue(snapshot.get("weightTiming"), WeightTiming.class)).isEqualTo(next.weightTiming());
+        assertThat(JSON.treeToValue(snapshot.get("performedSets").get(0), SetValue.class)).isEqualTo(replacement);
+        assertThat(snapshot.get("performedSets").size()).isEqualTo(1);
     }
 
     @ParameterizedTest

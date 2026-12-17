@@ -1,3 +1,5 @@
+# Optional app routing reference for an existing HOMELAB Caddy site.
+# The import argument is the client address validated by that site's ingress.
 header {
     Strict-Transport-Security "max-age=31536000"
     X-Content-Type-Options "nosniff"
