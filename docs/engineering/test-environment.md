@@ -19,7 +19,9 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 ## 공통 4175
 
-2026-12-18 공개 전 UI/UX 검수 B의 공통 서버 교체는 기존 전용 PostgreSQL 18.7 컨테이너·볼륨·클러스터를 재사용했다. Spring 재기동에서 서버 소스에 있던 V84·V85가 적용됐다. PC 4175·LAN HTTPS 4176에서 Spring Health 및 v0.15.15 검수 번들을 확인했다. [프론트 검수 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
+2026-12-18 공개 전 UI/UX 검수 B의 공통 서버 교체는 기존 전용 PostgreSQL 18.7 컨테이너·볼륨·클러스터를 재사용했다. Spring 재기동에서 `V84__admin_management.sql`과 `V85__admin_demo_reset_and_notice_history.sql`이 적용됐다. PC 4175·LAN HTTPS 4176에서 Spring Health 및 v0.15.15 검수 번들을 확인했다. [프론트 검수 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
+
+검수 C의 PC 4175·LAN HTTPS 4176은 같은 전용 PostgreSQL 18.7에서 v0.15.16을 제공한다. 교체 전후 DB 클러스터 식별자와 V84·V85 체크섬이 일치하며, 최신 Flyway V85와 성공 이력 85건을 확인했다. [프론트 검수 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
 
 2026-12-14 WORK 10의 v0.9.3과 Flyway V75를 기존 Windows 검수 볼륨에 적용했다. PC 4175 및 기존 신뢰 CA의 LAN HTTPS 4176에서 Spring과 번들을 확인했다. 백업의 격리 복원을 검증하고 적용 전후 14개 테이블의 지문을 대조했다. [WORK 10 배포 및 데이터 검증](../../../overload-pwa/docs/engineering/reports/WORK10-PHASE-B-WEEKLY-SCHEDULE-DRAG.md#배포와-인수인계)
 

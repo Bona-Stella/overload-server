@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-18 · 공통 검수 DB.** Windows PC 4175·LAN HTTPS 4176의 전용 PostgreSQL 18.7은 Flyway V85다. `V84__admin_management.sql` 및 `V85__admin_demo_reset_and_notice_history.sql`은 직전 검수 B 교체에서 적용됐다. 홈 카드 검수 C는 기존 이력을 사용한다. [공통 검수 환경](test-environment.md#공통-4175)
+
 **2026-12-18 · 실사용 스냅샷 저장 수정.** V83이 삭제된 세트의 종목 참조를 파기한 뒤에도 ACTIVE 운동의 과거 타이밍이 해당 ID를 포함할 수 있다. 저장 트랜잭션은 검증된 현재 스냅샷의 세트를 타이밍 수행 근거로 사용하며, 삭제 표식의 ID 예약과 기존 타이밍 검증을 적용한다. 격리 PostgreSQL 집중 검사 14건에 완료 취소·다시 수행·중복 ACK·FINISH 및 공개 DEMO와 일반 계정 만료 경계를 포함했다. [실사용 사건과 배포](../../../overload-pwa/docs/engineering/reports/WORKOUT-SAVE-INCIDENT-2026-12-17.md)
 
 **2026-12-17 · HOMELAB 공통 인프라 연동.** Backend HEAD `fbf7643`의 작업 트리에서 저장소의 독립 운영용 Caddy 진입 파일 두 개를 정리했다. 기존 사이트와 대조할 앱 경로·헤더 조각과 별도 비공개 검수 실행 설정을 사용한다. HOMELAB은 기존 Caddy·ACME·DNS·방화벽과 CI/CD를 운영하고 Spring은 신뢰 프록시·인증·요청 제한을 담당한다. 외부 검수 호스트의 앱·API 응답에서 Cloudflare 경유가 관찰됐다. DNS-only 적용, 이전 로그 파기, 원본 ACME 발급기관은 운영 확인 대기다. [운영 책임](auth-deployment.md#운영-책임) · [외부 공급자 고지](../../deploy/production/PRIVACY-AND-RECOVERY.md#dns-only-전환과-외부-공급자-고지)
