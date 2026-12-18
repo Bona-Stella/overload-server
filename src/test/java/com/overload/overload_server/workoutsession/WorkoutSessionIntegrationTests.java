@@ -3158,9 +3158,13 @@ class WorkoutSessionIntegrationTests {
         node(finish(1,values));var frozen=row().get("completion_weight_review_snapshot");var view=node(browser.get(path()+"/weight-review"));
         var item=view.get("frozen").get("exercises").get(0);var id=UUID.fromString(item.get("sessionExerciseId").asString());
         assertThat(item.get("guidance").get("advice").asString()).isEqualTo(direction);assertThat(view.get("approvals").size()).isZero();
+        assertThat(jdbc.queryForObject("SELECT jsonb_exists(completion_weight_review_snapshot#>'{exercises,0,guidance,sets,0}','reps') FROM workout_sessions WHERE id=?",Boolean.class,session)).isFalse();
         if(direction.equals("INCREASE")||direction.equals("DECREASE")){
             String next=direction.equals("INCREASE")?"62":"58";assertThat(item.get("recommendedWeightKg").asString()).isEqualTo(next);
             var body=finalReviewBody(view,id,"60",next,UUID.randomUUID());
+            var deferred=new LinkedHashMap<>(body);deferred.put("confirm",false);
+            error(browser.send("POST",path()+"/weight-review-approvals",json(deferred),csrf),400,"INVALID_REQUEST");
+            assertThat(eventCount()).isZero();
             var saved=node(browser.send("POST",path()+"/weight-review-approvals",json(body),csrf));
             assertThat(saved.get("approvals").size()).isEqualTo(1);assertThat(saved.get("approvals").get(0).get("source").asString()).isEqualTo("WORKOUT_REVIEW");
             assertThat(jdbc.queryForObject("SELECT approved_weight FROM routine_weight_placements WHERE id=?",BigDecimal.class,placement)).isEqualByComparingTo(next);
@@ -3169,7 +3173,11 @@ class WorkoutSessionIntegrationTests {
             assertThat(eventCount()).isEqualTo(1);
             var edit=new LinkedHashMap<String,Object>(Map.of("dataGeneration","0","expectedVersion",saved.get("version").asString(),"setCorrections",List.of(Map.of("id",values.performedSets().getFirst().id(),"weightKg","1","reps",1)),"cardioCorrections",List.of(),"deletedPerformedSetIds",List.of(),"deletedCardioResultIds",List.of()));
             node(browser.send("PATCH",path()+"/records",json(edit),csrf));
-            assertThat(node(browser.get(path()+"/weight-review")).get("approvals")).isEqualTo(saved.get("approvals"));
+            var corrected=node(browser.get(path()+"/weight-review"));
+            assertThat(corrected.get("frozen")).isEqualTo(view.get("frozen"));
+            assertThat(corrected.get("approvals")).isEqualTo(saved.get("approvals"));
+            assertThat(node(browser.send("POST",path()+"/weight-review-approvals",json(body),csrf))).isEqualTo(corrected);
+            assertThat(eventCount()).isEqualTo(1);
         }else error(browser.send("POST",path()+"/weight-review-approvals",json(finalReviewBody(view,id,"60","62",UUID.randomUUID())),csrf),409,"SOURCE_NOT_APPROVABLE");
         assertThat(row().get("completion_weight_review_snapshot")).isEqualTo(frozen);
         assertThatThrownBy(()->jdbc.update("UPDATE workout_sessions SET completion_weight_review_snapshot='{}'::jsonb WHERE id=?",session)).isInstanceOf(org.springframework.dao.DataAccessException.class);
@@ -3217,6 +3225,32 @@ class WorkoutSessionIntegrationTests {
         node(browser.send("POST",path()+"/weight-review-approvals",json(finalReviewBody(partial,b,"60","58",UUID.randomUUID())),csrf));
         assertThat(node(browser.get(path()+"/weight-review")).get("approvals").size()).isEqualTo(2);
         assertThat(eventCount()).isEqualTo(2);assertThat(row().get("completion_weight_review_snapshot")).isNotNull();
+    }
+
+    @Test void finalReviewAfterErasureRejectsRemovedGuidanceAndKeepsRemainingChoice() throws Exception {
+        var second=UUID.randomUUID();var update=updateRoutine();
+        var placements=new ArrayList<Object>((List<?>)update.get("weightPlacements"));
+        placements.add(equipment(Map.of("mode","NEW","id",second,"standardExerciseId",exercise,"setCount",3,"minReps",6,"maxReps",10,"initialWeightKg","60")));
+        update.put("weightPlacements",placements);node(browser.send("PUT",routinePath(),json(update),csrf));
+        var base=initialState();var sets=new ArrayList<SetValue>();
+        for(var plan:base.appliedPlan().weightExercises())for(int i=1;i<=3;i++)sets.add(new SetValue(UUID.randomUUID(),plan.sessionExerciseId(),i,"60",10,
+                Instant.parse("2026-10-31T16:02:00Z"),new Context("INITIAL_APPROVED",null),null,null));
+        node(finish(1,state(base,sets,List.of(),List.of(),List.of(),List.of())));
+        var before=node(browser.get(path()+"/weight-review"));
+        var erased=sets.getFirst();var surviving=sets.getLast().sessionExerciseId();
+        var stale=finalReviewBody(before,erased.sessionExerciseId(),"60","62",UUID.randomUUID());
+        node(patchRecords(List.of(),List.of(),List.of(erased.id()),List.of()));
+        error(browser.send("POST",path()+"/weight-review-approvals",json(stale),csrf),409,"SESSION_VERSION_CONFLICT");
+        var current=node(browser.get(path()+"/weight-review"));
+        assertThat(current.at("/frozen/exercises").size()).isEqualTo(1);
+        assertThat(current.at("/frozen/exercises/0/sessionExerciseId").asString()).isEqualTo(surviving.toString());
+        error(browser.send("POST",path()+"/weight-review-approvals",json(finalReviewBody(current,erased.sessionExerciseId(),"60","62",UUID.randomUUID())),csrf),409,"SOURCE_NOT_APPROVABLE");
+        assertThat(eventCount()).isZero();
+        var body=finalReviewBody(current,surviving,"60","62",UUID.randomUUID());
+        var saved=node(browser.send("POST",path()+"/weight-review-approvals",json(body),csrf));
+        assertThat(node(browser.send("POST",path()+"/weight-review-approvals",json(body),csrf))).isEqualTo(saved);
+        assertThat(eventCount()).isEqualTo(1);
+        assertThat(saved.at("/frozen/exercises")).isEqualTo(current.at("/frozen/exercises"));
     }
 
     private static final String RESET = "/api/v1/account/workout-reset";

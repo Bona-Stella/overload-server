@@ -98,7 +98,7 @@ public class WorkoutReviewService {
         sessions.requireSessionWrite(session);
         if(session.version!=input.expectedVersion())throw fail(SESSION_VERSION_CONFLICT);
         if(scope.version()!=input.expectedRoutineVersion()||session.completionWeightReview==null)throw fail(RESOLUTION_CONFLICT);
-        var frozen=JSON.readValue(session.completionWeightReview,Frozen.class);var initial=InitialPlan.read(session.initialPlan);
+        var frozen=frozenReview(session);var initial=InitialPlan.read(session.initialPlan);
         var added=new ArrayList<WeightApprovalRequest>();var now=clock.instant().truncatedTo(ChronoUnit.MICROS);
         if(now.isBefore(session.closedAt))throw fail(CLOCK_CONTEXT_INVALID);
         for(var c:input.approvals()){
@@ -125,8 +125,11 @@ public class WorkoutReviewService {
         scope.complete(now);for(var row:added)row.versionAfter=scope.version();session.version++;session.updatedAt=now;data.flush();return view(session);
     });}
     private WorkoutSession find(UUID owner,long generation,UUID id,boolean lock){return sessions.find(owner,generation,id,lock).orElseThrow(()->fail(SESSION_NOT_FOUND));}
+    private Frozen frozenReview(WorkoutSession session) {
+        return session.completionWeightReview == null ? null : JSON.readValue(data.reviewEvidence(session.id), Frozen.class);
+    }
     private View view(WorkoutSession session){
-        var frozen=session.completionWeightReview==null?null:JSON.readValue(data.reviewEvidence(session.id),Frozen.class);
+        var frozen=frozenReview(session);
         var versions=jdbc.query("SELECT version FROM routines WHERE id=? AND user_id=? AND data_generation=? AND deleted_at IS NULL",(r,i)->r.getLong(1),session.sourceRoutineId,session.userId,session.dataGeneration);
         var current=new ArrayList<Current>();
         for(var p:InitialPlan.read(session.initialPlan).weightExercises()){

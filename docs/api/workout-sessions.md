@@ -58,7 +58,7 @@ Applied = {id,eventId,sessionExerciseId,sourcePlacementId,
 
 1. 소유 계정 → 원루틴 → 세션 순서로 잠근다. 현재 dataGeneration을 검사한다.
 2. 모든 ID가 이미 동일 final_review 요청(종목·이전/다음 값·expectedRoutineVersion 일치)이면 읽기 전용 재확인한다. 이후 세션 정정/루틴 변경이 있어도 같은 사건을 재적용하지 않는다. 기존 요청 일부와 새 요청을 섞거나 같은 ID의 내용을 바꾸면 충돌한다.
-3. 새 쓰기는 비삭제 FINISHED 일반 세션·활성 원출처·쓰기 가능 상태, 현재 session.version과 routine.version, 봉인된 권고와 일치하는 원배치/조합/목표를 검사한다. 이미 최종 승인됐거나 PENDING인 종목은 충돌이다.
+3. 새 쓰기는 비삭제 FINISHED 일반 세션·활성 원출처·쓰기 가능 상태, 현재 session.version과 routine.version, 봉인된 권고와 일치하는 원배치/조합/목표를 검사한다. V83 이후에는 권고 조회와 동일하게 `workout_review_evidence`를 통해 유효한 수행 참조와 최초 평가 당시 반복 수를 복원한다. 삭제로 권고 근거가 제거된 종목 및 이미 최종 승인됐거나 PENDING인 종목은 충돌이다.
 4. previousWeightKg가 **현재 루틴 승인값과 봉인된 referenceWeightKg 모두**와 같고 nextWeightKg와 달라야 한다. 서버 현재 시각이 closedAt·해당 종목 선행 요청보다 앞서지 않는지 확인하고 순번 overflow를 막는다.
 5. 선택 항목을 한 트랜잭션에서 final_review=true·created_after_closure=true·APPLIED로 저장하고 WORKOUT 승인 사건과 현재 루틴 값을 갱신한다. routine.version은 일괄 1회, session.version은 1 증가한다. 수행 기록·최초 계획·두 봉인 평가/권고·종료 시각은 변경하지 않는다. 응답은 최신 View다.
 

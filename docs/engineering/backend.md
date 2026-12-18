@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-19 · 공개 전 종료 권고 승인 오류 수정.** V83 도입(`69bf6a0`) 시 조회는 수행 참조에서 반복 수를 복원했으나 최종 승인 POST는 저장 JSON을 직접 역직렬화해 필수 `reps` 누락으로 HTTP 500이 발생했다. 검수 D 이전 결함이며 D의 총중량 변경과 독립적이다. 조회와 승인에서 동일한 복원 경로를 사용한다. PostgreSQL 격리 통합 검사 13건에서 수동·선택 승인, 보류, 정정·삭제 경계와 중복 재확인을 확인했다. Flyway V85를 유지하며 신규 migration은 없다. [API 계약](../api/workout-sessions.md#최종-승인) · [V83 후속 검증](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-B-R01.md#공개-전-후속-승인-검증)
+
 **2026-12-19 · 공개 전 UI/UX 검수 D.** 운동량 추이의 맨몸 추가 중량 0을 정상 집계하도록 수정했다. Overview의 합계·원본 수행 정정·공식 승인 중량 산식 및 데이터 보호 계약은 기존 규칙을 사용한다. 관련 단위 25건·격리 통합 7건과 제품 번들 연결 검증을 통과했다. 공통 PostgreSQL 18.7은 Flyway V85의 동일 클러스터를 유지한다. [통계 계약](../api/statistics.md) · [PWA 구현·검증](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
 
 **2026-12-18 · 공통 검수 DB.** Windows PC 4175·LAN HTTPS 4176의 전용 PostgreSQL 18.7은 Flyway V85다. `V84__admin_management.sql` 및 `V85__admin_demo_reset_and_notice_history.sql`은 직전 검수 B 교체에서 적용됐다. 홈 카드 검수 C는 기존 이력을 사용한다. [공통 검수 환경](test-environment.md#공통-4175)
