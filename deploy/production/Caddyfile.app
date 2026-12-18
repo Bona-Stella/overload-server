@@ -31,7 +31,7 @@ handle @backend {
     }
 }
 
-@shell path / /index.html /sw.js /release.json /terms /privacy /account /account/* /auth/complete
+@shell path / /index.html /app-recovery.html /sw.js /release.json /terms /privacy /account /account/* /auth/complete
 header @shell Cache-Control "no-store"
 @assets path /assets/*
 header @assets Cache-Control "public, max-age=31536000, immutable"

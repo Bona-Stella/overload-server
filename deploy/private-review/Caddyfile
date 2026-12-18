@@ -2,7 +2,7 @@ https://{$REVIEW_HOST} {
 	route {
 		@static {
 			method GET HEAD
-			path /index.html /sw.js /release.json /manifest.webmanifest /icons.svg /assets/* /icons/* /startup/* /licenses/*
+			path /index.html /app-recovery.html /sw.js /release.json /manifest.webmanifest /icons.svg /assets/* /icons/* /startup/* /licenses/*
 		}
 		handle @static {
 			header Cache-Control "no-store"
