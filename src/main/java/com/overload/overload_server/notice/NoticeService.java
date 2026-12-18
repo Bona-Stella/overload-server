@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-class NoticeService {
+public class NoticeService {
     private static final String VISIBLE = """
             n.status = 'PUBLISHED' AND (? OR n.published_at <= statement_timestamp())
             """;
@@ -40,6 +40,10 @@ class NoticeService {
         preview = environment.getProperty("OVERLOAD_NOTICES_PREVIEW", Boolean.class, false)
                 && environment.acceptsProfiles(Profiles.of("(local | common-review) & !production & !prod"))
                 && "127.0.0.1".equals(environment.getProperty("server.address"));
+    }
+
+    public long visibleCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM notices n WHERE "+VISIBLE,Long.class,preview);
     }
 
     ListView list(UUID owner) {

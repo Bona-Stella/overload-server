@@ -8,11 +8,11 @@
 
 항목에는 ID, 제목, 유형, 중요도, 게시·수정 시각, 시행일, 관련 문서 버전, revision과 읽음 상태가 들어간다. 응답은 `no-store`다. 계정별 읽음 쓰기에 공지 행 잠금과 계정·공지 복합 키를 사용한다. 같은 revision 재시도는 기존 열람 시각을 유지한다. 더 높은 revision을 처음 확인할 때 읽은 revision과 시각이 함께 갱신된다. 운동 데이터 세대와 약관 동의 기록은 독립적이며 탈퇴 시 계정의 읽음 행은 FK로 삭제된다.
 
-일반 노출은 PostgreSQL 시각이 게시 예정 시각에 도달한 게시 공지에 적용한다. `OVERLOAD_NOTICES_PREVIEW=true`는 루프백의 `local` 또는 `common-review` 환경에만 적용하며 production/prod 활성 시 무시한다. 검수에서도 초안은 노출되지 않는다. 공지 작성·수정·게시용 HTTP API는 제공하지 않는다.
+일반 노출은 PostgreSQL 시각이 게시 예정 시각에 도달한 게시 공지에 적용한다. `OVERLOAD_NOTICES_PREVIEW=true`는 루프백의 `local` 또는 `common-review` 환경에만 적용하며 production/prod 활성 시 무시한다. 검수에서도 초안은 노출되지 않는다. 공지 작성·수정·게시·중단은 V84/V85 [관리자 API](admin.md)에서 승인된 관리자 세션으로 수행한다.
 
 ## 운영 명령
 
-다음 명령은 운영자가 명시한 Docker PostgreSQL 컨테이너 및 데이터베이스에 접속한다. 노출 대상과 DB 이름을 확인하고 V80에서 사용한다. 입력 파일은 UTF-8 JSON이다. 게시·수정은 앱 변경이나 재배포 없이 적용된다.
+다음 명령은 운영자가 명시한 Docker PostgreSQL 컨테이너 및 데이터베이스에 접속한다. 노출 대상과 DB 이름을 확인하고 현재 관리 명령은 V85에서 사용한다. 입력 파일은 UTF-8 JSON이다. 게시·수정은 앱 변경이나 재배포 없이 적용된다.
 
 ```text
 node scripts/notices.mjs list CONTAINER DATABASE

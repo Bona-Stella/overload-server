@@ -12,6 +12,10 @@ public interface OtpEmailSender {
 
 	void sendContactChanged(ContactChanged message);
 
+    default void sendInvitation(UUID id, String recipient, String signupUrl) {
+        throw new UnsupportedOperationException("Invitation delivery unavailable");
+    }
+
 	record Message(UUID issuanceId, String recipient, String code, OtpPurpose purpose, Instant requestedAt, AuthEmailRequest request) {
 		@Override
 		public String toString() {

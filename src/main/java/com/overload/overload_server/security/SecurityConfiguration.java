@@ -89,7 +89,7 @@ public class SecurityConfiguration {
 			@Value("${overload.session.cookie.secure:true}") boolean secure, Environment environment) {
 		boolean local = environment.acceptsProfiles(Profiles.of("local"))
 				&& !environment.acceptsProfiles(Profiles.of("production", "prod"));
-		return new AbsoluteExpiryCookieSerializer(policy, !local || secure);
+		return new ScopedSessionCookies(policy, !local || secure);
 	}
 
 	@Bean
@@ -101,7 +101,7 @@ public class SecurityConfiguration {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionPolicy policy,
 			HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices,
-			Environment environment, LocalCatalogLogin demo) throws Exception {
+			Environment environment, LocalCatalogLogin demo, ObjectProvider<com.overload.overload_server.admin.AdminAccess> adminAccess) throws Exception {
 		boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
 		boolean publicDemo = environment.getProperty("OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED", Boolean.class, false);
 		AccessDeniedHandler denied = (request, response, exception) -> {
@@ -118,9 +118,11 @@ public class SecurityConfiguration {
 						"POST".equals(request.getMethod())
 								&& (request.getContextPath() + "/api/v1/health").equals(request.getRequestURI())))
 				.authorizeHttpRequests(authorize -> authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-						.requestMatchers("/api/v1/health").permitAll()
+						.requestMatchers(request -> adminAccess.getIfAvailable()==null && com.overload.overload_server.admin.AdminScope.isAdmin(request)).denyAll()
+                        .requestMatchers("/api/v1/health").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/app-version").permitAll()
-						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/csrf", "/api/v1/admin/auth/csrf", "/api/v1/admin/auth/options", "/api/v1/admin/auth/google/admin-google", "/api/v1/admin/auth/google/callback").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/admin/auth/email-otp/request", "/api/v1/admin/auth/email-otp/verify").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/oauth2/authorization/google",
 								"/login/oauth2/code/google", "/auth/google/failure", "/auth/google/reauth/failure", "/auth/google/contact/failure", "/auth/google/link/failure").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST,
@@ -131,7 +133,7 @@ public class SecurityConfiguration {
 						.anyRequest().authenticated())
 				.exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
 						writeError(response, 401, "AUTHENTICATION_REQUIRED")).accessDeniedHandler(denied))
-				.logout(logout -> logout.logoutUrl("/api/v1/auth/logout")
+				.logout(logout -> logout.logoutRequestMatcher(request -> "POST".equals(request.getMethod()) && ("/api/v1/auth/logout".equals(request.getServletPath()) || "/api/v1/admin/auth/logout".equals(request.getServletPath())))
 						.addLogoutHandler((request, response, authentication) -> {
 							var session = request.getSession(false);
 							if (session != null && authentication != null && authentication.getPrincipal() instanceof SessionPrincipal principal) {
@@ -143,6 +145,8 @@ public class SecurityConfiguration {
 			.addFilterAfter(new PublicDemoRestrictions(() -> !production || publicDemo && demo.demoReady()),
 					org.springframework.security.web.csrf.CsrfFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
+        var admin = adminAccess.getIfAvailable();
+        if(admin != null) http.addFilterAfter(admin.filter(), SessionExpiryFilter.class);
 		var review = privateReview.getIfAvailable();
 		if (review != null) http.addFilterAfter(review.filter(), SessionExpiryFilter.class);
 		var oidc = google.getIfAvailable();

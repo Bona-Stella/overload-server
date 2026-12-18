@@ -80,6 +80,9 @@ class BackupRecoveryIntegrationTests {
             UUID reset;
             UUID changed;
             UUID kept;
+            UUID formerOperator;
+            UUID suspendedAfterBackup;
+            UUID demoRequest=UUID.randomUUID();
             UUID keptRoutine;
             UUID session;
             UUID savedEditor = UUID.randomUUID();
@@ -96,6 +99,10 @@ class BackupRecoveryIntegrationTests {
                 reset = addUser(application, "reset@example.test");
                 changed = addUser(application, "changed@example.test");
                 kept = addUser(application, "kept@example.test");
+                formerOperator=addUser(application,"former-operator@example.test");
+                suspendedAfterBackup=addUser(application,"suspended-after-backup@example.test");
+                jdbc.update("UPDATE users SET admin_role='SUPER_ADMIN' WHERE id=?",formerOperator);
+                jdbc.update("INSERT INTO admin_demo_reset(request_id,actor_id,expected_generation,reason) VALUES (?,?,0,'OPERATIONS')",demoRequest,formerOperator);
                 var withdrawnRoutine = routine(jdbc, withdrawn);
                 var resetRoutine = routine(jdbc, reset);
                 keptRoutine = UUID.randomUUID();
@@ -169,6 +176,8 @@ class BackupRecoveryIntegrationTests {
                 jdbc.update("UPDATE performed_sets SET deleted_at=clock_timestamp() WHERE id=?", erasedSet);
                 assertErasedSet(jdbc, erasedSet);
                 changeAuthentication(application, jdbc, changed);
+                jdbc.update("UPDATE users SET admin_role='USER' WHERE id=?",formerOperator);
+                jdbc.update("UPDATE users SET suspended=true WHERE id=?",suspendedAfterBackup);
                 assertThat(revoked.send("POST", "/api/v1/auth/logout", null, revoked.csrf(), true).statusCode()).isEqualTo(204);
                 job = field(command(true, "close", guard), "job");
                 assertThat(stale.get(HEALTH).statusCode()).isEqualTo(503);
@@ -215,6 +224,9 @@ class BackupRecoveryIntegrationTests {
             }
             command(true, "resume", guard, first.getContainerId(), job);
             var firstDb = jdbc(first);
+            assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();
+            assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,suspendedAfterBackup)).isTrue();
+            assertThat(firstDb.queryForObject("SELECT result FROM admin_demo_reset WHERE request_id=?",String.class,demoRequest)).isEqualTo("STALE");
             assertErasedSet(firstDb, erasedSet);
             long generation = assertRestored(firstDb, withdrawn, reset, changed, kept, keptRoutine, session, savedEditor);
             try (var application = app(first); var browser = new Browser(application); var outdated = new Browser(application)) {

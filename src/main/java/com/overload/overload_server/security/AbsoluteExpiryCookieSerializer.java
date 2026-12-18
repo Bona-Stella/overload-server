@@ -7,10 +7,10 @@ final class AbsoluteExpiryCookieSerializer extends DefaultCookieSerializer {
 
 	private final SessionPolicy policy;
 
-	AbsoluteExpiryCookieSerializer(SessionPolicy policy, boolean secure) {
+	AbsoluteExpiryCookieSerializer(SessionPolicy policy, boolean secure, String name, String path) {
 		this.policy = policy;
-		setCookieName("SESSION");
-		setCookiePath("/");
+		setCookieName(name);
+		setCookiePath(path);
 		setUseHttpOnlyCookie(true);
 		setUseSecureCookie(secure);
 		setSameSite("Lax");

@@ -36,11 +36,14 @@ public class EmailOtpController {
 		this.clientAddress=clientAddress;
 	}
 
-	@PostMapping("/api/v1/auth/email-otp/request")
+	@PostMapping({"/api/v1/auth/email-otp/request", "/api/v1/admin/auth/email-otp/request"})
 	ResponseEntity<Map<String, Object>> request(@RequestBody Request body, HttpServletRequest request) {
 		requireEnabled();
 		requireAnonymous();
-		var documents = body.signupDocuments();
+		var admin = com.overload.overload_server.admin.AdminScope.isAdmin(request);
+        if (admin) otp.requireAdminLogin(body.email());
+        var documents = body.signupDocuments();
+        if (admin && documents != null) throw new OtpFailure(400, "INVALID_REQUEST");
 		if (documents != null && !documents.current()) throw new OtpFailure(409, "SIGNUP_DOCUMENTS_REQUIRED");
 		var presented = documents == null ? null : documents.presentedNow();
 		var browser = request.getSession();
@@ -50,7 +53,7 @@ public class EmailOtpController {
 				.body(challenge.response());
 	}
 
-	@PostMapping("/api/v1/auth/email-otp/verify")
+	@PostMapping({"/api/v1/auth/email-otp/verify", "/api/v1/admin/auth/email-otp/verify"})
 	ResponseEntity<Void> verify(@RequestBody Verification body, HttpServletRequest request, HttpServletResponse response) {
 		requireEnabled();
 		requireAnonymous();
@@ -58,7 +61,9 @@ public class EmailOtpController {
 		var browser = request.getSession();
 		var presented = browser.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE + ":" + body.challengeId());
 		var documents = presented instanceof SignupDocuments.Presented attempt ? attempt : null;
-		var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), clientAddress.resolve(request),
+		var admin = com.overload.overload_server.admin.AdminScope.isAdmin(request);
+        if (admin) otp.requireAdminLogin(body.email());
+        var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), clientAddress.resolve(request),
 				browserNonce(browser), browser.getId(), documents);
 		try {
 			var owner = verified.account().id();

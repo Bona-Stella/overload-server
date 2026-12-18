@@ -48,7 +48,7 @@ final class BaselineCatalogDevApply {
         return withDedicatedDatabase(source, plan, (app, url) -> {
             var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
             return Objects.requireNonNull(transaction.execute(tx ->
-                    apply(app, source, plan, url, expected, id, demo, List.of("81", "82", "83"))));
+                    apply(app, source, plan, url, expected, id, demo, List.of("81", "82", "83", "84", "85"))));
         });
     }
 

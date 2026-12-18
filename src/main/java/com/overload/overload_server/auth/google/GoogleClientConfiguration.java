@@ -53,8 +53,19 @@ public class GoogleClientConfiguration {
 		} catch (IllegalArgumentException exception) {
 			throw new IllegalStateException("Google OIDC callback must match the approved local URI or an explicit HTTPS deployment URI");
 		}
-		return new InMemoryClientRegistrationRepository(CommonOAuth2Provider.GOOGLE.getBuilder("google")
-				.clientId(id).clientSecret(secret).scope("openid", "email").redirectUri(callback).build());
+		var registration=CommonOAuth2Provider.GOOGLE.getBuilder("google")
+                .clientId(id).clientSecret(secret).scope("openid", "email").redirectUri(callback).build();
+        if (!environment.getProperty("OVERLOAD_ADMIN_GOOGLE_ENABLED",Boolean.class,false)) {
+            return new InMemoryClientRegistrationRepository(registration);
+        }
+        String origin=environment.getProperty("OVERLOAD_ADMIN_ORIGIN","");
+        URI admin=URI.create(origin);
+        if (admin.getHost()==null || admin.getRawUserInfo()!=null || admin.getQuery()!=null || admin.getFragment()!=null
+            || !admin.getPath().isEmpty() || (!"https".equals(admin.getScheme()) && !(local && "http".equals(admin.getScheme())
+                    && "127.0.0.1".equals(admin.getHost())))) throw new IllegalStateException("Invalid admin Google origin");
+        var operator=CommonOAuth2Provider.GOOGLE.getBuilder("admin-google").clientId(id).clientSecret(secret)
+            .scope("openid").redirectUri(origin+"/api/v1/admin/auth/google/callback").build();
+        return new InMemoryClientRegistrationRepository(registration,operator);
 	}
 
 }

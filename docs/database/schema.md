@@ -2012,3 +2012,14 @@ V75는 `guard_deload_initial_plan()`의 함수 정의만 갱신한다. 시작된
 ## V79 최초 가입 문서 기록과 평균 심박수 파기
 
 `account_signup_documents`는 `user_id` PK 및 `users.id` 삭제 연쇄 FK로 최초 가입 계정마다 최대 한 행을 둔다. 이용약관 동의 버전과 시각, 개인정보 처리방침 고지 버전과 시각을 저장하며 두 시각은 `timestamptz`다. 기존 회원과 공개 DEMO에 대한 소급 입력은 없다. V79는 `cardio_results.average_bpm` 값과 운동 정정 이력의 해당 키를 제거한다. 평균값 컬럼과 다른 측정값은 유지하며 로컬·복원 경계도 별도로 적용한다. [V79 migration](../../src/main/resources/db/migration/V79__record_signup_documents_and_clear_average_bpm.sql) · [가입 API](../api/authentication.md)
+
+## 관리자 MVP · V84/V85
+
+- users: admin_role(USER·ADMIN·SUPER_ADMIN), suspended, admin_version. 기본 USER/ACTIVE, 예약 UUID 보호, 복원 잠금과 구별. 역할·정지 변경 시 recovery_auth_version과 기존 독립 AUTH 원장에 연결한다.
+- auth_device_sessions: admin_scope로 관리자 직접 로그인 세션을 식별한다. 재인증 회전은 기존 멤버십의 범위를 유지한다.
+- admin_activity: UUID 기반 관리자·대상·요청·시각·접속지·행위·결과·제한 사유와 허용 전후 값. 회원 물리 삭제 이후에도 최소 증적을 보존하도록 회원 FK를 두지 않는다.
+- admin_invitation, admin_delete_receipt: 발송 접수 및 회원 삭제 결과 확인을 위한 요청 단위 기록.
+- notices.ever_published: 실제 공개 이력 및 중단 후 삭제 보호.
+- admin_demo_reset, admin_demo_worker: 별도 워커의 세대 기대값·요청 결과와 최근 활동 확인. 복원에서 이전 대기 요청을 STALE 처리한다.
+
+[관리자 API](../api/admin.md)

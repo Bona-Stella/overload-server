@@ -57,13 +57,20 @@ public class GoogleOidcFixtures {
 
 	@Bean
 	@Primary
-	ClientRegistrationRepository mockGoogleRegistration() {
-		return new InMemoryClientRegistrationRepository(CommonOAuth2Provider.GOOGLE.getBuilder("google")
+	ClientRegistrationRepository mockGoogleRegistration(org.springframework.core.env.Environment environment) {
+		var ordinary=CommonOAuth2Provider.GOOGLE.getBuilder("google")
 				.clientId(provider.clientId).clientSecret(provider.clientSecret)
 				.authorizationUri(provider.base() + "/authorize").tokenUri(provider.base() + "/token")
 				.jwkSetUri(provider.base() + "/jwks").redirectUri("{baseUrl}/login/oauth2/code/google")
 				// The official Google issuer is intentionally NOT relaxed to a mock issuer.
-				.scope("openid", "email").build());
+				.scope("openid", "email").build();
+        if (!environment.getProperty("OVERLOAD_ADMIN_GOOGLE_ENABLED",Boolean.class,false)) return new InMemoryClientRegistrationRepository(ordinary);
+        var admin=CommonOAuth2Provider.GOOGLE.getBuilder("admin-google")
+            .clientId(provider.clientId).clientSecret(provider.clientSecret)
+            .authorizationUri(provider.base()+"/authorize").tokenUri(provider.base()+"/token")
+            .jwkSetUri(provider.base()+"/jwks").redirectUri("{baseUrl}/api/v1/admin/auth/google/callback")
+            .scope("openid").build();
+        return new InMemoryClientRegistrationRepository(ordinary,admin);
 	}
 
 	@Bean

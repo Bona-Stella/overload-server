@@ -36,7 +36,11 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 					session.invalidate();
 				}
 				SecurityContextHolder.clearContext();
-			} else {
+			} else if (!devices.matchesScope(session.getId(), com.overload.overload_server.admin.AdminScope.isAdmin(request))) {
+                SecurityContextHolder.clearContext();
+                SecurityConfiguration.writeError(response,401,"AUTHENTICATION_REQUIRED");
+                return;
+            } else {
 				// Store cleanup TTL is bounded by the original deadline, never a new 90-day idle window.
 				int remaining = Math.max(1, policy.remainingSeconds(metadata.get()));
 				if (session.getMaxInactiveInterval() != remaining) {

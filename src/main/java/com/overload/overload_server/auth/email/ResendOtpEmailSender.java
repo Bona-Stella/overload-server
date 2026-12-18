@@ -57,7 +57,16 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 		send(message.recipient(), "auth-email/contact-changed/" + message.changeId(), AuthEmailTemplate.notice(message));
 	}
 
-	private void requireReady() {
+	@Override
+    public void sendInvitation(java.util.UUID id, String recipient, String signupUrl) {
+        requireReady();
+        String text = "OVERLOAD 가입 안내입니다. 본인이 가입을 원하시면 아래 주소에서 인증 및 가입 절차를 완료해 주세요.\n" + signupUrl;
+        String html = "<p>OVERLOAD 가입 안내입니다. 본인이 가입을 원하시면 가입 절차를 완료해 주세요.</p><p>"
+            + org.springframework.web.util.HtmlUtils.htmlEscape(signupUrl) + "</p>";
+        send(recipient, "admin-invitation/" + id, new AuthEmailTemplate.Rendered("OVERLOAD 가입 안내", html, text));
+    }
+
+    private void requireReady() {
 		if (!ready()) {
 			OperationalLog.failure("auth-email", "auth.email.delivery_failed", "PROVIDER_UNAVAILABLE", null, Level.WARN);
 			throw new OtpFailure(503, "OTP_UNAVAILABLE");

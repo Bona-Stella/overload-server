@@ -42,7 +42,7 @@ final class ProductionTrafficGuard extends OncePerRequestFilter {
         if (request.getContentLengthLong() > MAX_BODY_BYTES) { reject(response, 413, "REQUEST_TOO_LARGE"); return; }
         var client = addresses.resolve(request);
         var path = request.getServletPath();
-        boolean auth = path.startsWith("/api/v1/auth/") || path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/");
+        boolean auth = path.startsWith("/api/v1/auth/") || path.startsWith("/api/v1/admin/auth/") || path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/");
         if (!take(general, client, MAX_REQUESTS) || auth && !take(authentication, client, MAX_AUTH_REQUESTS) || !inflight.tryAcquire()) {
             response.setHeader("Retry-After", "10");
             reject(response, 429, "REQUEST_LIMIT");

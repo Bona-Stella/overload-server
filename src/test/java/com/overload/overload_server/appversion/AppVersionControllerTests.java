@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(AppVersionController.class)
 @Import(SecurityConfiguration.class)
-@MockitoBean(types = {AuthDeviceSessions.class, PlatformTransactionManager.class})
+@MockitoBean(types = {AuthDeviceSessions.class, PlatformTransactionManager.class, com.overload.overload_server.auth.email.LocalCatalogLogin.class})
 @TestPropertySource(properties = {"OVERLOAD_APP_LATEST_VERSION=0.10.1", "OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION=0.10.0"})
 class AppVersionControllerTests {
     @Autowired MockMvc mvc;

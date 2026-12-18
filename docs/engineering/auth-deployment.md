@@ -89,3 +89,7 @@ secrets:
 - Caddy 업스트림 응답의 `Cache-Control: no-store`와 Service Worker의 보호 응답 캐시 제외를 확인한다. HSTS와 CSP는 공개 배포 빌드에서 확인한다. OAuth 양식, PWA worker, 화면 인라인 스타일 및 미디어의 CSP 동작을 검증한다.
 - 활성 운영 계층에서 원문 헤더·요청 및 응답 본문의 로깅을 끈다. OAuth 콜백 쿼리, 전달 IP, 이메일, OTP 및 SESSION/CSRF/Google 자격정보를 로그에 남기지 않는다. 진단은 요청 ID·상태·제한 건수로 수행하고 Caddy·Spring·수집기의 일반/오류 7일과 별도 진단 30일 기준을 적용한다. [보존과 파기](../../deploy/production/PRIVACY-AND-RECOVERY.md#보존파기와-권리행사)
 - 공개 검수 계정에서 기기 철회와 인증 정리 일일 스케줄을 기존 운영 기준에 따라 확인한다.
+
+## 관리자 전용 호스트
+
+관리자 정적 앱과 /api/v1/admin만 전용 HTTPS 출처로 연결한다. OVERLOAD_ADMIN_ORIGIN을 정확한 외부 출처로 공급하고 Host 보존, 신뢰 프록시의 접속지 헤더, Origin 및 CSRF를 검증한다. 사용자 호스트의 관리자 경로는 게이트웨이에서 차단한다. 관리자 쿠키 OVERLOAD_ADMIN_SESSION은 경로와 서버 멤버십이 사용자 SESSION과 분리된다. Google 운영자 활성화에는 별도 등록 콜백과 OVERLOAD_ADMIN_GOOGLE_ENABLED가 필요하다. [관리자 API 및 비웹 준비](../api/admin.md)

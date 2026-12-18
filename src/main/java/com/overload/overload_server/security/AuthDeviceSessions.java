@@ -42,26 +42,45 @@ public class AuthDeviceSessions {
 	}
 
 	void register(String sessionId, SessionMetadata metadata, UUID deviceId, String userAgent) {
+        register(sessionId, metadata, deviceId, userAgent, false);
+    }
+
+    void register(String sessionId, SessionMetadata metadata, UUID deviceId, String userAgent, boolean adminScope) {
 		var agent = DeviceAgent.from(userAgent);
 		int saved = jdbc.update("""
 				INSERT INTO auth_device_sessions (id, user_id, device_id, spring_session_primary_id,
-					login_started_at, last_authenticated_at, os, browser, device_type)
-				SELECT ?, ?, ?, primary_id, ?, ?, ?, ?, ? FROM spring_session
+					login_started_at, last_authenticated_at, os, browser, device_type, admin_scope)
+				SELECT ?, ?, ?, primary_id, ?, ?, ?, ?, ?, ? FROM spring_session
 				WHERE session_id = ? AND principal_name = ? AND expiry_time > ?
 				""", UUID.randomUUID(), metadata.userId(), deviceId, Timestamp.from(metadata.loginStartedAt()),
-				Timestamp.from(metadata.loginStartedAt()), agent.os(), agent.browser(), agent.type(),
+				Timestamp.from(metadata.loginStartedAt()), agent.os(), agent.browser(), agent.type(), adminScope,
 				sessionId, metadata.userId().toString(), System.currentTimeMillis());
 		if (saved != 1) {
 			throw new SessionReauthentication.SessionChanged();
 		}
 	}
 
-	public boolean authenticates(String sessionId, UUID userId) {
+	public boolean matchesScope(String sessionId, boolean adminScope) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM auth_device_sessions d JOIN spring_session s
+                    ON s.primary_id=d.spring_session_primary_id WHERE s.session_id=? AND d.admin_scope=?)
+                """, Boolean.class, sessionId, adminScope));
+    }
+
+    public void validateLogin(UUID userId, boolean adminScope) {
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM users WHERE id=? AND NOT suspended AND NOT recovery_auth_locked
+                AND (NOT ? OR admin_role IN ('ADMIN','SUPER_ADMIN')))
+            """, Boolean.class, userId, adminScope))) throw new SessionReauthentication.SessionChanged();
+    }
+
+    public boolean authenticates(String sessionId, UUID userId) {
 		var now = Timestamp.from(policy.now().truncatedTo(ChronoUnit.MICROS));
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				WITH current_membership AS (
 					SELECT d.id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+                    AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked)
 				), activity AS (
 					UPDATE auth_device_sessions SET last_authenticated_at = ?
 					WHERE id IN (SELECT id FROM current_membership) AND last_authenticated_at < ?
@@ -74,7 +93,8 @@ public class AuthDeviceSessions {
 	boolean hasMembership(String sessionId, UUID userId) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
-					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?)
+					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+                    AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked))
 				""", Boolean.class, sessionId, userId, userId.toString(), System.currentTimeMillis()));
 	}
 
@@ -121,6 +141,7 @@ public class AuthDeviceSessions {
 			var deviceId = jdbc.queryForList("""
 					SELECT d.device_id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+                    AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked)
 					""", UUID.class, sessionId, userId, userId.toString(), System.currentTimeMillis())
 					.stream().findFirst().orElseThrow(SessionReauthentication.SessionChanged::new);
 			jdbc.update("""
@@ -170,6 +191,7 @@ public class AuthDeviceSessions {
 				JOIN spring_session_attributes m ON m.session_primary_id = s.primary_id AND m.attribute_name = ?
 				JOIN spring_session_attributes c ON c.session_primary_id = s.primary_id AND c.attribute_name = ?
 				WHERE d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+                    AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked)
 				ORDER BY d.last_authenticated_at DESC, d.device_id, d.id
 				""", (row, index) -> {
 			if (!(deserializer.convert(row.getBytes("metadata")) instanceof SessionMetadata metadata)

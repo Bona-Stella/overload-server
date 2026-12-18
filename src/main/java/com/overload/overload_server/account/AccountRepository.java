@@ -26,11 +26,18 @@ class AccountRepository {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT FROM auth_identities
 				WHERE user_id=? AND provider='email' AND issuer='overload:email' AND subject=? AND login_generation<=?
-				AND EXISTS (SELECT FROM users WHERE id=auth_identities.user_id AND NOT recovery_auth_locked))
+				AND EXISTS (SELECT FROM users WHERE id=auth_identities.user_id AND NOT recovery_auth_locked AND NOT suspended))
 				""", Boolean.class, owner, lookup, attemptGeneration));
 	}
 
-	long loginGeneration() {
+	boolean isActiveOperator(UUID owner) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM users WHERE id=? AND admin_role IN ('ADMIN','SUPER_ADMIN')
+                AND NOT suspended AND NOT recovery_auth_locked)
+            """,Boolean.class,owner));
+    }
+
+    long loginGeneration() {
 		return jdbc.queryForObject("SELECT generation FROM account_login_boundary WHERE singleton", Long.class);
 	}
 
@@ -45,12 +52,12 @@ class AccountRepository {
 	Optional<Account> findByIdentity(VerifiedIdentity identity, Long attemptGeneration) {
 		var subject = identity.provider() == VerifiedIdentity.Provider.EMAIL ? emails.lookup(identity.subject()) : identity.subject();
 		var result=jdbc.query("""
-				SELECT u.id, u.data_generation, u.nickname, u.recovery_auth_locked
+				SELECT u.id, u.data_generation, u.nickname, u.recovery_auth_locked, u.suspended
 				FROM users u JOIN auth_identities a ON a.user_id = u.id
 				WHERE a.provider = ? AND a.issuer = ? AND a.subject = ?
 				FOR UPDATE OF u
 				""", (row, index) -> {
-					if (row.getBoolean("recovery_auth_locked")) throw new AccountProvisioningService.LoginAttemptSuperseded();
+					if (row.getBoolean("recovery_auth_locked") || row.getBoolean("suspended")) throw new AccountProvisioningService.LoginAttemptSuperseded();
 					return new Account(row.getObject("id", UUID.class), row.getLong("data_generation"), row.getString("nickname"));
 				},
 				identity.provider().databaseValue(), identity.issuer(), subject).stream().findFirst();

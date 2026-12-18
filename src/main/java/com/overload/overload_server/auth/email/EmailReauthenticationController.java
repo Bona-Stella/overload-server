@@ -38,7 +38,7 @@ public class EmailReauthenticationController {
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("identities", identities.list(principal.userId())));
 	}
 
-	@PostMapping("/api/v1/auth/reauth/email/request")
+	@PostMapping({"/api/v1/auth/reauth/email/request", "/api/v1/admin/auth/reauth/email/request"})
 	ResponseEntity<Map<String, Object>> request(@AuthenticationPrincipal SessionPrincipal principal,
 			@RequestBody Request body, HttpServletRequest request) {
 		rejectQuery(request);
@@ -46,7 +46,7 @@ public class EmailReauthenticationController {
 		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(challenge.response());
 	}
 
-	@PostMapping("/api/v1/auth/reauth/email/verify")
+	@PostMapping({"/api/v1/auth/reauth/email/verify", "/api/v1/admin/auth/reauth/email/verify"})
 	ResponseEntity<Void> verify(@AuthenticationPrincipal SessionPrincipal principal, @RequestBody Verification body,
 			HttpServletRequest request, HttpServletResponse response) {
 		rejectQuery(request);
@@ -63,7 +63,7 @@ public class EmailReauthenticationController {
 		@Override public String toString() { return "ReauthenticationVerification[redacted]"; }
 	}
 
-	@GetMapping("/api/v1/auth/reauth/email/contact")
+	@GetMapping({"/api/v1/auth/reauth/email/contact", "/api/v1/admin/auth/reauth/email/contact"})
 	ResponseEntity<Map<String,Object>> contact(@AuthenticationPrincipal SessionPrincipal principal,HttpServletRequest request){
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(reauthentication.status(principal.userId(), request, availability.usable("email")));
 	}

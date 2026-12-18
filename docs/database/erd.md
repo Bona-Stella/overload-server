@@ -467,3 +467,7 @@ V58은 가변 휴식 구간을 `user_workout_settings.rest_intervals`에 순서�
 당시 V35 ERD는 일반 운동 코드 a56103e와 일치했다. 이후 `732e0c3` 당시의 V36·V37은 위 기존 엔티티에 JSON 2개·boolean 1개를 추가하며 새 FK/테이블은 없다. [저장 모델·불변 제약](schema.md#1차-개발의-저장-모델--v36v37)을 따른다. 표준 운동과 독립 manufacturer를 루틴 배치/수행 장비가 참조하며 제조사별 표준 운동 복제를 요구하지 않는다. assessment의 weightReview와 ACTIVE progress-assessment는 읽기 계산 결과라 관계/테이블을 추가하지 않는다. 메모 서버 저장·장비 모델 테이블도 구현하지 않았다. [스키마 확인](schema.md#일반-운동-uiapi-연결에-따른-스키마-확인--2026-11-13) · [API](../api/workout-sessions.md)
 
 V71에서 `deload_routines`는 계정·운동 세대 소속이며 `retained`를 저장한다. 날짜별 배정과 세션의 ID는 유지하고, 루틴 정의를 삭제하면 배정의 선택적 `routine_id`만 비운다. 별도의 휴식 행은 사용하지 않는다.
+
+## 관리자 데이터 관계 · V84/V85
+
+관리자 역할 및 상태는 users에 속하고, auth_device_sessions.admin_scope는 현재 인증 경로를 나타낸다. admin_activity, admin_delete_receipt, admin_invitation, admin_demo_reset은 운영 증적에 필요한 UUID를 보존하며 사용자 계정 삭제에 따라 증적이 연쇄 삭제되지 않는다. 기존 exercise_video_access는 PLUS를 판정하고, notices와 account_notice_reads는 기존 관계 및 revision을 유지한다. [스키마](schema.md)

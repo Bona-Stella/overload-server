@@ -60,6 +60,8 @@ public class GoogleOidcSecurity {
 	static final String START = "/oauth2/authorization/google";
 	static final String CALLBACK = "/login/oauth2/code/google";
 	static final String FAILURE = "/auth/google/failure";
+    static final String ADMIN_START = "/api/v1/admin/auth/google/admin-google";
+    static final String ADMIN_CALLBACK = "/api/v1/admin/auth/google/callback";
 	private final ClientRegistrationRepository clients;
 	private final JdbcAuthorizationRequestRepository pending;
 	private final AccountProvisioningService accounts;
@@ -69,10 +71,11 @@ public class GoogleOidcSecurity {
 	private final GoogleContactSecurity contact;
 	private final GoogleLinkSecurity linking;
 	private final GoogleFrontendReturn frontend;
+    private final String adminOrigin;
 
 	public GoogleOidcSecurity(ClientRegistrationRepository clients, JdbcTemplate jdbc, PlatformTransactionManager manager,
 			SessionRepository<? extends Session> repository, AccountProvisioningService accounts, VerifiedSessionLogin sessions,
-			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication, GoogleContactSecurity contact,GoogleLinkSecurity linking, GoogleFrontendReturn frontend) {
+			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication, GoogleContactSecurity contact,GoogleLinkSecurity linking, GoogleFrontendReturn frontend, @org.springframework.beans.factory.annotation.Value("${OVERLOAD_ADMIN_ORIGIN:}") String adminOrigin) {
 		this.clients = clients;
 		this.pending = new JdbcAuthorizationRequestRepository(jdbc, manager, repository);
 		this.accounts = accounts;
@@ -81,20 +84,27 @@ public class GoogleOidcSecurity {
 		this.reauthentication = reauthentication;
 		this.contact=contact;
 		this.linking=linking;
-		this.frontend=frontend;
+		this.frontend=frontend; this.adminOrigin=adminOrigin;
 	}
 
 	public void configure(HttpSecurity http) throws Exception {
 		var resolver = new DefaultOAuth2AuthorizationRequestResolver(clients, "/oauth2/authorization");
 		resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
+        var adminResolver=new DefaultOAuth2AuthorizationRequestResolver(clients,"/api/v1/admin/auth/google");
+        adminResolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
 		var exactResolver = new OAuth2AuthorizationRequestResolver() {
 			@Override
 			public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
-				return exactGet(request, START) ? bindDevice(request, resolver.resolve(request)) : null;
+				if (exactGet(request,ADMIN_START) && clients.findByRegistrationId("admin-google")!=null)
+                    return bindDevice(request,adminResolver.resolve(request));
+                return exactGet(request, START) ? bindDevice(request, resolver.resolve(request)) : null;
 			}
 			@Override
 			public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String registrationId) {
-				return exactGet(request, START) && "google".equals(registrationId) ? bindDevice(request, resolver.resolve(request, registrationId)) : null;
+				if (exactGet(request,ADMIN_START) && "admin-google".equals(registrationId)
+                        && clients.findByRegistrationId("admin-google")!=null)
+                    return bindDevice(request,adminResolver.resolve(request,registrationId));
+                return exactGet(request, START) && "google".equals(registrationId) ? bindDevice(request, resolver.resolve(request, registrationId)) : null;
 			}
 		};
 		var tokenClient = new RestClientAuthorizationCodeTokenResponseClient();
@@ -126,7 +136,7 @@ public class GoogleOidcSecurity {
 					try {
 						// Only the configured OIDC provider can reach this handler; no public OidcUser/token input API exists.
 						if (!(authentication instanceof OAuth2AuthenticationToken oauthToken)
-								|| !"google".equals(oauthToken.getAuthorizedClientRegistrationId())
+								|| !(exactGet(request,ADMIN_CALLBACK)?"admin-google":"google").equals(oauthToken.getAuthorizedClientRegistrationId())
 								|| !(oauthToken.getPrincipal() instanceof OidcUser user)
 								|| TransactionSynchronizationManager.isActualTransactionActive()) {
 							throw new IllegalStateException();
@@ -138,12 +148,13 @@ public class GoogleOidcSecurity {
 						var identity = VerifiedIdentity.google(user.getIdToken().getIssuer().toString(), user.getIdToken().getSubject());
 						SecurityContextHolder.clearContext();
 						var presented = request.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE);
-						var account = accounts.provisionForLogin(identity, loginGeneration,
+						var account = exactGet(request,ADMIN_CALLBACK) ? accounts.confirmOperatorLogin(identity,loginGeneration)
+                                : accounts.provisionForLogin(identity, loginGeneration,
 								presented instanceof SignupDocuments.Presented documents ? documents : null);
 						sessions.establish(request, response, account.id(), deviceId, null);
 						OperationalLog.event(Level.INFO, "auth", "auth-oidc", "auth.oidc.session_established", "SUCCESS")
 								.log("Google login session established");
-						redirect(request, response, frontend.success());
+						redirect(request,response,exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/":frontend.success());
 					} catch (RuntimeException exception) {
 						OperationalLog.failure("auth-oidc", "auth.oidc.session_failed", "SESSION_ESTABLISHMENT", exception, Level.WARN);
 						fail(request, response);
@@ -160,7 +171,7 @@ public class GoogleOidcSecurity {
 						// Only VerifiedSessionLogin may persist the final Overload principal.
 						filter.setSecurityContextRepository(new NullSecurityContextRepository());
 						filter.setSessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy());
-						filter.setRequiresAuthenticationRequestMatcher(request -> exactGet(request, CALLBACK));
+						filter.setRequiresAuthenticationRequestMatcher(request -> exactGet(request, CALLBACK) || exactGet(request,ADMIN_CALLBACK));
 						return filter;
 					}
 				})
@@ -189,6 +200,7 @@ public class GoogleOidcSecurity {
 		var privacy = request.getParameterValues("privacyNoticeVersion");
 		SignupDocuments documents = null;
 		if (terms != null || privacy != null) {
+            if (exactGet(request,ADMIN_START)) throw new OAuth2AuthorizationException(new OAuth2Error("invalid_signup_documents"));
 			if (terms == null || terms.length != 1 || privacy == null || privacy.length != 1) {
 				throw new OAuth2AuthorizationException(new OAuth2Error("invalid_signup_documents"));
 			}
@@ -224,13 +236,13 @@ public class GoogleOidcSecurity {
 		} catch (RuntimeException cleanupFailure) {
 			// Store failure must not turn into a success redirect or leak provider/request details.
 		}
-		redirect(request, response, frontend.failure());
+		redirect(request,response,exactGet(request,ADMIN_START)||exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/?login=failed":frontend.failure());
 	}
 
 	private final class BrowserBoundary extends OncePerRequestFilter {
 		@Override
 		protected boolean shouldNotFilter(HttpServletRequest request) {
-			return !exactGet(request, START) && !exactGet(request, CALLBACK);
+			return !exactGet(request, START) && !exactGet(request, CALLBACK) && !exactGet(request,ADMIN_START) && !exactGet(request,ADMIN_CALLBACK);
 		}
 
 		@Override

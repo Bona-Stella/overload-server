@@ -21,6 +21,11 @@ BEGIN
         email_otp_challenges, email_otp_limits, email_otp_login_claims, email_otp_rate_limits,
         reauth_email_candidates, recovery_receipts;
     UPDATE account_login_boundary SET generation = generation + 1;
+    -- A request from a backup cannot reset the newer restored generation.
+    IF to_regclass('public.admin_demo_reset') IS NOT NULL THEN
+        UPDATE admin_demo_reset SET result='STALE',completed_at=clock_timestamp() WHERE result='PENDING';
+        DELETE FROM admin_demo_worker;
+    END IF;
 
     PERFORM set_config('overload.recovery_reconciling', 'on', true);
     UPDATE workout_sessions s SET deleted_at=statement_timestamp()

@@ -87,7 +87,29 @@ final class PublicDemoMaintenance {
                 require(database.equals(app.getEnvironment().getProperty("OVERLOAD_PUBLIC_DEMO_DATABASE"))
                         && database.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Production demo database mismatch");
                 require(date.equals(LocalDate.now(KST)), "Retry with today's KST baseline");
-                var result = restore(app, source, plan, null, generation);
+                var workerRequests = app.getEnvironment().getProperty("OVERLOAD_ADMIN_DEMO_RESET_ENABLED", Boolean.class, false);
+                Map<String,Object> result;
+                try { result=restore(app,source,plan,null,generation); }
+                catch (RuntimeException failure) { if(workerRequests)markWorker(jdbc,"FAILED"); throw failure; }
+                if (workerRequests && !manual) {
+                    markWorker(jdbc, "SUCCESS");
+                    // Keep the separate replay JVM alive for manual requests, rebuilding the
+                    // historical plan and clock at each KST rollover.
+                    while (!Thread.currentThread().isInterrupted()) {
+                        Thread.sleep(RETRY.toMillis());
+                        var today=LocalDate.now(KST);
+                        var pending=Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM admin_demo_reset WHERE result='PENDING')",Boolean.class));
+                        if (!today.equals(date) || pending) {
+                            var current=source.generate(today);
+                            BaselineTrainingReplay.clock(current.days().getFirst().date().atStartOfDay(KST).toInstant());
+                            try { restore(app,source,current,null,null); }
+                            catch (RuntimeException failure) { markWorker(jdbc,"FAILED"); throw failure; }
+                            date=today;
+                        }
+                        markWorker(jdbc,"SUCCESS");
+                    }
+                    return;
+                }
                 System.out.println("event=public_demo.baseline outcome=" + result.get("result") + " date=" + date
                         + " generation=" + result.get("generation"));
                 if (manual) return;
@@ -105,30 +127,70 @@ final class PublicDemoMaintenance {
 
     static Map<String, Object> restore(ConfigurableApplicationContext app, BaselineTrainingPlan source,
                                                 BaselineTrainingPlan.Plan plan, String localUrl, Long forceGeneration) {
+        return restore(app,source,plan,localUrl,forceGeneration,false);
+    }
+
+    static Map<String,Object> restoreAdminReview(ConfigurableApplicationContext app,BaselineTrainingPlan source,BaselineTrainingPlan.Plan plan) {
+        return restore(app,source,plan,null,null,true);
+    }
+
+    private static Map<String,Object> restore(ConfigurableApplicationContext app,BaselineTrainingPlan source,
+                                           BaselineTrainingPlan.Plan plan,String localUrl,Long forceGeneration,boolean adminReview) {
         var manager = app.getBean("workoutTransactionManager", PlatformTransactionManager.class);
         return new TransactionTemplate(manager).execute(status -> {
             var jdbc = app.getBean(JdbcTemplate.class);
-            require(localUrl == null || BaselineCatalogDevApply.DATABASE.equals(jdbc.queryForObject("SELECT current_database()", String.class)),
+            require(adminReview
+                    ? "overload_admin_review".equals(jdbc.queryForObject("SELECT current_database()",String.class))
+                    : localUrl == null || BaselineCatalogDevApply.DATABASE.equals(jdbc.queryForObject("SELECT current_database()",String.class)),
                     "Expected the dedicated demo database");
-            require(Boolean.TRUE.equals(jdbc.queryForObject("SELECT recovery_service_open(?)", Boolean.class, localUrl == null)),
+            require(Boolean.TRUE.equals(jdbc.queryForObject("SELECT recovery_service_open(?)", Boolean.class, localUrl == null && !adminReview)),
                     "Recovery gate is closed");
             // Serialize initialization while the reserved user row may not yet exist.
             jdbc.execute("SET LOCAL lock_timeout = '5s'");
             jdbc.queryForList("SELECT pg_advisory_xact_lock(181840018)");
             var demo = BaselineAccountFixture.lockPublicDemo(app, 0);
             require(forceGeneration == null || forceGeneration == demo.dataGeneration(), "Demo generation changed since operator confirmation");
+            java.util.UUID pendingId=null;
+            boolean requested=false;
+            if (app.getEnvironment().getProperty("OVERLOAD_ADMIN_DEMO_RESET_ENABLED",Boolean.class,false)) {
+                var rows=jdbc.queryForList("SELECT request_id,expected_generation FROM admin_demo_reset WHERE result='PENDING' FOR UPDATE");
+                if (!rows.isEmpty()) {
+                    var row=rows.getFirst();
+                    pendingId=(java.util.UUID)row.get("request_id");
+                    requested=((Long)row.get("expected_generation"))==demo.dataGeneration();
+                    if (!requested) jdbc.update("UPDATE admin_demo_reset SET result='STALE',completed_at=clock_timestamp() WHERE request_id=?",pendingId);
+                }
+            }
             var finished = jdbc.query("SELECT baseline_date, seeded_generation FROM public_demo_baseline WHERE user_id=?",
                     (row, index) -> new Applied(row.getObject(1, LocalDate.class), row.getLong(2)), demo.id())
                     .stream().findFirst();
             if (finished.isPresent()) {
                 var previous = finished.get();
                 require(!previous.date().isAfter(plan.today()), "Demo baseline is dated after the current KST day");
-                if (forceGeneration == null && previous.date().equals(plan.today()) && previous.generation() == demo.dataGeneration()) {
+                if (forceGeneration == null && !requested && previous.date().equals(plan.today()) && previous.generation() == demo.dataGeneration()) {
                     return Map.of("result", "UNCHANGED", "generation", demo.dataGeneration());
                 }
             }
-            return BaselineCatalogDevApply.replace(app, source, plan, localUrl, demo, localUrl == null ? List.of("83") : List.of("78", "81", "82", "83"));
+            var result=BaselineCatalogDevApply.replace(app,source,plan,localUrl,demo,
+                    localUrl==null?List.of("83","84","85"):List.of("78","81","82","83","84","85"));
+            if (requested) {
+                jdbc.update("UPDATE admin_demo_reset SET result='SUCCESS',completed_at=clock_timestamp(),applied_generation=? WHERE request_id=?",
+                    result.get("generation"),pendingId);
+                jdbc.update("""
+                    INSERT INTO admin_activity(actor_id,target_id,action,result,request_id,reason,after_value)
+                    SELECT actor_id,?,'DEMO_RESET','SUCCESS',request_id,reason,CAST(applied_generation AS text)
+                    FROM admin_demo_reset WHERE request_id=?
+                    """,PublicDemoAccount.ID,pendingId);
+            }
+            return result;
         });
+    }
+
+    static void markWorker(JdbcTemplate jdbc,String result) {
+        jdbc.update("""
+            INSERT INTO admin_demo_worker(singleton,checked_at,result) VALUES(true,clock_timestamp(),?)
+            ON CONFLICT(singleton) DO UPDATE SET checked_at=excluded.checked_at,result=excluded.result
+            """,result);
     }
 
     static void markApplied(JdbcTemplate jdbc, Account account, LocalDate day) {

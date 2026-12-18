@@ -1578,3 +1578,9 @@ WorkoutSessionController/WorkoutRecordService/WorkoutAssessment의 현행 계약
 **PHASE 1-07.** V66과 카탈로그 4판에서 제조사 분류와 계정별 제조사 선택을 지원한다. 루틴 할당·가져오기와 설정 저장은 동일한 사용자 행 잠금을 사용한다. 계정 선택은 운동 세대 초기화 후에도 유지된다. [제조사 API](../api/standard-exercise-catalog.md#phase-1-07-제조사-분류와-계정-선택) · [카탈로그 및 출처](standard-exercise-handoff.md#phase-1-07-제조사-구분--카탈로그-4판)
 
 **PHASE 1-07 추가 UI 검수.** 제조사 설정 응답에 현재 계정·세대의 제조사별 루틴 수를 제공한다. 단일 그룹 쿼리의 서로 다른 루틴 수와 기존 잠금 목록을 함께 반환한다. 카탈로그 6판은 V67의 기존 영문명 컬럼을 사용한다. [제조사 설정 API](../api/standard-exercise-catalog.md#phase-1-07-제조사-분류와-계정-선택) · [카탈로그 근거](standard-exercise-handoff.md#phase-1-07-추가-검수--카탈로그-6판)
+
+## 관리자 MVP · V84/V85 개발 현황
+
+기존 REST 서버 및 PostgreSQL에 별도 관리자 웹앱의 인증·권한, 회원 관리, 공지, 운영 상태, 활동 기록 및 비웹 최초 관리자 명령을 추가했다. 사용자 PWA 코드는 해당 작업에 포함하지 않는다. 적용 계약은 [관리자 API](../api/admin.md)와 [보안 규칙](security-session.md#관리자-인증과-권한--v84v85)에서 관리한다. 검수 환경은 관리자 저장소의 README 및 검증 기록을 기준으로 확인한다.
+
+[관리자 전용 검수 및 T01~T14 결과](../../../overload-admin/docs/verification.md)

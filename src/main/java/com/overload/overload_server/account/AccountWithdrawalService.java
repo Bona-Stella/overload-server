@@ -15,7 +15,7 @@ import static com.overload.overload_server.workout.WorkoutWriteFailure.Reason.DA
 
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-class AccountWithdrawalService {
+public class AccountWithdrawalService {
 	private final AccountRepository accounts;
 	private final WorkoutDataDeletion workouts;
 	private final AccountOtpDeletion otp;
@@ -42,11 +42,17 @@ class AccountWithdrawalService {
 			if (generation != expectedGeneration) throw new WorkoutWriteFailure(DATA_GENERATION_MISMATCH);
 
 			authorization.validateRecentEmailOwnership(session);
-			workouts.delete(owner, generation);
-			otp.delete(owner);
-
-			accounts.deleteAccount(owner);
+			deleteLockedAccount(owner, generation);
 			return null;
 		});
 	}
+    /** Called in the authorized withdrawal transaction after locking the owner and login boundary. */
+    public void deleteLockedAccount(java.util.UUID owner, long generation) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Account deletion requires a transaction");
+        }
+        workouts.delete(owner, generation);
+        otp.delete(owner);
+        accounts.deleteAccount(owner);
+    }
 }

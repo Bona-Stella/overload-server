@@ -212,3 +212,7 @@ COMMIT;
 DB 컨테이너 overload-workout-review-93028565와 media overload-workout-media-93028565는 정지 상태로 보존한다. named volume overload-workout-review-93028565-data, 기존 V35 덤프/백업 및 공유 read-only GIF 원본은 유지한다. Docker 엔진·공유 서비스·개인/보존 V24 환경은 중단하거나 변경하지 않았다. 삭제/재시드/볼륨 제거는 하지 않았다. 자동 재시드·구형 Stop을 통한 폐기 대신 재개 전 대상·백업·소유권과 사용자 요청을 확인한다.
 
 종료 근거는 PWA Git 제외 .local-backups/workout-api-review 아래 code-stage-shutdown.json에 있으며 인증/DB 비밀값을 문서나 저장소로 옮기지 않는다. 이전 검토 주소는 실행 중 상태를 뜻하지 않는다. 코드 커밋과 이번 문서 동기화에서 테스트·검토 서버를 다시 실행하지 않았다. 당시 검증 수치는 [Frontend 현행 구현](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)에 시점을 구분해 기록했다.
+
+## 관리자 전용 검수 · 2026-12-18
+
+관리자 프론트와 Spring API, 별도 DEMO 비웹 워커, PostgreSQL 18.7 V85를 기존 공통 PWA 검수 환경과 분리한다. 관리자 PC 4180, Spring 15190, DB 15490, 컨테이너 overload-admin-review 및 DB overload_admin_review를 사용한다. 기존 공통 PWA의 4175를 유지한다. 계정·메일·운동 데이터는 격리 합성 픽스처로 검증한다. [실행 안내](../../../overload-admin/README.md) · [검증 기록](../../../overload-admin/docs/verification.md)

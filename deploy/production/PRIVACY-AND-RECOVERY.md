@@ -56,3 +56,5 @@ HOMELAB은 기존 Caddy와 ACME, DNS·방화벽, CI/CD 및 실제 운영 배포�
 7. 활성 체크포인트 만료 전에 새 기준을 만들도록 일정과 경보를 운영한다. 권위 DB의 트랜잭션 내구성 및 장애 복제, 독립 증명의 보관 경로와 관리자 분리, 임시 복원 파일과 관련 키의 실제 파기는 공개 전 운영에서 검증한다.
 
 [개인정보 보호법](https://www.law.go.kr/LSW/lsInfoP.do?efYd=20260911&lsiSeq=283839) · [안전성 확보조치 기준](https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000281400) · [기존 WORK 17 복원 계약](../../docs/engineering/database-recovery.md)
+
+관리자 MVP의 HTTP 접근·변경·실패 기록과 접근권 이력은 V84/V85에 구현했다. 현행 접속기록·권한 변경 보존 작업을 활성화하기 전에 독립 감사 복제 및 접근 제한·위변조 방지·실제 매체 만료를 운영자가 검증한다. 별도 관리자 호스트와 DB 복원 경계, 실메일 및 운영자 계정 지정은 운영 반영 절차에서 확인한다. [관리자 API](../../docs/api/admin.md)

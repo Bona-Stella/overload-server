@@ -44,7 +44,7 @@ OAuth의 Google issuer와 sub, OTP 검증용 독립 키, 최대 90일 JDBC 세�
 | FREE | 그 외의 계정에 영상 허용 행 없음. 신규 일반 계정의 기본값 | 일반 서비스 |
 | PLUS | 그 외의 계정에 `exercise_video_access` 행 존재 | 일반 서비스와 동작 시연 |
 
-`AccountTiers`는 예약 UUID를 먼저 확인한다. `GET /api/v1/auth/session`과 영상 API는 요청마다 현재 등급을 읽는다. 등급은 세션에 저장하지 않으며 변경용 HTTP API는 없다. PWA는 확인된 세션 값으로 설정의 계정 요약과 영상 접근 UI를 표시한다. OTP, Google 로그인, 재인증, 기기 세션과 공개 체험의 나머지 접근 제한은 각각 기존 정책을 적용한다.
+`AccountTiers`는 예약 UUID를 먼저 확인한다. `GET /api/v1/auth/session`과 영상 API는 요청마다 현재 등급을 읽는다. 등급은 세션에 저장하지 않으며 V84부터 관리자 등급 변경 HTTP API를 적용한다. PWA는 확인된 세션 값으로 설정의 계정 요약과 영상 접근 UI를 표시한다. OTP, Google 로그인, 재인증, 기기 세션과 공개 체험의 나머지 접근 제한은 각각 기존 정책을 적용한다.
 
 [PLUS SQL 운영](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [디로딩 자격](../api/deload-periods.md#시작-자격) · [서버 구현](../../src/main/java/com/overload/overload_server/account/AccountTiers.java)
 
@@ -185,3 +185,9 @@ V1/V2는 그대로 두고 V3에 채택 버전 JAR의 공식 PostgreSQL DDL을 �
 - [Spring Security 7.1 CSRF / JavaScript 토큰 조회·갱신](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
 - [Spring Session JDBC 구성](https://docs.spring.io/spring-session/reference/configuration/jdbc.html)
 - [Spring Session 4.1.1 PostgreSQL 공식 스키마](https://github.com/spring-projects/spring-session/blob/4.1.1/spring-session-jdbc/src/main/resources/org/springframework/session/jdbc/schema-postgresql.sql)
+
+## 관리자 인증과 권한 · V84/V85
+
+관리자와 사용자 인증은 각각 OVERLOAD_ADMIN_SESSION 및 SESSION 쿠키와 JDBC 기기 멤버십의 인증 범위로 분리한다. 관리자 API는 설정된 원본 Host·Origin과 현재 활성 운영 역할을 확인한다. 관리자 권한은 사용자 API의 등급과 분리하고, 사용 중지 계정의 기존 기기 세션과 새 로그인 모두를 차단한다. 대표 이메일 OTP 재인증 및 세션 회전은 기존 바인딩을 사용한다. Google 관리자 로그인은 별도 등록 콜백을 사용하며 신규 계정을 생성하지 않는다.
+
+회원의 역할·이용 상태는 독립 복원 AUTH 증명에 연결한다. 운영 보관·프록시 공개 경계와 실제 외부 OIDC 검증은 운영 준비에서 별도로 확인해야 한다. [관리자 API](../api/admin.md)

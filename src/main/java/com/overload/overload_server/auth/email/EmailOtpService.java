@@ -23,6 +23,7 @@ public class EmailOtpService {
 	private final LocalCatalogLogin localLogin;
 	private final OtpCrypto crypto;
 	private final EmailProtection protection;
+    private final JdbcTemplate jdbc;
 
 	EmailOtpService(JdbcTemplate jdbc, PlatformTransactionManager manager, OtpCrypto crypto, OtpEmailSender sender,
 			AccountProvisioningService accounts, Clock clock, EmailProtection protection) {
@@ -37,9 +38,19 @@ public class EmailOtpService {
 		this.localLogin = localLogin;
 		this.crypto = crypto;
 		this.protection = protection;
+        this.jdbc = jdbc;
 	}
 
-	public UUID request(String inputEmail, String remoteIp, String browserNonce) {
+	public void requireAdminLogin(String inputEmail) {
+        String lookup = protection.lookup(normalizeEmail(inputEmail));
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM auth_identities a JOIN users u ON u.id=a.user_id
+                WHERE a.provider='email' AND a.issuer='overload:email' AND a.subject=?
+                  AND u.admin_role IN ('ADMIN','SUPER_ADMIN') AND NOT u.suspended AND NOT u.recovery_auth_locked)
+            """, Boolean.class, lookup))) throw new OtpFailure(403,"ACCESS_DENIED");
+    }
+
+    public UUID request(String inputEmail, String remoteIp, String browserNonce) {
 		return requestLogin(inputEmail, new AuthEmailRequest(remoteIp, null), browserNonce).challengeId();
 	}
 

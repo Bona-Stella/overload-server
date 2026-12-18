@@ -126,3 +126,25 @@ tasks.register('runtimeNotices', Zip) {
         }
     }
 }
+tasks.register('bootstrapAdmin', JavaExec) {
+    group = 'application'
+    description = 'Explicit non-web first administrator creation in a confirmed database.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.overload.overload_server.admin.BootstrapAdmin'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+tasks.register('adminReview', JavaExec) {
+    group = 'verification'
+    description = 'Start the isolated admin review Spring server with a file mailbox.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.overload.testfixture.AdminReviewEnvironment'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+tasks.register('adminReviewDemoWorker', JavaExec) {
+    group = 'verification'
+    description = 'Start the isolated non-web admin review DEMO replay worker.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.overload.overload_server.workoutsession.AdminReviewDemoWorker'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}

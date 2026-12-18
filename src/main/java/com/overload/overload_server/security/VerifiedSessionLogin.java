@@ -49,6 +49,7 @@ public class VerifiedSessionLogin {
 			transaction.executeWithoutResult(status -> {
 				devices.lockAccount(verifiedUserId);
 				validateCredential.run();
+                devices.validateLogin(verifiedUserId, com.overload.overload_server.admin.AdminScope.isAdmin(request));
 				sessions.establishAfterVerification(request, response, verifiedUserId);
 				var proof=emailVerification==null?null:emailVerification.bind(verifiedUserId,request.getSession().getId());
 				if(proof!=null){request.getSession().setAttribute(EmailOwnershipProof.ATTRIBUTE,proof);}
@@ -65,7 +66,7 @@ public class VerifiedSessionLogin {
 						|| !java.util.Objects.equals(proof,stored.getAttribute(EmailOwnershipProof.ATTRIBUTE))) {
 					throw new IllegalStateException();
 				}
-				devices.register(stored.getId(), expected, deviceId, request.getHeader("User-Agent"));
+				devices.register(stored.getId(), expected, deviceId, request.getHeader("User-Agent"), com.overload.overload_server.admin.AdminScope.isAdmin(request));
 			});
 		} catch (RuntimeException exception) {
 			SecurityContextHolder.clearContext();

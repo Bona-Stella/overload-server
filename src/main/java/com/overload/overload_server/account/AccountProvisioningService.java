@@ -52,7 +52,13 @@ public class AccountProvisioningService {
 		return existing.orElseGet(() -> provisionVerified(identity, null, loginGeneration, documents));
 	}
 
-	public Account confirmExistingLogin(VerifiedIdentity identity, long loginGeneration, java.util.UUID owner) {
+	public Account confirmOperatorLogin(VerifiedIdentity identity, long loginGeneration) {
+        return transaction.execute(status -> repository.findByIdentity(identity, loginGeneration)
+            .filter(account -> !AccountTiers.isTest(account.id()) && repository.isActiveOperator(account.id()))
+            .orElseThrow(LoginAttemptSuperseded::new));
+    }
+
+    public Account confirmExistingLogin(VerifiedIdentity identity, long loginGeneration, java.util.UUID owner) {
 		return transaction.execute(status -> repository.findByIdentity(identity, loginGeneration)
 				.filter(account -> owner.equals(account.id())).orElseThrow(LoginAttemptSuperseded::new));
 	}
