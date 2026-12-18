@@ -79,6 +79,7 @@ class StatisticsCalculatorTests {
         var result=StatisticsCalculator.calculate(owner,0,query,new Input(List.of(new Session(session,day,initial,applied)),List.of(),List.of(
                 new CardioFact(session,run,1800000,null),new CardioFact(session,bike,1800000,new BigDecimal("20")))),List.of());
         assertThat(result.cardioActiveMs()).isEqualTo("3600000");assertThat(result.summary().completedSets()).isEqualTo("0");
+        assertThat(result.summary().volumeLoadKg()).isNull();
         assertThat(result.cardio()).hasSize(2);
         assertThat(result.cardio()).filteredOn(c->c.kind().equals("TREADMILL")).singleElement().satisfies(c->{assertThat(c.distanceKm()).isNull();assertThat(c.recordsWithoutDistance()).isEqualTo("1");});
         assertThat(result.cardio()).filteredOn(c->c.kind().equals("BIKE")).singleElement().extracting(StatisticsResponse.Cardio::distanceKm).isEqualTo("20");

@@ -203,7 +203,7 @@ class StatisticsIntegrationTests {
         assertThat(success(browser.get(path+"&q=unperformed")).get("items")).isEmpty();
     }
 
-    @Test void activityTrendCountsPhysicalParticipationAndRetainsUnknownLoadAndRestDays() throws Exception {
+    @Test void activityTrendCountsPhysicalParticipationAndKeepsExplicitZeroDistinctFromNoFacts() throws Exception {
         var performed = seed(owner,"FINISHED",false,"2026-11-01T14:30:00Z","2026-11-01");
         var standard = standard(performed);
         jdbc.update("UPDATE standard_exercise SET splits_reviewed=true,reviewed_region_code='CHEST',front_back_split='FRONT',ppl_split='PULL' WHERE id=?", standard);
@@ -218,10 +218,16 @@ class StatisticsIntegrationTests {
         }
         var all = success(browser.get(path+"ALL"));
         assertThat(all.at("/days/1/completedSets").asString()).isEqualTo("3");
-        assertThat(all.at("/days/1/volumeKg").isNull()).isTrue();
+        assertThat(all.at("/days/1/volumeKg").asString()).isEqualTo("0");
+        assertThat(all.at("/totals/volumeKg").asString()).isEqualTo("2140");
         assertThat(all.at("/days/2/volumeKg").asString()).isEqualTo("0");
-        jdbc.update("UPDATE performed_sets SET bodyweight_load='{\"additionalWeightKg\":\"5\"}' WHERE id=?", bodyweight.sets().getFirst());
-        assertThat(success(browser.get(path+"EXERCISE&target="+standard(bodyweight))).at("/totals/volumeKg").asString()).isEqualTo("50");
+        var bodyweightPath = path + "EXERCISE&target=" + standard(bodyweight);
+        assertThat(success(browser.get(bodyweightPath)).at("/totals/volumeKg").asString()).isEqualTo("0");
+        jdbc.update("UPDATE performed_sets SET bodyweight_load='{\"additionalWeightKg\":\"5.000001\"}' WHERE id=?", bodyweight.sets().getFirst());
+        assertThat(success(browser.get(bodyweightPath)).at("/totals/volumeKg").asString()).isEqualTo("50.00001");
+        var overview = success(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-04"));
+        assertThat(overview.at("/statistics/summary/volumeLoadKg").asString()).isEqualTo("2190.00001");
+        assertThat(success(browser.get(path+"ALL")).at("/totals/volumeKg").asString()).isEqualTo("2190.00001");
         var empty=success(browser.get(path+"REGION&target=ARMS"));
         assertThat(empty.get("days").size()).isEqualTo(3);
         assertThat(empty.at("/totals/completedSets").asString()).isEqualTo("0");
@@ -1259,9 +1265,11 @@ class StatisticsIntegrationTests {
         final HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
         void login() throws Exception {
             String token=JSON.readTree(get("/api/v1/auth/csrf").body()).get("token").asString(),email=UUID.randomUUID()+"@example.test";
-            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
+            var signup = Map.of("termsVersion", "1.0", "privacyNoticeVersion", "1.0");
+            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email,"signupDocuments",signup)),token);assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
-            assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
+            var verify = Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", UUID.randomUUID());
+            assertThat(send("POST", "/api/v1/auth/email-otp/verify", JSON.writeValueAsString(verify), token).statusCode()).isEqualTo(204);
         }
         HttpResponse<String> get(String path) throws Exception{return send("GET",path,null,null);}
         HttpResponse<String> send(String method,String path,String body,String token) throws Exception {

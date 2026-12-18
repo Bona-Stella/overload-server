@@ -42,12 +42,15 @@
 `StatisticsRepository`는 관계형 미삭제 현재 세트의 `bodyweight_load->>'additionalWeightKg'`만 읽고, 웨이트 합계와 공통 분류가 같은 유효 수행 근거를 사용한다. 현재 통계 overview의 주/월 범위에 같은 공식이 적용된다.
 
 - BODYWEIGHT + 명시적 값: `additionalWeightKg × 실제 reps`.
+- 추가 중량이 없는 현행 완료 세트는 명시적 `"0"`을 저장한다. Overview와 운동량 추이는 이 값을 계산 가능한 0 kg으로 집계한다.
 - 저장된 과거 수행에 추가 부하 근거가 없으면 세트·반복은 남기고 볼륨에서 제외한다.
 - 그 외 장비/기존 nullable 장비: 기존 `weight × 실제 reps` 유지.
 
 사용자 체중·현재 승인 중량·계획 중량·의미 불명확한 과거 weight로 추가 부하를 만들지 않는다. `setsWithoutVolume`은 추가 중량 근거가 없는 BODYWEIGHT 세트 수이고, 계산 가능한 세트가 없으면 `volumeLoadKg=null`이다. 일부만 알면 알려진 소계와 제외 안내를 표시한다. 명시적0만 있는 경우의 합계0과 근거 없는 null을 구분한다. 실제 기록 범위·시작일 귀속·추가 종목 포함·PRIMARY 다중 매핑·group/role 중복 제거·SECONDARY 별도 표시는 그대로다.
 
 공통 WeightChart는 모든 행이 null이면 총중량 전환을 숨기며 세트·반복만 표시한다. 혼합 화면의 null 행도 `0 kg` 대신 `중량 기록 없음`으로 표시한다. 개별 완료 기록과 감사 이력은 원래 weight를 보존하면서 별도의 명시적 추가 중량/근거 없음 문구를 보여 준다.
+
+운동 현황의 선택 기간 전체 총중량 카드는 정상 Overview 응답의 null 합계를 `0 kg`으로 표시한다. 일별·종목별 통계 및 원본 기록은 각각의 증거를 유지한다. [검수 D 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#prelaunch-review-d)
 
 ## Frontend와 오프라인
 

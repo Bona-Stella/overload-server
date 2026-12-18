@@ -187,7 +187,7 @@ public class StatisticsRepository {
                 SELECT ws.workout_date, count(*),
                     sum(ps.reps * CASE WHEN e.load_semantics='ASSISTANCE' THEN 0
                         WHEN ps.load_type='BODYWEIGHT'
-                        THEN nullif((ps.bodyweight_load->>'additionalWeightKg')::numeric, 0) ELSE ps.weight END)
+                        THEN (ps.bodyweight_load->>'additionalWeightKg')::numeric ELSE ps.weight END)
                 FROM scoped ws
                 """ + SET_ROWS + " JOIN standard_exercise e ON e.id=se.standard_exercise_id WHERE " + PerformedFacts.WEIGHT + "\n" + dimension
                 + " GROUP BY ws.workout_date ORDER BY ws.workout_date",

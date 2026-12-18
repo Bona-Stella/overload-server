@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-19 · 공개 전 UI/UX 검수 D.** 운동량 추이의 맨몸 추가 중량 0을 정상 집계하도록 수정했다. Overview의 합계·원본 수행 정정·공식 승인 중량 산식 및 데이터 보호 계약은 기존 규칙을 사용한다. 관련 단위 25건·격리 통합 7건과 제품 번들 연결 검증을 통과했다. 공통 PostgreSQL 18.7은 Flyway V85의 동일 클러스터를 유지한다. [통계 계약](../api/statistics.md) · [PWA 구현·검증](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
+
 **2026-12-18 · 공통 검수 DB.** Windows PC 4175·LAN HTTPS 4176의 전용 PostgreSQL 18.7은 Flyway V85다. `V84__admin_management.sql` 및 `V85__admin_demo_reset_and_notice_history.sql`은 직전 검수 B 교체에서 적용됐다. 홈 카드 검수 C는 기존 이력을 사용한다. [공통 검수 환경](test-environment.md#공통-4175)
 
 **2026-12-18 · 실사용 스냅샷 저장 수정.** V83이 삭제된 세트의 종목 참조를 파기한 뒤에도 ACTIVE 운동의 과거 타이밍이 해당 ID를 포함할 수 있다. 저장 트랜잭션은 검증된 현재 스냅샷의 세트를 타이밍 수행 근거로 사용하며, 삭제 표식의 ID 예약과 기존 타이밍 검증을 적용한다. 격리 PostgreSQL 집중 검사 14건에 완료 취소·다시 수행·중복 ACK·FINISH 및 공개 DEMO와 일반 계정 만료 경계를 포함했다. [실사용 사건과 배포](../../../overload-pwa/docs/engineering/reports/WORKOUT-SAVE-INCIDENT-2026-12-17.md)

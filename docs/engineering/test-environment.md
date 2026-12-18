@@ -23,6 +23,8 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 검수 C의 PC 4175·LAN HTTPS 4176은 같은 전용 PostgreSQL 18.7에서 v0.15.16을 제공한다. 교체 전후 DB 클러스터 식별자와 V84·V85 체크섬이 일치하며, 최신 Flyway V85와 성공 이력 85건을 확인했다. [프론트 검수 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
 
+2026-12-19 검수 D의 v0.15.17 적용도 동일 전용 PostgreSQL 18.7의 Flyway V85 성공 이력 85건과 V84·V85 체크섬을 확인했다. 공통 검수에서는 종료 수행의 누락·집계 영향만 읽기 전용으로 조사했고, 수행 입력·정정 테스트는 일회용 환경에서 진행했다. [프론트 검수 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
+
 2026-12-14 WORK 10의 v0.9.3과 Flyway V75를 기존 Windows 검수 볼륨에 적용했다. PC 4175 및 기존 신뢰 CA의 LAN HTTPS 4176에서 Spring과 번들을 확인했다. 백업의 격리 복원을 검증하고 적용 전후 14개 테이블의 지문을 대조했다. [WORK 10 배포 및 데이터 검증](../../../overload-pwa/docs/engineering/reports/WORK10-PHASE-B-WEEKLY-SCHEDULE-DRAG.md#배포와-인수인계)
 
 WORK 11 Phase B-R02 Windows 검수는 PC 4175, 기존 CA의 LAN HTTPS 4176, 호스트 Spring과 Docker PostgreSQL 18.6/V74를 사용한다. 제품·검수 제어·Actuator 관리는 각각 별도 루프백 포트다. 아래 세대별 포트·Flyway 값은 당시 적용 이력이다. [운영 관측성](../../../overload-pwa/docs/engineering/observability.md) · [WORK 11 R02](../../../overload-pwa/docs/engineering/reports/WORK11-PHASE-B-R02-LIBRARY-ADOPTION.md)

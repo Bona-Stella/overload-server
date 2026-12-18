@@ -2778,7 +2778,14 @@ class WorkoutSessionIntegrationTests {
                 new WorkoutRecordData.SetCorrection(extra.id(),"1000.000001",9), new WorkoutRecordData.SetCorrection(extra.id(),"60",1000))) {
             error(patchRecords(List.of(correction), List.of(), List.of(), List.of()), 400, "INVALID_REQUEST");
         }
-        assertThat(node(browser.get(path()+"/record-change-events")).get("events").size()).isEqualTo(2);
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(extra.id(),"60",9,new BodyweightLoad("0"))),List.of(),List.of(),List.of()));
+        var corrected = node(browser.get(path())).at("/snapshot/state/performedSets/0");
+        assertThat(corrected.at("/bodyweightLoad/additionalWeightKg").asString()).isEqualTo("0");
+        assertThat(corrected.get("weightKg").asString()).isEqualTo("60");
+        assertThat(bodyweightStatistics().get("volumeLoadKg").asString()).isEqualTo("0");
+        var trend = node(browser.get("/api/v1/statistics/trend?fromDate=2026-11-01&toDateExclusive=2026-11-02&dimension=ALL"));
+        assertThat(trend.at("/days/0/volumeKg").asString()).isEqualTo("0");
+        assertThat(node(browser.get(path()+"/record-change-events")).get("events").size()).isEqualTo(3);
         assertThat(closureFacts()).isEqualTo(sealed);
         assertThat(eventCount()).isZero();
         assertThat(routineVersion()).isEqualTo(1L);

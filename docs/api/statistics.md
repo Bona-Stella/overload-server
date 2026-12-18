@@ -132,6 +132,7 @@ Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 
 - 중량·거리·합계 Counter는 정확한 십진 문자열이다. 의도적으로 알려지지 않은 값은 null로 구분한다. `plannedWorkoutDays`는 정수 또는 null이다. 날짜는 ISO date, 시각은 UTC Instant다. `officialWorkoutMs`는 완전하게 측정된 회차의 합계이며 미측정 회차는 0으로 합산한다.
 - 운동 귀속은 시작 시각의 계정 운동일 `workout_date`다. 본인·현재 세대의 삭제되지 않은 종료 세션과 유효 완료 수행을 집계한다. 정정과 논리 삭제는 다음 조회에 반영하며 불변 계획·종료 평가·승인 사건은 보존한다. 실제 볼륨은 중량×반복과 [맨몸 추가 부하](bodyweight-additional-load.md), 유산소 값은 [실제 측정·거리 출처](cardio-actual-measurements.md)를 따른다.
+- Overview와 운동량 추이에서 맨몸 추가 중량 `"0"`은 유효한 총중량 근거다. 계산 가능한 웨이트 세트가 없는 총중량 합계는 API에서 null을 사용한다. 선택 기간 전체 총중량 카드에서만 정상 응답의 null을 `0 kg`으로 표시한다. [검수 D 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#prelaunch-review-d)
 - `plannedGroups`와 `actualGroups`는 `byDimension` 및 `unknownByDimension`을 담는다. `byDimension`의 전면/후면·PPL·부위는 검수된 운동 분류로 독립 집계한다. 근육의 참여 세트와 PRIMARY 1.0·SECONDARY 0.5 기여는 분리하며 총중량에 기여율을 곱하지 않는다. 정책과 검수의 미분류 근거는 `unknownByDimension`에서 읽는다. [응답 DTO](../../src/main/java/com/overload/overload_server/statistics/StatisticsResponse.java) · [분류 모델](../../src/main/java/com/overload/overload_server/statistics/ClassifiedSets.java)
 
 ### 날짜별 계획과 달성률
