@@ -579,6 +579,43 @@ class DeloadPeriodIntegrationTests {
         assertThat(journalSize()).isEqualTo(2);
     }
 
+    @Test void upperLowerOptionsPreviewAndHttpStartPersistBothDatedPlans() throws Exception {
+        weight(2, 1, 1);
+        var upper = planRoutine();
+        var lower = planRoutine();
+        jdbc.update("UPDATE standard_exercise SET ppl_split='LEGS' WHERE id=(SELECT standard_exercise_id FROM routine_weight_placements WHERE routine_id=?)", lower);
+        schedule(upper, 1, 3, 5);
+        var assignments = List.of(new WeeklySchedule.Assignment(1, upper), new WeeklySchedule.Assignment(3, lower), new WeeklySchedule.Assignment(5, upper));
+        jdbc.update("UPDATE weekly_schedule_presets SET assignments=?::jsonb WHERE user_id=?", JSON.writeValueAsString(assignments), owner);
+        var before = originals();
+
+        var options = ok(browser.get(PATH + "/options")).get("options");
+        assertThat(options).anySatisfy(option -> {
+            assertThat(option.get("split").asString()).isEqualTo("UPPER_LOWER");
+            assertThat(option.get("available").asBoolean()).isTrue();
+        });
+        var dates = List.of(EmailOtpFixtures.CLOCK.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate().plusDays(4),
+                EmailOtpFixtures.CLOCK.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate().plusDays(1));
+        var body = new LinkedHashMap<String, Object>(Map.of(
+                "dataGeneration", "0", "method", "TWO", "split", "UPPER_LOWER", "dates", dates));
+        var preview = ok(browser.send("POST", PATH + "/preview", JSON.writeValueAsString(body), browser.csrf()));
+        var plans = preview.get("generated").get("plans");
+        assertThat(plans.get(0).get("tag").asString()).isEqualTo("UPPER");
+        assertThat(plans.get(1).get("tag").asString()).isEqualTo("LOWER");
+        assertThat(plans.get(0).get("date").asString()).isEqualTo(dates.getFirst().toString());
+        assertThat(plans.get(1).get("date").asString()).isEqualTo(dates.getLast().toString());
+        body.put("previewToken", preview.get("previewToken").asString());
+        body.put("requestId", UUID.randomUUID());
+        var started = ok(browser.send("POST", PATH, JSON.writeValueAsString(body), browser.csrf())).get("period");
+        assertThat(started.get("currentSplit").asString()).isEqualTo("UPPER_LOWER");
+        var current = ok(browser.get(PATH + "/current")).get("period");
+        assertThat(current.get("plans")).hasSize(2).allSatisfy(plan -> {
+            assertThat(plan.get("current").get("weights")).hasSize(1);
+            assertThat(plan.get("plan")).isEqualTo(plan.get("plannedDate").asString().equals(dates.getFirst().toString()) ? plans.get(0) : plans.get(1));
+        });
+        assertThat(originals()).isEqualTo(before);
+    }
+
     @Test void currentSplitAndPrimaryChangesStaleThePreviewButNeverRewriteStartedPlans() {
         weight(2,1,1);
         UUID routine = planRoutine();
@@ -1404,7 +1441,9 @@ class DeloadPeriodIntegrationTests {
         void login(String address)throws Exception {
             email=address;
             String token=csrf();
-            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
+            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of(
+                    "email",email,"signupDocuments",Map.of("termsVersion","1.0","privacyNoticeVersion","1.0"))),token);
+            assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
         }

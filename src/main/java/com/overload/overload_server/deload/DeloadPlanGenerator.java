@@ -19,6 +19,7 @@ final class DeloadPlanGenerator {
         var choices = List.of(new Choice(Method.REST, Split.REST, List.of()), new Choice(Method.KEEP, Split.ORIGINAL, List.of()),
                 new Choice(Method.THREE, Split.PPL, List.of()), new Choice(Method.THREE, Split.EQUAL, List.of()),
                 new Choice(Method.TWO, Split.FRONT_BACK, List.of()), new Choice(Method.TWO, Split.EQUAL, List.of()),
+                new Choice(Method.TWO, Split.UPPER_LOWER, List.of()),
                 new Choice(Method.FREE, Split.FREE, List.of()));
         return choices.stream().filter(choice -> allowed(source.days().size(), choice)).map(choice -> {
             var generated = generate(source, choice, reduction);
@@ -65,7 +66,11 @@ final class DeloadPlanGenerator {
         if (choice.split() == Split.EQUAL) {
             labels = count == 3 ? List.of("A", "B", "C") : List.of("A", "B");
         } else {
-            var needed = choice.split() == Split.PPL ? List.of("PUSH", "PULL", "LEGS") : List.of("FRONT", "BACK");
+            var needed = switch (choice.split()) {
+                case PPL -> List.of("PUSH", "PULL", "LEGS");
+                case UPPER_LOWER -> List.of("UPPER", "LOWER");
+                default -> List.of("FRONT", "BACK");
+            };
             var classified = new HashSet<String>();
             for (var candidate : candidates) {
                 var split = group(candidate.classification(), choice.split());
@@ -117,7 +122,7 @@ final class DeloadPlanGenerator {
             case FREE -> c.split() == Split.FREE;
             case KEEP -> n >= 1 && n <= 7 && c.split() == Split.ORIGINAL;
             case THREE -> n >= 4 && n <= 7 && Set.of(Split.PPL, Split.EQUAL).contains(c.split());
-            case TWO -> n >= 3 && n <= 7 && Set.of(Split.FRONT_BACK, Split.EQUAL).contains(c.split());
+            case TWO -> n >= 3 && n <= 7 && Set.of(Split.FRONT_BACK, Split.UPPER_LOWER, Split.EQUAL).contains(c.split());
         };
     }
     static List<LocalDate> dates(Source source,Choice choice) {
@@ -257,6 +262,11 @@ final class DeloadPlanGenerator {
         return switch (split) {
             case PPL -> classification.pplSplit();
             case FRONT_BACK -> classification.frontBackSplit();
+            case UPPER_LOWER -> switch (classification.pplSplit()) {
+                case "PUSH", "PULL" -> "UPPER";
+                case "LEGS" -> "LOWER";
+                case null, default -> null;
+            };
             default -> null;
         };
     }

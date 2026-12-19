@@ -459,8 +459,11 @@ class StatisticsIntegrationTests {
         return routine(setCount,CatalogFixtures.reviewedExercise(jdbc));
     }
     JsonNode routine(int setCount,UUID standard) throws Exception {
+        return routine(setCount, standard, 4);
+    }
+    JsonNode routine(int setCount,UUID standard,int placements) throws Exception {
         UUID id=UUID.randomUUID();var weights=new ArrayList<Map<String,Object>>();
-        for(int n=0;n<4;n++){var w=new LinkedHashMap<String,Object>();w.put("id",UUID.randomUUID());w.put("standardExerciseId",standard);w.put("manufacturerId",null);w.put("loadType",null);w.put("setCount",setCount);w.put("minReps",6);w.put("maxReps",10);w.put("initialWeightKg","80");weights.add(w);}
+        for(int n=0;n<placements;n++){var w=new LinkedHashMap<String,Object>();w.put("id",UUID.randomUUID());w.put("standardExerciseId",standard);w.put("manufacturerId",null);w.put("loadType",null);w.put("setCount",setCount);w.put("minReps",6);w.put("maxReps",10);w.put("initialWeightKg","80");weights.add(w);}
         var body=Map.of("id",id,"dataGeneration","0","name","scheduled routine","weightPlacements",weights,"cardioPlacements",List.of());
         var response=browser.send("POST","/api/v1/routines",JSON.writeValueAsString(body),csrf());assertThat(response.statusCode()).isEqualTo(201);return JSON.readTree(response.body());
     }
@@ -539,6 +542,36 @@ class StatisticsIntegrationTests {
         assertThat(stats.get("summary").get("completedSets").asString()).isEqualTo("14");
         assertThat(result.get("plannedDays").get(4).at("/achievement/officialFraction/numerator").asString()).isEqualTo("0");
         assertThat(overview(monday.minusDays(14)).get("statistics").get("plannedWorkoutDays").isNull()).isTrue();
+    }
+    @Test void weeklySetTotalsIncludeUnperformedPlansAndPreserveExtraSessions() throws Exception {
+        var standard = CatalogFixtures.reviewedExercise(jdbc);
+        var full = routine(3, standard, 4);
+        var shorter = routine(3, standard, 2);
+        var view = schedule();
+        var assignments = new ArrayList<>(assignments(full, 1, 2, 3, 4, 5));
+        assignments.addAll(assignments(shorter, 6));
+        var body = editBody(view, "0", assignments);
+        body.put("timeZone", "Asia/Seoul");
+        var applied = success(browser.send("PUT", assignmentsPath(activeId(view)), JSON.writeValueAsString(body), csrf()));
+        var monday = LocalDate.parse(applied.get("appliedAt").asString().substring(0, 10));
+
+        var empty = overview(monday);
+        assertThat(empty.at("/statistics/planCoverage").asString()).isEqualTo("FULL_SCHEDULE_HISTORY");
+        assertThat(empty.at("/statistics/summary/plannedSets").asString()).isEqualTo("66");
+        assertThat(empty.at("/statistics/summary/completedSets").asString()).isEqualTo("0");
+
+        perform(full, monday, 4);
+        perform(full, monday.plusDays(1), 2);
+        var partial = overview(monday);
+        assertThat(partial.at("/statistics/summary/plannedSets").asString()).isEqualTo("66");
+        assertThat(partial.at("/statistics/summary/completedSets").asString()).isEqualTo("18");
+        assertThat(partial.at("/plannedDays/5/achievement/completedExercises").asInt()).isZero();
+        assertThat(overview(monday.minusDays(7)).at("/statistics/planCoverage").asString()).isEqualTo("PARTIAL_SCHEDULE_HISTORY");
+
+        for (int i = 0; i < 5; i++) perform(full, monday.plusDays(2), 4);
+        var excess = overview(monday);
+        assertThat(excess.at("/statistics/summary/plannedSets").asString()).isEqualTo("66");
+        assertThat(excess.at("/statistics/summary/completedSets").asString()).isEqualTo("78");
     }
     @Test void sharedJudgmentKeepsScheduledBestSingleResultAndStoredFactsUnchanged() throws Exception {
         var r=routine(4);var saved=schedule(r,"0",List.of(1,2));var monday=LocalDate.parse(saved.get("appliedAt").asString().substring(0,10));

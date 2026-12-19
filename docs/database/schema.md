@@ -1662,7 +1662,7 @@ epoch별 주간 분석 입력, 기여도 분수와 재검토 상태를 저장한
 
 실제 디로딩 기간, 시작 원본, 조작 멱등성, 종료 일자 및 종료 사유를 저장한다.
 
-근거 [V27](../../src/main/resources/db/migration/V27__create_deload_periods_and_temporary_plans.sql) · [V28](../../src/main/resources/db/migration/V28__enable_deload_sessions_and_plan_management.sql) · [V29](../../src/main/resources/db/migration/V29__complete_deload_period_lifecycle.sql)
+근거 [V27](../../src/main/resources/db/migration/V27__create_deload_periods_and_temporary_plans.sql) · [V28](../../src/main/resources/db/migration/V28__enable_deload_sessions_and_plan_management.sql) · [V29](../../src/main/resources/db/migration/V29__complete_deload_period_lifecycle.sql) · [V70](../../src/main/resources/db/migration/V70__add_free_deload_scheduling.sql) · [V86](../../src/main/resources/db/migration/V86__allow_upper_lower_deload_split.sql)
 
 | 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
 | --- | --- | --- | --- | --- | --- |
@@ -1701,16 +1701,14 @@ epoch별 주간 분석 입력, 기여도 분수와 재검토 상태를 저장한
 | UNIQUE | `deload_periods_user_id_data_generation_request_id_key` | `UNIQUE (user_id, data_generation, request_id)` |
 | CHECK | `deload_period_end_metadata` | `CHECK ((((end_reason IS NULL) AND (end_request_id IS NULL)) OR ((end_reason IS NOT NULL) AND (((status = 'COMPLETED'::text) AND (end_reason = 'MANUAL_COMPLETION'::text) AND (end_request_id IS NOT NULL)) OR ((status = 'COMPLETED'::text) AND (end_reason = 'AUTOMATIC_COMPLETION'::text) AND (closed_date = maximum_end_date)) OR ((status = 'CANCELLED'::text) AND (end_reason = 'USER_CANCELLED'::text) AND (end_request_id IS NOT NULL))))))` |
 | CHECK | `deload_periods_check` | `CHECK (((start_date = ((started_at AT TIME ZONE time_zone))::date) AND (started_at <= updated_at)))` |
-| CHECK | `deload_periods_check1` | `CHECK ((((method = 'REST'::text) AND (split = 'REST'::text)) OR ((method = 'KEEP'::text) AND (split = 'ORIGINAL'::text)) OR ((method = 'THREE'::text) AND (split = ANY (ARRAY['PPL'::text, 'EQUAL'::text]))) OR ((method = 'TWO'::text) AND (split = ANY (ARRAY['FRONT_BACK'::text, 'EQUAL'::text])))))` |
+| CHECK | `deload_initial_method_split` | `(method, split)`의 허용 조합은 KEEP/ORIGINAL, THREE/PPL, THREE/EQUAL, TWO/FRONT_BACK, TWO/UPPER_LOWER, TWO/EQUAL, FREE/FREE, REST/REST이다. |
 | CHECK | `deload_periods_check2` | `CHECK ((((status = 'ACTIVE'::text) AND (closed_at IS NULL) AND (closed_date IS NULL)) OR ((status <> 'ACTIVE'::text) AND (closed_at IS NOT NULL) AND isfinite(closed_at) AND (closed_at >= started_at) AND (closed_at <= updated_at) AND (closed_date IS NOT NULL) AND isfinite(closed_date) AND ((closed_date >= start_date) AND (closed_date <= maximum_end_date)) AND (closed_date = ((closed_at AT TIME ZONE time_zone))::date))))` |
 | CHECK | `deload_periods_check3` | `CHECK (((last_change_id IS NULL) = (last_change_hash IS NULL)))` |
-| CHECK | `deload_periods_check4` | `CHECK ((((current_method = 'REST'::text) AND (current_split = 'REST'::text)) OR ((current_method = 'KEEP'::text) AND (current_split = 'ORIGINAL'::text)) OR ((current_method = 'THREE'::text) AND (current_split = ANY (ARRAY['PPL'::text, 'EQUAL'::text]))) OR ((current_method = 'TWO'::text) AND (current_split = ANY (ARRAY['FRONT_BACK'::text, 'EQUAL'::text])))))` |
+| CHECK | `deload_current_method_split` | `(current_method, current_split)`에 시작 시점과 같은 허용 조합을 적용한다. |
 | CHECK | `deload_periods_last_change_hash_check` | `CHECK (((last_change_hash IS NULL) OR (last_change_hash ~ '^[0-9a-f]{64}$'::text)))` |
-| CHECK | `deload_periods_method_check` | `CHECK ((method = ANY (ARRAY['KEEP'::text, 'THREE'::text, 'TWO'::text, 'REST'::text])))` |
 | CHECK | `deload_periods_request_hash_check` | `CHECK ((request_hash ~ '^[0-9a-f]{64}$'::text))` |
 | CHECK | `deload_periods_source_hash_check` | `CHECK ((source_hash ~ '^[0-9a-f]{64}$'::text))` |
 | CHECK | `deload_periods_source_snapshot_check` | `CHECK ((jsonb_typeof(source_snapshot) = 'object'::text))` |
-| CHECK | `deload_periods_split_check` | `CHECK ((split = ANY (ARRAY['ORIGINAL'::text, 'PPL'::text, 'FRONT_BACK'::text, 'EQUAL'::text, 'REST'::text])))` |
 | CHECK | `deload_periods_start_date_check` | `CHECK (isfinite(start_date))` |
 | CHECK | `deload_periods_started_at_check` | `CHECK (isfinite(started_at))` |
 | CHECK | `deload_periods_status_check` | `CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'COMPLETED'::text, 'CANCELLED'::text])))` |

@@ -169,6 +169,48 @@ class DeloadPlanGeneratorTests {
                 .doesNotContain(unnecessary.id()).doesNotHaveDuplicates();
     }
 
+    @Test void upperLowerUsesPplAndSharesTwoDaySelectionReductionAndCardio() {
+        var upper = weight("PLATE","50",null,6,6,10);
+        var lower = weight("PLATE","50",null,6,6,10);
+        var unspecified = weight("PLATE","50",null,6,6,10);
+        var duplicate = weight("PLATE","50",null,6,6,10);
+        var upperPrimary = new Muscle(UUID.randomUUID(),"BACK","upper");
+        var lowerPrimary = new Muscle(UUID.randomUUID(),"LEGS","lower");
+        var days = List.of(day(1,List.of(upper, unspecified, duplicate),List.of(cardio(2400,"8"))),
+                day(3,List.of(lower),List.of(cardio(1800,"9"))), day(5,List.of(upper),List.of()));
+
+        for (var ppl : List.of("PUSH", "PULL")) {
+            var source = source(days, List.of(
+                    new Classification(upper.standardExerciseId(),"upper","COMPOUND",List.of(upperPrimary, lowerPrimary),ppl,"BACK"),
+                    new Classification(lower.standardExerciseId(),"lower","COMPOUND",List.of(lowerPrimary),"LEGS","BACK"),
+                    classification(unspecified,"ISOLATION","ARMS","unspecified"),
+                    new Classification(duplicate.standardExerciseId(),"duplicate","COMPOUND",List.of(upperPrimary),ppl,"FRONT")));
+            var generated = generate(source, Method.TWO, Split.UPPER_LOWER);
+            assertThat(generated.ready()).isTrue();
+            assertThat(generated.plans()).extracting(Plan::tag).containsExactly("UPPER", "LOWER");
+            assertThat(generated.plans()).extracting(Plan::date).containsExactly(today, today.plusDays(3));
+            assertThat(generated.plans().getFirst().weights()).extracting(w -> w.original().id()).containsExactly(upper.id(), unspecified.id());
+            assertThat(generated.plans().getLast().weights()).extracting(w -> w.original().id()).containsExactly(lower.id());
+            assertThat(generated.plans()).allSatisfy(plan -> assertThat(plan.cardio()).hasSize(1));
+            assertThat(generated.plans().getFirst().weights().getFirst().weightKg()).isEqualTo("40");
+        }
+    }
+
+    @Test void upperLowerRequiresBothClassifiedGroupsAndDoesNotReplaceTheSelection() {
+        var upper = weight(null,"50",null,4,6,10);
+        var unspecified = weight(null,"50",null,4,6,10);
+        var source = four(List.of(upper, unspecified), List.of(
+                classification(upper,"COMPOUND","CHEST","upper","PUSH","FRONT"),
+                classification(unspecified,"ISOLATION","LEGS","unspecified")), 0);
+        var options = DeloadPlanGenerator.options(source, DeloadPolicy.DEFAULT.reduction());
+        assertThat(options).filteredOn(option -> option.split() == Split.UPPER_LOWER).singleElement().satisfies(option -> {
+            assertThat(option.available()).isFalse();
+            assertThat(option.issues()).extracting(Issue::code).containsExactly("SPLIT_UNAVAILABLE");
+        });
+        assertThat(generate(source, Method.TWO, Split.UPPER_LOWER).plans()).isEmpty();
+        assertThat(generate(source, Method.TWO, Split.EQUAL).ready()).isTrue();
+    }
+
     @Test void compressedPlansKeepSixAndSevenExerciseCeilingsAndOriginalSetReduction() {
         var weights = java.util.stream.IntStream.range(0,24).mapToObj(index -> weight("PLATE","80","80",4,6,10)).toList();
         var classes = weights.stream().map(w -> classification(w,"COMPOUND","LEGS","candidate")).toList();

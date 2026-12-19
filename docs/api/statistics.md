@@ -155,7 +155,7 @@ Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 
 ## 현재 Frontend 연결과 기간·시간 표시
 
-홈·기록 탭은 같은 계정·세대·기간의 진행 중 Overview 요청을 공유할 수 있다. 운동 현황은 공통 기간·달력과 선택 대상의 실제 추이를 사용하고, 주간 근육 통계는 이번 주, 근육 계획은 선택 프리셋을 사용한다. 성장의 1/3/6개월·전체 조회는 [승인 성장 계약](approved-weight-growth.md)을 따른다. 유산소 표시는 `cardioByKind`를 사용하고 출처와 기간을 보존한다. [FRONT 통계 전송](../../../overload-pwa/src/features/statistics/api.ts)
+홈·기록 탭은 같은 계정·세대·기간의 진행 중 Overview 요청을 공유할 수 있다. 운동 현황은 공통 기간·달력과 선택 대상의 실제 추이를 사용하고, 주간 근육 통계는 선택 주(기본 이번 주), 근육 계획은 선택 프리셋을 사용한다. 성장의 1/3/6개월·전체 조회는 [승인 성장 계약](approved-weight-growth.md)을 따른다. 유산소 표시는 `cardioByKind`를 사용하고 출처와 기간을 보존한다. [FRONT 통계 전송](../../../overload-pwa/src/features/statistics/api.ts)
 
 ## G2~G3 현재 계획·검사 근거
 
@@ -245,3 +245,9 @@ Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 위 문단은 2A 당시의 잔여 항목이다. 주간 일정·계획 이력·미시작 예정일 분모와 최초 계획 달성 비교는 후속2B에서 구현했으며 범위/한계는 다음과 같다.
 
 </details>
+
+<a id="work-e-weekly-muscle-statistics"></a>
+
+## WORK E 주간 근육 통계
+
+기존 `GET /api/v1/statistics/overview?fromDate=YYYY-MM-DD&toDateExclusive=YYYY-MM-DD&sessionScope=GENERAL|DELOAD`에서 선택한 월요일~다음 월요일 범위를 조회한다. 계정·세대 및 별도 모드 범위를 검증한다. `statistics.summary.completedSets`는 선택 범위의 유효 실제 웨이트 원본 세트 수이며, `statistics.summary.plannedSets`는 `StatisticsService`가 날짜별 적용 계획의 웨이트 setCount를 합산한 값이다. `planCoverage=FULL_SCHEDULE_HISTORY`(`unknownPlanDays=0`)일 때 전체 계획 수치를 사용한다. 부분 이력의 분모는 미확인이다. 디로딩 계획은 해당 날짜의 임시 계획으로 집계한다. 과거의 현재 프리셋 대체와 종료 세션 계획의 합계 대체는 허용하지 않는다. 프런트는 양수 계획으로 실제/계획 세트 달성률을 표시하며 기존 일수 달성률과 근육별 기여 및 승인 정책은 그대로 적용한다. 서버 API·DTO·DB 변경은 없다.

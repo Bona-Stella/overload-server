@@ -46,7 +46,9 @@ FREE와 PLUS에서 기간의 고정 시간대 기준 완료 당일에는 자격 
 {"dataGeneration":"0","presetId":"11111111-1111-4111-8111-111111111111","method":"THREE","split":"EQUAL","dates":[]}
 ```
 
-method: KEEP/THREE/TWO/FREE/REST, split: ORIGINAL/PPL/FRONT_BACK/EQUAL/FREE/REST. dates=[]면 편성 방식에서 추천 날짜를 사용한다. KEEP은 원본 요일을 시작일부터 첫7일에 대응시키며 THREE는 +0/+2/+4, TWO는 +0/+3이다. 사용자 날짜는 해당 방식의 슬롯 개수와 일치해야 하고, 서로 달라야 하며 시작일~+6 안에 있어야 한다. 배열 순서가 각 분할의 날짜 대응이다. FREE/FREE와 REST/REST는 빈 날짜 배열만 받는다.
+method: KEEP/THREE/TWO/FREE/REST, split: ORIGINAL/PPL/FRONT_BACK/UPPER_LOWER/EQUAL/FREE/REST. dates=[]면 편성 방식에서 추천 날짜를 사용한다. KEEP은 원본 요일을 시작일부터 첫7일에 대응시키며 THREE는 +0/+2/+4, TWO는 +0/+3이다. 사용자 날짜는 해당 방식의 슬롯 개수와 일치해야 하고, 서로 달라야 하며 시작일~+6 안에 있어야 한다. 배열 순서가 각 분할의 날짜 대응이다. FREE/FREE와 REST/REST는 빈 날짜 배열만 받는다.
+
+`TWO/UPPER_LOWER`는 기존 주 2일 자격을 적용한다. 원본 루틴 종목의 표준 PPL 분류를 Push·Pull → `UPPER`, Legs → `LOWER`로 묶고 이 순서로 두 날짜에 대응시킨다. 양쪽 후보가 있으면 Push 또는 Pull 중 하나만 있어도 가능하다. 한쪽이 비면 옵션과 미리보기에서 기존 `SPLIT_UNAVAILABLE` 사유를 제공한다. 미지정 배치, PRIMARY와 중복 제어, 정렬·상한·감량·유산소는 주 2일 편성 경로를 사용한다. V86은 기존 두 방식·분할 제약에 이 조합을 추가한다. 현재 기간과 이력이 이 값을 반환할 수 있으므로 이를 읽는 클라이언트가 필요하다.
 
 [DL-23](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#4-선택-가능한-디로딩-방식)에 따라 주간 운동일 4일 이상은 KEEP/THREE/TWO, 3일은 KEEP/TWO, 1~2일은 KEEP 편성을 제공한다. 7일 KEEP은 일곱 요일의 원본 배치를 최초 7일에 대응시키고, 2일형과 3일형은 기존 분할·평균·상한 규칙을 사용한다. FREE와 REST는 주간 운동일 수와 관계없이 선택할 수 있다.
 

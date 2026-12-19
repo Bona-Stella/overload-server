@@ -13,7 +13,7 @@ final class DeloadPlan {
             return this != FREE && this != REST;
         }
     }
-    enum Split { ORIGINAL, PPL, FRONT_BACK, EQUAL, FREE, REST }
+    enum Split { ORIGINAL, PPL, FRONT_BACK, UPPER_LOWER, EQUAL, FREE, REST }
     record Muscle(UUID id,String group,String name){}
     record Classification(UUID id, String name, String jointType, List<Muscle> primary,
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)

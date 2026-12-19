@@ -57,6 +57,14 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-19 · WORK F 주 2일 상체·하체.** `DeloadPlanGenerator`의 기존 주 2일 편성에서 PPL 분류의 Push·Pull을 상체, Legs를 하체로 조합한다. 원본 종목, 복수 PRIMARY, 미지정 배치, 종목·세트 상한, 감량, 유산소 규칙을 공유한다. V86은 기존 초기·현재 방식·분할 CHECK의 허용 조합만 확장한다. 격리 PostgreSQL에서 옵션, 날짜 순서를 지정한 미리보기, HTTP 시작, 저장된 분할·루틴과 원본 데이터 보존을 확인했다. [디로딩 계약](../api/deload-periods.md) · [PWA 현황](../../../overload-pwa/docs/engineering/frontend.md#work-f-settings-deload-status)
+
+공통 검수의 PostgreSQL 18.7에 V86을 적용했다. 클러스터, V1~85 이력, 사용자·인증·로그인 세션·일정·운동·디로딩·공지 지문이 적용 전후 일치했다. PC 4175 및 LAN HTTPS 4176에서 Spring Health UP을 확인했다. [검수 결과](../../../overload-pwa/docs/engineering/reports/WORK-F-SETTINGS-DELOAD.md)
+
+**2026-12-19 · WORK E 통계 계약 확인.**
+
+서버 HEAD `66a57d2`에서 `StatisticsService.overview` 및 `StatisticsCalculator`의 물리적 완료·계획 세트 합계와 `PlanningCalculator`의 적용 일정 이력 및 세션 시작 근거를 확인했다. PWA의 선택 주 및 주간 세트 달성 계산은 현재 Overview를 사용한다. 서버 제품 코드·DB·계약 형식 변경 없이 제품 조회 정책 문서를 갱신하고 격리 Spring/PostgreSQL에 0/66·18/66·78/66 및 부분 이력 검사를 추가했다. 전체 통계 40건 중 38건 통과, 기존 트랜잭션 관찰 검사 2건은 HTTP 500으로 실패했다. 추가 검사와 기존 주간/성장 집중 검사 6건을 통과했다. 공통 DB는 PostgreSQL 18.7/Flyway V85 동일 클러스터와 사용자·운동·계획 관련 8개 테이블 지문을 유지했다. [현행 계약](../api/statistics.md#work-e-weekly-muscle-statistics) · [PWA 구현 현황](../../../overload-pwa/docs/engineering/frontend.md#work-e-record-status).
+
 **2026-12-19 · 공개 전 종료 권고 승인 오류 수정.** V83 도입(`69bf6a0`) 시 조회는 수행 참조에서 반복 수를 복원했으나 최종 승인 POST는 저장 JSON을 직접 역직렬화해 필수 `reps` 누락으로 HTTP 500이 발생했다. 검수 D 이전 결함이며 D의 총중량 변경과 독립적이다. 조회와 승인에서 동일한 복원 경로를 사용한다. PostgreSQL 격리 통합 검사 13건에서 수동·선택 승인, 보류, 정정·삭제 경계와 중복 재확인을 확인했다. Flyway V85를 유지하며 신규 migration은 없다. [API 계약](../api/workout-sessions.md#최종-승인) · [V83 후속 검증](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-B-R01.md#공개-전-후속-승인-검증)
 
 **2026-12-19 · 공개 전 UI/UX 검수 D.** 운동량 추이의 맨몸 추가 중량 0을 정상 집계하도록 수정했다. Overview의 합계·원본 수행 정정·공식 승인 중량 산식 및 데이터 보호 계약은 기존 규칙을 사용한다. 관련 단위 25건·격리 통합 7건과 제품 번들 연결 검증을 통과했다. 공통 PostgreSQL 18.7은 Flyway V85의 동일 클러스터를 유지한다. [통계 계약](../api/statistics.md) · [PWA 구현·검증](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
