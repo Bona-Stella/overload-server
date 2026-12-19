@@ -1,6 +1,9 @@
 package com.overload.overload_server.security;
 
+import com.overload.overload_server.account.InternalTestAccount;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContext;
@@ -24,12 +27,14 @@ public class AuthDeviceSessions {
 	private final JdbcTemplate jdbc;
 	private final SessionPolicy policy;
 	private final TransactionTemplate transaction;
+	private final boolean production;
 	private final DeserializingConverter deserializer = new DeserializingConverter();
 
-	AuthDeviceSessions(JdbcTemplate jdbc, SessionPolicy policy, PlatformTransactionManager manager) {
+	AuthDeviceSessions(JdbcTemplate jdbc, SessionPolicy policy, PlatformTransactionManager manager, Environment environment) {
 		this.jdbc = jdbc;
 		this.policy = policy;
 		this.transaction = new TransactionTemplate(manager);
+		this.production = environment.acceptsProfiles(Profiles.of("production", "prod"));
 	}
 
 	public void lockAccount(UUID userId) {
@@ -68,6 +73,7 @@ public class AuthDeviceSessions {
     }
 
     public void validateLogin(UUID userId, boolean adminScope) {
+        if (production && InternalTestAccount.is(userId)) throw new SessionReauthentication.SessionChanged();
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
             SELECT EXISTS (SELECT 1 FROM users WHERE id=? AND NOT suspended AND NOT recovery_auth_locked
                 AND (NOT ? OR admin_role IN ('ADMIN','SUPER_ADMIN')))
@@ -75,6 +81,7 @@ public class AuthDeviceSessions {
     }
 
     public boolean authenticates(String sessionId, UUID userId) {
+		if (production && InternalTestAccount.is(userId)) return false;
 		var now = Timestamp.from(policy.now().truncatedTo(ChronoUnit.MICROS));
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				WITH current_membership AS (
@@ -91,6 +98,7 @@ public class AuthDeviceSessions {
 	}
 
 	boolean hasMembership(String sessionId, UUID userId) {
+		if (production && InternalTestAccount.is(userId)) return false;
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?

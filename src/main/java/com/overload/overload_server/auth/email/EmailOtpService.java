@@ -5,6 +5,7 @@ import com.overload.overload_server.account.SignupDocuments;
 import com.overload.overload_server.account.Account;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.AccountTiers;
+import com.overload.overload_server.account.InternalTestAccount;
 import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.security.EmailOwnershipProof;
@@ -142,8 +143,11 @@ public class EmailOtpService {
 	}
 
 	private String fixedOtpCode(String email, String remoteIp) {
-		if (PublicDemoAccount.EMAIL.equals(email)) throw new OtpFailure(503, "EMAIL_LOGIN_UNAVAILABLE");
-		return localLogin.codeFor(email, remoteIp);
+		var code = localLogin.codeFor(email, remoteIp);
+		if (PublicDemoAccount.EMAIL.equals(email) || InternalTestAccount.EMAIL.equals(email) && code == null) {
+			throw new OtpFailure(503, "EMAIL_LOGIN_UNAVAILABLE");
+		}
+		return code;
 	}
 
 	private record LoginProof(java.time.Instant at, long generation) { }

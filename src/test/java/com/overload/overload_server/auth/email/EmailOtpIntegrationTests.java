@@ -98,6 +98,16 @@ class EmailOtpIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_rate_limits", Integer.class)).isZero();
 	}
 
+	@Test void disabledDeveloperLoginDoesNotFallBackToOrdinaryEmailOtp() throws Exception {
+		var csrf = token();
+		var response = send("POST", "/api/v1/auth/email-otp/request",
+				Map.of("email", "developer@overload.test"), csrf, null);
+		assertThat(response.statusCode()).isEqualTo(503);
+		assertThat(JSON.readTree(response.body()).get("code").asString()).isEqualTo("EMAIL_LOGIN_UNAVAILABLE");
+		assertThat(sender.messages).isEmpty();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges", Integer.class)).isZero();
+	}
+
 	@BeforeEach
 	void isolate() {
 		CLOCK.reset(); sender.reset();
