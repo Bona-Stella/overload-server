@@ -1,6 +1,6 @@
 # HOMELAB CI 이미지 인수 계약
 
-## 검증 및 게시 완료 이미지 (2026-12-20)
+## 최초 검증용 테스트 이미지 (2026-12-20)
 
 | 항목 | BACKEND | FRONTEND |
 | --- | --- | --- |
@@ -14,7 +14,7 @@
 
 두 GHCR OCI index Digest는 게시 로그와 별도 레지스트리 조회에서 일치했다. FRONTEND는 npm audit 0건, FAST 769/769, HEAVY 934/934 실행건(보관본 필요 조건부 검사 10건 제외), 운영 빌드 및 정적 파일 39개를 통과했다. 게시 첫 시도에서 GHCR가 `denied`를 반환했으며, 동일 검증 Artifact의 게시 작업만 재실행하여 성공했다. 게시된 PWA는 `0.15.48`, Worker `3bdbe3a7591a1924ca0d72c1`이다.
 
-두 이미지는 작업 브랜치의 테스트 게시 산출물이다. 정식 main 이미지 게시와 실제 HOMELAB 배포는 별도 소유자 승인을 거친다. BACKEND의 이미지 커밋 이후 로컬 문서 전용 커밋은 검증된 실행 이미지의 소스와 Digest를 바꾸지 않는다.
+두 이미지는 작업 브랜치의 테스트 게시 산출물이다. 소유자가 정식 main 이미지 게시를 승인했으며 실제 HOMELAB 운영 배포는 별도 승인 대상이다.
 
 ## 두 저장소의 검증 기준
 
@@ -27,7 +27,7 @@
 | 테스트 | Gradle 단위, 일회용 PostgreSQL 통합 및 이미지 감사 | npm 감사, lint, FAST, HEAVY, build, Worker 해시 및 이미지 감사 |
 | main 필수 체크 | `verify` (Backend CI, GitHub Actions 15368) | `verify` (Frontend CI, GitHub Actions 15368) |
 
-CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와 전체 검증이 성공한 `codex/initial-ci-cd` Push에서만 별도 게시 작업이 이미지에 `test-<전체 커밋>` 태그를 부여한다. 게시 Digest는 해당 작업의 GitHub Actions 요약에 기록한다. HOMELAB은 두 저장소의 작업 실행과 Digest를 대조한 뒤 인수한다. main의 정식 이미지 게시와 운영 배포는 별도 승인 대상으로 관리한다.
+CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와 전체 검증이 성공한 `codex/initial-ci-cd` Push에서 별도 테스트 게시 작업이 `test-<전체 커밋>` 태그를 부여한다. 보호된 `main`의 Push에서 전체 `verify`가 성공하면 `publish-main`이 검증된 이미지 파일의 SHA-256 및 커밋 라벨을 대조한 후 `sha-<전체 커밋>`의 정식 태그로 게시한다. HOMELAB 인수에서는 게시 작업의 Digest와 레지스트리 Manifest를 대조해 Digest를 고정한다.
 
 ## 운영 실행 환경
 
@@ -35,15 +35,16 @@ CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와
 - 공개 Caddy 사이트에서 [이미지 라우팅 조각](Caddyfile.images)을 가져온다. `SPRING_UPSTREAM`, `PWA_UPSTREAM`은 전용 내부 주소를 사용하며 컨테이너 포트, DB 및 원장을 외부에 노출하지 않는다. `AUTH_TRUSTED_PROXY_IPS`는 실제 Spring에 연결하는 Caddy 피어를 사용한다.
 - `OVERLOAD_PUBLIC_DEMO_DATABASE`, `SPRING_DATASOURCE_*`, `OTP_HMAC_KEY`, `EMAIL_AES_KEY`, `EMAIL_AES_KEY_VERSION`, `EMAIL_SEARCH_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`, `OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, Google HTTPS 콜백 및 PWA 복귀 주소는 기존 운영 비밀 설정에서 주입한다. 컨테이너 이미지는 비밀과 실제 DB를 포함하지 않는다. Backend 로그 디렉터리는 서비스 계정이 쓸 수 있는 별도 경로를 사용한다.
 - 독립 운영자 작업 `baselineTraining maintain-production-demo`는 Backend와 같은 소스 커밋, 별도 실행 권한 및 기존 전용 설정을 준비한다. [DEMO 일일 재생과 복구](PRIVACY-AND-RECOVERY.md#demo)
+- [production Compose](compose.yaml)는 기존 Caddy 업스트림 네트워크, 기존 DB 네트워크 및 기존 비밀·로그·이전 PWA 해시 파일 경로를 참조한다. [Compose 변수](compose.env.example)와 [서버 환경 변수](server.env.example)를 운영 설정에 맞춰 채운다. 비밀은 전용 디렉터리의 파일을 읽기 전용 마운트해 Spring configtree로 전달한다. 실행 앱의 Flyway는 비활성화하고 전용 스키마 소유/마이그레이션 역할로 V86까지 검증한 DB만 연결한다. 기존 Caddy의 `SPRING_UPSTREAM=overload-server:8080`과 `PWA_UPSTREAM=overload-pwa:8080`은 외부 edge 네트워크의 별칭을 사용한다.
 - 이전 PWA 해시 파일은 전환 기간 동안 `/srv/retained/assets/`에 읽기 전용으로 연결한다. `OVERLOAD_APP_LATEST_VERSION=0.15.48`은 현재 이미지의 `release.json`과 함께 공개하고 최소 지원 버전은 기존 확정 정책을 적용한다. 격리 호환 검증은 0.15.47에서 0.15.48로 선택 업데이트를 확인한다.
 
 ## 인수 시 확인
 
 두 GitHub Actions 실행의 게시 단계가 성공한 뒤 `ghcr.io/...@sha256:...` 형식으로 고정한다. 공개 HTTPS에서 Spring Health, `/api/v1/app-version`, 정적 `release.json`, Worker 및 이전 해시 자산, Google OAuth 콜백, 이메일 OTP, developer 차단, 공개 DEMO 세션과 일반 회원 데이터 격리를 확인한다. [PWA 배포 순서](../../../overload-pwa/docs/engineering/pwa-updates.md#배포-순서)
 
-2026-12-20에 조회한 YEOBAEK의 `main-protection`은 PR을 요구하고 브랜치 삭제와 강제 푸시를 차단한다. 필수 체크는 GitHub Actions 앱에서 보고해야 하고, 병합 전에 기본 브랜치 최신 상태를 요구한다. OVERLOAD에서 같은 정책을 승인하면 각 저장소의 체크 컨텍스트를 `verify`로 설정한다. `publish-test`는 작업 브랜치 Push의 테스트 게시 작업이다. [YEOBAEK main-protection](https://github.com/Bona-Stella/yeobaek-app/rules/29833776)
+YEOBAEK의 `main-protection`은 PR을 요구하고 브랜치 삭제와 강제 푸시를 차단한다. 필수 체크는 GitHub Actions 앱에서 보고해야 하고, 병합 전에 기본 브랜치 최신 상태를 요구한다. OVERLOAD의 필수 체크 컨텍스트는 양쪽 모두 `verify`다. `publish-test` 및 `publish-main`은 별도 게시 작업이다. [YEOBAEK main-protection](https://github.com/Bona-Stella/yeobaek-app/rules/29833776)
 
-2026-12-20 조회에서 두 저장소의 `main`에 적용된 활성 보호 규칙이 없었다. 정식 이미지 게시를 열기 전에 저장소 소유자가 승인된 보호 규칙을 적용하고, 보호된 `main`의 승인된 커밋만 정식 태그를 게시하도록 별도 검토한다.
+2026-12-20 소유자 승인에 따라 기본 브랜치 보호 규칙을 활성화했다. [BACKEND main-protection](https://github.com/Bona-Stella/overload-server/rules/30038473) · [FRONTEND main-protection](https://github.com/Bona-Stella/overload-pwa/rules/30038474)
 
 ## 검증 기록
 

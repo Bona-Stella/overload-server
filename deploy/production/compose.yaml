@@ -1,0 +1,60 @@
+name: overload-production
+
+services:
+  backend:
+    image: ${OVERLOAD_BACKEND_IMAGE:?Set the approved BACKEND image by digest}
+    platform: linux/amd64
+    restart: unless-stopped
+    env_file:
+      - ${OVERLOAD_SERVER_ENV_FILE:?Set the existing non-secret server environment file}
+    environment:
+      SPRING_PROFILES_ACTIVE: production
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      SPRING_FLYWAY_ENABLED: "false"
+      OVERLOAD_PRIVATE_BIND_ADDRESS: 0.0.0.0
+      OVERLOAD_RECOVERY_REQUIRED: "true"
+      OVERLOAD_LOCAL_CATALOG_LOGIN_ENABLED: "false"
+      OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED: "true"
+      EMAIL_LOGIN_ENABLED: "true"
+      OTP_EMAIL_ENABLED: "true"
+      GOOGLE_OIDC_ENABLED: "true"
+      GOOGLE_REAUTH_ENABLED: "false"
+    networks:
+      edge:
+        aliases: [overload-server]
+      database:
+    volumes:
+      - type: bind
+        source: ${OVERLOAD_SECRET_DIRECTORY:?Set the existing dedicated secret directory}
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OVERLOAD_BACKEND_LOG_DIRECTORY:?Set the existing writable log directory}
+        target: /var/log/overload
+        bind:
+          create_host_path: false
+
+  frontend:
+    image: ${OVERLOAD_FRONTEND_IMAGE:?Set the approved FRONTEND image by digest}
+    platform: linux/amd64
+    restart: unless-stopped
+    networks:
+      edge:
+        aliases: [overload-pwa]
+    volumes:
+      - type: bind
+        source: ${OVERLOAD_RETAINED_ASSETS_DIRECTORY:?Set the existing retained PWA assets directory}
+        target: /srv/retained/assets
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  edge:
+    external: true
+    name: ${OVERLOAD_EDGE_NETWORK:?Set the existing Caddy upstream network}
+  database:
+    external: true
+    name: ${OVERLOAD_DATABASE_NETWORK:?Set the existing private database network}

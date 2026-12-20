@@ -42,13 +42,18 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: '1'
       - name: Export verified image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/initial-ci-cd'
-        run: docker save "$IMAGE" -o verified-image.tar
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/initial-ci-cd' || (github.ref == 'refs/heads/main' && github.ref_protected))
+        run: |
+          docker save "$IMAGE" -o verified-image.tar
+          sha256sum verified-image.tar > verified-image.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/initial-ci-cd'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/initial-ci-cd' || (github.ref == 'refs/heads/main' && github.ref_protected))
         with:
           name: backend-verified-image
-          path: verified-image.tar
+          path: |
+            verified-image.tar
+            verified-image.sha256
+          if-no-files-found: error
           retention-days: 1
   publish-test:
     needs: verify
@@ -66,8 +71,40 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:test-${GITHUB_SHA}"
+          sha256sum --check verified-image.sha256
           docker load -i verified-image.tar
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          # Backticks are literal Markdown formatting.
+          # shellcheck disable=SC2016
           printf '### Test image\n\n- Commit: `%s`\n- Digest: `%s`\n- Schema: V86\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  publish-main:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: backend-verified-image
+      - name: Publish verified protected-main image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPOSITORY="ghcr.io/${GITHUB_REPOSITORY,,}"
+          VERIFIED="$REPOSITORY:test-$GITHUB_SHA"
+          IMAGE="$REPOSITORY:sha-$GITHUB_SHA"
+          sha256sum --check verified-image.sha256
+          docker load -i verified-image.tar
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$VERIFIED")" = "$GITHUB_SHA"
+          docker tag "$VERIFIED" "$IMAGE"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          # Backticks are literal Markdown formatting.
+          # shellcheck disable=SC2016
+          printf '### Main image\n\n- Commit: `%s`\n- Digest: `%s`\n- Schema: V86\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
