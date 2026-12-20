@@ -1,5 +1,21 @@
 # HOMELAB CI 이미지 인수 계약
 
+## 검증 및 게시 완료 이미지 (2026-12-20)
+
+| 항목 | BACKEND | FRONTEND |
+| --- | --- | --- |
+| 검증 커밋 | `8b00df94238561c3be1cd3da09e42f20db8fda53` | `fcc664c8bcbe1c1e35b304eac41894825a8c9018` |
+| 테스트 태그 | `test-8b00df94238561c3be1cd3da09e42f20db8fda53` | `test-fcc664c8bcbe1c1e35b304eac41894825a8c9018` |
+| GHCR 고정 이미지 | `ghcr.io/bona-stella/overload-server@sha256:3c7aee226221a73e07e667457b4c69935374360e8168727a66b0571a91f90cd3` | `ghcr.io/bona-stella/overload-pwa@sha256:8fb22d7eadc4ee95ef2be9421e2f82a8e3d3639a0ad40c6dc5119dc557f71acb` |
+| Linux amd64 Manifest | `sha256:7b5f4374e062bd6c82bdf7057e19871c800a6543d2674b29c6b8a97fbcbff12f` | `sha256:6560ff3cbb633b5db1bf3f8ff9eb0f98cd2bb539f8cd49166e44d2f39075d15e` |
+| Push CI·게시 | [성공](https://github.com/Bona-Stella/overload-server/actions/runs/50589873968) | [성공, 게시 작업 재실행 2회차](https://github.com/Bona-Stella/overload-pwa/actions/runs/50603348281/attempts/2) |
+| Draft PR CI | [성공](https://github.com/Bona-Stella/overload-server/actions/runs/50589877597) | [성공](https://github.com/Bona-Stella/overload-pwa/actions/runs/50603353181) |
+| 이미지 보안 감사 | HIGH/CRITICAL 0건 | HIGH/CRITICAL 0건 |
+
+두 GHCR OCI index Digest는 게시 로그와 별도 레지스트리 조회에서 일치했다. FRONTEND는 npm audit 0건, FAST 769/769, HEAVY 934/934 실행건(보관본 필요 조건부 검사 10건 제외), 운영 빌드 및 정적 파일 39개를 통과했다. 게시 첫 시도에서 GHCR가 `denied`를 반환했으며, 동일 검증 Artifact의 게시 작업만 재실행하여 성공했다. 게시된 PWA는 `0.15.48`, Worker `3bdbe3a7591a1924ca0d72c1`이다.
+
+두 이미지는 작업 브랜치의 테스트 게시 산출물이다. 정식 main 이미지 게시와 실제 HOMELAB 배포는 별도 소유자 승인을 거친다. BACKEND의 이미지 커밋 이후 로컬 문서 전용 커밋은 검증된 실행 이미지의 소스와 Digest를 바꾸지 않는다.
+
 ## 두 저장소의 검증 기준
 
 | 항목 | BACKEND | FRONTEND |
@@ -31,11 +47,12 @@ CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와
 
 ## 검증 기록
 
+- 위 두 GHCR 고정 Digest를 새 일회용 PostgreSQL 18.7 애플리케이션 DB·독립 통제 DB와 Caddy에 연결해 실행했다. 원장 등록 전 Health 503 및 V86 적용, 등록 후 Spring Health 200, 앱 셸·`release.json`·Worker·해시 자산, 익명 세션 401, 검수 및 관리자 공개 경로 404, Google의 승인 URL로 302 응답을 확인했다. PWA 0.15.1 요청은 격리 최소 지원 버전 0.13.0에서 선택 업데이트(`updateRequired=false`)로 확인했다. 실제 HOMELAB의 최소 지원 버전 확정은 별도 운영 정책을 따른다.
 - 격리 Docker에서 두 이미지와 Caddy를 연결해 Spring Health, PWA 셸과 OAuth 복귀 경로, `release.json`과 서버 최신·최소 버전의 일치, 익명 세션 401과 검수·관리 경로 404를 확인했다. 버전 조합은 PWA `0.15.48`, 검증용 최소 지원 `0.15.47`, Flyway V86이다.
 - 격리 PostgreSQL에서 이전 developer 세션 무효화, 검수 경로 거절, 일반 이메일 OTP, 예약 DEMO와 일반 루틴의 양방향 접근 격리, 오래된 DEMO 기준 이력의 세션 차단을 확인했다. Google OAuth 시작의 외부 Google 리디렉션(302)은 격리 이미지에서 확인했고, 토큰 교환·콜백·세션 생성은 대역 OIDC 공급자로 검증했다. 실제 Google 계정 로그인과 Resend 수신에는 등록된 HTTPS 콜백과 공급자 설정이 필요하다.
-- PostgreSQL 18.7에서 V83 이력과 사용자·루틴을 생성한 뒤 V84–V86을 순서대로 적용했다. V86 백업을 원본과 독립된 새 컨테이너에 복원해 V83 체크섬과 사용자·루틴이 유지됨을 확인했다. 기존 세션 무효화, 운동 세대 변경 및 이미 삭제한 기록의 재노출 방지도 검증했다.
+- PostgreSQL 18.7에서 V83 이력과 사용자·루틴을 생성한 뒤 V84–V86을 순서대로 적용했다. V86 백업을 원본과 독립된 새 컨테이너에 복원해 V83 체크섬과 사용자·루틴이 유지됨을 확인했다. 복구 CLI의 백업·서비스 재개 기준은 V86이며 이전 백업은 격리 복원 후 마이그레이션을 수행한다. 기존 세션 무효화, 운동 세대 변경 및 이미 삭제한 기록의 재노출 방지도 검증했다.
 - 별도 원장에 등록한 격리 V86 DB에서 실제 `reset-production-demo` 명령으로 카탈로그 6판의 DEMO 기준 기록을 생성했다. 작업 전에는 DEMO 로그인이 503을 반환했고, 작업 후 예약 계정으로 로그인해 기준 루틴을 읽었다. 일반 계정 루틴과 DEMO 루틴의 양방향 접근 격리를 확인했다. 자정 상시 실행과 HOMELAB 서비스 감독은 별도 검수 범위다.
-- 원본 PWA 0.15.1 검수 번들(Worker `94182fefd51400228027b9ca`)에서 0.15.48로 직접 전환하는 격리 Chromium 검증을 통과했다. 업데이트가 필요한 테스트에서는 IndexedDB v5의 기기 ID·세트·초안·미전송 요청 본문이 보존됐고 두 번째 앱 창이 열려 있으면 전환이 대기했다. 선택 업데이트에서도 저장된 운동 문서가 유지됐다. 운영 최소 지원 버전은 기존 운영 정책을 적용한다. [업데이트 검증](../../../overload-pwa/tests/settings-reload.test.mjs)
-- 로컬 이미지 두 개에서 Trivy HIGH 및 CRITICAL 항목이 0건이었다. FRONTEND는 npm audit 0건, FAST 769건, 운영 빌드 및 Worker 정적 파일 39개를 확인했다. 전체 CI와 게시 완료는 각 GitHub Actions 실행의 별도 증거가 필요하다.
+- 원본 PWA 0.15.1 검수 번들(Worker `94182fefd51400228027b9ca`)에서 0.15.48로 직접 전환하는 격리 Chromium 검증을 통과했다. 실제 GHCR FRONTEND 고정 Digest에서 복사한 정적 번들(Worker `3bdbe3a7591a1924ca0d72c1`)로도 두 시나리오를 확인했다. 업데이트가 필요한 테스트에서는 IndexedDB v5의 기기 ID·세트·초안·미전송 요청 본문이 보존됐고 두 번째 앱 창이 열려 있으면 전환이 대기했다. 선택 업데이트에서도 저장된 운동 문서가 유지됐다. 운영 최소 지원 버전은 기존 운영 정책을 적용한다. [업데이트 검증](../../../overload-pwa/tests/settings-reload.test.mjs)
+- 원격 CI의 독립 검증 및 보안 감사와 GHCR 게시를 모두 완료했다. 위의 이미지 커밋·Digest·CI 실행을 HOMELAB 인수 기준으로 사용한다.
 
 [BACKEND Draft PR](https://github.com/Bona-Stella/overload-server/pull/1) · [FRONTEND Draft PR](https://github.com/Bona-Stella/overload-pwa/pull/1)
