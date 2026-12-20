@@ -97,7 +97,7 @@ class ManagementIntegrationTests {
             assertThat(waitReadiness(http, 200)).isLessThan(Duration.ofSeconds(15));
             assertThat(ops(http, "/health/liveness").body()).isEqualTo("{\"status\":\"UP\"}");
             assertThat(jdbc.queryForObject("SELECT max(installed_rank) FROM flyway_schema_history WHERE success", Integer.class))
-                    .isEqualTo(74);
+                    .isEqualTo(86);
 
             for (int i = 0; i < 12; i++) {
                 var response = authenticated(http, product, "/api/v1/health/fixture/" + UUID.randomUUID(), session);

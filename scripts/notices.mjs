@@ -103,7 +103,7 @@ function run() {
     SET LOCAL lock_timeout = '3s';
     DO $gate$ BEGIN
       IF (SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1)
-          IS DISTINCT FROM '85' THEN RAISE EXCEPTION 'Expected Overload Flyway V85'; END IF;
+          IS DISTINCT FROM '86' THEN RAISE EXCEPTION 'Expected Overload Flyway V86'; END IF;
     END $gate$;
     ${operation}
     ${list}

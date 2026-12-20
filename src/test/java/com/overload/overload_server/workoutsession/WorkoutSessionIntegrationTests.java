@@ -2278,7 +2278,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(row()).isEqualTo(original);
     }
 
-    @Test void cardioGoalRangesPersistAcrossRoutineStartAndAppliedPlanWithoutFillingActuals() throws Exception {
+    @Test void cadencePersistsAndHeartRateIsDiscardedAcrossRoutineAndSessionWrites() throws Exception {
         var plan = cardioPlan();
         plan.put("targetDistanceKm", "500");
         plan.put("intensity", Map.of("mode", "PACE", "value", "60"));
@@ -2294,9 +2294,9 @@ class WorkoutSessionIntegrationTests {
         var routinePath = "/api/v1/routines/" + routine;
         error(browser.send("PUT", routinePath, json(invalid), csrf), 400, "INVALID_REQUEST");
         var saved = node(browser.send("PUT", routinePath, json(update), csrf));
-        assertThat(saved.at("/cardioPlacements/0/plan/heartRateBpm/min").isNull()).isTrue();
+        assertThat(saved.at("/cardioPlacements/0/plan/heartRateBpm").isMissingNode()).isTrue();
         assertThat(saved.at("/cardioPlacements/0/plan/cadence/max").asInt()).isEqualTo(300);
-        assertThat(jdbc.queryForObject("SELECT heart_rate_max_bpm FROM routine_cardio_placements WHERE id=?", Integer.class, cardio)).isEqualTo(250);
+        assertThat(jdbc.queryForObject("SELECT heart_rate_max_bpm FROM routine_cardio_placements WHERE id=?", Integer.class, cardio)).isNull();
 
         var base = initialState();
         var activity = base.appliedPlan().cardioActivities().getFirst().sessionActivityId();
@@ -2309,8 +2309,9 @@ class WorkoutSessionIntegrationTests {
         node(save(1, state));
         assertThat(node(save(1, state)).get("duplicate").asBoolean()).isTrue();
         var detail = node(browser.get(path()));
-        assertThat(detail.at("/initialPlan/cardioActivities/0/plan/heartRateBpm/max").asInt()).isEqualTo(250);
-        assertThat(detail.at("/snapshot/state/appliedPlan/cardioActivities/0/plan/heartRateBpm/max").asInt()).isEqualTo(150);
+        assertThat(detail.at("/initialPlan/cardioActivities/0/plan/heartRateBpm").isMissingNode()).isTrue();
+        assertThat(detail.at("/snapshot/state/appliedPlan/cardioActivities/0/plan/heartRateBpm").isMissingNode()).isTrue();
+        assertThat(detail.at("/snapshot/state/appliedPlan/cardioActivities/0/plan/cadence/max").asInt()).isEqualTo(300);
         var result = detail.at("/snapshot/state/cardioResults/0/result");
         assertThat(result.get("distanceKm").isNull()).isTrue();
         assertThat(result.get("averageBpm").isNull()).isTrue();
@@ -2481,7 +2482,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(count("record_change_events")).isEqualTo(5);assertThat(eventCount()).isZero();
         assertThat(jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session)).isEqualTo(sealed);
     }
-    @Test void stairsRoutineAndResultsKeepDistinctExercisesWithTimeAndHeartRateOnly() throws Exception {
+    @Test void stairsRoutineAndResultsKeepDistinctExercisesAndDiscardHeartRate() throws Exception {
         var plans = new ArrayList<Map<String, Object>>();
         for (String name : List.of("계단 오르기", "스텝밀")) {
             var plan = cardioPlan();
@@ -2528,8 +2529,8 @@ class WorkoutSessionIntegrationTests {
         assertThat(detail.at("/initialPlan/cardioActivities")).extracting(row -> row.at("/plan/name").asString())
                 .containsExactly("계단 오르기","스텝밀");
         assertThat(detail.at("/snapshot/state/cardioResults")).allSatisfy(row -> assertThat(row.at("/result/distanceKm").isNull()).isTrue());
-        assertThat(detail.at("/snapshot/state/cardioResults")).extracting(row -> row.at("/result/averageBpm").asInt())
-                .containsExactlyInAnyOrder(140, 145);
+        assertThat(detail.at("/snapshot/state/cardioResults")).hasSize(2)
+                .allSatisfy(row -> assertThat(row.at("/result/averageBpm").isNull()).isTrue());
         var overview = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
         assertThat(overview.at("/cardioByKind/0/kind").asString()).isEqualTo("STAIRS");
         assertThat(overview.at("/cardioByCategory/0/category").asString()).isEqualTo("WALKING");
@@ -3526,7 +3527,7 @@ class WorkoutSessionIntegrationTests {
         var locked = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var once = new AtomicBoolean();
-        var firstSql = resetFirst ? "delete from daily_training_assessments" : "insert into performed_sets";
+        var firstSql = resetFirst ? "select delete_owner_workout(" : "insert into performed_sets";
         EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
         try (var secondDevice = new Browser(); var executor = Executors.newFixedThreadPool(2)) {
             secondDevice.login(email);
@@ -3823,7 +3824,7 @@ class WorkoutSessionIntegrationTests {
             };
             WorkoutReadFixtures.observer = event -> {
                 var sql = event.sql().stripLeading();
-                if (!event.before() && sql.startsWith("DELETE FROM daily_training_assessments")) {
+                if (!event.before() && sql.startsWith("SELECT delete_owner_workout(")) {
                     locked.countDown();
                     await(release);
                 }

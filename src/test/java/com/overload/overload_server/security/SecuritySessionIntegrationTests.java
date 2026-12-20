@@ -591,6 +591,7 @@ class SecuritySessionIntegrationTests {
 		var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + (production ? "local,production" : "local,integration"),
 				"--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
 				"--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
+				"--OVERLOAD_LOG_DIRECTORY=build/ci-production-logs/session",
 				"--overload.session.cookie.secure=false", "--spring.session.jdbc.cleanup-cron=-"));
 		arguments.addAll(Arrays.asList(extra));
 		var builder = new SpringApplicationBuilder(OverloadServerApplication.class).web(WebApplicationType.SERVLET);
