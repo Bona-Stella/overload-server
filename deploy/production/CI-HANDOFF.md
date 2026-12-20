@@ -2,14 +2,15 @@
 
 ## HOMELAB 운영 후보와 이미지 계약
 
-이 절은 HOMELAB의 `CICD-PREP` 및 `READ-INTAKE` 2026-12-20 전달본의 이미지 패치, 후보 Compose, Caddyfile과 Worker 승인 계약에 따른다. 아래의 최초 GHCR 이미지와 당시 검증은 과거 이력으로 보관한다.
+이 절은 HOMELAB의 `OVERLOAD-SERVER-CONTRACT-FINAL.zip`에 포함된 `CI-BUILD.md`, Compose, Caddyfile, Worker 승인 계약과 `FIRST-PRODUCTION.md`를 기준으로 한다. ZIP의 외부 SHA256은 `500b7dc2248c5ea46e435de98bfa903b15e80e68a191e45a4ba8996964a7c867`이며 내부 26개 파일의 체크섬을 대조했다. 아래의 최초 GHCR 이미지와 당시 검증은 과거 이력이다.
 
 - BACKEND는 Temurin 25 JRE Noble과 UID/GID `10891:10891`로 `/srv/overload-server.jar`를 실행한다. `/srv/runtime-notices.zip`과 `/srv/data/catalog`를 함께 제공한다. HOMELAB Compose가 `production` 프로필, 전용 ingress IP의 TCP 8080, FRONTEND 프록시 IP, 로그 마운트와 DB 설정을 주입한다. 운영자 마이그레이션과 독립 원장 등록을 거친 새 V86 DB에 연결하며 실행 앱의 Flyway는 비활성화한다.
-- FRONTEND는 Caddy 2.11.9 Alpine, UID/GID `10891:10891`, 정적 루트 `/srv/pwa`를 사용한다. 이미지 자체의 TCP 8080 Caddyfile은 격리 정적 검사에 사용한다. HOMELAB은 `/etc/caddy/Caddyfile`에 자체 `Caddyfile.frontend`를 읽기 전용으로 마운트한다. 이 설정에서 TCP 8081의 FRONTEND가 Public Caddy 피어 요청을 받고 허용된 API만 `backend:8080`으로 전달한다. 두 앱 컨테이너는 읽기 전용이며 FRONTEND만 공유 프록시망에 참여한다. 보존 대상 `/assets/<이름>`의 마운트 내 경로는 `/srv/retained-assets/assets/<이름>`이다.
+- FRONTEND는 Caddy 소스 `5e8b49ad6fd12e6509f48b92b66b8c1416917f09`를 Go 1.27.5로 빌드하고 SHA256 `3a86097a8d890e71f284a34446633664f899c5e17c7e1050aacf95b0e6417914`를 확인한다. `scratch` 실행층은 Caddy·CA·설정·PWA 자산만 포함한다. UID/GID는 `10891:10891`, 정적 루트는 `/srv/pwa`, 정적 검사와 운영의 내부 포트는 TCP 8081이다. HOMELAB이 마운트하는 `Caddyfile.frontend`는 Public Caddy 피어의 요청을 받고 허용된 API를 `backend:8080`으로 전달한다. 정식 최초 조합은 검수 자산 없이 구성한다.
+- 두 앱 컨테이너는 읽기 전용이다. FRONTEND만 `proxy_net`에 연결하고 BACKEND와는 `overload_ingress`를 공유한다. BACKEND와 PostgreSQL은 내부 `overload_db`를 사용하며 PostgreSQL은 독립 `overload_recovery`에도 연결한다.
 - 저장소의 [Compose 샘플](compose.yaml)과 [기존 Caddy 라우팅 조각](Caddyfile.images)은 아래 과거 이미지 검증을 위한 자료다. 운영 허용 경로, 서비스와 망, 파일 마운트 및 image-pair Worker의 모델 해시는 HOMELAB에서 승인한 세대를 따른다.
-- 후보 Compose의 DB 비밀번호 secret은 컨테이너에서 `spring.datasource.password`를 파일명으로 사용해야 한다. 호스트의 secret 이름을 유지할 경우 Compose의 mount target을 지정한다. 또한 후보 Compose와 Worker의 정확한 secret 목록에 `ROUTINE_SHARE_HMAC_KEY` 추가 승인이 필요하다. 이 값이 없으면 루틴 파일의 메모 출처를 서명할 수 없다. 운영 secret은 HOMELAB에서 새로 준비한다.
-- Pair Worker는 이미 승인된 운영 `active`와 오버레이, 호환되는 이전 릴리스, 독립 복원 확인과 백업을 요구한다. 최초 운영에는 검수 데이터를 사용하지 않는 새 V86 기준과 독립 원장, 첫 운영 세대 및 이후 원복 기준을 승인하는 별도 관리자 절차가 필요하다. 후보 Compose·Worker에는 DEMO 일일 재생이 편성되어 있지 않다. 동일 커밋의 별도 운영자 명령 `baselineTraining maintain-production-demo`를 실행할 런처·DB 권한과 재기동 계약, Compose·Public Caddy의 승인 세대, 실제 Google·OTP 검증 및 운영 최소 지원 버전은 HOMELAB과 확정한다.
-- 로컬 Trivy 이미지 검사에서 Noble BACKEND의 HIGH/CRITICAL은 0건이다. 원본 FRONTEND 핀은 Alpine 패키지 갱신 후에도 Caddy 바이너리에서 HIGH 11건을 검출했다. 전환 전 보안 기준을 충족하는 공식 Caddy 고정 Digest 또는 별도로 승인된 Caddy 빌드가 필요하다. CI의 `verify`와 보호 `main` 게시 조건을 적용한다.
+- 최종 Compose와 Worker는 `SPRING_DATASOURCE_PASSWORD`를 `/run/secrets/spring.datasource.password`로, `ROUTINE_SHARE_HMAC_KEY`를 동일 이름의 읽기 전용 파일로 마운트한다. 루틴 메모 출처 서명 키는 표준 Base64로 인코딩한 최소 32바이트의 신규 키이며 BACKEND 파일은 `root:10891`, `0440`이다.
+- 최초 운영은 `FIRST-PRODUCTION.md`의 별도 관리자 절차로 빈 PostgreSQL 18.7, V86, 카탈로그 6판, 신규 독립 원장과 분리 복원을 검증하고 첫 `active`를 등록한다. Pair Worker의 수동 CD는 이후 정식 이미지 조합 교체에 사용한다. BACKEND의 수동 워크플로는 보호 `main`과 `production` 환경으로 제한한다. DEMO는 번들의 별도 비특권 systemd 런처로 같은 정식 BACKEND 커밋에서 운영하며 관리자 재설정은 꺼 둔다.
+- 두 저장소에서 필수 `verify`를 유지한다. 최종 이미지에서 Trivy 0.77.0 `vuln,secret` HIGH/CRITICAL 감사를 수행하며 감사 증거와 게시한 이미지의 식별 정보를 연결한다. 승인된 작업 브랜치는 테스트 태그만, 보호 `main`은 정식 태그만 게시한다.
 - 빈 PostgreSQL 18.7에서 V86을 적용하고 HOMELAB 후보 Caddyfile을 사용했다. 원본 Compose secret 매핑에서는 백엔드의 DB 초기화가 실패했다. 격리 Compose 복사본에 DB 비밀번호 mount target과 신규 시험용 루틴 파일 키를 추가한 뒤 독립 원장 등록 전 Health 503, 등록 후 Health 200, PWA 0.15.48, 익명 세션 401, CSRF 200 및 Google 로그인 시작 302를 확인했다. 실제 공급자 교환·메일 전송과 운영 DB 역할·시크릿 파일 권한은 HOMELAB 검증 항목이다.
 
 ## 최초 검증용 테스트 이미지 (2026-12-20)

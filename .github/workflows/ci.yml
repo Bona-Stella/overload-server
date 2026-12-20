@@ -44,17 +44,35 @@ jobs:
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
         with:
           image-ref: ${{ env.IMAGE }}
-          format: table
+          version: v0.77.0
+          format: json
+          output: trivy-image.json
           scanners: vuln,secret
           severity: HIGH,CRITICAL
           exit-code: '1'
+      - name: Record image audit evidence
+        run: |
+          mkdir image-audit
+          mv trivy-image.json image-audit/
+          trivy --version > image-audit/trivy-version.txt
+          cp .cache/trivy/db/metadata.json image-audit/trivy-db-metadata.json
+          if [[ -f .cache/trivy/java-db/metadata.json ]]; then
+            cp .cache/trivy/java-db/metadata.json image-audit/trivy-java-db-metadata.json
+          fi
+          docker image inspect --format '{{.Id}}' "$IMAGE" > image-audit/engine-id.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: backend-image-audit
+          path: image-audit/
+          if-no-files-found: error
+          retention-days: 30
       - name: Export verified image
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/initial-ci-cd' || (github.ref == 'refs/heads/main' && github.ref_protected))
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/homelab-runtime-contract' || (github.ref == 'refs/heads/main' && github.ref_protected))
         run: |
           docker save "$IMAGE" -o verified-image.tar
           sha256sum verified-image.tar > verified-image.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/initial-ci-cd' || (github.ref == 'refs/heads/main' && github.ref_protected))
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/homelab-runtime-contract' || (github.ref == 'refs/heads/main' && github.ref_protected))
         with:
           name: backend-verified-image
           path: |
@@ -64,7 +82,7 @@ jobs:
           retention-days: 1
   publish-test:
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/initial-ci-cd'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/homelab-runtime-contract'
     runs-on: ubuntu-latest
     permissions:
       contents: read
