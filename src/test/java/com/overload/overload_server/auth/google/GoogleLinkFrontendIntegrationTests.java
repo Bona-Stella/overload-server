@@ -124,7 +124,8 @@ class GoogleLinkFrontendIntegrationTests {
     SessionMetadata metadata(){return session().getAttribute(SessionMetadata.ATTRIBUTE);}
     EmailOwnershipProof proof(){return session().getAttribute(EmailOwnershipProof.ATTRIBUTE);}
     void setProof(EmailOwnershipProof proof){Session s=session();if(proof==null)s.removeAttribute(EmailOwnershipProof.ATTRIBUTE);else s.setAttribute(EmailOwnershipProof.ATTRIBUTE,proof);app.getBean(SessionRepository.class).save(s);}
-    Object business(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot ORDER BY user_id"));}
+    // V77 advances the authentication revision on successful identity and contact changes.
+    Object business(){return List.of(jdbc.queryForList("SELECT to_jsonb(u) - 'recovery_auth_version' AS row FROM users u ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot ORDER BY user_id"));}
     void assertNoTokens(){for(var raw:jdbc.queryForList("SELECT attribute_bytes FROM spring_session_attributes",byte[].class))assertThat(new String(raw,StandardCharsets.ISO_8859_1)).doesNotContain("OidcUser","OidcIdToken","OAuth2AccessToken","OAuth2AuthorizedClient");}
     static void assertReturn(HttpResponse<String> response,String target){assertThat(response.statusCode()).isEqualTo(302);assertThat(response.headers().firstValue("Location")).contains(target);}
 }

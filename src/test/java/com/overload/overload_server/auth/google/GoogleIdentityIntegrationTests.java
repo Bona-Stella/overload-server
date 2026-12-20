@@ -511,7 +511,8 @@ class GoogleIdentityIntegrationTests {
         var values=jdbc.queryForList("SELECT attribute_bytes FROM spring_session_attributes",byte[].class);
         for(var value:values){var bytes=new String(value,java.nio.charset.StandardCharsets.ISO_8859_1);assertThat(bytes).doesNotContain("OidcUser","OidcIdToken","OAuth2AccessToken","OAuth2AuthorizedClient");}
     }
-    private Map<String,Object> business(){return Map.of("users",jdbc.queryForList("SELECT * FROM users ORDER BY id"),"routines",jdbc.queryForList("SELECT * FROM routines ORDER BY id"),"settings",jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
+    // V77 advances the authentication revision on successful identity and contact changes.
+    private Map<String,Object> business(){return Map.of("users",jdbc.queryForList("SELECT to_jsonb(u) - 'recovery_auth_version' AS row FROM users u ORDER BY id"),"routines",jdbc.queryForList("SELECT * FROM routines ORDER BY id"),"settings",jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
     private void dropProof(Browser current){setProof(current,null);}
     private static void setProof(Browser current,EmailOwnershipProof value){SessionRepository repository=app.getBean(SessionRepository.class);Session s=(Session)repository.findById(current.cookie());if(value==null)s.removeAttribute(EmailOwnershipProof.ATTRIBUTE);else s.setAttribute(EmailOwnershipProof.ATTRIBUTE,value);repository.save(s);}
     private static EmailOwnershipProof proof(Browser current){Session s=(Session)app.getBean(SessionRepository.class).findById(current.cookie());return s.getAttribute(EmailOwnershipProof.ATTRIBUTE);}

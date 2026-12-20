@@ -1,6 +1,6 @@
 # PostgreSQL 백업·복원 · WORK 17
 
-WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. 현행 도구는 V85에서 백업과 재개를 확인하며 복원 자격을 충족하는 V79~V85 아카이브를 받아들인다. V79에서 복원한 대상으로 서비스를 시작하면 Flyway V80이 빈 공지 테이블을 추가한다. 복원 조정은 평균 BPM과 운동 정정 이력에 남은 평균 BPM을 파기한다. 앱 DB, 복원 제어 DB, 암호화 백업은 별도 저장소를 사용한다. 이 저장소의 Docker 도구는 기존 `postgres:18.6-alpine` 이미지를 사용한다. 일반 검수 DB는 별도 등록 전까지 애플리케이션 기능 검수에만 사용한다. 복원은 원래 앱 DB와 이름 및 저장 공간이 다른 빈 DB에 준비한다.
+WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. 현행 도구는 V86에서 백업과 재개를 확인하며 복원 자격을 충족하는 V79~V86 아카이브를 받아들인다. V79에서 복원하면 Flyway V80이 빈 공지 테이블을 추가하고, 재개 전 V86까지 적용한다. 복원 조정은 평균 BPM과 운동 정정 이력에 남은 평균 BPM을 파기한다. 앱 DB, 복원 제어 DB, 암호화 백업은 별도 저장소를 사용한다. 현행 Docker 복원 도구는 PostgreSQL 18.7을 확인한다. 일반 검수 DB는 별도 등록 전까지 애플리케이션 기능 검수에만 사용한다. 복원은 원래 앱 DB와 이름 및 저장 공간이 다른 빈 DB에 준비한다.
 
 ## 백업과 보관
 
@@ -16,7 +16,7 @@ WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. 현행 도구는 
 
 도구는 각 컨테이너의 `POSTGRES_USER`, `POSTGRES_DB`로 Docker 내부 PostgreSQL에 접속한다. 도구로 초기화한 DB 소유자와 실제 Spring 역할이 다르면 운영자가 Spring 역할에 필요한 데이터·함수·외부 서버 권한과 해당 역할 전용 사용자 매핑을 부여한다. 배포 접근 권한은 Docker 운영자로 제한하고 애플리케이션과 운영자 DB 자격을 분리한다. [PostgreSQL dblink](https://www.postgresql.org/docs/18/dblink.html)
 
-1. 앱 DB에 현행 V85를 적용한 뒤 앱을 안전 종료하고 연결을 비운다. 실제 보호 대상 환경의 Spring에 `OVERLOAD_RECOVERY_REQUIRED=true`를 적용한다. 등록 전·제어 DB 단절·계보 불일치 시 공용 Health와 API가 HTTP 503을 반환한다.
+1. 앱 DB에 현행 V86을 적용한 뒤 앱을 안전 종료하고 연결을 비운다. 실제 보호 대상 환경의 Spring에 `OVERLOAD_RECOVERY_REQUIRED=true`를 적용한다. 등록 전·제어 DB 단절·계보 불일치 시 공용 Health와 API가 HTTP 503을 반환한다.
 2. `node scripts/database-recovery.mjs init-control GUARD`로 새 제어 DB를 초기화한다.
 3. `node scripts/database-recovery.mjs enroll GUARD SOURCE`로 현재 인증 버전의 기준을 등록하고 앱 DB를 연결한다.
 4. 가입·운동 동작과 정상 응답을 확인한 뒤 `node scripts/database-recovery.mjs backup GUARD SOURCE ARCHIVE KEY_FILE`를 실행한다. 키 파일은 32바이트의 16진수 표현 64자다. 출력의 백업 ID와 SHA-256을 운영 기록에 남기고 독립 저장소에 보관한다.
@@ -45,4 +45,4 @@ WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. 현행 도구는 
 
 관리자 역할과 이용 정지 변경은 독립 AUTH 이벤트를 통해 보호한다. 복원한 전체 인증 버전이 최신 원장과 일치하지 않으면 기존 recovery_auth_locked를 적용해 일반 로그인과 관리자 로그인을 차단한다. 복원된 접근권이 최신인지 입증할 수 없는 계정은 잠금 상태를 유지하며, 잠금 해제 전에 현재 역할·정지와 인증 자료 모두를 독립적으로 대조한다.
 
-복원 도구는 V85를 현행 백업·재개 기준으로 삼으며 기존 적격 V79~V85 아카이브를 검사한다. V85에서 백업된 대기 DEMO 초기화 요청은 복원 조정에서 STALE로 처리하고 워커 상태를 비운다. 새 요청은 복원 세대와 재인증을 확인한다. 앱 감사 테이블의 운영 외부 보관 및 위변조 방지 증적은 운영 개시 전 확인해야 한다.
+V85 이상에서 백업된 대기 DEMO 초기화 요청은 복원 조정에서 STALE로 처리하고 워커 상태를 비운다. 새 요청은 복원 세대와 재인증을 확인한다. 앱 감사 테이블의 운영 외부 보관 및 위변조 방지 증적은 운영 개시 전 확인해야 한다.
