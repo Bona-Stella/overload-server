@@ -24,30 +24,55 @@ jobs:
         with:
           node-version: '24'
       - name: Verify and package
-        run: bash gradlew --no-daemon test integrationTest bootJar
+        run: bash gradlew --no-daemon test integrationTest bootJar runtimeNotices
       - name: Build test image
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:test-${GITHUB_SHA}"
           echo "IMAGE=$image" >> "$GITHUB_ENV"
-          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=0.0.1-SNAPSHOT" \
             --label "com.overload.schema.version=86" --tag "$image" .
-          docker run --rm --entrypoint java "$image" -version
+          test "$(docker image inspect --format '{{.Config.User}}' "$image")" = "10891:10891"
+          docker run --rm --network none --read-only --cap-drop ALL --entrypoint sh "$image" -ec '
+            test -r /srv/overload-server.jar
+            test -r /srv/runtime-notices.zip
+            test -r /srv/data/catalog/standard-exercises.json
+            test -r /srv/data/catalog/manufacturers.json
+            java -version
+          '
       - name: Scan image
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
         with:
           image-ref: ${{ env.IMAGE }}
-          format: table
-          scanners: vuln
+          version: v0.77.0
+          format: json
+          output: trivy-image.json
+          scanners: vuln,secret
           severity: HIGH,CRITICAL
           exit-code: '1'
+      - name: Record image audit evidence
+        run: |
+          mkdir image-audit
+          mv trivy-image.json image-audit/
+          trivy --version > image-audit/trivy-version.txt
+          cp .cache/trivy/db/metadata.json image-audit/trivy-db-metadata.json
+          if [[ -f .cache/trivy/java-db/metadata.json ]]; then
+            cp .cache/trivy/java-db/metadata.json image-audit/trivy-java-db-metadata.json
+          fi
+          docker image inspect --format '{{.Id}}' "$IMAGE" > image-audit/engine-id.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: backend-image-audit
+          path: image-audit/
+          if-no-files-found: error
+          retention-days: 30
       - name: Export verified image
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/initial-ci-cd' || (github.ref == 'refs/heads/main' && github.ref_protected))
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/homelab-runtime-contract' || (github.ref == 'refs/heads/main' && github.ref_protected))
         run: |
           docker save "$IMAGE" -o verified-image.tar
           sha256sum verified-image.tar > verified-image.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/initial-ci-cd' || (github.ref == 'refs/heads/main' && github.ref_protected))
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/homelab-runtime-contract' || (github.ref == 'refs/heads/main' && github.ref_protected))
         with:
           name: backend-verified-image
           path: |
@@ -57,7 +82,7 @@ jobs:
           retention-days: 1
   publish-test:
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/initial-ci-cd'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/homelab-runtime-contract'
     runs-on: ubuntu-latest
     permissions:
       contents: read

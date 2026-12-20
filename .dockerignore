@@ -2,4 +2,9 @@
 !build/
 !build/libs/
 !build/libs/overload-server-0.0.1-SNAPSHOT.jar
+!build/distributions/
+!build/distributions/overload-server-runtime-notices-0.0.1-SNAPSHOT.zip
+!data/
+!data/catalog/
+!data/catalog/**
 !Dockerfile
