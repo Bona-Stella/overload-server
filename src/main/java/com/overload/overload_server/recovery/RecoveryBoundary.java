@@ -42,6 +42,11 @@ final class RecoveryBoundary extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !required && "GET".equals(request.getMethod()) && "/api/v1/health".equals(request.getServletPath());
+    }
+
+    @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain next)
             throws IOException, ServletException {
         boolean allowed;

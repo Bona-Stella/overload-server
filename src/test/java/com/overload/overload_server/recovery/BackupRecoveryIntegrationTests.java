@@ -2,12 +2,14 @@ package com.overload.overload_server.recovery;
 
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.account.AccountProvisioningService;
-import com.overload.overload_server.account.BaselineAccountFixture;
 import com.overload.overload_server.account.InternalTestAccount;
 import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.auth.email.EmailProtection;
+import com.overload.overload_server.catalog.BaselineCatalogFixture;
+import com.overload.overload_server.workoutsession.BaselineTrainingCommand;
 import com.overload.testfixture.EmailOtpFixtures;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,15 +64,11 @@ class BackupRecoveryIntegrationTests {
             command(true, "enroll", guard, source.getContainerId());
             UUID ordinary;
             UUID ordinaryRoutine;
-            UUID demoRoutine;
             try (var application = app(source)) {
                 var jdbc = jdbc(source);
+                BaselineCatalogFixture.load(jdbc);
                 ordinary = addUser(application, "production-fixture@example.test");
                 ordinaryRoutine = routine(jdbc, ordinary);
-                var transaction = new org.springframework.transaction.support.TransactionTemplate(application.getBean(
-                        "workoutTransactionManager", org.springframework.transaction.PlatformTransactionManager.class));
-                transaction.executeWithoutResult(status -> BaselineAccountFixture.lockPublicDemo(application, 0));
-                demoRoutine = routine(jdbc, PublicDemoAccount.ID);
             }
             try (var production = app(source, "--spring.profiles.active=production", "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1",
                     "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true", "--OVERLOAD_PUBLIC_DEMO_DATABASE=overload_recovery_isolated",
@@ -78,7 +76,15 @@ class BackupRecoveryIntegrationTests {
                  var demo = new Browser(production); var ordinaryBrowser = new Browser(production)) {
                 var demoBody = Map.<String, Object>of("email", PublicDemoAccount.EMAIL);
                 assertThat(demo.trustedPost("/api/v1/auth/public-demo/login", demoBody).statusCode()).isEqualTo(503);
-                jdbc(source).update("INSERT INTO public_demo_baseline VALUES (?,(statement_timestamp() AT TIME ZONE 'Asia/Seoul')::date,0)", PublicDemoAccount.ID);
+                runProductionDemoReset(source);
+                var demoDb = jdbc(source);
+                assertThat(demoDb.queryForObject("""
+                        SELECT count(*) FROM public_demo_baseline WHERE user_id=?
+                        AND baseline_date=(statement_timestamp() AT TIME ZONE 'Asia/Seoul')::date
+                        """, Long.class, PublicDemoAccount.ID)).isOne();
+                UUID demoRoutine = demoDb.queryForObject("""
+                        SELECT id FROM routines WHERE user_id=? AND deleted_at IS NULL ORDER BY id LIMIT 1
+                        """, UUID.class, PublicDemoAccount.ID);
                 assertThat(demo.trustedPost("/api/v1/auth/public-demo/login", demoBody).statusCode()).isEqualTo(204);
                 var session = JSON.readTree(demo.trusted("GET", SESSION, null, null).body());
                 assertThat(session.get("userId").asString()).isEqualTo(PublicDemoAccount.ID.toString());
@@ -115,9 +121,19 @@ class BackupRecoveryIntegrationTests {
             source.start();
             first.start();
             second.start();
+            var sourceJdbc = jdbc(source);
+            Flyway.configure().dataSource(sourceJdbc.getDataSource()).target("83").load().migrate();
+            var originalMigrations = sourceJdbc.queryForList(
+                    "SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
+            UUID legacyOwner = UUID.randomUUID();
+            sourceJdbc.update("INSERT INTO users(id,nickname) VALUES (?, 'V83 member')", legacyOwner);
+            UUID legacyRoutine = routine(sourceJdbc, legacyOwner);
             try (var application = app(source); var browser = new Browser(application)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(503);
             }
+            assertThat(sourceJdbc.queryForList(
+                    "SELECT version FROM flyway_schema_history WHERE version::int > 83 ORDER BY installed_rank", String.class))
+                    .containsExactly("84", "85", "86");
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
@@ -239,7 +255,6 @@ class BackupRecoveryIntegrationTests {
             }
             // The source is offline to Spring. Without it, an unresolved transaction cannot be assumed aborted or committed.
             var control = jdbc(guard);
-            var sourceJdbc = jdbc(source);
             sourceJdbc.queryForList("SELECT recovery_settle()");
             assertThat(control.queryForObject("""
                 SELECT count(*) FROM recovery_guard.events WHERE owner=? AND operation='WITHDRAW' AND outcome='ABORTED'
@@ -279,6 +294,13 @@ class BackupRecoveryIntegrationTests {
             }
             command(true, "resume", guard, first.getContainerId(), job);
             var firstDb = jdbc(first);
+            assertThat(firstDb.queryForList(
+                    "SELECT version, checksum FROM flyway_schema_history WHERE version::int <= 83 ORDER BY installed_rank"))
+                    .isEqualTo(originalMigrations);
+            assertThat(firstDb.queryForObject(
+                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(86);
+            assertThat(firstDb.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, legacyOwner)).isEqualTo("V83 member");
+            assertThat(firstDb.queryForObject("SELECT user_id FROM routines WHERE id=?", UUID.class, legacyRoutine)).isEqualTo(legacyOwner);
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,suspendedAfterBackup)).isTrue();
             assertThat(firstDb.queryForObject("SELECT result FROM admin_demo_reset WHERE request_id=?",String.class,demoRequest)).isEqualTo("STALE");
@@ -395,6 +417,29 @@ class BackupRecoveryIntegrationTests {
 
     private static UUID addUser(ConfigurableApplicationContext app, String email) {
         return app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null).id();
+    }
+
+    private void runProductionDemoReset(PostgreSQLContainer db) throws Exception {
+        var config = Map.of(
+                "spring.datasource.url", db.getJdbcUrl(),
+                "spring.datasource.username", db.getUsername(),
+                "spring.datasource.password", db.getPassword(),
+                "OVERLOAD_PUBLIC_DEMO_DATABASE", db.getDatabaseName(),
+                "OVERLOAD_LOG_DIRECTORY", "build/ci-production-logs/demo-worker",
+                "OTP_HMAC_KEY", otpKey,
+                "ROUTINE_SHARE_HMAC_KEY", routineKey);
+        var previous = new java.util.HashMap<String, String>();
+        try {
+            config.forEach((name, value) -> previous.put(name, System.setProperty(name, value)));
+            BaselineTrainingCommand.main(new String[]{"reset-production-demo", "--db=" + db.getDatabaseName(),
+                    "--owner=" + PublicDemoAccount.EMAIL, "--account-id=" + PublicDemoAccount.ID, "--expect-generation=0"});
+        } finally {
+            previous.forEach((name, value) -> {
+                if (value == null) System.clearProperty(name);
+                else System.setProperty(name, value);
+            });
+            EmailOtpFixtures.CLOCK.reset();
+        }
     }
 
     private static UUID routine(JdbcTemplate jdbc, UUID owner) {

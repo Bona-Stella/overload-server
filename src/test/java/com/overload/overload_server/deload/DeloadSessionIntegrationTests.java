@@ -826,7 +826,10 @@ class DeloadSessionIntegrationTests {
         assertThat(completed.get("hasActivity").asBoolean()).isTrue();
         assertThat(completed.get("sourceHash").asString()).isEqualTo(period.sourceHash());
         assertThat(originals()).isEqualTo(before);
-        assertThat(detail(workout).get("initialPlan")).isEqualTo(workout.get("initialPlan"));
+        var erasedPlan = detail(workout).get("initialPlan");
+        assertThat(erasedPlan.at("/deloadOrigin/planId")).isEqualTo(workout.at("/initialPlan/deloadOrigin/planId"));
+        assertThat(erasedPlan.get("weightExercises").isEmpty()).isTrue();
+        assertThat(erasedPlan.get("cardioActivities").isEmpty()).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM progress_change_events WHERE session_id=?",Integer.class,workoutId)).isZero();
     }
 

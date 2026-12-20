@@ -319,7 +319,8 @@ class WorkoutReadIntegrationTests {
 		} catch (SQLException exception) { throw new IllegalStateException(exception); }
 	}
 	static boolean workoutSql(String sql) {
-		return sql.contains("FROM users") || sql.contains("FROM routines") || sql.contains("user_workout_settings");
+		return !sql.contains("auth_device_sessions")
+				&& (sql.contains("FROM users") || sql.contains("FROM routines") || sql.contains("user_workout_settings"));
 	}
 	static JsonNode success(HttpResponse<String> response) {
 		assertThat(response.statusCode()).isEqualTo(200);
