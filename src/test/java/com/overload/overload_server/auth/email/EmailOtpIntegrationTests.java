@@ -239,7 +239,7 @@ class EmailOtpIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT principal_name IS NOT NULL FROM spring_session", Boolean.class)).isTrue();
 		assertThat(send("POST", "/__otp_test__/mutate", Map.of(), csrf, null).statusCode()).isEqualTo(403);
 		assertThat(send("POST", "/__otp_test__/mutate", Map.of(), token(), null).statusCode()).isEqualTo(204);
-		assertThat(post("request", Map.of("email", "other@example.com"), token()).statusCode()).isEqualTo(409);
+		assertThat(post("request", EmailOtpFixtures.signupRequest("other@example.com"), token()).statusCode()).isEqualTo(409);
 		assertThat(post("verify", verification(message), token()).statusCode()).isEqualTo(409);
 		assertThat(post("verify", verification(message), token()).body()).contains("LOGOUT_REQUIRED");
 		assertThat(jdbc.queryForObject("SELECT state FROM email_otp_challenges", String.class)).isEqualTo("CONSUMED");
@@ -264,7 +264,7 @@ class EmailOtpIntegrationTests {
 				VALUES (?, 7, '[{"minReps":1,"maxReps":5,"seconds":77},{"minReps":6,"maxReps":10,"seconds":150},{"minReps":11,"maxReps":12,"seconds":66},{"minReps":13,"maxReps":null,"seconds":55}]')
 				""", email.id());
 		var csrf = token();
-		var response = post("request", Map.of("email", "a@EXAMPLE.COM"), csrf);
+		var response = post("request", EmailOtpFixtures.signupRequest("a@EXAMPLE.COM"), csrf);
 		var id = UUID.fromString(JSON.readTree(response.body()).get("challengeId").asString());
 		assertThat(post("verify", verification(sender.messages.get(id)), csrf).statusCode()).isEqualTo(204);
 		var me = JSON.readTree(get("/__otp_test__/me?userId=" + google.id()).body());
@@ -331,7 +331,7 @@ class EmailOtpIntegrationTests {
 	@Test
 	void wrongMissingAndForeignBrowserChallengesHaveTheSameGenericRejection() throws Exception {
 		var csrf = token();
-		var response = post("request", Map.of("email", "a@example.com"), csrf);
+		var response = post("request", EmailOtpFixtures.signupRequest("a@example.com"), csrf);
 		var message = sender.messages.get(UUID.fromString(JSON.readTree(response.body()).get("challengeId").asString()));
 		var wrong = post("verify", Map.of("email", message.recipient(), "challengeId", message.issuanceId(), "code", different(message.code()), "deviceId", java.util.UUID.randomUUID()), csrf);
 		var missing = post("verify", Map.of("email", message.recipient(), "challengeId", UUID.randomUUID(), "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf);
@@ -405,7 +405,7 @@ class EmailOtpIntegrationTests {
 					csrf, "198.51.100." + index);
 			assertThat(response.statusCode()).isEqualTo(202);
 		}
-		var limited = send("POST", "/api/v1/auth/email-otp/request", Map.of("email", "another@example.com"), csrf, "203.0.113.7");
+		var limited = send("POST", "/api/v1/auth/email-otp/request", EmailOtpFixtures.signupRequest("another@example.com"), csrf, "203.0.113.7");
 		assertThat(limited.statusCode()).isEqualTo(429);
 		assertThat(limited.headers().firstValue("Retry-After")).isPresent();
 		assertThat(sender.messages.size()).isEqualTo(20);
@@ -426,7 +426,7 @@ class EmailOtpIntegrationTests {
 	@Test
 	void parallelVerifyProducesOnlyOneAuthenticatedSessionAndNoOldIdAuthentication() throws Exception {
 		var csrf = token(); var anonymous = cookie();
-		var response = post("request", Map.of("email", "a@example.com"), csrf);
+		var response = post("request", EmailOtpFixtures.signupRequest("a@example.com"), csrf);
 		var message = sender.messages.get(UUID.fromString(JSON.readTree(response.body()).get("challengeId").asString()));
 		try (var executor = Executors.newFixedThreadPool(4)) {
 			var gate = new CountDownLatch(1);
@@ -530,7 +530,7 @@ class EmailOtpIntegrationTests {
 	@Test
 	void consumeDatabaseFailureRollsBackAndAccountFailureConsumesWithoutGrantingSession() throws Exception {
 		var csrf = token();
-		var request = post("request", Map.of("email", "a@example.com"), csrf);
+		var request = post("request", EmailOtpFixtures.signupRequest("a@example.com"), csrf);
 		var message = sender.messages.get(UUID.fromString(JSON.readTree(request.body()).get("challengeId").asString()));
 		trigger("email_otp_challenges", "NEW.state = 'CONSUMED'");
 		try { assertThat(post("verify", verification(message), csrf).statusCode()).isEqualTo(503); }
@@ -543,7 +543,7 @@ class EmailOtpIntegrationTests {
 		assertThat(get("/__otp_test__/me").statusCode()).isEqualTo(401);
 		assertThat(post("verify", verification(message), csrf).statusCode()).isEqualTo(401);
 		CLOCK.advance(Duration.ofSeconds(60));
-		var retry = post("request", Map.of("email", "a@example.com"), csrf);
+		var retry = post("request", EmailOtpFixtures.signupRequest("a@example.com"), csrf);
 		var fresh = sender.messages.get(UUID.fromString(JSON.readTree(retry.body()).get("challengeId").asString()));
 		assertThat(post("verify", verification(fresh), csrf).statusCode()).isEqualTo(204);
 		assertCounts(1, 1, 0, 1);
@@ -551,7 +551,7 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void sessionDatabaseFailureCannotCreateAReusableAuthenticatedCookie() throws Exception {
-		var csrf = token(); var requested = post("request", Map.of("email", "a@example.com"), csrf);
+		var csrf = token(); var requested = post("request", EmailOtpFixtures.signupRequest("a@example.com"), csrf);
 		var message = sender.messages.get(UUID.fromString(JSON.readTree(requested.body()).get("challengeId").asString()));
 		trigger("spring_session_attributes", "NEW.attribute_name = 'SPRING_SECURITY_CONTEXT'");
 		try {
@@ -564,7 +564,7 @@ class EmailOtpIntegrationTests {
 		assertCounts(1, 1, 0, 1);
 		assertThat(get("/__otp_test__/me").statusCode()).isEqualTo(401);
 		CLOCK.advance(Duration.ofSeconds(60));
-		var newCsrf = token(); var retry = post("request", Map.of("email", "a@example.com"), newCsrf);
+		var newCsrf = token(); var retry = post("request", EmailOtpFixtures.signupRequest("a@example.com"), newCsrf);
 		var fresh = sender.messages.get(UUID.fromString(JSON.readTree(retry.body()).get("challengeId").asString()));
 		assertThat(post("verify", verification(fresh), newCsrf).statusCode()).isEqualTo(204);
 		assertCounts(1, 1, 0, 1);
@@ -596,7 +596,7 @@ class EmailOtpIntegrationTests {
 		var message = sender.messages.get(id);
 		assertThat(message.code().length()).isEqualTo(6);
 		assertThat(message.code().startsWith("00000")).isTrue();
-		assertThat(leading.verify(message.recipient(), id, message.code(), "ip", "browser").id()).isNotNull();
+		assertThat(verifyWithDocuments(leading, message, "ip", "browser").id()).isNotNull();
 		assertCounts(1, 1, 0, 1);
 	}
 
@@ -615,7 +615,7 @@ class EmailOtpIntegrationTests {
 
 	@Test
 	void interruptionAfterConsumptionRequiresNewBrowserProofAndNeverReplaysTheCode() throws Exception {
-		var csrf = token(); var requested = post("request", Map.of("email", "a@example.com"), csrf);
+		var csrf = token(); var requested = post("request", EmailOtpFixtures.signupRequest("a@example.com"), csrf);
 		var message = sender.messages.get(UUID.fromString(JSON.readTree(requested.body()).get("challengeId").asString()));
 		var stored = application.getBean(org.springframework.session.SessionRepository.class).findById(cookie());
 		String nonce = stored.getAttribute(EmailOtpController.class.getName() + ".browserNonce");
@@ -633,7 +633,7 @@ class EmailOtpIntegrationTests {
 		CLOCK.advance(Duration.ofMinutes(5));
 		cleanup();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_login_claims", Integer.class)).isOne();
-		var blocked = post("request", Map.of("email", "b@example.com"), csrf);
+		var blocked = post("request", EmailOtpFixtures.signupRequest("b@example.com"), csrf);
 		var blockedMessage = sender.messages.get(UUID.fromString(JSON.readTree(blocked.body()).get("challengeId").asString()));
 		assertThat(post("verify", verification(blockedMessage), csrf).statusCode()).isEqualTo(401);
 		assertThat(send("POST", "/api/v1/auth/logout", Map.of(), csrf, null).statusCode()).isEqualTo(204);
@@ -641,7 +641,7 @@ class EmailOtpIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_login_claims", Integer.class)).isZero();
 		assertThat(jdbc.queryForList("SELECT id FROM email_otp_challenges", UUID.class)).containsExactly(blockedMessage.issuanceId());
 		CLOCK.advance(Duration.ofSeconds(60));
-		var freshCsrf = token(); var retry = post("request", Map.of("email", "a@example.com"), freshCsrf);
+		var freshCsrf = token(); var retry = post("request", EmailOtpFixtures.signupRequest("a@example.com"), freshCsrf);
 		var fresh = sender.messages.get(UUID.fromString(JSON.readTree(retry.body()).get("challengeId").asString()));
 		assertThat(post("verify", verification(fresh), freshCsrf).statusCode()).isEqualTo(204);
 		assertCounts(1, 1, 0, 1);
@@ -651,7 +651,7 @@ class EmailOtpIntegrationTests {
 	void cleanupAtExpiryKeepsLiveOtpAndAuthenticatedSessionAndIsRepeatable() throws Exception {
 		var expired = issue("expired@example.com", "expired-ip", "expired-browser");
 		var csrf = token();
-		var requested = post("request", Map.of("email", "consumed@example.com"), csrf);
+		var requested = post("request", EmailOtpFixtures.signupRequest("consumed@example.com"), csrf);
 		var consumed = sender.messages.get(UUID.fromString(JSON.readTree(requested.body()).get("challengeId").asString()));
 		assertThat(post("verify", verification(consumed), csrf).statusCode()).isEqualTo(204);
 		CLOCK.advance(Duration.ofMinutes(5).minusMillis(1));
@@ -752,7 +752,7 @@ class EmailOtpIntegrationTests {
 			cleanup();
 			assertThat(jdbc.queryForList("SELECT active_challenge_id FROM email_otp_limits", UUID.class)).containsExactly(expired.issuanceId());
 			var csrf = token();
-			var requested = post("request", Map.of("email", "separate@example.com"), csrf);
+			var requested = post("request", EmailOtpFixtures.signupRequest("separate@example.com"), csrf);
 			assertThat(requested.statusCode()).isEqualTo(202);
 			var valid = sender.messages.get(UUID.fromString(JSON.readTree(requested.body()).get("challengeId").asString()));
 			assertThat(post("verify", verification(valid), csrf).statusCode()).isEqualTo(204);
@@ -872,7 +872,12 @@ class EmailOtpIntegrationTests {
 		return sender.messages.get(service.request(email, ip, browser));
 	}
 	private com.overload.overload_server.account.Account verify(OtpEmailSender.Message message, String ip, String browser) {
-		return service.verify(message.recipient(), message.issuanceId(), message.code(), ip, browser);
+		return verifyWithDocuments(service, message, ip, browser);
+	}
+	private static com.overload.overload_server.account.Account verifyWithDocuments(EmailOtpService target,
+			OtpEmailSender.Message message, String ip, String browser) {
+		var documents = new com.overload.overload_server.account.SignupDocuments("1.0", "1.0").presentedNow();
+		return target.verifyLogin(message.recipient(), message.issuanceId(), message.code(), ip, browser, () -> {}, documents).account();
 	}
 	private void wrong(OtpEmailSender.Message message, String ip, String browser) {
 		service.verify(message.recipient(), message.issuanceId(), different(message.code()), ip, browser);

@@ -203,9 +203,13 @@ class DeloadHistoricalRecalculationIntegrationTests {
     @Test void oldEpochCorrectionDoesNotImportItsScoreIntoReactivatedEpoch()throws Exception {
         var s=weight(0,1,1);weight(1,1,1);assertThat(finish().confirmed()).isEqualTo(1);
         var settings=app.getBean(DeloadAnalysisService.class);settings.save(owner,new DeloadAnalysisRequests.Save(0,1,false,"Asia/Seoul"));
-        edit(s,List.of(),List.of(),List.of(s.sets().getFirst()),List.of());assertThat(finalizer.runBatch()).isZero();assertThat(weeklyRows().getFirst().operation()).isEqualTo("ADD");
+        edit(s,List.of(new WorkoutRecordData.SetCorrection(s.sets().getFirst(),"61",10)),List.of(),List.of(),List.of());
+        assertThat(finalizer.runBatch()).isZero();assertThat(weeklyRows().getFirst().operation()).isEqualTo("ADD");
         var on=settings.save(owner,new DeloadAnalysisRequests.Save(0,2,true,"Asia/Seoul"));due(3);assertThat(finalizer.runBatch()).isGreaterThan(0);
-        assertThat(weeklyRows().getFirst().operation()).isEqualTo("RESET");assertThat(finalizer.accumulated(owner,0).epoch()).isEqualTo(Long.parseLong(on.epoch()));assertThat(total()).isEqualTo(ExactFraction.ZERO);
+        long currentEpoch = Long.parseLong(on.epoch());
+        assertThat(repo().rows(owner,0,currentEpoch)).noneMatch(row -> row.week().equals(monday));
+        assertThat(finalizer.accumulated(owner,0).epoch()).isEqualTo(currentEpoch);
+        assertThat(total()).isEqualTo(ExactFraction.ZERO);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Integer.class,owner)).isEqualTo(4);
     }
     @Test void preAdoptionRecordsRemainExcludedAfterActualCorrection()throws Exception {
@@ -236,12 +240,22 @@ class DeloadHistoricalRecalculationIntegrationTests {
     }
     @Test void secondSourceMutationDuringReplayCannotConfirmStaleScore()throws Exception {
         var s=weight(0,1,1);weight(1,1,1);assertThat(finish().confirmed()).isEqualTo(1);
-        edit(s,List.of(new WorkoutRecordData.SetCorrection(s.sets().getFirst(),"61",10)),List.of(),List.of(),List.of());var old=weeklyRows().getFirst();var once=new AtomicBoolean();
+        edit(s,List.of(new WorkoutRecordData.SetCorrection(s.sets().getFirst(),"61",10)),List.of(),List.of(),List.of());
+        var old=weeklyRows().getFirst();
+        var once=new AtomicBoolean();
         WorkoutReadFixtures.observer=e->{if(!e.before()&&e.sql().startsWith("SELECT ws.id,ws.workout_date,ws.started_at")&&once.compareAndSet(false,true)) {
             try(var statement=e.connection().prepareStatement("UPDATE performed_sets SET deleted_at=now() WHERE id=?")){statement.setObject(1,s.sets().getFirst());statement.executeUpdate();}catch(Exception failure){throw new IllegalStateException(failure);}
         }};
-        try {assertThat(finish().status()).isEqualTo(STALE);}finally{WorkoutReadFixtures.observer=null;}
-        assertThat(weeklyRows().getFirst().e()).isEqualTo(old.e());assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(total()).isEqualTo(ExactFraction.ZERO);
+        try {
+            assertThatThrownBy(this::finish).isInstanceOf(DeloadAnalysisFailure.class).hasMessage("WRITE_CONFLICT");
+        } finally { WorkoutReadFixtures.observer=null; }
+        assertThat(once).isTrue();
+        var pending = weeklyRows().getFirst();
+        assertThat(pending.input()).isEqualTo(old.input());
+        assertThat(pending.contribution()).isEqualTo(old.contribution());
+        assertThat(jdbc.queryForObject("SELECT deleted_at FROM performed_sets WHERE id=?",Timestamp.class,
+                s.sets().getFirst())).isNull();
+        edit(s,List.of(),List.of(),List.of(s.sets().getFirst()),List.of());
         assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(weeklyRows().getFirst().operation()).isEqualTo("RESET");
     }
     @Test void concurrentReplayWorkersAndActualRecordWriterSerializeAtOwnerLock()throws Exception {
@@ -275,33 +289,39 @@ class DeloadHistoricalRecalculationIntegrationTests {
         edit(early,List.of(),List.of(),List.of(recovered.id()),List.of());assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(weeklyRows().getFirst().status()).isEqualTo("EXCLUDED");
         assertThat(frozen(early)).isEqualTo(original);assertThat(weeklyRows()).hasSize(2);assertThat(finalizer.runBatch()).isZero();
     }
-    @Test void exclusionFailureRollsBackWithoutErasingOldScoreAndRetriesWithCas()throws Exception {
+    @Test void exclusionFailureCannotRestoreErasedScoreAndRetriesWithCas()throws Exception {
         var early=seed(owner,0,-1,from,1,1,"FINISHED",false,false,false,"America/Los_Angeles");fullWeeks(1);assertThat(finalizer.runBatch()).isEqualTo(2);
-        var old=weeklyRows().getFirst();edit(early,List.of(),List.of(),List.of(early.sets().getFirst()),List.of());var once=new AtomicBoolean();
+        edit(early,List.of(),List.of(),List.of(early.sets().getFirst()),List.of());var once=new AtomicBoolean();
         WorkoutReadFixtures.observer=e->{if(e.before()&&e.sql().contains("SET status='EXCLUDED'")&&once.compareAndSet(false,true)) {
             try(var statement=e.connection().prepareStatement("UPDATE deload_weekly_assessments SET revision=revision+1 WHERE user_id=?")){statement.setObject(1,owner);statement.executeUpdate();}catch(Exception failure){throw new IllegalStateException(failure);}
         }};
         try{assertThat(finalizer.runBatch()).isZero();}finally{WorkoutReadFixtures.observer=null;}
-        assertThat(once).isTrue();assertThat(weeklyRows().getFirst().e()).isEqualTo(old.e());assertThat(weeklyRows().getFirst().status()).isEqualTo("CONFIRMED");assertThat(weeklyRows().getFirst().dirty()).isTrue();
+        assertThat(once).isTrue();assertThat(weeklyRows().getFirst().e()).isNull();assertThat(weeklyRows().getFirst().status()).isEqualTo("PENDING");assertThat(weeklyRows().getFirst().dirty()).isTrue();
         assertThat(total()).isEqualTo(ExactFraction.ZERO);assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(total()).isEqualTo(ExactFraction.of(1,1));
     }
     @Test void activityArrivingBetweenExclusionReadsCannotPublishStaleExcludedState()throws Exception {
         var early=seed(owner,0,-1,from,1,1,"FINISHED",false,false,false,"America/Los_Angeles");fullWeeks(1);assertThat(finalizer.runBatch()).isEqualTo(2);
         edit(early,List.of(),List.of(),List.of(early.sets().getFirst()),List.of());var once=new AtomicBoolean();
         WorkoutReadFixtures.observer=e->{if(!e.before()&&e.sql().startsWith("SELECT ws.id,ws.workout_date,ws.started_at")&&once.compareAndSet(false,true)) {
-            try(var statement=e.connection().prepareStatement("INSERT INTO performed_sets(id,session_id,session_exercise_id,ordinal,weight,reps,completed_at,context_kind,approval_state_at_recording) SELECT ?,session_id,session_exercise_id,ordinal,weight,reps,completed_at,context_kind,approval_state_at_recording FROM performed_sets WHERE id=?")) {
-                statement.setObject(1,UUID.randomUUID());statement.setObject(2,early.sets().getFirst());statement.executeUpdate();
+            try(var statement=e.connection().prepareStatement("""
+                    INSERT INTO performed_sets(id,session_id,session_exercise_id,ordinal,weight,reps,completed_at,context_kind,approval_state_at_recording)
+                    SELECT ?,p.session_id,s.id,1,61,8,ws.started_at + interval '1 minute','UNVERIFIED','UNVERIFIED'
+                    FROM performed_sets p JOIN workout_sessions ws ON ws.id=p.session_id
+                    JOIN session_exercises s ON s.session_id=p.session_id AND s.kind='WEIGHT'
+                    WHERE p.id=?
+                    """)) {
+                statement.setObject(1,UUID.randomUUID());statement.setObject(2,early.sets().getFirst());assertThat(statement.executeUpdate()).isOne();
             }catch(Exception failure){throw new IllegalStateException(failure);}
         }};
         try{assertThat(finalizer.finalizeWeek(owner,0,0,monday.minusWeeks(1)).status()).isEqualTo(STALE);}finally{WorkoutReadFixtures.observer=null;}
-        assertThat(once).isTrue();assertThat(weeklyRows().getFirst().status()).isEqualTo("CONFIRMED");assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(weeklyRows().getFirst().n()).isEqualTo(1);
+        assertThat(once).isTrue();assertThat(weeklyRows().getFirst().status()).isEqualTo("PENDING");assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(weeklyRows().getFirst().n()).isNull();
         assertThat(finalizer.runBatch()).isEqualTo(2);assertThat(weeklyRows().getFirst().status()).isEqualTo("CONFIRMED");assertThat(total()).isEqualTo(ExactFraction.of(1,1));
     }
     static class Browser implements AutoCloseable {
         final HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
         void login()throws Exception {
             String token=csrf(),email=UUID.randomUUID()+"@example.test";
-            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
+            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(com.overload.testfixture.EmailOtpFixtures.signupRequest(email)),token);assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
         }

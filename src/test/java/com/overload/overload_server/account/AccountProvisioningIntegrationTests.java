@@ -93,17 +93,20 @@ class AccountProvisioningIntegrationTests {
 				SELECT table_name FROM information_schema.tables
 				WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
 				""", String.class)).containsExactly(
-				"account_login_boundary", "auth_device_sessions", "auth_identities", "cardio_activity_catalog", "cardio_results", "daily_training_assessments",
-				"deload_analysis_versions", "deload_periods", "deload_policies", "deload_routines", "deload_temporary_plans", "deload_weekly_assessments", "email_key_configuration", "email_otp_challenges",
-				"email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias", "exercise_combination_memo_writers",
-				"exercise_combination_memos", "exercise_db_v1_candidate", "exercise_muscle", "exercise_source", "exercise_video_access", "exercise_video_usage",
-				"flyway_schema_history", "google_identity_change_versions", "manufacturer", "muscle", "performed_sets",
-				"progress_change_events", "reauth_email_candidates", "record_change_events", "routine_cardio_placements", "routine_plan_history",
-				"routine_weight_placements", "routines", "session_exercises", "session_weight_approval_requests", "spring_session",
-				"spring_session_attributes", "standard_exercise", "user_manufacturer_preferences", "user_reauthentication_emails",
-				"user_selected_manufacturers", "user_workout_settings", "users",
-				"weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks", "workout_calendar_control",
-				"workout_sessions");
+				"account_login_boundary", "account_notice_reads", "account_signup_documents", "admin_activity", "admin_delete_receipt",
+				"admin_demo_reset", "admin_demo_worker", "admin_invitation", "auth_device_sessions", "auth_identities",
+				"cardio_activity_catalog", "cardio_results", "daily_training_assessments", "deload_analysis_versions", "deload_periods",
+				"deload_policies", "deload_routines", "deload_temporary_plans", "deload_weekly_assessments", "email_key_configuration",
+				"email_otp_challenges", "email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias",
+				"exercise_combination_memo_writers", "exercise_combination_memos", "exercise_db_v1_candidate", "exercise_muscle",
+				"exercise_source", "exercise_video_access", "exercise_video_grant_guard", "exercise_video_usage", "flyway_schema_history",
+				"google_identity_change_versions", "manufacturer", "muscle", "notices", "performed_sets", "progress_change_events",
+				"public_demo_baseline", "reauth_email_candidates", "record_change_events", "recovery_binding", "recovery_receipts",
+				"routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises",
+				"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise",
+				"user_manufacturer_preferences", "user_reauthentication_emails", "user_selected_manufacturers", "user_workout_settings",
+				"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
+				"workout_calendar_control", "workout_sessions");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_versions",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM routine_plan_history",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_calendar_control", Integer.class)).isZero();

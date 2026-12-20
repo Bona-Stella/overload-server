@@ -228,7 +228,7 @@ class WorkoutReadIntegrationTests {
 		try (var anonymous = new Browser()) {
 			var csrf = anonymous.csrf();
 			WorkoutReadFixtures.observer = event -> { if (event.before() && event.sql().contains("email_otp_limits")) throw new DataIntegrityViolationException("synthetic private SQL"); };
-			error(anonymous.send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(Map.of("email", email)), csrf), 503, "OTP_UNAVAILABLE");
+			error(anonymous.send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(EmailOtpFixtures.signupRequest(email)), csrf), 503, "OTP_UNAVAILABLE");
 		}
 	}
 
@@ -319,7 +319,8 @@ class WorkoutReadIntegrationTests {
 		} catch (SQLException exception) { throw new IllegalStateException(exception); }
 	}
 	static boolean workoutSql(String sql) {
-		return sql.contains("FROM users") || sql.contains("FROM routines") || sql.contains("user_workout_settings");
+		return !sql.contains("auth_device_sessions")
+				&& (sql.contains("FROM users") || sql.contains("FROM routines") || sql.contains("user_workout_settings"));
 	}
 	static JsonNode success(HttpResponse<String> response) {
 		assertThat(response.statusCode()).isEqualTo(200);
@@ -345,7 +346,7 @@ class WorkoutReadIntegrationTests {
 		final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
 		void login(String address) throws Exception {
 			var token = csrf();
-			var issued = send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(Map.of("email", address)), token);
+			var issued = send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(EmailOtpFixtures.signupRequest(address)), token);
 			assertThat(issued.statusCode()).isEqualTo(202);
 			var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
 			assertThat(send("POST", "/api/v1/auth/email-otp/verify", JSON.writeValueAsString(Map.of("email", address, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", java.util.UUID.randomUUID())), token).statusCode()).isEqualTo(204);

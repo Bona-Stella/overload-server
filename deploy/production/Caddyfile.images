@@ -1,0 +1,40 @@
+# Import from the existing HOMELAB HTTPS site. The argument is its validated client IP.
+header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "no-referrer"
+    Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; media-src 'self' https://cdn.exercisedb.dev"
+    -Server
+}
+
+@private path /actuator /actuator/* /_ops /_ops/* /api/v1/admin /api/v1/admin/* /api/v1/auth/private-review/* /.* /*/.*
+handle @private {
+    header Cache-Control "no-store"
+    respond 404
+}
+
+@backend path /api /api/* /oauth2 /oauth2/* /login/oauth2/* /auth/google/*
+handle @backend {
+    request_body {
+        max_size 6000000
+    }
+    reverse_proxy {$SPRING_UPSTREAM} {
+        header_up X-Overload-Client-IP {args[0]}
+        header_up -CF-Connecting-IP
+        header_up -X-Real-IP
+        header_up -Forwarded
+        header_up -X-Overload-Management-Key
+        header_up -X-Overload-Review-Key
+        header_up -X-Overload-Review-Email
+        header_down Cache-Control "no-store"
+    }
+}
+
+handle {
+    reverse_proxy {$PWA_UPSTREAM} {
+        header_up -Cookie
+        header_up -Authorization
+    }
+}

@@ -205,7 +205,7 @@ class DeloadAnalysisIntegrationTests {
         void login()throws Exception {
             String token=csrf();
             email=UUID.randomUUID()+"@example.test";
-            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(Map.of("email",email)),token);assertThat(issued.statusCode()).isEqualTo(202);
+            var issued=send("POST","/api/v1/auth/email-otp/request",JSON.writeValueAsString(com.overload.testfixture.EmailOtpFixtures.signupRequest(email)),token);assertThat(issued.statusCode()).isEqualTo(202);
             var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST","/api/v1/auth/email-otp/verify",JSON.writeValueAsString(Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())),token).statusCode()).isEqualTo(204);
         }

@@ -1077,7 +1077,7 @@ class RoutineIntegrationTests {
 			login(email, UUID.randomUUID());
 		}
 		void login(String email, UUID device) throws Exception {
-			String token = csrf(); var issued = send("POST", "/api/v1/auth/email-otp/request", json(Map.of("email", email)), token);
+			String token = csrf(); var issued = send("POST", "/api/v1/auth/email-otp/request", json(com.overload.testfixture.EmailOtpFixtures.signupRequest(email)), token);
 			assertThat(issued.statusCode()).isEqualTo(202);
 			var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
 			assertThat(send("POST", "/api/v1/auth/email-otp/verify", json(Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", device)), token).statusCode()).isEqualTo(204);

@@ -490,7 +490,7 @@ class EmailReauthenticationIntegrationTests {
 	}
 	private void login(Browser current, String email) throws Exception {
 		var csrf = current.csrf();
-		var request = current.post("/api/v1/auth/email-otp/request", Map.of("email", email), csrf);
+		var request = current.post("/api/v1/auth/email-otp/request", EmailOtpFixtures.signupRequest(email), csrf);
 		assertThat(request.statusCode()).isEqualTo(202);
 		var id = UUID.fromString(JSON.readTree(request.body()).get("challengeId").asString()); var message = sender.messages.get(id);
 		assertThat(current.post("/api/v1/auth/email-otp/verify", Map.of("email", email, "challengeId", id, "code", message.code(), "deviceId", java.util.UUID.randomUUID()), csrf).statusCode()).isEqualTo(204);

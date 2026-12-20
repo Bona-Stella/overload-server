@@ -58,7 +58,7 @@ final class ApprovedCatalogReviewSeed {
         try (var client = HttpClient.newBuilder().cookieHandler(cookies).build()) {
             var csrf = get(client, origin, "/api/v1/auth/csrf");
             var issued = JSON.readTree(V22BrowserEnvironment.send(client, origin, "/api/v1/auth/email-otp/request",
-                    "POST", Map.of("email", email), csrf, 202).body());
+                    "POST", EmailOtpFixtures.signupRequest(email), csrf, 202).body());
             var challenge = UUID.fromString(issued.get("challengeId").asString());
             var message = sender.messages.get(challenge);
             require(message != null && email.equals(message.recipient()), "Test OTP delivery did not match the review account");

@@ -21,6 +21,10 @@ import java.util.function.Consumer;
 
 @TestConfiguration(proxyBeanMethods = false)
 public class EmailOtpFixtures {
+	public static Map<String, Object> signupRequest(String email) {
+		return Map.of("email", email, "signupDocuments",
+				Map.of("termsVersion", "1.0", "privacyNoticeVersion", "1.0"));
+	}
 
 	public static java.util.UUID insertEmailIdentity(JdbcTemplate jdbc,
 			com.overload.overload_server.auth.email.EmailProtection protection, java.util.UUID user, String email) {

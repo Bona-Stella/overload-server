@@ -192,7 +192,7 @@ class GoogleReauthenticationIntegrationTests {
 	}
 
 	@Test void loginStateCannotBeUsedInReauthenticationCallbackAndOriginalLoginStillWorks() throws Exception {
-		var loginFlow=providerFlow(get(browser,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"));
+		var loginFlow=providerFlow(get(browser,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0"));
 		assertThat(get(browser,GoogleReauthenticationSecurity.CALLBACK+"?"+loginFlow.callback().getRawQuery()).statusCode()).isEqualTo(401);
 		assertThat(provider.exchanges.get()).isZero(); assertSuccess(complete(browser,loginFlow));
 	}
@@ -360,7 +360,7 @@ class GoogleReauthenticationIntegrationTests {
 	}
 
 	private void login(Browser current) throws Exception {
-		var start=get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"); assertSuccess(complete(current,providerFlow(start)));
+		var start=get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0"); assertSuccess(complete(current,providerFlow(start)));
 		identity=jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='google'",UUID.class,metadata(current).userId());
 	}
 	private Flow begin(Browser current) throws Exception { provider.authenticationTime=CLOCK.instant().getEpochSecond(); return beginConfigured(current); }
@@ -404,7 +404,7 @@ class GoogleReauthenticationIntegrationTests {
 	private void assertFailure(HttpResponse<String> response){assertThat(response.statusCode()).isEqualTo(302);assertThat(response.headers().firstValue("Location").orElse("").equals(GoogleReauthenticationSecurity.FAILURE)).isTrue();}
 	private void assertNoProviderStorage(){assertThat(count("SELECT count(*) FROM spring_session_attributes WHERE attribute_name LIKE '%GoogleReauthenticationRequests%' OR attribute_name LIKE '%JdbcAuthorizationRequestRepository%'")).isZero();for(var bytes:jdbc.queryForList("SELECT attribute_bytes FROM spring_session_attributes",byte[].class)){assertThat(provider.containsProviderToken(bytes)).isFalse();}}
 	private void otpLogin(Browser current,String email) throws Exception {
-		var csrf=csrf(current);var issued=post(current,"/api/v1/auth/email-otp/request",Map.of("email",email),csrf);assertThat(issued.statusCode()).isEqualTo(202);
+		var csrf=csrf(current);var issued=post(current,"/api/v1/auth/email-otp/request",EmailOtpFixtures.signupRequest(email),csrf);assertThat(issued.statusCode()).isEqualTo(202);
 		var id=UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());OtpEmailSender.Message message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(id);
 		assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",id,"code",message.code(), "deviceId", java.util.UUID.randomUUID()),csrf).statusCode()).isEqualTo(204);
 		identity=jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='email'",UUID.class,metadata(current).userId());

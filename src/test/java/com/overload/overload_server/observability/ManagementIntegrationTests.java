@@ -97,7 +97,7 @@ class ManagementIntegrationTests {
             assertThat(waitReadiness(http, 200)).isLessThan(Duration.ofSeconds(15));
             assertThat(ops(http, "/health/liveness").body()).isEqualTo("{\"status\":\"UP\"}");
             assertThat(jdbc.queryForObject("SELECT max(installed_rank) FROM flyway_schema_history WHERE success", Integer.class))
-                    .isEqualTo(74);
+                    .isEqualTo(86);
 
             for (int i = 0; i < 12; i++) {
                 var response = authenticated(http, product, "/api/v1/health/fixture/" + UUID.randomUUID(), session);
@@ -111,7 +111,13 @@ class ManagementIntegrationTests {
                     .header("Origin", "http://fixture.invalid").header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
             assertThat(http.send(intake, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
+            // The pause timer is registered after the first observed GC notification.
+            System.gc();
             var names = ops(http, "/metrics");
+            for (int attempt = 0; attempt < 20 && !names.body().contains("jvm.gc.pause"); attempt++) {
+                Thread.sleep(50);
+                names = ops(http, "/metrics");
+            }
             assertThat(names.statusCode()).isEqualTo(200);
             assertThat(names.body()).contains("jvm.memory.used", "jvm.gc.pause", "jvm.threads.live", "jvm.classes.loaded",
                     "process.cpu.usage", "process.uptime", "system.cpu.usage", "hikaricp.connections.active",

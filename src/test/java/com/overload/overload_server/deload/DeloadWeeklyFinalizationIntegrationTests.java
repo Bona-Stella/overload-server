@@ -195,15 +195,19 @@ class DeloadWeeklyFinalizationIntegrationTests {
         var s=weight(0,1,1);weight(1,1,1);clock("2026-11-08T19:00:00Z");assertThat(finalizer.runBatch()).isEqualTo(2);
         jdbc.update("UPDATE performed_sets SET deleted_at=now() WHERE id=?",s.sets().getFirst());
         var total=finalizer.accumulated(owner,0);assertThat(total.blockedAt()).isEqualTo(monday);assertThat(total.confirmedThrough()).isNull();assertThat(total.weeks()).isEqualTo(ExactFraction.ZERO);
-        assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(weeklyRows().getFirst().operation()).isEqualTo("ADD");
+        assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(weeklyRows().getFirst().operation()).isNull();
         assertThat(finish().confirmed()).isEqualTo(1);assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(finalizer.runBatch()).isZero();assertThat(finalizer.accumulated(owner,0).weeks()).isEqualTo(ExactFraction.ZERO);
     }
-    @Test void g3DirtyClearKeepsDurableWeeklyInvalidationAndOriginalScores() {
+    @Test void g3DirtyClearKeepsDurableWeeklyInvalidationAndDoesNotRestoreErasedScores() {
         var s=weight(0,1,1);weight(1,1,1);calendar(monday,monday.minusDays(1));
         var g3=app.getBean(com.overload.overload_server.statistics.DailyTrainingReviewService.class);g3.reviewBatch();assertThat(finish().confirmed()).isEqualTo(1);
         var original=weeklyRows().getFirst();jdbc.update("UPDATE performed_sets SET deleted_at=now() WHERE id=?",s.sets().getFirst());g3.reviewBatch();
         assertThat(jdbc.queryForObject("SELECT needs_recheck FROM daily_training_assessments WHERE user_id=? AND workout_date=?",Boolean.class,owner,monday)).isFalse();
-        var saved=weeklyRows().getFirst();assertThat(saved.dirty()).isTrue();assertThat(saved.e()).isEqualTo(original.e());assertThat(saved.contribution()).isEqualTo(original.contribution());
+        var saved=weeklyRows().getFirst();
+        assertThat(saved.dirty()).isTrue();
+        assertThat(saved.status()).isEqualTo("PENDING");
+        assertThat(saved.e()).isNull();
+        assertThat(saved.contribution()).isNull();
         assertThat(saved.revision()).isGreaterThan(original.revision());assertThat(finalizer.accumulated(owner,0).blockedAt()).isEqualTo(monday);
     }
     @Test void multipleWorkersAlsoSerializeAtTheOwnerBoundary()throws Exception {
@@ -294,7 +298,9 @@ class DeloadWeeklyFinalizationIntegrationTests {
             }catch(java.sql.SQLException failure){throw new IllegalStateException(failure);}
         }};
         try {g3.reviewBatch();}finally{WorkoutReadFixtures.observer=null;}
-        assertThat(failed).isTrue();assertThat(weeklyRows().getFirst().dirty()).isFalse();
+        assertThat(failed).isTrue();
+        assertThat(weeklyRows().getFirst().dirty()).isTrue();
+        assertThat(weeklyRows().getFirst().contribution()).isNull();
         assertThat(jdbc.queryForObject("SELECT needs_recheck FROM daily_training_assessments WHERE user_id=? AND workout_date=?",Boolean.class,owner,monday)).isTrue();
         g3.reviewBatch();assertThat(weeklyRows().getFirst().dirty()).isTrue();
         assertThat(jdbc.queryForObject("SELECT needs_recheck FROM daily_training_assessments WHERE user_id=? AND workout_date=?",Boolean.class,owner,monday)).isFalse();

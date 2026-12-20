@@ -135,7 +135,7 @@ class EmailIdentityIntegrationTests {
         issueWithRequestInfo(browser, REAUTH + "request", Map.of(), OtpPurpose.REAUTH);
         issueWithRequestInfo(browser, REAUTH + "change/request", Map.of("email", "next@example.test"), OtpPurpose.CONTACT_CHANGE);
         try (var anonymous = new Browser()) {
-            issueWithRequestInfo(anonymous, "/api/v1/auth/email-otp/request", Map.of("email", "login@example.test"), OtpPurpose.LOGIN);
+            issueWithRequestInfo(anonymous, "/api/v1/auth/email-otp/request", com.overload.testfixture.EmailOtpFixtures.signupRequest("login@example.test"), OtpPurpose.LOGIN);
         }
     }
 
@@ -363,7 +363,7 @@ class EmailIdentityIntegrationTests {
     void silentlySuppressedProofWritesCannotReportAuthenticationSuccess(String source) throws Exception {
         if(!source.equals("LOGIN")){googleLogin(browser);if(source.equals("REAUTH")){enroll(browser);dropProof(browser);}}
         UUID candidate=source.equals("CONTACT_ENROLL")?candidate(browser):null;
-        var message=source.equals("LOGIN")?issue(browser,"/api/v1/auth/email-otp/request",Map.of("email",provider.email))
+        var message=source.equals("LOGIN")?issue(browser,"/api/v1/auth/email-otp/request",com.overload.testfixture.EmailOtpFixtures.signupRequest(provider.email))
                 :issue(browser,source.equals("REAUTH")?REAUTH+"request":REAUTH+"registration/request",candidate==null?Map.of():Map.of("candidateId",candidate));
         var before=source.equals("LOGIN")?null:metadata(browser);
         jdbc.execute("CREATE OR REPLACE FUNCTION proof_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.attribute_name='com.overload.overload_server.security.EmailOwnershipProof' THEN RETURN NULL; END IF; RETURN NEW; END $$");
@@ -520,15 +520,16 @@ class EmailIdentityIntegrationTests {
         assertThat(count("SELECT count(*) FROM auth_identities WHERE provider='email'")).isZero();assertThat(proof(browser)).isEqualTo(evidence);
     }
 
-    private Map<String,Object> business(){return Map.of("users",jdbc.queryForList("SELECT * FROM users ORDER BY id"),"routines",jdbc.queryForList("SELECT * FROM routines ORDER BY id"),"settings",jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
+    // V77 advances the authentication revision on successful identity and contact changes.
+    private Map<String,Object> business(){return Map.of("users",jdbc.queryForList("SELECT to_jsonb(u) - 'recovery_auth_version' AS row FROM users u ORDER BY id"),"routines",jdbc.queryForList("SELECT * FROM routines ORDER BY id"),"settings",jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"));}
     private void dropProof(Browser current){setProof(current,null);}
     private static void setProof(Browser current,EmailOwnershipProof value){SessionRepository repository=app.getBean(SessionRepository.class);Session s=(Session)repository.findById(current.cookie());if(value==null)s.removeAttribute(EmailOwnershipProof.ATTRIBUTE);else s.setAttribute(EmailOwnershipProof.ATTRIBUTE,value);repository.save(s);}
     private static EmailOwnershipProof proof(Browser current){Session s=(Session)app.getBean(SessionRepository.class).findById(current.cookie());return s.getAttribute(EmailOwnershipProof.ATTRIBUTE);}
     private static SessionMetadata metadata(Browser current){Session s=(Session)app.getBean(SessionRepository.class).findById(current.cookie());assertThat(s!=null).isTrue();return s.getAttribute(SessionMetadata.ATTRIBUTE);}
     private UUID emailIdentity(Browser current){return jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='email'",UUID.class,metadata(current).userId());}
     private long count(String query){return jdbc.queryForObject(query,Long.class);}
-    private void emailLogin(Browser current,String email)throws Exception{var message=issue(current,"/api/v1/auth/email-otp/request",Map.of("email",email));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())).statusCode()).isEqualTo(204);}
-    private void googleLogin(Browser current)throws Exception{assertThat(callback(current,flow(get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"))).statusCode()).isEqualTo(302);assertThat(get(current,"/api/v1/auth/session").statusCode()).isEqualTo(200);}
+    private void emailLogin(Browser current,String email)throws Exception{var message=issue(current,"/api/v1/auth/email-otp/request",com.overload.testfixture.EmailOtpFixtures.signupRequest(email));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())).statusCode()).isEqualTo(204);}
+    private void googleLogin(Browser current)throws Exception{assertThat(callback(current,flow(get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0"))).statusCode()).isEqualTo(302);assertThat(get(current,"/api/v1/auth/session").statusCode()).isEqualTo(200);}
     private UUID candidate(Browser current)throws Exception{
         var id=jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='google'",UUID.class,metadata(current).userId());
         var request=HttpRequest.newBuilder(URI.create(base+"/oauth2/contact/google")).header("Content-Type","application/x-www-form-urlencoded").header("X-CSRF-TOKEN",csrf(current)).POST(HttpRequest.BodyPublishers.ofString("identityId="+id)).build();

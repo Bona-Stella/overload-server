@@ -83,7 +83,7 @@ class GoogleLinkFrontendIntegrationTests {
         assertThat(JSON.readTree(get("/api/v1/auth/identities").body()).get("identities").size()).isEqualTo(1);assertNoTokens();
     }
     @Test void existingOtherOwnerRemainsSeparateAndConflictReturnsNoReasonOrIdentifiers()throws Exception {
-        get("/api/v1/auth/csrf");get(flow(get("/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1")).toString());var other=metadata().userId();
+        get("/api/v1/auth/csrf");get(flow(get("/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0")).toString());var other=metadata().userId();
         assertThat(post("/api/v1/auth/logout",Map.of()).statusCode()).isEqualTo(204);login();var before=metadata();var evidence=proof();var data=business();
         assertReturn(get(flow(start(true,"")).toString()),FAILURE);assertThat(metadata()).isEqualTo(before);assertThat(proof()).isEqualTo(evidence);assertThat(business()).isEqualTo(data);
         assertThat(jdbc.queryForObject("SELECT user_id FROM auth_identities WHERE provider='google' AND subject=?",UUID.class,provider.subject)).isEqualTo(other);
@@ -105,7 +105,7 @@ class GoogleLinkFrontendIntegrationTests {
     }
     void login()throws Exception {
         String email="link-"+UUID.randomUUID()+"@example.test";
-        var r=post("/api/v1/auth/email-otp/request",Map.of("email",email));assertThat(r.statusCode()).isEqualTo(202);
+        var r=post("/api/v1/auth/email-otp/request",EmailOtpFixtures.signupRequest(email));assertThat(r.statusCode()).isEqualTo(202);
         var message=app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(r.body()).get("challengeId").asString()));
         assertThat(post("/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())).statusCode()).isEqualTo(204);
     }
@@ -124,7 +124,8 @@ class GoogleLinkFrontendIntegrationTests {
     SessionMetadata metadata(){return session().getAttribute(SessionMetadata.ATTRIBUTE);}
     EmailOwnershipProof proof(){return session().getAttribute(EmailOwnershipProof.ATTRIBUTE);}
     void setProof(EmailOwnershipProof proof){Session s=session();if(proof==null)s.removeAttribute(EmailOwnershipProof.ATTRIBUTE);else s.setAttribute(EmailOwnershipProof.ATTRIBUTE,proof);app.getBean(SessionRepository.class).save(s);}
-    Object business(){return List.of(jdbc.queryForList("SELECT * FROM users ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot ORDER BY user_id"));}
+    // V77 advances the authentication revision on successful identity and contact changes.
+    Object business(){return List.of(jdbc.queryForList("SELECT to_jsonb(u) - 'recovery_auth_version' AS row FROM users u ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot ORDER BY user_id"));}
     void assertNoTokens(){for(var raw:jdbc.queryForList("SELECT attribute_bytes FROM spring_session_attributes",byte[].class))assertThat(new String(raw,StandardCharsets.ISO_8859_1)).doesNotContain("OidcUser","OidcIdToken","OAuth2AccessToken","OAuth2AuthorizedClient");}
     static void assertReturn(HttpResponse<String> response,String target){assertThat(response.statusCode()).isEqualTo(302);assertThat(response.headers().firstValue("Location")).contains(target);}
 }

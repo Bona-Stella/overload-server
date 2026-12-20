@@ -2,9 +2,14 @@ package com.overload.overload_server.recovery;
 
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.account.AccountProvisioningService;
+import com.overload.overload_server.account.InternalTestAccount;
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.auth.email.EmailProtection;
+import com.overload.overload_server.catalog.BaselineCatalogFixture;
+import com.overload.overload_server.workoutsession.BaselineTrainingCommand;
 import com.overload.testfixture.EmailOtpFixtures;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,6 +54,62 @@ class BackupRecoveryIntegrationTests {
     private final String routineKey = Base64.getEncoder().encodeToString(randomBytes());
     @TempDir Path files;
 
+    @Test void productionDemoAndEmailSessionsUseTheSameProtectedApiAndSeparateOwners() throws Exception {
+        try (var network = Network.newNetwork();
+             var guard = database(network, UUID.randomUUID().toString()).withNetworkAliases("overload-guard");
+             var source = database(network, guard.getEnvMap().get("RECOVERY_LINK_PASSWORD"))) {
+            guard.start(); source.start();
+            try (var application = app(source)) { /* Apply the current schema before enrolling. */ }
+            command(true, "init-control", guard);
+            command(true, "enroll", guard, source.getContainerId());
+            UUID ordinary;
+            UUID ordinaryRoutine;
+            try (var application = app(source)) {
+                var jdbc = jdbc(source);
+                BaselineCatalogFixture.load(jdbc);
+                ordinary = addUser(application, "production-fixture@example.test");
+                ordinaryRoutine = routine(jdbc, ordinary);
+            }
+            try (var production = app(source, "--spring.profiles.active=production", "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1",
+                    "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true", "--OVERLOAD_PUBLIC_DEMO_DATABASE=overload_recovery_isolated",
+                    "--OVERLOAD_LOG_DIRECTORY=build/ci-production-logs/demo");
+                 var demo = new Browser(production); var ordinaryBrowser = new Browser(production)) {
+                var demoBody = Map.<String, Object>of("email", PublicDemoAccount.EMAIL);
+                assertThat(demo.trustedPost("/api/v1/auth/public-demo/login", demoBody).statusCode()).isEqualTo(503);
+                runProductionDemoReset(source);
+                var demoDb = jdbc(source);
+                assertThat(demoDb.queryForObject("""
+                        SELECT count(*) FROM public_demo_baseline WHERE user_id=?
+                        AND baseline_date=(statement_timestamp() AT TIME ZONE 'Asia/Seoul')::date
+                        """, Long.class, PublicDemoAccount.ID)).isOne();
+                UUID demoRoutine = demoDb.queryForObject("""
+                        SELECT id FROM routines WHERE user_id=? AND deleted_at IS NULL ORDER BY id LIMIT 1
+                        """, UUID.class, PublicDemoAccount.ID);
+                assertThat(demo.trustedPost("/api/v1/auth/public-demo/login", demoBody).statusCode()).isEqualTo(204);
+                var session = JSON.readTree(demo.trusted("GET", SESSION, null, null).body());
+                assertThat(session.get("userId").asString()).isEqualTo(PublicDemoAccount.ID.toString());
+                assertThat(session.get("tier").asString()).isEqualTo("TEST");
+                assertThat(session.get("publicDemo").asBoolean()).isTrue();
+                assertThat(demo.trusted("GET", ROUTINES, null, null).body())
+                        .contains(demoRoutine.toString()).doesNotContain(ordinaryRoutine.toString());
+                var sender = production.getBean(EmailOtpFixtures.FakeSender.class);
+                assertThat(ordinaryBrowser.trustedPost(LOGIN + "request", EmailOtpFixtures.signupRequest(InternalTestAccount.EMAIL)).statusCode()).isEqualTo(503);
+                assertThat(sender.messages).isEmpty();
+                var issued = ordinaryBrowser.trustedPost(LOGIN + "request", EmailOtpFixtures.signupRequest("production-fixture@example.test"));
+                assertThat(issued.statusCode()).isEqualTo(202);
+                var otp = sender.messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
+                assertThat(ordinaryBrowser.trustedPost(LOGIN + "verify", Map.of("email", otp.recipient(), "challengeId", otp.issuanceId(),
+                        "code", otp.code(), "deviceId", UUID.randomUUID())).statusCode()).isEqualTo(204);
+                assertThat(JSON.readTree(ordinaryBrowser.trusted("GET", SESSION, null, null).body()).get("userId").asString()).isEqualTo(ordinary.toString());
+                assertThat(ordinaryBrowser.trusted("GET", ROUTINES, null, null).body())
+                        .contains(ordinaryRoutine.toString()).doesNotContain(demoRoutine.toString());
+                jdbc(source).update("UPDATE public_demo_baseline SET baseline_date=baseline_date-1 WHERE user_id=?", PublicDemoAccount.ID);
+                assertThat(demo.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(503);
+                assertThat(ordinaryBrowser.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(200);
+            }
+        }
+    }
+
     @Test void restoresOnlyVerifiedDataAndFencesOldCredentialsClientsAndFailedRestores() throws Exception {
         String linkPassword = UUID.randomUUID().toString();
         try (var network = Network.newNetwork();
@@ -60,13 +121,23 @@ class BackupRecoveryIntegrationTests {
             source.start();
             first.start();
             second.start();
+            var sourceJdbc = jdbc(source);
+            Flyway.configure().dataSource(sourceJdbc.getDataSource()).target("83").load().migrate();
+            var originalMigrations = sourceJdbc.queryForList(
+                    "SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
+            UUID legacyOwner = UUID.randomUUID();
+            sourceJdbc.update("INSERT INTO users(id,nickname) VALUES (?, 'V83 member')", legacyOwner);
+            UUID legacyRoutine = routine(sourceJdbc, legacyOwner);
             try (var application = app(source); var browser = new Browser(application)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(503);
             }
+            assertThat(sourceJdbc.queryForList(
+                    "SELECT version FROM flyway_schema_history WHERE version::int > 83 ORDER BY installed_rank", String.class))
+                    .containsExactly("84", "85", "86");
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
-                    "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1", "--OVERLOAD_LOG_DIRECTORY=" + files.resolve("production-logs"));
+                    "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1", "--OVERLOAD_LOG_DIRECTORY=build/ci-production-logs/recovery");
                  var browser = new Browser(production)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(403);
                 var trusted = HttpRequest.newBuilder(URI.create(browser.base + HEALTH))
@@ -184,7 +255,6 @@ class BackupRecoveryIntegrationTests {
             }
             // The source is offline to Spring. Without it, an unresolved transaction cannot be assumed aborted or committed.
             var control = jdbc(guard);
-            var sourceJdbc = jdbc(source);
             sourceJdbc.queryForList("SELECT recovery_settle()");
             assertThat(control.queryForObject("""
                 SELECT count(*) FROM recovery_guard.events WHERE owner=? AND operation='WITHDRAW' AND outcome='ABORTED'
@@ -224,6 +294,13 @@ class BackupRecoveryIntegrationTests {
             }
             command(true, "resume", guard, first.getContainerId(), job);
             var firstDb = jdbc(first);
+            assertThat(firstDb.queryForList(
+                    "SELECT version, checksum FROM flyway_schema_history WHERE version::int <= 83 ORDER BY installed_rank"))
+                    .isEqualTo(originalMigrations);
+            assertThat(firstDb.queryForObject(
+                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(86);
+            assertThat(firstDb.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, legacyOwner)).isEqualTo("V83 member");
+            assertThat(firstDb.queryForObject("SELECT user_id FROM routines WHERE id=?", UUID.class, legacyRoutine)).isEqualTo(legacyOwner);
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,suspendedAfterBackup)).isTrue();
             assertThat(firstDb.queryForObject("SELECT result FROM admin_demo_reset WHERE request_id=?",String.class,demoRequest)).isEqualTo("STALE");
@@ -342,6 +419,29 @@ class BackupRecoveryIntegrationTests {
         return app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null).id();
     }
 
+    private void runProductionDemoReset(PostgreSQLContainer db) throws Exception {
+        var config = Map.of(
+                "spring.datasource.url", db.getJdbcUrl(),
+                "spring.datasource.username", db.getUsername(),
+                "spring.datasource.password", db.getPassword(),
+                "OVERLOAD_PUBLIC_DEMO_DATABASE", db.getDatabaseName(),
+                "OVERLOAD_LOG_DIRECTORY", "build/ci-production-logs/demo-worker",
+                "OTP_HMAC_KEY", otpKey,
+                "ROUTINE_SHARE_HMAC_KEY", routineKey);
+        var previous = new java.util.HashMap<String, String>();
+        try {
+            config.forEach((name, value) -> previous.put(name, System.setProperty(name, value)));
+            BaselineTrainingCommand.main(new String[]{"reset-production-demo", "--db=" + db.getDatabaseName(),
+                    "--owner=" + PublicDemoAccount.EMAIL, "--account-id=" + PublicDemoAccount.ID, "--expect-generation=0"});
+        } finally {
+            previous.forEach((name, value) -> {
+                if (value == null) System.clearProperty(name);
+                else System.setProperty(name, value);
+            });
+            EmailOtpFixtures.CLOCK.reset();
+        }
+    }
+
     private static UUID routine(JdbcTemplate jdbc, UUID owner) {
         var id = UUID.randomUUID();
         jdbc.update("INSERT INTO routines(id,user_id,data_generation,name,created_at,updated_at) VALUES (?,?,0,'Recovery fixture',now(),now())", id, owner);
@@ -412,11 +512,30 @@ class BackupRecoveryIntegrationTests {
         final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
         final ConfigurableApplicationContext app;
         final String base;
+        String trustedCookie;
         Browser(ConfigurableApplicationContext app) {
             this.app = app;
             this.base = "http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort();
         }
         String csrf() throws Exception { return JSON.readTree(get(CSRF).body()).get("token").asString(); }
+        HttpResponse<String> trustedPost(String path, Map<String, Object> body) throws Exception {
+            var response = trusted("GET", CSRF, null, null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            return trusted("POST", path, body, JSON.readTree(response.body()).get("token").asString());
+        }
+        HttpResponse<String> trusted(String method, String path, Object body, String csrf) throws Exception {
+            try (var direct = HttpClient.newHttpClient()) {
+                var request = HttpRequest.newBuilder(URI.create(base + path)).header("X-Overload-Client-IP", "192.0.2.1");
+                if (trustedCookie != null) request.header("Cookie", trustedCookie);
+                if (csrf != null) request.header("X-CSRF-TOKEN", csrf);
+                if (body != null) request.header("Content-Type", "application/json");
+                var response = direct.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(), HttpResponse.BodyHandlers.ofString());
+                response.headers().allValues("Set-Cookie").stream().filter(value -> value.startsWith("SESSION="))
+                        .findFirst().ifPresent(value -> trustedCookie = value.split(";", 2)[0]);
+                return response;
+            }
+        }
         HttpResponse<String> get(String path) throws Exception { return send("GET", path, null, null, true); }
         HttpResponse<String> withCookie(String path, String cookie) throws Exception {
             try (var direct = HttpClient.newHttpClient()) {

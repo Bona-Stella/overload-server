@@ -404,11 +404,14 @@ class StatisticsIntegrationTests {
         }
         seed(owner,"AUTO_CLOSED",false,"2026-11-01T14:30:00Z","2026-11-01");
         var selects=new ArrayList<String>();
-        WorkoutReadFixtures.observer=event->{if(event.before()&&(event.sql().stripLeading().toUpperCase(Locale.ROOT).startsWith("SELECT")||event.sql().stripLeading().toUpperCase(Locale.ROOT).startsWith("WITH"))&&!event.sql().toLowerCase(Locale.ROOT).contains("spring_session")) {
+        WorkoutReadFixtures.observer = event -> {
+            String query = event.sql().stripLeading().toLowerCase(Locale.ROOT);
+            if (!event.before() || (!query.startsWith("select") && !query.startsWith("with"))
+                    || query.contains("spring_session") || query.startsWith("select recovery_service_open(")) return;
             selects.add(event.sql());assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
             try { assertThat(event.connection().isReadOnly()).isTrue();assertThat(event.connection().getTransactionIsolation()).isEqualTo(java.sql.Connection.TRANSACTION_REPEATABLE_READ); }
             catch(java.sql.SQLException failure){throw new AssertionError(failure);}
-        }};
+        };
         try { success(browser.get(PATH)); } finally { WorkoutReadFixtures.observer=null; }
         // Overview reads returned deload rest dates once for the entire period, including unscheduled days.
         assertThat(selects.stream().filter(sql -> sql.contains("AS days(offset_days)") && sql.contains("r.returned_to_general"))).hasSize(1);

@@ -244,7 +244,7 @@ class GoogleOidcIntegrationTests {
 
 	@Test
 	void startUsesStateNoncePkceFixedScopesAndIgnoresExternalReturnUrls() throws Exception {
-		var response = get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&next=https://external.example.test&returnUrl=https://other.example.test");
+		var response = get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0&next=https://external.example.test&returnUrl=https://other.example.test");
 		assertThat(response.statusCode()).isEqualTo(302);
 		var uri = URI.create(response.headers().firstValue("Location").orElseThrow());
 		var query = MockProvider.parameters(uri.getRawQuery());
@@ -352,7 +352,7 @@ class GoogleOidcIntegrationTests {
 	@Test
 	void equalEmailNeverMergesOtpAndGoogleAndAuthenticatedBrowsersCannotSwitchAccounts() throws Exception {
 		otpLogin(browser, provider.email); var otpUser = userId(browser); var originalCookie = browser.cookie();
-		assertThat(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1").statusCode()).isEqualTo(409);
+		assertThat(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0").statusCode()).isEqualTo(409);
 		try (var google = new Browser()) {
 			var flow = begin(google);
 			assertThat(complete(browser, flow).statusCode()).isEqualTo(409);
@@ -360,7 +360,7 @@ class GoogleOidcIntegrationTests {
 			assertThat(originalCookie.equals(browser.cookie())).isTrue(); assertThat(userId(browser)).isEqualTo(otpUser);
 			assertSuccess(complete(google, flow)); var googleUser = userId(google);
 			assertThat(googleUser.equals(otpUser)).isFalse();
-			assertThat(get(google, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1").statusCode()).isEqualTo(409);
+			assertThat(get(google, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0").statusCode()).isEqualTo(409);
 			assertThat(complete(google, flow).statusCode()).isEqualTo(409);
 			assertThat(userId(google)).isEqualTo(googleUser);
 			var forged = get(browser, "/api/v1/auth/session?userId=" + googleUser);
@@ -420,7 +420,7 @@ class GoogleOidcIntegrationTests {
 	@Test
 	void pendingRequestPersistenceFailureDoesNotRedirectToGoogle() throws Exception {
 		failureTrigger("spring_session_attributes", "NEW.attribute_name LIKE '%JdbcAuthorizationRequestRepository%'");
-		assertFailure(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"));
+		assertFailure(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0"));
 		assertThat(provider.authorizations.get()).isZero(); assertAnonymousAndNoAccount(browser);
 	}
 
@@ -456,12 +456,12 @@ class GoogleOidcIntegrationTests {
 		int port = URI.create(base).getPort(); application.close(); startApplication(false, port);
 		try {
 			assertThat(application.getBeansOfType(ClientRegistrationRepository.class)).isEmpty();
-			assertThat(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1").statusCode()).isEqualTo(503);
+			assertThat(get(browser, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0").statusCode()).isEqualTo(503);
 			assertThat(get(browser, "/login/oauth2/code/google?code=invalid&state=invalid").statusCode()).isEqualTo(503);
 			assertThat(get(browser, "/api/v1/auth/session").statusCode()).isEqualTo(401);
 			assertThat(get(browser, "/api/v1/health").body()).isEqualTo("{\"status\":\"UP\"}");
 			assertThat(post(browser, "/api/v1/health", Map.of(), null).statusCode()).isEqualTo(405);
-			assertThat(post(browser, "/api/v1/auth/email-otp/request", Map.of("email", provider.email), null).statusCode()).isEqualTo(401);
+			assertThat(post(browser, "/api/v1/auth/email-otp/request", EmailOtpFixtures.signupRequest(provider.email), null).statusCode()).isEqualTo(401);
 			otpLogin(browser, provider.email); assertThat(get(browser, "/api/v1/auth/session").statusCode()).isEqualTo(200);
 		} finally { application.close(); CLOCK.reset(); startApplication(true, port); }
 	}

@@ -56,7 +56,7 @@ HOMELAB의 Spring 실행 환경에 [first-ci.env](../../deploy/production/first-
   확보한다. 검색 키를 바꿀 때는 중지 후 **최소 1시간**을 기다려 OTP·실패·요청 제한을 소진한다.
   명령도 유효한 제한이나 가입 후보가 남아 있으면 중단한다. AES만 교체할 때는 같은 검색 키를 사용한다.
 - `EMAIL_ROTATION_SECRETS_DIR`에 `OLD_` 및 `NEW_` 접두어가 붙은 AES 키·검색 키·버전 파일,
-  그리고 `OTP_HMAC_KEY`·`SPRING_DATASOURCE_PASSWORD` 파일을 둔다. DB URL과 사용자명은
+  그리고 `OTP_HMAC_KEY`·`spring.datasource.password` 파일을 둔다. DB 비밀번호는 Spring configtree의 정규 프로퍼티 파일명을 사용한다. DB URL과 사용자명은
   `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`으로 지정한다. 대상이 일치하는지 확인한 뒤
   `./gradlew rotateEmailKeys --args=--offline`을 실행한다. 이전 키 검증, 암호문 재작성, HMAC 재색인,
   새 키 검증은 한 트랜잭션이다. 검색 키 교체 시 만료 OTP와 제한 기록을 비우고 기존 이메일 소유 증명은

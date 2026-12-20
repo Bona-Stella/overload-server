@@ -184,13 +184,24 @@ class WorkoutSessionIntegrationTests {
 
             String demoEmail = UUID.randomUUID() + "@example.test";
             var testAccount = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(demoEmail), null);
-            jdbc.update("INSERT INTO users(id) VALUES (?)", PublicDemoAccount.ID);
-            jdbc.update("UPDATE auth_identities SET user_id=? WHERE user_id=?", PublicDemoAccount.ID, testAccount.id());
-            demo.login(demoEmail);
-            assertThat(node(demo.get(item)).at("/notice/read").asBoolean()).isFalse();
-            assertThat(demo.send("PUT", item + "/read", json(Map.of("expectedUserId", PublicDemoAccount.ID, "revision", 1)),
-                    demo.csrf()).statusCode()).isEqualTo(403);
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM account_notice_reads WHERE user_id=?", Long.class, PublicDemoAccount.ID)).isZero();
+            var transaction = new org.springframework.transaction.support.TransactionTemplate(
+                    app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+            transaction.executeWithoutResult(status -> BaselineAccountFixture.lockPublicDemo(app, 0));
+            UUID identity = jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=?", UUID.class, testAccount.id());
+            try {
+                jdbc.update("UPDATE auth_identities SET user_id=? WHERE id=?", PublicDemoAccount.ID, identity);
+                demo.login(demoEmail);
+                assertThat(node(demo.get(item)).at("/notice/read").asBoolean()).isFalse();
+                assertThat(demo.send("PUT", item + "/read", json(Map.of("expectedUserId", PublicDemoAccount.ID, "revision", 1)),
+                        demo.csrf()).statusCode()).isEqualTo(403);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM account_notice_reads WHERE user_id=?",
+                        Long.class, PublicDemoAccount.ID)).isZero();
+                assertThat(demo.send("POST", "/api/v1/auth/logout", "{}", demo.csrf()).statusCode()).isEqualTo(204);
+            } finally {
+                var lookup = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(demoEmail);
+                jdbc.update("DELETE FROM user_reauthentication_emails WHERE user_id=? AND email_lookup=?", PublicDemoAccount.ID, lookup);
+                jdbc.update("UPDATE auth_identities SET user_id=? WHERE id=?", testAccount.id(), identity);
+            }
 
             jdbc.update("UPDATE notices SET body='Corrected spelling',updated_at=now() WHERE id=?", active);
             assertThat(node(second.get(item)).at("/notice/read").asBoolean()).isTrue();
@@ -427,7 +438,10 @@ class WorkoutSessionIntegrationTests {
                 "deletedCardioResultIds", List.of())), csrf));
         assertThat(node(browser.get(weightSearch)).get("sessions").size()).isZero();
         assertThat(node(browser.get(trend)).at("/totals/completedSets").asString()).isEqualTo("0");
-        assertThat(node(browser.get(path())).get("completionAssessment")).isEqualTo(detail.get("completionAssessment"));
+        var afterErasure = node(browser.get(path())).get("completionAssessment");
+        assertThat(afterErasure.get("assessedAt")).isEqualTo(detail.get("completionAssessment").get("assessedAt"));
+        assertThat(afterErasure.at("/exercises/0/adviceReason").asString()).isEqualTo("PERFORMANCE_DELETED");
+        assertThat(afterErasure.at("/exercises/0/evaluatedPerformedSetIds").isEmpty()).isTrue();
         // Recreate the nullable identity of a pre-catalog cardio row in this disposable database.
         assertThat(jdbc.update("""
                 UPDATE session_exercises SET standard_exercise_id=NULL, cardio_activity_id=NULL,
@@ -1253,7 +1267,8 @@ class WorkoutSessionIntegrationTests {
         var backends = new HashSet<Integer>(); var transactions = new HashSet<Long>();
         WorkoutReadFixtures.observer = event -> {
             String sql = event.sql().toLowerCase(Locale.ROOT);
-            if (event.before() && (sql.contains("from users") || sql.contains("from routines ") || sql.startsWith("insert into workout_sessions"))) {
+            if (event.before() && !sql.contains("auth_device_sessions")
+                    && (sql.contains("from users") || sql.contains("from routines ") || sql.startsWith("insert into workout_sessions"))) {
                 try (var statement = event.connection().createStatement(); var result = statement.executeQuery("SELECT pg_backend_pid(),txid_current(),current_setting('transaction_isolation')")) {
                     result.next(); backends.add(result.getInt(1)); transactions.add(result.getLong(2));
                     assertThat(result.getString(3)).isEqualTo("read committed");
@@ -1712,7 +1727,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(row().get("completion_assessment_snapshot")).isEqualTo(old);node(finish(1,value));assertThat(eventCount()).isEqualTo(3);
     }
 
-    @Test void deletedPreApprovalPerformanceDoesNotEraseHistoryOrPermanentlyDisqualifyNewApprovedSets() throws Exception {
+    @Test void deletedPreApprovalPerformanceScrubsValuesWithoutDisqualifyingNewApprovedSets() throws Exception {
         var base=initialState();var old=set(base,UUID.randomUUID(),1,"60",8,new Context("INITIAL_APPROVED",null));
         node(save(1,state(base,List.of(old),List.of(),List.of(),List.of(),List.of())));
         var request=new Approval(UUID.randomUUID(),old.sessionExerciseId(),1,null,0,"60","62.5",java.time.Instant.parse("2026-10-31T16:03:00Z"));
@@ -1723,9 +1738,9 @@ class WorkoutSessionIntegrationTests {
         assertThat(exerciseAssessment.get("eligible").asBoolean()).isTrue();
         assertThat(exerciseAssessment.get("comparisonContext").get("approvedWeightKg").asString()).isEqualTo("62.5");
         var original=jdbc.queryForMap("SELECT weight,approved_weight_at_recording,approval_state_at_recording,deleted_at FROM performed_sets WHERE id=?",old.id());
-        assertThat((java.math.BigDecimal)original.get("weight")).isEqualByComparingTo("60");
-        assertThat((java.math.BigDecimal)original.get("approved_weight_at_recording")).isEqualByComparingTo("60");
-        assertThat(original.get("approval_state_at_recording")).isEqualTo("INITIAL_APPROVED");assertThat(original.get("deleted_at")).isNotNull();
+        assertThat((java.math.BigDecimal)original.get("weight")).isZero();
+        assertThat(original.get("approved_weight_at_recording")).isNull();
+        assertThat(original.get("approval_state_at_recording")).isEqualTo("UNVERIFIED");assertThat(original.get("deleted_at")).isNotNull();
         assertThat(count("performed_sets")).isEqualTo(4);assertThat(count("record_change_events")).isEqualTo(1);assertThat(eventCount()).isEqualTo(1);
     }
 
@@ -2022,7 +2037,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @ParameterizedTest @ValueSource(strings={"FINISHED","AUTO_CLOSED"})
-    void closedCorrectionsAndDeletesPreserveSealedFactsAndIncrementOnce(String status) throws Exception {
+    void closedCorrectionsPreserveSealedFactsAndDeletesScrubValues(String status) throws Exception {
         var base=initialState();var value=state(base,confirmed(base,new int[]{10,10,10},new Context("INITIAL_APPROVED",null)).performedSets(),List.of(completedCardio(base,UUID.randomUUID())),List.of(),List.of(),List.of());
         close(status,value);long beforeVersion=(Long)row().get("version");var sealed=closureFacts();var contexts=node(browser.get(path())).get("snapshot").get("recordedContexts");
         var first=value.performedSets().getFirst();var cardioId=value.cardioResults().getFirst().id();
@@ -2034,7 +2049,12 @@ class WorkoutSessionIntegrationTests {
         var again=node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(first.id(),"62.5",9)),List.of(correction),List.of(),List.of()));
         assertThat(again.get("changed").asBoolean()).isFalse();assertThat(again.get("version").asString()).isEqualTo(Long.toString(beforeVersion+1));
         node(patchRecords(List.of(),List.of(),List.of(first.id()),List.of(cardioId)));
-        assertThat(row().get("version")).isEqualTo(beforeVersion+2);assertThat(closureFacts()).isEqualTo(sealed);assertThat(count("record_change_events")).isEqualTo(4);
+        assertThat(row().get("version")).isEqualTo(beforeVersion+2);
+        assertThat(row()).containsEntry("status", status).containsEntry("closed_at", sealed.get("closed_at"))
+                .containsEntry("ended_at", sealed.get("ended_at"));
+        assertThat(count("record_change_events")).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT timer_ms FROM cardio_results WHERE id=?",Long.class,cardioId)).isNull();
+        assertThat(jdbc.queryForObject("SELECT weight FROM performed_sets WHERE id=?",BigDecimal.class,first.id())).isZero();
         assertThat(node(browser.get(path())).get("snapshot").get("state").get("performedSets").size()).isEqualTo(2);
     }
 
@@ -2077,11 +2097,16 @@ class WorkoutSessionIntegrationTests {
         error(browser.get(path()+"/benchmarks"),409,"SESSION_NOT_ACTIVE");
     }
 
-    @Test void sessionLogicalDeletePreservesChildrenAndOriginalFinishConfirmationWithoutResurrection() throws Exception {
+    @Test void sessionLogicalDeleteScrubsChildrenButKeepsOriginalFinishConfirmation() throws Exception {
         var base=initialState();var value=confirmed(base,new int[]{8,8,8},new Context("INITIAL_APPROVED",null));node(finish(1,value));var sealed=closureFacts();
         var response=node(browser.send("DELETE",path(),json(recordScope()),csrf));assertThat(response.get("deletedAt").isNull()).isFalse();
-        assertThat(count("performed_sets")).isEqualTo(3);assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=? AND deleted_at IS NOT NULL",Integer.class,session)).isZero();
-        assertThat(closureFacts()).isEqualTo(sealed);assertThat(node(browser.get(path())).get("deletedAt").isNull()).isFalse();
+        assertThat(count("performed_sets")).isEqualTo(3);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM performed_sets WHERE session_id=? AND deleted_at IS NOT NULL
+                AND weight=0 AND session_exercise_id IS NULL
+                """,Integer.class,session)).isEqualTo(3);
+        assertThat(row()).containsEntry("status","FINISHED").containsEntry("closed_at",sealed.get("closed_at"));
+        assertThat(node(browser.get(path())).get("deletedAt").isNull()).isFalse();
         var retry=node(finish(1,value));assertThat(retry.get("duplicate").asBoolean()).isTrue();assertThat(retry.get("deletedAt").isNull()).isFalse();assertThat(row().get("version")).isEqualTo(2L);
         error(patchRecords(List.of(new WorkoutRecordData.SetCorrection(value.performedSets().getFirst().id(),"60",9)),List.of(),List.of(),List.of()),409,"SESSION_DELETED");
         error(save(2,value),409,"SESSION_DELETED");error(browser.send("POST",path()+"/takeover",json(takeoverBody(UUID.randomUUID(),"0")),csrf),409,"SESSION_DELETED");
@@ -2099,7 +2124,7 @@ class WorkoutSessionIntegrationTests {
             try {
                 var first=executor.submit(()->browser.send("PATCH",path()+"/records",json(firstBody),csrf));assertThat(locked.await(10,TimeUnit.SECONDS)).isTrue();
                 var second=executor.submit(()->other.send("PATCH",path()+"/records",json(secondBody),otherCsrf));
-                try{assertLockWait("workout_sessions");}finally{release.countDown();}
+                try{assertLockWait("users");}finally{release.countDown();}
                 node(first.get(15,TimeUnit.SECONDS));error(second.get(15,TimeUnit.SECONDS),409,"SESSION_VERSION_CONFLICT");
             }finally{release.countDown();WorkoutReadFixtures.observer=null;}
         }
@@ -2250,8 +2275,10 @@ class WorkoutSessionIntegrationTests {
         var events=node(browser.get(path()+"/record-change-events")).get("events");
         assertThat(events.toString()).contains(a.toString(),"PLATE");
         node(patchRecords(List.of(),List.of(),List.of(first.id()),List.of()));
-        assertThat(jdbc.queryForObject("SELECT manufacturer_id FROM performed_sets WHERE id=?",UUID.class,first.id())).isEqualTo(a);
-        assertThat(closureFacts()).isEqualTo(frozen);
+        assertThat(jdbc.queryForObject("SELECT manufacturer_id FROM performed_sets WHERE id=?",UUID.class,first.id())).isNull();
+        assertThat(jdbc.queryForObject("SELECT load_type FROM performed_sets WHERE id=?",String.class,first.id())).isNull();
+        assertThat(node(browser.get(path()+"/record-change-events")).get("events").toString()).doesNotContain(a.toString());
+        assertThat(row()).containsEntry("status",status).containsEntry("closed_at",frozen.get("closed_at"));
     }
 
     @Test void activeRoutineEquipmentEditIsBlockedAndChangedSessionEquipmentCannotApplyApproval() throws Exception {
@@ -2278,7 +2305,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(row()).isEqualTo(original);
     }
 
-    @Test void cardioGoalRangesPersistAcrossRoutineStartAndAppliedPlanWithoutFillingActuals() throws Exception {
+    @Test void cadencePersistsAndHeartRateIsDiscardedAcrossRoutineAndSessionWrites() throws Exception {
         var plan = cardioPlan();
         plan.put("targetDistanceKm", "500");
         plan.put("intensity", Map.of("mode", "PACE", "value", "60"));
@@ -2294,9 +2321,9 @@ class WorkoutSessionIntegrationTests {
         var routinePath = "/api/v1/routines/" + routine;
         error(browser.send("PUT", routinePath, json(invalid), csrf), 400, "INVALID_REQUEST");
         var saved = node(browser.send("PUT", routinePath, json(update), csrf));
-        assertThat(saved.at("/cardioPlacements/0/plan/heartRateBpm/min").isNull()).isTrue();
+        assertThat(saved.at("/cardioPlacements/0/plan/heartRateBpm").isMissingNode()).isTrue();
         assertThat(saved.at("/cardioPlacements/0/plan/cadence/max").asInt()).isEqualTo(300);
-        assertThat(jdbc.queryForObject("SELECT heart_rate_max_bpm FROM routine_cardio_placements WHERE id=?", Integer.class, cardio)).isEqualTo(250);
+        assertThat(jdbc.queryForObject("SELECT heart_rate_max_bpm FROM routine_cardio_placements WHERE id=?", Integer.class, cardio)).isNull();
 
         var base = initialState();
         var activity = base.appliedPlan().cardioActivities().getFirst().sessionActivityId();
@@ -2309,8 +2336,9 @@ class WorkoutSessionIntegrationTests {
         node(save(1, state));
         assertThat(node(save(1, state)).get("duplicate").asBoolean()).isTrue();
         var detail = node(browser.get(path()));
-        assertThat(detail.at("/initialPlan/cardioActivities/0/plan/heartRateBpm/max").asInt()).isEqualTo(250);
-        assertThat(detail.at("/snapshot/state/appliedPlan/cardioActivities/0/plan/heartRateBpm/max").asInt()).isEqualTo(150);
+        assertThat(detail.at("/initialPlan/cardioActivities/0/plan/heartRateBpm").isMissingNode()).isTrue();
+        assertThat(detail.at("/snapshot/state/appliedPlan/cardioActivities/0/plan/heartRateBpm").isMissingNode()).isTrue();
+        assertThat(detail.at("/snapshot/state/appliedPlan/cardioActivities/0/plan/cadence/max").asInt()).isEqualTo(300);
         var result = detail.at("/snapshot/state/cardioResults/0/result");
         assertThat(result.get("distanceKm").isNull()).isTrue();
         assertThat(result.get("averageBpm").isNull()).isTrue();
@@ -2371,7 +2399,8 @@ class WorkoutSessionIntegrationTests {
         var revised = node(browser.get(path()));
         assertThat(revised.get("achievement")).isEqualTo(changed.get("achievement"));
         assertThat(revised.get("initialPlan")).isEqualTo(detail.get("initialPlan"));
-        assertThat(revised.get("completionAssessment")).isEqualTo(finish.get("completionAssessment"));
+        assertThat(revised.at("/completionAssessment/overallWeightPlanComplete").isNull()).isTrue();
+        assertThat(revised.at("/completionAssessment/assessedAt")).isEqualTo(finish.at("/completionAssessment/assessedAt"));
         assertThat(node(browser.get(BASE + "/closed?view=ALL")).at("/sessions/0/achievement")).isEqualTo(revised.get("achievement"));
         assertThat(jdbc.queryForObject("SELECT replacement_classification::text FROM session_exercises WHERE id=?", String.class, first)).isEqualTo(frozen);
         var candidates = node(browser.get("/api/v1/statistics/performed-exercises?kind=ALL&groupBy=EXERCISE")).get("items");
@@ -2481,7 +2510,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(count("record_change_events")).isEqualTo(5);assertThat(eventCount()).isZero();
         assertThat(jdbc.queryForMap("SELECT initial_plan_snapshot::text,applied_plan_snapshot::text,completion_assessment_snapshot::text,last_snapshot_hash,last_workout_synced_at FROM workout_sessions WHERE id=?",session)).isEqualTo(sealed);
     }
-    @Test void stairsRoutineAndResultsKeepDistinctExercisesWithTimeAndHeartRateOnly() throws Exception {
+    @Test void stairsRoutineAndResultsKeepDistinctExercisesAndDiscardHeartRate() throws Exception {
         var plans = new ArrayList<Map<String, Object>>();
         for (String name : List.of("계단 오르기", "스텝밀")) {
             var plan = cardioPlan();
@@ -2528,8 +2557,8 @@ class WorkoutSessionIntegrationTests {
         assertThat(detail.at("/initialPlan/cardioActivities")).extracting(row -> row.at("/plan/name").asString())
                 .containsExactly("계단 오르기","스텝밀");
         assertThat(detail.at("/snapshot/state/cardioResults")).allSatisfy(row -> assertThat(row.at("/result/distanceKm").isNull()).isTrue());
-        assertThat(detail.at("/snapshot/state/cardioResults")).extracting(row -> row.at("/result/averageBpm").asInt())
-                .containsExactlyInAnyOrder(140, 145);
+        assertThat(detail.at("/snapshot/state/cardioResults")).hasSize(2)
+                .allSatisfy(row -> assertThat(row.at("/result/averageBpm").isNull()).isTrue());
         var overview = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02"));
         assertThat(overview.at("/cardioByKind/0/kind").asString()).isEqualTo("STAIRS");
         assertThat(overview.at("/cardioByCategory/0/category").asString()).isEqualTo("WALKING");
@@ -3127,7 +3156,9 @@ class WorkoutSessionIntegrationTests {
         assertThat(closed.get("endedAt").isNull()).isTrue();
         assertThat(closed.at("/timing/officialWorkoutMs").asString()).isEqualTo("122000");
         node(patchRecords(List.of(),List.of(),List.of(facts.performedSets().getFirst().id()),List.of()));
-        assertThat(node(browser.get(path())).get("timing")).isEqualTo(closed.get("timing"));
+        var timingAfterErasure = node(browser.get(path())).get("timing");
+        assertThat(timingAfterErasure.get("timingStatus").asString()).isEqualTo("UNAVAILABLE");
+        assertThat(timingAfterErasure.get("cardioActiveMs")).isEqualTo(closed.at("/timing/cardioActiveMs"));
     }
 
     @Test void eighthFinalApprovalStoresManualValueInsteadOfRecommendation()throws Exception{
@@ -3281,7 +3312,7 @@ class WorkoutSessionIntegrationTests {
                 """, approval.id());
         assertThat(jdbc.queryForObject("SELECT expected_approval_event_id FROM session_weight_approval_requests WHERE id=?",
                 UUID.class, approval.id())).isNotNull();
-        node(browser.send("DELETE", path(), json(recordScope()), csrf));
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(set.id(), "66", 9)), List.of(), List.of(), List.of()));
         var assignment = List.of(Map.of("dayOfWeek", 1, "routineId", routine));
         node(browser.send("PUT", schedulePath(), json(scheduleBody("0", assignment)), csrf));
 
@@ -3526,7 +3557,7 @@ class WorkoutSessionIntegrationTests {
         var locked = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var once = new AtomicBoolean();
-        var firstSql = resetFirst ? "delete from daily_training_assessments" : "insert into performed_sets";
+        var firstSql = resetFirst ? "select delete_owner_workout(" : "insert into performed_sets";
         EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
         try (var secondDevice = new Browser(); var executor = Executors.newFixedThreadPool(2)) {
             secondDevice.login(email);
@@ -3823,7 +3854,7 @@ class WorkoutSessionIntegrationTests {
             };
             WorkoutReadFixtures.observer = event -> {
                 var sql = event.sql().stripLeading();
-                if (!event.before() && sql.startsWith("DELETE FROM daily_training_assessments")) {
+                if (!event.before() && sql.startsWith("SELECT delete_owner_workout(")) {
                     locked.countDown();
                     await(release);
                 }
@@ -4054,7 +4085,7 @@ class WorkoutSessionIntegrationTests {
             assertThat(verifyLogin(email, issueLogin(email, token), token, device).statusCode()).isEqualTo(204);
         }
         com.overload.overload_server.auth.email.OtpEmailSender.Message issueLogin(String email, String token) throws Exception {
-            var issued = send("POST", "/api/v1/auth/email-otp/request", json(Map.of("email", email)), token);
+            var issued = send("POST", "/api/v1/auth/email-otp/request", json(com.overload.testfixture.EmailOtpFixtures.signupRequest(email)), token);
             assertThat(issued.statusCode()).as(issued.body()).isEqualTo(202);
             return app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
         }

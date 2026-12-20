@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("75");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("86");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -599,8 +599,8 @@ class CatalogIntegrationTests {
         var path = detailPath(id(1));
         assertThat(browser.send("PATCH", path, "{\"name\":\"변조\"}", csrf).statusCode()).isEqualTo(405);
         assertThat(browser.send("PUT", path, "{\"name\":\"변조\"}", csrf).statusCode()).isEqualTo(405);
-        assertThat(browser.get("/api/v1/admin/standard-exercises/" + id(1)).statusCode()).isEqualTo(404);
-        assertThat(browser.send("PUT", "/api/v1/admin/standard-exercises/" + id(1), "{}", csrf).statusCode()).isEqualTo(404);
+        assertThat(browser.get("/api/v1/admin/standard-exercises/" + id(1)).statusCode()).isEqualTo(403);
+        assertThat(browser.send("PUT", "/api/v1/admin/standard-exercises/" + id(1), "{}", csrf).statusCode()).isEqualTo(403);
         assertThat(reviews().get(id(1))).isEqualTo(before);
     }
 
@@ -633,8 +633,8 @@ class CatalogIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_source", Integer.class)).isZero();
         var csrf = browser.csrf();
         for (String path : List.of("/api/v1/admin/exercisedb/intake", "/api/v1/admin/exercisedb/Case123/link")) {
-            assertThat(browser.get(path).statusCode()).isEqualTo(404);
-            assertThat(browser.send("POST", path, "{}", csrf).statusCode()).isEqualTo(404);
+            assertThat(browser.get(path).statusCode()).isEqualTo(403);
+            assertThat(browser.send("POST", path, "{}", csrf).statusCode()).isEqualTo(403);
         }
     }
 
@@ -1103,7 +1103,7 @@ class CatalogIntegrationTests {
         final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
         void login() throws Exception {
             String email = UUID.randomUUID() + "@example.test", token = csrf();
-            var issued = send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(Map.of("email", email)), token);
+            var issued = send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(com.overload.testfixture.EmailOtpFixtures.signupRequest(email)), token);
             assertThat(issued.statusCode()).isEqualTo(202);
             var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST", "/api/v1/auth/email-otp/verify", JSON.writeValueAsString(Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", java.util.UUID.randomUUID())), token).statusCode()).isEqualTo(204);
