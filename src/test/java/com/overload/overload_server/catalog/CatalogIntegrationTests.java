@@ -599,8 +599,8 @@ class CatalogIntegrationTests {
         var path = detailPath(id(1));
         assertThat(browser.send("PATCH", path, "{\"name\":\"변조\"}", csrf).statusCode()).isEqualTo(405);
         assertThat(browser.send("PUT", path, "{\"name\":\"변조\"}", csrf).statusCode()).isEqualTo(405);
-        assertThat(browser.get("/api/v1/admin/standard-exercises/" + id(1)).statusCode()).isEqualTo(404);
-        assertThat(browser.send("PUT", "/api/v1/admin/standard-exercises/" + id(1), "{}", csrf).statusCode()).isEqualTo(404);
+        assertThat(browser.get("/api/v1/admin/standard-exercises/" + id(1)).statusCode()).isEqualTo(403);
+        assertThat(browser.send("PUT", "/api/v1/admin/standard-exercises/" + id(1), "{}", csrf).statusCode()).isEqualTo(403);
         assertThat(reviews().get(id(1))).isEqualTo(before);
     }
 
@@ -633,8 +633,8 @@ class CatalogIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_source", Integer.class)).isZero();
         var csrf = browser.csrf();
         for (String path : List.of("/api/v1/admin/exercisedb/intake", "/api/v1/admin/exercisedb/Case123/link")) {
-            assertThat(browser.get(path).statusCode()).isEqualTo(404);
-            assertThat(browser.send("POST", path, "{}", csrf).statusCode()).isEqualTo(404);
+            assertThat(browser.get(path).statusCode()).isEqualTo(403);
+            assertThat(browser.send("POST", path, "{}", csrf).statusCode()).isEqualTo(403);
         }
     }
 

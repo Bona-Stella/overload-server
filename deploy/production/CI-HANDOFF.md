@@ -23,3 +23,13 @@ CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와
 ## 인수 시 확인
 
 두 GitHub Actions 실행의 게시 단계가 성공한 뒤 `ghcr.io/...@sha256:...` 형식으로 고정한다. 공개 HTTPS에서 Spring Health, `/api/v1/app-version`, 정적 `release.json`, Worker 및 이전 해시 자산, Google OAuth 콜백, 이메일 OTP, developer 차단, 공개 DEMO 세션과 일반 회원 데이터 격리를 확인한다. [PWA 배포 순서](../../../overload-pwa/docs/engineering/pwa-updates.md#배포-순서)
+
+2026-12-20 조회에서 두 저장소의 `main`에 적용된 활성 보호 규칙이 없었다. 정식 이미지 게시를 열기 전에 저장소 소유자가 승인된 필수 CI와 리뷰 규칙을 적용하고, 보호된 `main`의 승인된 커밋만 정식 태그를 게시하도록 별도 검토한다. 이 변경의 워크플로는 테스트 브랜치에만 게시 권한을 부여한다.
+
+## 검증 기록
+
+- 격리 Docker에서 두 이미지와 Caddy를 연결해 Spring Health, PWA 셸과 OAuth 복귀 경로, `release.json`과 서버 최신·최소 버전의 일치, 익명 세션 401과 검수·관리 경로 404를 확인했다. 버전 조합은 PWA `0.15.48`, 검증용 최소 지원 `0.15.47`, Flyway V86이다.
+- 격리 PostgreSQL에서 이전 developer 세션 무효화, 검수 경로 거절, 일반 이메일 OTP, 예약 DEMO와 일반 루틴의 양방향 접근 격리, 오래된 DEMO 기준 이력의 세션 차단을 확인했다. Google 콜백은 대역 공급자 테스트에서 검증했다. 실제 Google 계정과 Resend 수신은 운영 설정에서 확인한다.
+- 로컬 이미지 두 개에서 Trivy HIGH 및 CRITICAL 항목이 0건이었다. FRONTEND는 npm audit 0건, FAST 769건, 운영 빌드 및 Worker 정적 파일 39개를 확인했다. 전체 CI와 게시 완료는 각 GitHub Actions 실행의 별도 증거가 필요하다.
+
+[BACKEND Draft PR](https://github.com/Bona-Stella/overload-server/pull/1) · [FRONTEND Draft PR](https://github.com/Bona-Stella/overload-pwa/pull/1)
