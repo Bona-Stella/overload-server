@@ -24,7 +24,7 @@ WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. 현행 도구는 
 ## 복원
 
 1. 운영 게이트웨이의 트래픽을 차단하고 Spring 요청과 스케줄러를 정상 종료한다. `node scripts/database-recovery.mjs close GUARD`에서 복원 작업 UUID를 받는다. 기존 앱 DB는 이 작업에서 복원 대상으로 사용하지 않는다.
-2. 최신 제어 DB에 접근하는 별도의 빈 PostgreSQL 18.6 대상에서 `node scripts/database-recovery.mjs restore GUARD TARGET JOB BACKUP_ID ARCHIVE KEY_FILE SOURCE`를 실행한다. `SOURCE`는 정지한 현재 원본에서 로컬 거래 영수증을 읽어 미확정 사건을 해소할 때 사용한다. 원본을 잃었으면 `-`를 전달한다. 미확정이 남으면 원본·권위 있는 로그가 복구될 때까지 재개하지 않는다. `pg_xact_status`가 거래 완료 여부를 반환하지 못하는 경우에도 영수증 없이 결과를 추정하지 않는다. [PostgreSQL 거래 상태](https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-PG-SNAPSHOT)
+2. 최신 제어 DB에 접근하는 별도의 빈 PostgreSQL 18.7 대상에서 `node scripts/database-recovery.mjs restore GUARD TARGET JOB BACKUP_ID ARCHIVE KEY_FILE SOURCE`를 실행한다. `SOURCE`는 정지한 현재 원본에서 로컬 거래 영수증을 읽어 미확정 사건을 해소할 때 사용한다. 원본을 잃었으면 `-`를 전달한다. 미확정이 남으면 원본·권위 있는 로그가 복구될 때까지 재개하지 않는다. `pg_xact_status`가 거래 완료 여부를 반환하지 못하는 경우에도 영수증 없이 결과를 추정하지 않는다. [PostgreSQL 거래 상태](https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-PG-SNAPSHOT)
 3. 도구가 검증된 아카이브를 새 DB에 적용하고 별도 트랜잭션으로 삭제·초기화를 재반영한다. 세션·기기 세션·OAuth 및 CSRF 세션 상태·OTP와 후보를 비운다. 복원된 계정의 인증 버전이 제어 DB의 최신 확정 증명과 일치하는지 확인한다. 운동 자료를 새 세대로 옮겨 FK를 다시 검사하고 진행 운동의 편집권을 교체한다. 준비된 대상은 외부 제어 상태가 닫혀 있어 계속 HTTP 503이다.
 4. 대상 DB, 제어 DB, 유효 데이터 및 차단 동작을 확인한다. 운영 게이트웨이를 계속 차단한 상태에서 v0.13.0 이상 번들·Service Worker를 준비하고 최소 지원 버전을 v0.13.0 이상으로 설정한다. `node scripts/database-recovery.mjs resume GUARD TARGET JOB`은 원장 연속성과 준비된 대상 신원을 다시 검증한 뒤 해당 DB만 허용한다. 애플리케이션을 시작하고 Spring Health·Flyway·최신/최소 버전·로그인 정책을 확인한 다음 게이트웨이를 연다.
 5. 중간에 실패하면 제어 DB와 게이트웨이는 닫힌 상태로 유지한다. 원인을 해결한 후 `node scripts/database-recovery.mjs close GUARD PREVIOUS_JOB`으로 새 작업을 만들고 새 빈 대상에서 다시 시작한다. 이전 작업 대상이나 원본의 계보는 새 재개 권한을 얻지 않는다.
