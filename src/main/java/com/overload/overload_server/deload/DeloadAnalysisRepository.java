@@ -20,7 +20,8 @@ public class DeloadAnalysisRepository {
             INSERT INTO deload_analysis_versions(user_id,data_generation,version,enabled,epoch,recorded_at,epoch_started_at,reason)
             SELECT id,data_generation,0,true,0,started_at,started_at,'INITIAL'
             FROM (
-                SELECT id,data_generation,CASE WHEN data_generation=0 THEN created_at ELSE statement_timestamp() END AS started_at
+                SELECT id,data_generation,CASE WHEN data_generation=0 THEN created_at
+                    ELSE greatest(created_at, statement_timestamp()) END AS started_at
                 FROM users WHERE id=? AND data_generation=?
             ) owner
             """,owner,generation);

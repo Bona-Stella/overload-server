@@ -35,7 +35,7 @@ CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와
 - 격리 PostgreSQL에서 이전 developer 세션 무효화, 검수 경로 거절, 일반 이메일 OTP, 예약 DEMO와 일반 루틴의 양방향 접근 격리, 오래된 DEMO 기준 이력의 세션 차단을 확인했다. Google OAuth 시작의 외부 Google 리디렉션(302)은 격리 이미지에서 확인했고, 토큰 교환·콜백·세션 생성은 대역 OIDC 공급자로 검증했다. 실제 Google 계정 로그인과 Resend 수신에는 등록된 HTTPS 콜백과 공급자 설정이 필요하다.
 - PostgreSQL 18.7에서 V83 이력과 사용자·루틴을 생성한 뒤 V84–V86을 순서대로 적용했다. V86 백업을 원본과 독립된 새 컨테이너에 복원해 V83 체크섬과 사용자·루틴이 유지됨을 확인했다. 기존 세션 무효화, 운동 세대 변경 및 이미 삭제한 기록의 재노출 방지도 검증했다.
 - 별도 원장에 등록한 격리 V86 DB에서 실제 `reset-production-demo` 명령으로 카탈로그 6판의 DEMO 기준 기록을 생성했다. 작업 전에는 DEMO 로그인이 503을 반환했고, 작업 후 예약 계정으로 로그인해 기준 루틴을 읽었다. 일반 계정 루틴과 DEMO 루틴의 양방향 접근 격리를 확인했다. 자정 상시 실행과 HOMELAB 서비스 감독은 별도 검수 범위다.
-- 원본 PWA 0.15.1 검수 번들(Worker `94182fefd51400228027b9ca`)에서 0.15.48로 직접 전환하는 격리 Chromium 검증을 통과했다. IndexedDB v5의 기기 ID·세트·초안·미전송 요청 본문을 보존했고 두 번째 앱 창이 열려 있으면 전환이 대기했다. 이 경로는 테스트에서 업데이트를 요구해 검증했다. 운영 최소 지원 버전은 기존 운영 정책을 적용한다. [업데이트 검증](../../../overload-pwa/tests/settings-reload.test.mjs)
+- 원본 PWA 0.15.1 검수 번들(Worker `94182fefd51400228027b9ca`)에서 0.15.48로 직접 전환하는 격리 Chromium 검증을 통과했다. 업데이트가 필요한 테스트에서는 IndexedDB v5의 기기 ID·세트·초안·미전송 요청 본문이 보존됐고 두 번째 앱 창이 열려 있으면 전환이 대기했다. 선택 업데이트에서도 저장된 운동 문서가 유지됐다. 운영 최소 지원 버전은 기존 운영 정책을 적용한다. [업데이트 검증](../../../overload-pwa/tests/settings-reload.test.mjs)
 - 로컬 이미지 두 개에서 Trivy HIGH 및 CRITICAL 항목이 0건이었다. FRONTEND는 npm audit 0건, FAST 769건, 운영 빌드 및 Worker 정적 파일 39개를 확인했다. 전체 CI와 게시 완료는 각 GitHub Actions 실행의 별도 증거가 필요하다.
 
 [BACKEND Draft PR](https://github.com/Bona-Stella/overload-server/pull/1) · [FRONTEND Draft PR](https://github.com/Bona-Stella/overload-pwa/pull/1)

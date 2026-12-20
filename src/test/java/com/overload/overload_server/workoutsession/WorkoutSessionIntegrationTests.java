@@ -198,6 +198,8 @@ class WorkoutSessionIntegrationTests {
                         Long.class, PublicDemoAccount.ID)).isZero();
                 assertThat(demo.send("POST", "/api/v1/auth/logout", "{}", demo.csrf()).statusCode()).isEqualTo(204);
             } finally {
+                var lookup = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(demoEmail);
+                jdbc.update("DELETE FROM user_reauthentication_emails WHERE user_id=? AND email_lookup=?", PublicDemoAccount.ID, lookup);
                 jdbc.update("UPDATE auth_identities SET user_id=? WHERE id=?", testAccount.id(), identity);
             }
 
@@ -3310,6 +3312,7 @@ class WorkoutSessionIntegrationTests {
                 """, approval.id());
         assertThat(jdbc.queryForObject("SELECT expected_approval_event_id FROM session_weight_approval_requests WHERE id=?",
                 UUID.class, approval.id())).isNotNull();
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(set.id(), "66", 9)), List.of(), List.of(), List.of()));
         var assignment = List.of(Map.of("dayOfWeek", 1, "routineId", routine));
         node(browser.send("PUT", schedulePath(), json(scheduleBody("0", assignment)), csrf));
 

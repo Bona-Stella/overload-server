@@ -203,9 +203,13 @@ class DeloadHistoricalRecalculationIntegrationTests {
     @Test void oldEpochCorrectionDoesNotImportItsScoreIntoReactivatedEpoch()throws Exception {
         var s=weight(0,1,1);weight(1,1,1);assertThat(finish().confirmed()).isEqualTo(1);
         var settings=app.getBean(DeloadAnalysisService.class);settings.save(owner,new DeloadAnalysisRequests.Save(0,1,false,"Asia/Seoul"));
-        edit(s,List.of(),List.of(),List.of(s.sets().getFirst()),List.of());assertThat(finalizer.runBatch()).isZero();assertThat(weeklyRows().getFirst().operation()).isNull();
+        edit(s,List.of(new WorkoutRecordData.SetCorrection(s.sets().getFirst(),"61",10)),List.of(),List.of(),List.of());
+        assertThat(finalizer.runBatch()).isZero();assertThat(weeklyRows().getFirst().operation()).isEqualTo("ADD");
         var on=settings.save(owner,new DeloadAnalysisRequests.Save(0,2,true,"Asia/Seoul"));due(3);assertThat(finalizer.runBatch()).isGreaterThan(0);
-        assertThat(weeklyRows().getFirst().operation()).isEqualTo("RESET");assertThat(finalizer.accumulated(owner,0).epoch()).isEqualTo(Long.parseLong(on.epoch()));assertThat(total()).isEqualTo(ExactFraction.ZERO);
+        long currentEpoch = Long.parseLong(on.epoch());
+        assertThat(repo().rows(owner,0,currentEpoch)).noneMatch(row -> row.week().equals(monday));
+        assertThat(finalizer.accumulated(owner,0).epoch()).isEqualTo(currentEpoch);
+        assertThat(total()).isEqualTo(ExactFraction.ZERO);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Integer.class,owner)).isEqualTo(4);
     }
     @Test void preAdoptionRecordsRemainExcludedAfterActualCorrection()throws Exception {
@@ -236,13 +240,23 @@ class DeloadHistoricalRecalculationIntegrationTests {
     }
     @Test void secondSourceMutationDuringReplayCannotConfirmStaleScore()throws Exception {
         var s=weight(0,1,1);weight(1,1,1);assertThat(finish().confirmed()).isEqualTo(1);
-        edit(s,List.of(new WorkoutRecordData.SetCorrection(s.sets().getFirst(),"61",10)),List.of(),List.of(),List.of());var old=weeklyRows().getFirst();var once=new AtomicBoolean();
+        edit(s,List.of(new WorkoutRecordData.SetCorrection(s.sets().getFirst(),"61",10)),List.of(),List.of(),List.of());
+        var old=weeklyRows().getFirst();
+        var once=new AtomicBoolean();
         WorkoutReadFixtures.observer=e->{if(!e.before()&&e.sql().startsWith("SELECT ws.id,ws.workout_date,ws.started_at")&&once.compareAndSet(false,true)) {
-            try(var statement=e.connection().prepareStatement("UPDATE performed_sets SET reps=reps-1 WHERE id=?")){statement.setObject(1,s.sets().getFirst());statement.executeUpdate();}catch(Exception failure){throw new IllegalStateException(failure);}
+            try(var statement=e.connection().prepareStatement("UPDATE performed_sets SET deleted_at=now() WHERE id=?")){statement.setObject(1,s.sets().getFirst());statement.executeUpdate();}catch(Exception failure){throw new IllegalStateException(failure);}
         }};
-        try {assertThat(finish().status()).isEqualTo(STALE);}finally{WorkoutReadFixtures.observer=null;}
-        assertThat(weeklyRows().getFirst().e()).isEqualTo(old.e());assertThat(weeklyRows().getFirst().dirty()).isTrue();assertThat(total()).isEqualTo(ExactFraction.ZERO);
-        assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(weeklyRows().getFirst().operation()).isEqualTo("ADD");
+        try {
+            assertThatThrownBy(this::finish).isInstanceOf(DeloadAnalysisFailure.class).hasMessage("WRITE_CONFLICT");
+        } finally { WorkoutReadFixtures.observer=null; }
+        assertThat(once).isTrue();
+        var pending = weeklyRows().getFirst();
+        assertThat(pending.input()).isEqualTo(old.input());
+        assertThat(pending.contribution()).isEqualTo(old.contribution());
+        assertThat(jdbc.queryForObject("SELECT deleted_at FROM performed_sets WHERE id=?",Timestamp.class,
+                s.sets().getFirst())).isNull();
+        edit(s,List.of(),List.of(),List.of(s.sets().getFirst()),List.of());
+        assertThat(finalizer.runBatch()).isEqualTo(1);assertThat(weeklyRows().getFirst().operation()).isEqualTo("RESET");
     }
     @Test void concurrentReplayWorkersAndActualRecordWriterSerializeAtOwnerLock()throws Exception {
         var s=weight(0,1,1);weight(1,1,1);assertThat(finish().confirmed()).isEqualTo(1);

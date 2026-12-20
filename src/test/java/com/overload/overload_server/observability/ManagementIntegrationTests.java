@@ -111,7 +111,13 @@ class ManagementIntegrationTests {
                     .header("Origin", "http://fixture.invalid").header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
             assertThat(http.send(intake, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
+            // The pause timer is registered after the first observed GC notification.
+            System.gc();
             var names = ops(http, "/metrics");
+            for (int attempt = 0; attempt < 20 && !names.body().contains("jvm.gc.pause"); attempt++) {
+                Thread.sleep(50);
+                names = ops(http, "/metrics");
+            }
             assertThat(names.statusCode()).isEqualTo(200);
             assertThat(names.body()).contains("jvm.memory.used", "jvm.gc.pause", "jvm.threads.live", "jvm.classes.loaded",
                     "process.cpu.usage", "process.uptime", "system.cpu.usage", "hikaricp.connections.active",
