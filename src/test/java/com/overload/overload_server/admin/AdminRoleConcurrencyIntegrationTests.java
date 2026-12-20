@@ -86,7 +86,7 @@ class AdminRoleConcurrencyIntegrationTests {
         OperatorClient(String origin){this.origin=origin;}
         void login(String email,EmailOtpFixtures.FakeSender mail) throws Exception {
             csrf();
-            var challenge=send("/auth/email-otp/request","POST",Map.of("email",email));
+            var challenge=send("/auth/email-otp/request","POST",EmailOtpFixtures.signupRequest(email));
             assertThat(challenge.statusCode()).isEqualTo(202);
             UUID id=UUID.fromString(JSON.readTree(challenge.body()).path("challengeId").asString());
             assertThat(send("/auth/email-otp/verify","POST",Map.of("email",email,"challengeId",id,"code",mail.messages.get(id).code(),"deviceId",UUID.randomUUID())).statusCode()).isEqualTo(204);

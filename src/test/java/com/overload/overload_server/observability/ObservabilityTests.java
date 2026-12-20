@@ -35,7 +35,7 @@ class ObservabilityTests {
         var receiver = new ClientDiagnostics(true, Set.of(ORIGIN),
                 Clock.fixed(Instant.parse("2026-12-13T00:00:01Z"), ZoneOffset.UTC), registry);
         var logs = new ListAppender<ILoggingEvent>();
-        var logger = (Logger) LoggerFactory.getLogger("overload.operations");
+        var logger = (Logger) LoggerFactory.getLogger("overload.diagnostics");
         logs.start(); logger.addAppender(logs);
         try {
             assertThat(send(receiver, ORIGIN, REQUEST, null).getStatus()).isEqualTo(204);

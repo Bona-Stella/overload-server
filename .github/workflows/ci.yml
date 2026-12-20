@@ -1,0 +1,73 @@
+name: Backend CI
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Verify and package
+        run: bash gradlew --no-daemon test integrationTest bootJar
+      - name: Build test image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:test-${GITHUB_SHA}"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=0.0.1-SNAPSHOT" \
+            --label "com.overload.schema.version=86" --tag "$image" .
+          docker run --rm --entrypoint java "$image" -version
+      - name: Scan image
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          format: table
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Export verified image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/initial-ci-cd'
+        run: docker save "$IMAGE" -o verified-image.tar
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/initial-ci-cd'
+        with:
+          name: backend-verified-image
+          path: verified-image.tar
+          retention-days: 1
+  publish-test:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/initial-ci-cd'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: backend-verified-image
+      - name: Publish verified test image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:test-${GITHUB_SHA}"
+          docker load -i verified-image.tar
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          printf '### Test image\n\n- Commit: `%s`\n- Digest: `%s`\n- Schema: V86\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"

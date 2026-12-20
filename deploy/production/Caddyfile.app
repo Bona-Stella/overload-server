@@ -10,7 +10,7 @@ header {
     -Server
 }
 
-@private path /actuator /actuator/* /_ops /_ops/* /.* /*/.*
+@private path /actuator /actuator/* /_ops /_ops/* /api/v1/admin /api/v1/admin/* /api/v1/auth/private-review/* /.* /*/.*
 handle @private {
     header Cache-Control "no-store"
     respond 404
@@ -27,6 +27,8 @@ handle @backend {
         header_up -X-Real-IP
         header_up -Forwarded
         header_up -X-Overload-Management-Key
+        header_up -X-Overload-Review-Key
+        header_up -X-Overload-Review-Email
         header_down Cache-Control "no-store"
     }
 }

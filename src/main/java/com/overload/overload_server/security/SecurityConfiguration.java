@@ -118,6 +118,7 @@ public class SecurityConfiguration {
 						"POST".equals(request.getMethod())
 								&& (request.getContextPath() + "/api/v1/health").equals(request.getRequestURI())))
 				.authorizeHttpRequests(authorize -> authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+						.requestMatchers(request -> production && PrivateReviewAccess.LOGIN_PATH.equals(request.getServletPath())).denyAll()
 						.requestMatchers(request -> adminAccess.getIfAvailable()==null && com.overload.overload_server.admin.AdminScope.isAdmin(request)).denyAll()
                         .requestMatchers("/api/v1/health").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/app-version").permitAll()

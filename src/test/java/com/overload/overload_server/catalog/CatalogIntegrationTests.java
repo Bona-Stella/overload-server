@@ -65,7 +65,7 @@ class CatalogIntegrationTests {
         MixedPersistenceAssertions.verify(app);
         assertThat(app.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         app.getBean(Flyway.class).validate();
-        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("75");
+        assertThat(app.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("86");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM standard_exercise", Integer.class)).isZero();
     }
 
@@ -1103,7 +1103,7 @@ class CatalogIntegrationTests {
         final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
         void login() throws Exception {
             String email = UUID.randomUUID() + "@example.test", token = csrf();
-            var issued = send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(Map.of("email", email)), token);
+            var issued = send("POST", "/api/v1/auth/email-otp/request", JSON.writeValueAsString(com.overload.testfixture.EmailOtpFixtures.signupRequest(email)), token);
             assertThat(issued.statusCode()).isEqualTo(202);
             var message = app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
             assertThat(send("POST", "/api/v1/auth/email-otp/verify", JSON.writeValueAsString(Map.of("email", email, "challengeId", message.issuanceId(), "code", message.code(), "deviceId", java.util.UUID.randomUUID())), token).statusCode()).isEqualTo(204);

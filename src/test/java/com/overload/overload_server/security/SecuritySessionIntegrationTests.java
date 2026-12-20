@@ -1,6 +1,7 @@
 package com.overload.overload_server.security;
 
 import com.overload.overload_server.OverloadServerApplication;
+import com.overload.overload_server.account.InternalTestAccount;
 import com.overload.testfixture.SecurityFixtures;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterAll;
@@ -229,6 +230,44 @@ class SecuritySessionIntegrationTests {
 				assertThat(response.headers().allValues("Set-Cookie").toString()).contains("Secure", "HttpOnly", "SameSite=Lax")
 						.doesNotContain("Max-Age=");
 			}
+		}
+	}
+
+	@Test
+	void productionRejectsPersistedDeveloperSessionAndForgedReviewLogin() throws Exception {
+		jdbc.update("INSERT INTO users (id) VALUES (?)", InternalTestAccount.ID);
+		assertThat(request("POST", "/__test__/login?userId=" + InternalTestAccount.ID, token()).statusCode()).isEqualTo(204);
+		String developerCookie = sessionId();
+		assertThat(request("GET", "/api/v1/auth/session", null).statusCode()).isEqualTo(200);
+		try (var production = startApplication(false, false, "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1",
+				"--OVERLOAD_APP_LATEST_VERSION=0.15.48", "--OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION=0.15.47");
+				var browser = HttpClient.newHttpClient()) {
+			var version = browser.send(HttpRequest.newBuilder(uri(production, false, "/api/v1/app-version"))
+					.header("X-Overload-Client-IP", "192.0.2.20").GET().build(), HttpResponse.BodyHandlers.ofString());
+			assertThat(version.statusCode()).isEqualTo(200);
+			assertThat(JSON.readTree(version.body()).get("latestVersion").asString()).isEqualTo("0.15.48");
+			assertThat(JSON.readTree(version.body()).get("minimumSupportedVersion").asString()).isEqualTo("0.15.47");
+			var session = browser.send(HttpRequest.newBuilder(uri(production, false, "/api/v1/auth/session"))
+					.header("X-Overload-Client-IP", "192.0.2.20").header("Cookie", "SESSION=" + developerCookie)
+					.GET().build(), HttpResponse.BodyHandlers.ofString());
+			assertThat(session.statusCode()).isEqualTo(401);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?",
+					Integer.class, InternalTestAccount.ID.toString())).isZero();
+			var csrf = browser.send(HttpRequest.newBuilder(uri(production, false, "/api/v1/auth/csrf"))
+					.header("X-Overload-Client-IP", "192.0.2.20").GET().build(), HttpResponse.BodyHandlers.ofString());
+			assertThat(csrf.statusCode()).isEqualTo(200);
+			var cookie = csrf.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+			var forged = browser.send(HttpRequest.newBuilder(uri(production, false, PrivateReviewAccess.LOGIN_PATH))
+					.header("X-Overload-Client-IP", "192.0.2.20").header("Cookie", cookie)
+					.header("X-CSRF-TOKEN", JSON.readTree(csrf.body()).get("token").asString())
+					.header("X-Overload-Review-Email", InternalTestAccount.EMAIL)
+					.header("X-Overload-Review-Key", "a".repeat(64)).header("Content-Type", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"developer@overload.test\",\"deviceId\":\"" + UUID.randomUUID() + "\"}"))
+					.build(), HttpResponse.BodyHandlers.ofString());
+			assertThat(forged.statusCode()).isEqualTo(401);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Integer.class, InternalTestAccount.ID)).isEqualTo(1);
+		} finally {
+			jdbc.update("DELETE FROM users WHERE id=?", InternalTestAccount.ID);
 		}
 	}
 

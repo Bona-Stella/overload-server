@@ -90,7 +90,7 @@ public final class HomeReviewEnvironment {
                              ReviewClock clock, LocalDate today, String email) throws Exception {
         var monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         clock.at(monday.minusWeeks(1), 7);
-        request(client,origin,"/api/v1/auth/email-otp/request","POST",Map.of("email",email),202);
+        request(client,origin,"/api/v1/auth/email-otp/request","POST",EmailOtpFixtures.signupRequest(email),202);
         var message = sender.messages.values().stream().filter(m -> m.recipient().equals(email)).findFirst().orElseThrow();
         request(client,origin,"/api/v1/auth/email-otp/verify","POST",Map.of("email",email,"challengeId",message.issuanceId().toString(),"code",message.code(), "deviceId", java.util.UUID.randomUUID()),204);
         var settings = request(client,origin,"/api/v1/workout-settings","GET",null,200);

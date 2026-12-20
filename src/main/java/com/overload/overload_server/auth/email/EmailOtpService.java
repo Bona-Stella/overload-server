@@ -92,7 +92,7 @@ public class EmailOtpService {
 		return verifyLogin(inputEmail, issuanceId, code, remoteIp, browserNonce, () -> challenges.lockLoginSession(sessionId), documents);
 	}
 
-	private VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce,
+	VerifiedLogin verifyLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce,
 			Runnable validateBrowser, SignupDocuments.Presented documents) {
 		var email = normalizeEmail(inputEmail);
 		var fixedCode = fixedOtpCode(email, remoteIp);

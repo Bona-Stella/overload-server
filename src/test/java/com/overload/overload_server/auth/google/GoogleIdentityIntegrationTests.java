@@ -198,7 +198,7 @@ class GoogleIdentityIntegrationTests {
         if(mode.equals("sender-disabled")){sender.available=false;assertError(post(browser,UNLINK,Map.of("identityId",id)),409,"LAST_LOGIN_IDENTITY");return;}
         app.close();boot(!mode.equals("google-disabled"),!mode.equals("email-disabled"));
         try{
-            if(mode.equals("email-disabled")){assertError(post(browser,UNLINK,Map.of("identityId",id)),409,"LAST_LOGIN_IDENTITY");try(var anon=new Browser()){assertError(post(anon,"/api/v1/auth/email-otp/request",Map.of("email","owner@example.test")),503,"EMAIL_LOGIN_UNAVAILABLE");}}
+            if(mode.equals("email-disabled")){assertError(post(browser,UNLINK,Map.of("identityId",id)),409,"LAST_LOGIN_IDENTITY");try(var anon=new Browser()){assertError(post(anon,"/api/v1/auth/email-otp/request",com.overload.testfixture.EmailOtpFixtures.signupRequest("owner@example.test")),503,"EMAIL_LOGIN_UNAVAILABLE");}}
             else{assertError(start(browser,true),503,"GOOGLE_LINK_UNAVAILABLE");assertThat(post(browser,UNLINK,Map.of("identityId",id)).statusCode()).isEqualTo(204);}
         }finally{app.close();boot(true,true);}
     }
@@ -397,7 +397,7 @@ class GoogleIdentityIntegrationTests {
             if (duringDelivery) sender.action = ignored -> delete.run();
             else provider.onExchange = delete;
 
-            var message = issue(pendingOtp, "/api/v1/auth/email-otp/request", Map.of("email", otherEmail));
+            var message = issue(pendingOtp, "/api/v1/auth/email-otp/request", com.overload.testfixture.EmailOtpFixtures.signupRequest(otherEmail));
             sender.action = null;
             assertThat(callback(pendingGoogle, googleAttempt).statusCode()).isEqualTo(302);
             provider.onExchange = null;
@@ -433,7 +433,7 @@ class GoogleIdentityIntegrationTests {
             googleLogin(other);
             var existing = metadata(other).userId();
             enroll(other);
-            var oldOtp = issue(pending, "/api/v1/auth/email-otp/request", Map.of("email", provider.email));
+            var oldOtp = issue(pending, "/api/v1/auth/email-otp/request", com.overload.testfixture.EmailOtpFixtures.signupRequest(provider.email));
             assertThat(withdraw(browser, withdrawing, csrf(browser)).statusCode()).isEqualTo(204);
             assertThat(post(other, ELINK, Map.of()).statusCode()).isEqualTo(201);
             assertError(verifyLogin(pending, oldOtp), 401, "OTP_INVALID");
@@ -448,7 +448,7 @@ class GoogleIdentityIntegrationTests {
         emailLogin(browser, "withdrawing@example.test");
         var withdrawing = metadata(browser).userId();
         try (var newOtp = new Browser(); var newGoogle = new Browser()) {
-            var oldOtp = issue(newOtp, "/api/v1/auth/email-otp/request", Map.of("email", "new@example.test"));
+            var oldOtp = issue(newOtp, "/api/v1/auth/email-otp/request", com.overload.testfixture.EmailOtpFixtures.signupRequest("new@example.test"));
             var oldGoogle = beginGoogleLogin(newGoogle);
             assertThat(withdraw(browser, withdrawing, csrf(browser)).statusCode()).isEqualTo(204);
             assertError(verifyLogin(newOtp, oldOtp), 401, "OTP_INVALID");
@@ -469,7 +469,7 @@ class GoogleIdentityIntegrationTests {
         var original = metadata(browser).userId();
         try (var pending = new Browser(); var fresh = new Browser()) {
             CLOCK.advance(Duration.ofSeconds(61));
-            var old = issue(pending, "/api/v1/auth/email-otp/request", Map.of("email", email));
+            var old = issue(pending, "/api/v1/auth/email-otp/request", com.overload.testfixture.EmailOtpFixtures.signupRequest(email));
             assertThat(withdraw(browser, original, csrf(browser)).statusCode()).isEqualTo(204);
             CLOCK.advance(Duration.ofSeconds(61));
             emailLogin(fresh, email);
@@ -483,7 +483,7 @@ class GoogleIdentityIntegrationTests {
     }
 
     private URI beginGoogleLogin(Browser current) throws Exception {
-        return flow(get(current, "/oauth2/authorization/google?deviceId=" + UUID.randomUUID()));
+        return flow(get(current, "/oauth2/authorization/google?deviceId=" + UUID.randomUUID() + "&termsVersion=1.0&privacyNoticeVersion=1.0"));
     }
 
     private HttpResponse<String> verifyLogin(Browser current, OtpEmailSender.Message message) throws Exception {
@@ -518,8 +518,8 @@ class GoogleIdentityIntegrationTests {
     private static SessionMetadata metadata(Browser current){Session s=(Session)app.getBean(SessionRepository.class).findById(current.cookie());assertThat(s!=null).isTrue();return s.getAttribute(SessionMetadata.ATTRIBUTE);}
     private UUID emailIdentity(Browser current){return jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='email'",UUID.class,metadata(current).userId());}
     private long count(String query){return jdbc.queryForObject(query,Long.class);}
-    private void emailLogin(Browser current,String email)throws Exception{var message=issue(current,"/api/v1/auth/email-otp/request",Map.of("email",email));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())).statusCode()).isEqualTo(204);}
-    private void googleLogin(Browser current)throws Exception{assertThat(callback(current,flow(get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1"))).statusCode()).isEqualTo(302);assertThat(get(current,"/api/v1/auth/session").statusCode()).isEqualTo(200);}
+    private void emailLogin(Browser current,String email)throws Exception{var message=issue(current,"/api/v1/auth/email-otp/request",com.overload.testfixture.EmailOtpFixtures.signupRequest(email));assertThat(post(current,"/api/v1/auth/email-otp/verify",Map.of("email",email,"challengeId",message.issuanceId(),"code",message.code(), "deviceId", java.util.UUID.randomUUID())).statusCode()).isEqualTo(204);}
+    private void googleLogin(Browser current)throws Exception{assertThat(callback(current,flow(get(current,"/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0"))).statusCode()).isEqualTo(302);assertThat(get(current,"/api/v1/auth/session").statusCode()).isEqualTo(200);}
     private UUID candidate(Browser current)throws Exception{
         var id=jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='google'",UUID.class,metadata(current).userId());
         var request=HttpRequest.newBuilder(URI.create(base+"/oauth2/contact/google")).header("Content-Type","application/x-www-form-urlencoded").header("X-CSRF-TOKEN",csrf(current)).POST(HttpRequest.BodyPublishers.ofString("identityId="+id)).build();

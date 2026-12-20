@@ -4054,7 +4054,7 @@ class WorkoutSessionIntegrationTests {
             assertThat(verifyLogin(email, issueLogin(email, token), token, device).statusCode()).isEqualTo(204);
         }
         com.overload.overload_server.auth.email.OtpEmailSender.Message issueLogin(String email, String token) throws Exception {
-            var issued = send("POST", "/api/v1/auth/email-otp/request", json(Map.of("email", email)), token);
+            var issued = send("POST", "/api/v1/auth/email-otp/request", json(com.overload.testfixture.EmailOtpFixtures.signupRequest(email)), token);
             assertThat(issued.statusCode()).as(issued.body()).isEqualTo(202);
             return app.getBean(EmailOtpFixtures.FakeSender.class).messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
         }

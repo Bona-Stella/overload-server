@@ -2,6 +2,9 @@ package com.overload.overload_server.recovery;
 
 import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.account.AccountProvisioningService;
+import com.overload.overload_server.account.BaselineAccountFixture;
+import com.overload.overload_server.account.InternalTestAccount;
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.auth.email.EmailProtection;
 import com.overload.testfixture.EmailOtpFixtures;
@@ -49,6 +52,58 @@ class BackupRecoveryIntegrationTests {
     private final String routineKey = Base64.getEncoder().encodeToString(randomBytes());
     @TempDir Path files;
 
+    @Test void productionDemoAndEmailSessionsUseTheSameProtectedApiAndSeparateOwners() throws Exception {
+        try (var network = Network.newNetwork();
+             var guard = database(network, UUID.randomUUID().toString()).withNetworkAliases("overload-guard");
+             var source = database(network, guard.getEnvMap().get("RECOVERY_LINK_PASSWORD"))) {
+            guard.start(); source.start();
+            try (var application = app(source)) { /* Apply the current schema before enrolling. */ }
+            command(true, "init-control", guard);
+            command(true, "enroll", guard, source.getContainerId());
+            UUID ordinary;
+            UUID ordinaryRoutine;
+            UUID demoRoutine;
+            try (var application = app(source)) {
+                var jdbc = jdbc(source);
+                ordinary = addUser(application, "production-fixture@example.test");
+                ordinaryRoutine = routine(jdbc, ordinary);
+                var transaction = new org.springframework.transaction.support.TransactionTemplate(application.getBean(
+                        "workoutTransactionManager", org.springframework.transaction.PlatformTransactionManager.class));
+                transaction.executeWithoutResult(status -> BaselineAccountFixture.lockPublicDemo(application, 0));
+                demoRoutine = routine(jdbc, PublicDemoAccount.ID);
+            }
+            try (var production = app(source, "--spring.profiles.active=production", "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1",
+                    "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true", "--OVERLOAD_PUBLIC_DEMO_DATABASE=overload_recovery_isolated",
+                    "--OVERLOAD_LOG_DIRECTORY=build/ci-production-logs/demo");
+                 var demo = new Browser(production); var ordinaryBrowser = new Browser(production)) {
+                var demoBody = Map.<String, Object>of("email", PublicDemoAccount.EMAIL);
+                assertThat(demo.trustedPost("/api/v1/auth/public-demo/login", demoBody).statusCode()).isEqualTo(503);
+                jdbc(source).update("INSERT INTO public_demo_baseline VALUES (?,(statement_timestamp() AT TIME ZONE 'Asia/Seoul')::date,0)", PublicDemoAccount.ID);
+                assertThat(demo.trustedPost("/api/v1/auth/public-demo/login", demoBody).statusCode()).isEqualTo(204);
+                var session = JSON.readTree(demo.trusted("GET", SESSION, null, null).body());
+                assertThat(session.get("userId").asString()).isEqualTo(PublicDemoAccount.ID.toString());
+                assertThat(session.get("tier").asString()).isEqualTo("TEST");
+                assertThat(session.get("publicDemo").asBoolean()).isTrue();
+                assertThat(demo.trusted("GET", ROUTINES, null, null).body())
+                        .contains(demoRoutine.toString()).doesNotContain(ordinaryRoutine.toString());
+                var sender = production.getBean(EmailOtpFixtures.FakeSender.class);
+                assertThat(ordinaryBrowser.trustedPost(LOGIN + "request", EmailOtpFixtures.signupRequest(InternalTestAccount.EMAIL)).statusCode()).isEqualTo(503);
+                assertThat(sender.messages).isEmpty();
+                var issued = ordinaryBrowser.trustedPost(LOGIN + "request", EmailOtpFixtures.signupRequest("production-fixture@example.test"));
+                assertThat(issued.statusCode()).isEqualTo(202);
+                var otp = sender.messages.get(UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString()));
+                assertThat(ordinaryBrowser.trustedPost(LOGIN + "verify", Map.of("email", otp.recipient(), "challengeId", otp.issuanceId(),
+                        "code", otp.code(), "deviceId", UUID.randomUUID())).statusCode()).isEqualTo(204);
+                assertThat(JSON.readTree(ordinaryBrowser.trusted("GET", SESSION, null, null).body()).get("userId").asString()).isEqualTo(ordinary.toString());
+                assertThat(ordinaryBrowser.trusted("GET", ROUTINES, null, null).body())
+                        .contains(ordinaryRoutine.toString()).doesNotContain(demoRoutine.toString());
+                jdbc(source).update("UPDATE public_demo_baseline SET baseline_date=baseline_date-1 WHERE user_id=?", PublicDemoAccount.ID);
+                assertThat(demo.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(503);
+                assertThat(ordinaryBrowser.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(200);
+            }
+        }
+    }
+
     @Test void restoresOnlyVerifiedDataAndFencesOldCredentialsClientsAndFailedRestores() throws Exception {
         String linkPassword = UUID.randomUUID().toString();
         try (var network = Network.newNetwork();
@@ -66,7 +121,7 @@ class BackupRecoveryIntegrationTests {
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
-                    "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1", "--OVERLOAD_LOG_DIRECTORY=" + files.resolve("production-logs"));
+                    "--AUTH_TRUSTED_PROXY_IPS=127.0.0.1", "--OVERLOAD_LOG_DIRECTORY=build/ci-production-logs/recovery");
                  var browser = new Browser(production)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(403);
                 var trusted = HttpRequest.newBuilder(URI.create(browser.base + HEALTH))
@@ -412,11 +467,30 @@ class BackupRecoveryIntegrationTests {
         final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
         final ConfigurableApplicationContext app;
         final String base;
+        String trustedCookie;
         Browser(ConfigurableApplicationContext app) {
             this.app = app;
             this.base = "http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort();
         }
         String csrf() throws Exception { return JSON.readTree(get(CSRF).body()).get("token").asString(); }
+        HttpResponse<String> trustedPost(String path, Map<String, Object> body) throws Exception {
+            var response = trusted("GET", CSRF, null, null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            return trusted("POST", path, body, JSON.readTree(response.body()).get("token").asString());
+        }
+        HttpResponse<String> trusted(String method, String path, Object body, String csrf) throws Exception {
+            try (var direct = HttpClient.newHttpClient()) {
+                var request = HttpRequest.newBuilder(URI.create(base + path)).header("X-Overload-Client-IP", "192.0.2.1");
+                if (trustedCookie != null) request.header("Cookie", trustedCookie);
+                if (csrf != null) request.header("X-CSRF-TOKEN", csrf);
+                if (body != null) request.header("Content-Type", "application/json");
+                var response = direct.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(), HttpResponse.BodyHandlers.ofString());
+                response.headers().allValues("Set-Cookie").stream().filter(value -> value.startsWith("SESSION="))
+                        .findFirst().ifPresent(value -> trustedCookie = value.split(";", 2)[0]);
+                return response;
+            }
+        }
         HttpResponse<String> get(String path) throws Exception { return send("GET", path, null, null, true); }
         HttpResponse<String> withCookie(String path, String cookie) throws Exception {
             try (var direct = HttpClient.newHttpClient()) {

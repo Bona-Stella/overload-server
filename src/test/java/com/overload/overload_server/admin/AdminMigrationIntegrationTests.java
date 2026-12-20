@@ -35,8 +35,8 @@ class AdminMigrationIntegrationTests {
         jdbc.update("INSERT INTO account_notice_reads(user_id,notice_id,read_revision) VALUES (?,?,1)",member,notice);
         var history=jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
         var latest=Flyway.configure().dataSource(db.getJdbcUrl(),db.getUsername(),db.getPassword()).load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(2);
-        assertThat(latest.info().current().getVersion().toString()).isEqualTo("85");
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(latest.info().current().getVersion().toString()).isEqualTo("86");
         assertThat(jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history WHERE version::int<=83 ORDER BY installed_rank")).isEqualTo(history);
         assertThat(jdbc.queryForMap("SELECT nickname,admin_role,suspended,admin_version FROM users WHERE id=?",member))
             .containsEntry("nickname","fixture").containsEntry("admin_role","USER").containsEntry("suspended",false).containsEntry("admin_version",0L);
