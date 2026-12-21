@@ -31,6 +31,10 @@ class DeloadPeriodController {
     ResponseEntity<?> remove(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String period,@PathVariable String routine,@RequestBody String raw,HttpServletRequest r) {
         query(r);return ok(plans.remove(p.userId(),DeloadPeriodRequests.id(period),DeloadPeriodRequests.id(routine),DeloadPeriodRequests.remove(raw)));
     }
+    @DeleteMapping(path="/{period}/routines",consumes="application/json")
+    ResponseEntity<?> bulkDelete(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String period,@RequestBody String raw,HttpServletRequest r) {
+        query(r);return ok(plans.bulkDelete(p.userId(),DeloadPeriodRequests.id(period),DeloadPeriodRequests.bulkDelete(raw)));
+    }
     @PutMapping(path="/{period}/schedule",consumes="application/json")
     ResponseEntity<?> schedule(@AuthenticationPrincipal SessionPrincipal p,@PathVariable String period,@RequestBody String raw,HttpServletRequest r) {
         query(r);return ok(plans.schedule(p.userId(),DeloadPeriodRequests.id(period),DeloadPeriodRequests.schedule(raw)));

@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-22 · WORK 02-B-01 일괄 루틴 삭제.** 일반 루틴 삭제는 루틴 계획 이력과 변경된 전체 프리셋, 활성 일정의 실제 적용 이력을 한 트랜잭션으로 반영한다. 디로딩 임시 루틴은 기존 날짜·운동 보호와 마지막 변경의 요청 ID 재확인을 적용한다. 격리 PostgreSQL에서 대상 버전 충돌, 일정 적용 실패의 롤백, 동일 요청 재시도, 여러 프리셋 배정 해제와 운동 원본 보존을 확인했다. 데이터베이스 마이그레이션은 없다. [일반 루틴](../api/routine-management.md) · [디로딩 기간](../api/deload-periods.md)
+
 **2026-12-19 · HOMELAB 1차 CI/CD 인증 준비.** 운영 프로필에서 예약 developer 계정의 신규 및 기존 로그인 세션을 차단한다. 고정 OTP가 허용되지 않는 예약 developer 주소에는 이메일 발송을 시도하지 않는다. 공개 DEMO, 일반 이메일 OTP 및 Google OIDC 로그인 활성화 설정은 `deploy/production/first-ci.env`로 제공하며 DEMO 일일 재생 작업은 V86을 허용한다. 서버 집중 단위 35건, 일회용 PostgreSQL의 developer 발송 차단·로컬 OTP 유지·DEMO 초기화 통합 3건, `bootJar`를 확인했다. 일반 PWA v0.15.47은 인증 검사 71건, 프로덕션 빌드와 Worker 정적 자산 해시 39개를 통과했다. 실제 HOMELAB 환경과 공급자 자격은 배포 때 확인한다. [인증 배포](auth-deployment.md#1차-cicd-테스트-인증-설정)
 
 **2026-12-19 · WORK F 주 2일 상체·하체.** `DeloadPlanGenerator`의 기존 주 2일 편성에서 PPL 분류의 Push·Pull을 상체, Legs를 하체로 조합한다. 원본 종목, 복수 PRIMARY, 미지정 배치, 종목·세트 상한, 감량, 유산소 규칙을 공유한다. V86은 기존 초기·현재 방식·분할 CHECK의 허용 조합만 확장한다. 격리 PostgreSQL에서 옵션, 날짜 순서를 지정한 미리보기, HTTP 시작, 저장된 분할·루틴과 원본 데이터 보존을 확인했다. [디로딩 계약](../api/deload-periods.md) · [PWA 현황](../../../overload-pwa/docs/engineering/frontend.md#work-f-settings-deload-status)

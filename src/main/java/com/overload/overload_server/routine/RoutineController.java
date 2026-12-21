@@ -62,6 +62,12 @@ public class RoutineController {
 		validate(request, false); service.delete(principal.userId(), RoutineRequests.uuid(id), RoutineRequests.delete(body));
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
+	@DeleteMapping(consumes = "application/json")
+	ResponseEntity<Void> bulkDelete(@AuthenticationPrincipal SessionPrincipal principal, @RequestBody String body, HttpServletRequest request) {
+		validate(request, false);
+		service.bulkDelete(principal.userId(), RoutineRequests.bulkDelete(body));
+		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+	}
 	private static <T> ResponseEntity<T> ok(T value) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value); }
 	static void validate(HttpServletRequest request, boolean read) {
 		if ((request.getQueryString() != null && !request.getQueryString().isEmpty()) || read &&

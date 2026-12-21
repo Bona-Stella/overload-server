@@ -384,6 +384,102 @@ class DeloadPeriodIntegrationTests {
         assertThat(originals()).isEqualTo(originals);
     }
 
+    @Test void bulkRoutineDeletionPreservesHistoryAndRotationAndRollsBackOnConflict() throws Exception {
+        var historical = weight(2,4,1);
+        var first = historical.routine();
+        var second = planRoutine();
+        var two = addPreset(weekly());
+        var activeId = weeklyId(two, 0);
+        var inactiveId = weeklyId(two, 1);
+        var assignments = List.of(Map.of("dayOfWeek", 1, "routineId", first), Map.of("dayOfWeek", 3, "routineId", second));
+        var activeSaved = savePreset(two, activeId, two.at("/presets/0/presetVersion").asString(), assignments);
+        var bothSaved = savePreset(activeSaved, inactiveId, activeSaved.at("/presets/1/presetVersion").asString(), assignments);
+        var scheduled = setRotation(bothSaved, true, activeId, inactiveId);
+        long historySize = journalSize();
+        var firstTarget = Map.of("id", first, "expectedVersion", "0");
+        var secondTarget = Map.of("id", second, "expectedVersion", "0");
+        var path = "/api/v1/routines";
+        var body = JSON.writeValueAsString(Map.of("dataGeneration", "0", "routines", List.of(firstTarget, secondTarget)));
+        var stale = JSON.writeValueAsString(Map.of("dataGeneration", "0", "routines",
+            List.of(firstTarget, Map.of("id", second, "expectedVersion", "2"))));
+        var originals = originals();
+        assertThat(browser.send("DELETE",path,stale,browser.csrf()).statusCode()).isEqualTo(409);
+        assertThat(weekly()).isEqualTo(scheduled);
+        assertThat(originals()).isEqualTo(originals);
+        var duplicates = JSON.writeValueAsString(Map.of("dataGeneration", "0", "routines", List.of(firstTarget, firstTarget)));
+        assertThat(browser.send("DELETE",path,duplicates,browser.csrf()).statusCode()).isEqualTo(400);
+        assertThat(browser.send("DELETE",path,body,null).statusCode()).isEqualTo(403);
+
+        var inProgress = seed(owner,0,6,at(6),4,0,"ACTIVE",false,false);
+        var beforeActiveConflict = originals();
+        assertThat(browser.send("DELETE",path,body,browser.csrf()).statusCode()).isEqualTo(409);
+        assertThat(originals()).isEqualTo(beforeActiveConflict);
+        assertThat(weekly()).isEqualTo(scheduled);
+        assertThat(journalSize()).isEqualTo(historySize);
+        jdbc.update("UPDATE workout_sessions SET status='AUTO_CLOSED',closed_at=now() WHERE id=?",inProgress.id());
+
+        assertThat(browser.send("DELETE",path,body,browser.csrf()).statusCode()).isEqualTo(204);
+        assertThat(browser.send("DELETE",path,body,browser.csrf()).statusCode()).isEqualTo(204);
+        var after = weekly();
+        for (int slot = 0; slot < 2; slot++) {
+            var beforePreset = scheduled.get("presets").get(slot);
+            var afterPreset = after.get("presets").get(slot);
+            assertThat(afterPreset.get("assignments")).isEmpty();
+            assertThat(afterPreset.get("presetVersion").asString()).isEqualTo(Long.toString(beforePreset.get("presetVersion").asLong() + 1));
+            assertThat(afterPreset.get("rotationIncluded")).isEqualTo(beforePreset.get("rotationIncluded"));
+        }
+        for (var field : List.of("activePresetId","autoEnabled","nextRotationAt","stateVersion")) assertThat(after.get(field)).isEqualTo(scheduled.get(field));
+        assertThat(journalSize()).isEqualTo(historySize + 1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM routines WHERE id IN (?,?) AND deleted_at IS NOT NULL", Long.class, first, second)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("SELECT source_routine_id FROM workout_sessions WHERE id=?", UUID.class, historical.id())).isEqualTo(first);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=?", Long.class, historical.id())).isEqualTo(1L);
+    }
+
+    @Test void bulkTemporaryRoutineDeletionKeepsStartedPlanAndReplaysOnlyTheSameRequest() throws Exception {
+        weight(2,4,1);
+        var source = planRoutine();
+        var period = start(rest()).period();
+        var path = PATH + "/" + period.id();
+        deloadWrite("POST",path+"/routines",Map.of("sourceRoutineIds",List.of(source)));
+        deloadWrite("POST",path+"/routines",Map.of("sourceRoutineIds",List.of(source)));
+        var routines = service().current(owner).period().routines();
+        var first = routines.getFirst();
+        var second = routines.getLast();
+        var today = period.startDate();
+        deloadWrite("PUT",path+"/routines/"+second.id()+"/retention",Map.of("retained",true));
+        deloadWrite("PUT",path+"/schedule",Map.of("assignments",List.of(
+            Map.of("date",today,"routineId",first.id()), Map.of("date",today.plusDays(1),"routineId",second.id()))));
+        var assigned = service().current(owner).period().plans().getFirst();
+        var id = UUID.randomUUID();
+        var session = Map.of("id",id,"dataGeneration","0","planId",assigned.id(),"expectedPlanVersion",assigned.version(),
+            "editorDeviceId",UUID.randomUUID(),"startedAt",EmailOtpFixtures.CLOCK.instant(),"workoutDate",today,"startedTimeZone",period.timeZone());
+        assertThat(browser.send("POST","/api/v1/workout-sessions/deload",JSON.writeValueAsString(session),browser.csrf()).statusCode()).isEqualTo(201);
+        var before = service().current(owner).period();
+        var original = originals();
+        var secondTarget = Map.of("id",second.id(),"expectedVersion","1");
+        var body = new LinkedHashMap<String,Object>(Map.of("dataGeneration","0","expectedVersion",before.version(),"requestId",UUID.randomUUID(),
+            "routines",List.of(Map.of("id",first.id(),"expectedVersion","1"),secondTarget)));
+        var invalid = browser.send("DELETE",path+"/routines",JSON.writeValueAsString(body),browser.csrf());
+        assertThat(invalid.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(invalid.body()).get("code").asString()).isEqualTo("DELOAD_ROUTINE_VERSION_CONFLICT");
+        assertThat(service().current(owner).period()).isEqualTo(before);
+        var firstTarget = Map.of("id",first.id(),"expectedVersion",first.version());
+        body.put("routines",List.of(firstTarget,secondTarget));
+        var result = ok(browser.send("DELETE",path+"/routines",JSON.writeValueAsString(body),browser.csrf()));
+        body.put("routines",List.of(secondTarget,firstTarget));
+        assertThat(ok(browser.send("DELETE",path+"/routines",JSON.writeValueAsString(body),browser.csrf()))).isEqualTo(result);
+        body.put("routines",List.of(firstTarget));
+        assertThat(browser.send("DELETE",path+"/routines",JSON.writeValueAsString(body),browser.csrf()).statusCode()).isEqualTo(409);
+        var after = service().current(owner).period();
+        assertThat(Long.parseLong(after.version())).isEqualTo(Long.parseLong(before.version())+1);
+        assertThat(after.routines()).isEmpty();
+        assertThat(after.plans()).singleElement().satisfies(plan -> {
+            assertThat(plan.id()).isEqualTo(assigned.id());
+            assertThat(plan.current()).isEqualTo(assigned.current());
+        });
+        assertThat(originals()).isEqualTo(original);
+    }
+
     JsonNode deloadWrite(String method, String path, Map<String,?> fields) throws Exception {
         var body = new LinkedHashMap<String,Object>();
         body.put("dataGeneration","0"); body.put("expectedVersion",service().current(owner).period().version());

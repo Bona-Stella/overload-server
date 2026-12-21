@@ -162,13 +162,42 @@ public class RoutineService {
 			if (routine.deletedAt == null) {
 				version(routine, request.expectedVersion());
 				repository.requireEditableSource(user,request.dataGeneration(),id);
-				Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS); routine.deletedAt = now; routine.changed(now);
-				repository.flush();
-				history.record(response(routine, false), now, true);
-				schedules.removeRoutine(user,request.dataGeneration(),id,now);
+				deleteValidated(user, request.dataGeneration(), List.of(routine));
 			}
 			return null;
 		});
+	}
+	public void bulkDelete(UUID user, RoutineRequests.BulkDelete request) {
+		TransactionExecution.execute(writes, () -> {
+			long generation = request.dataGeneration();
+			owner(user, generation);
+			var live = new ArrayList<Routine>();
+			for (var target : request.routines()) {
+				var routine = repository.find(user, generation, target.id(), true);
+				if (routine.deletedAt == null) {
+					version(routine, target.expectedVersion());
+					live.add(routine);
+				} else if (routine.version - 1 != target.expectedVersion()) {
+					throw new RoutineFailure(ROUTINE_VERSION_CONFLICT);
+				}
+			}
+			if (live.isEmpty()) return null; // The requested versions have already been deleted.
+			if (live.size() != request.routines().size()) throw new RoutineFailure(ROUTINE_VERSION_CONFLICT);
+			repository.requireGeneralWrite(user, generation);
+			for (var routine : live) repository.requireEditableSource(user, generation, routine.id);
+			deleteValidated(user, generation, live);
+			return null;
+		});
+	}
+	private void deleteValidated(UUID user, long generation, List<Routine> routines) {
+		var now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+		for (var routine : routines) {
+			routine.deletedAt = now;
+			routine.changed(now);
+		}
+		repository.flush();
+		for (var routine : routines) history.record(response(routine, false), now, true);
+		schedules.removeRoutines(user, generation, routines.stream().map(routine -> routine.id).collect(Collectors.toSet()), now);
 	}
 	private void owner(UUID user, long expected) {
 		if (repository.lockOwnerForScheduleChange(user) != expected) throw new RoutineFailure(DATA_GENERATION_MISMATCH);

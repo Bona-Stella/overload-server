@@ -28,6 +28,7 @@
 | GET | /api/v1/routines/{id} | 200, 활성 배치 상세 |
 | PUT | /api/v1/routines/{id} | 200, 저장한 활성 배치 상세 |
 | DELETE | /api/v1/routines/{id} | 204 |
+| DELETE | /api/v1/routines | 204, 선택한 루틴 일괄 논리 삭제 |
 | GET | /api/v1/routines/{id}/removed-placements | 200, 같은 루틴의 삭제 배치 상세 |
 
 UUID는 하이픈을 포함한 완전한 UUID 문자열이다. UUID 대소문자는 허용하되 응답은 정규형이다. dataGeneration·version·expectedVersion은 `0` 또는 선행 0 없는 양의 long 십진 문자열이며 상한은 9223372036854775807이다.
@@ -176,6 +177,8 @@ Approval = {placementId, nextApprovedWeightKg, occurredAt}
 POST·PUT은 선택 `tag`를 함께 받는다. 허용 태그는 PUSH, PULL, LEGS, FRONT, BACK, FULL, UPPER, LOWER, CARDIO, MIXED 또는 null이다. PUT에서 생략하면 저장값을 유지한다.
 
 DELETE는 `{dataGeneration, expectedVersion}`를 받는다.
+
+`DELETE /api/v1/routines`는 `{dataGeneration, routines: [{id, expectedVersion}]}`를 받는다. 대상은 하나 이상이며 UUID가 중복될 수 없다. 현재 계정과 운동 세대의 모든 대상에 대해 버전과 삭제 가능 여부를 확인한다. 하나라도 충돌하면 전체가 롤백된다. 응답이 유실되면 동일한 대상과 버전으로 재시도한다. 전체가 요청한 버전의 다음 버전에서 논리 삭제된 상태라면 204를 반환하고 이력을 추가하지 않는다. 삭제된 대상과 살아 있는 대상이 섞인 요청은 버전 충돌로 거절한다. 공개 DEMO의 일반 루틴 삭제 제한은 일괄 경로에도 적용한다.
 
 두 구성 배열과 승인 배열의 누락·null은 400이다. 빈 배열은 명시 입력이다. 최종 웨이트+유산소가 최소 하나 있어야 한다.
 배열 순서가 저장 순서이며 position을 입력받지 않는다. 제출된 전체 구성에서 빠진 기존 활성 배치는 논리 삭제한다.

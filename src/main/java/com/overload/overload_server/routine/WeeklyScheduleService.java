@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.overload.overload_server.routine.RoutineFailure.Reason.*;
@@ -163,18 +164,18 @@ public class WeeklyScheduleService {
     }
 
     /** Called after logical routine deletion under the same owner lock and workout transaction. */
-    void removeRoutine(UUID owner, long generation, UUID routineId, Instant at) {
+    void removeRoutines(UUID owner, long generation, Set<UUID> routineIds, Instant at) {
         var scope = new Scope(owner, generation);
         var state = store.state(scope);
         if (state.isEmpty()) {
             if (applied.current(scope).stream().flatMap(version -> version.assignments().stream())
-                    .anyMatch(assignment -> assignment.routineId().equals(routineId)))
+                    .anyMatch(assignment -> routineIds.contains(assignment.routineId())))
                 throw new RoutineFailure(PRESET_STATE_MISSING);
             return;
         }
         List<WeeklySchedule.Assignment> activeAssignments = null;
         for (var preset : store.presets(scope)) {
-            var assignments = preset.assignments().stream().filter(a -> !a.routineId().equals(routineId)).toList();
+            var assignments = preset.assignments().stream().filter(a -> !routineIds.contains(a.routineId())).toList();
             if (assignments.size() == preset.assignments().size()) continue;
             store.edit(scope, preset.id(), assignments);
             if (preset.id().equals(state.get().activePresetId())) activeAssignments = assignments;
