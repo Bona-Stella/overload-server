@@ -159,9 +159,16 @@ class DeloadAnalysisIntegrationTests {
     @Test void adoptedScheduleTimeZoneIsReusedWithoutChangingSchedule()throws Exception {
         node(browser.send("PUT",schedulePath(),"{\"dataGeneration\":\"0\",\"expectedStateVersion\":\"0\",\"expectedPresetVersion\":\"0\",\"timeZone\":\"Asia/Seoul\",\"assignments\":[]}",browser.csrf()));
         var before=jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=?",owner);
+        assertThat(before).hasSize(1);
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);
-        assertThat(service.adoptExisting(owner,0,jdbc.queryForObject("SELECT clock_timestamp()",java.sql.Timestamp.class).toInstant())).isTrue();
-        assertThat(repository().current(owner,0).timeZone()).isEqualTo("Asia/Seoul");assertThat(jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=?",owner)).isEqualTo(before);
+        // Model an account that existed before the explicit adoption date.
+        var adoptedAt = DeloadScenarioClock.START;
+        jdbc.update("UPDATE users SET created_at=? WHERE id=?", java.sql.Timestamp.from(adoptedAt.minusSeconds(1)), owner);
+        assertThat(service.adoptExisting(owner, 0, adoptedAt)).isTrue();
+        var adopted = repository().current(owner, 0);
+        assertThat(adopted.epochStartedAt()).isEqualTo(adoptedAt);
+        assertThat(adopted.timeZone()).isEqualTo("Asia/Seoul");
+        assertThat(jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=?", owner)).isEqualTo(before);
     }
     @Test void concurrentExplicitAdoptionCreatesOnlyOneInitialEpoch()throws Exception {
         UUID id=legacy();var at=Instant.parse("2026-02-01T00:00:00Z");var go=new CountDownLatch(1);

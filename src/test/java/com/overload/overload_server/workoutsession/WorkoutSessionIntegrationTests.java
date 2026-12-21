@@ -995,6 +995,42 @@ class WorkoutSessionIntegrationTests {
             assertThat(result.get("timeZone").asString()).isEqualTo(status==200?"UTC":"Asia/Seoul");assertThat(row().get("started_time_zone")).isEqualTo("Asia/Seoul");
         } finally {go.countDown();}
     }
+    @Test void initialAnalysisZoneAndScheduleApplicationRespectTheWinningWrite() throws Exception {
+        String analysisPath = "/api/v1/deload-analysis";
+        var initial = node(browser.get(analysisPath));
+        var settings = json(Map.of("dataGeneration", "0", "expectedVersion", "0", "enabled", true, "timeZone", "America/Los_Angeles"));
+        String schedulePath = schedulePath();
+        var schedule = json(scheduleBody("0", List.of(Map.of("dayOfWeek", 1, "routineId", routine))));
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var autoZone = pool.submit(() -> {
+                start.await();
+                return browser.send("PUT", analysisPath + "/settings", settings, csrf);
+            });
+            var applySchedule = pool.submit(() -> {
+                start.await();
+                return browser.send("PUT", schedulePath, schedule, csrf);
+            });
+            start.countDown();
+            var savedAnalysis = autoZone.get(20, TimeUnit.SECONDS);
+            var savedSchedule = applySchedule.get(20, TimeUnit.SECONDS);
+            if (savedSchedule.statusCode() == 200) {
+                error(savedAnalysis, 409, "DELOAD_VERSION_CONFLICT");
+            } else {
+                node(savedAnalysis);
+                error(savedSchedule, 409, "SCHEDULE_TIME_ZONE_CONFLICT");
+            }
+            var current = node(browser.get(analysisPath));
+            assertThat(current.path("version").asString()).isEqualTo("1");
+            assertThat(current.path("epochStartedAt")).isEqualTo(initial.path("epochStartedAt"));
+            assertThat(current.path("epoch")).isEqualTo(initial.path("epoch"));
+            assertThat(current.path("timeZone").asString())
+                    .isEqualTo(savedSchedule.statusCode() == 200 ? "Asia/Seoul" : "America/Los_Angeles");
+            assertThat(node(browser.get("/api/v1/weekly-schedule")).path("timeZone")).isEqualTo(current.path("timeZone"));
+        } finally {
+            start.countDown();
+        }
+    }
     @Test void sameDayRestCreatesNoMissOrPermanentRestRowsAndRollbackCanCatchUp() throws Exception {
         calendarAt("2026-11-12T00:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",4,"routineId",routine)))),csrf));
         calendarAt("2026-11-12T06:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("1",List.of())),csrf));calendarAt("2026-11-12T19:00:00Z");
