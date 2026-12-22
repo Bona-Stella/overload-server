@@ -7,7 +7,8 @@
 | 메서드와 경로 | 요청 | 성공 |
 | --- | --- | --- |
 | `GET /api/v1/auth/csrf` | 익명 또는 인증 세션 | `200 {headerName,token}`. `headerName`에 해당하는 헤더로 토큰을 제출한다. |
-| `GET /api/v1/auth/session` | 현재 인증 세션 | `200 {userId,tier}`. 공유 공개 체험은 `publicDemo:true,deviceId`를 추가한다. `tier`는 `TEST`, `FREE`, `PLUS` 중 하나다. |
+| `GET /api/v1/auth/session` | 현재 인증 세션 | `200 {userId,tier}`. 공유 공개 체험은 `publicDemo:true,deviceId,checkedAt,idleExpiresAt,absoluteExpiresAt`를 추가한다. `tier`는 `TEST`, `FREE`, `PLUS` 중 하나다. |
+| `POST /api/v1/auth/public-demo/activity` | 공개 DEMO 인증·CSRF, `{deviceId}` | `200 {deviceId,checkedAt,idleExpiresAt,absoluteExpiresAt}`. 현재 기기·유효 기한을 확인하며 서버 활동 시각은 최소 10초 간격으로 갱신한다. 일반·내부 계정은 403, 만료 또는 다른 기기 요청은 401. |
 | `POST /api/v1/auth/logout` | CSRF, 본문 없음 | `204`. Spring Security가 현재 세션을 종료하고 연결된 기기 세션을 정리한다. |
 | `GET /api/v1/auth/devices` | 인증, query·body 없음 | `200 {userId,currentDeviceId,devices}`. 현재 기기를 확인할 수 없으면 `currentDeviceId=null`이다. |
 | `PATCH /api/v1/auth/devices/current` | `{executionEnvironment}`. `BROWSER` 또는 `STANDALONE` | `204`. 요청의 현재 기기 관찰값을 같은 값이면 그대로 둔다. |

@@ -229,7 +229,7 @@ class WorkoutSessionIntegrationTests {
         }
     }
 
-    @Test void publicDemoExpiresAtTenMinutesWithoutExtendingOnReadOrUnchangedSave() {
+    @Test void publicDemoExpiresAtThirtyMinutesWithoutExtendingOnReadOrUnchangedSave() {
         var transaction = new org.springframework.transaction.support.TransactionTemplate(
                 app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
         var demo = transaction.execute(status -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
@@ -246,20 +246,29 @@ class WorkoutSessionIntegrationTests {
         var normal = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, routine, device, SCENARIO_START, date, "Asia/Seoul");
         service.start(owner.id(), normal);
         var first = service.start(demo, start).session();
-        setClock(SCENARIO_START.plusSeconds(599));
-        var unchanged = new WorkoutSnapshotData.Save(0, start.editorDeviceId(), 0, 1, first.snapshot().state());
-        assertThat(writes.save(demo, first.id(), unchanged).lastWorkoutSyncedAt()).isEqualTo(first.lastWorkoutSyncedAt());
+        setClock(SCENARIO_START.plusSeconds(1));
+        var base = first.snapshot().state();
+        var set = new SetValue(UUID.randomUUID(), base.appliedPlan().weightExercises().getFirst().sessionExerciseId(),
+                1, "10", 8, SCENARIO_START.plusSeconds(1), new Context("INITIAL_APPROVED", null), null, null);
+        var performed = state(base, List.of(set), List.of(), List.of(), List.of(), List.of());
+        var confirmed = writes.save(demo, first.id(), new Save(0, start.editorDeviceId(), 0, 1, performed));
+        setClock(SCENARIO_START.plusSeconds(1800));
+        var unchanged = new WorkoutSnapshotData.Save(0, start.editorDeviceId(), 0, 2, performed);
+        assertThat(writes.save(demo, first.id(), unchanged).lastWorkoutSyncedAt()).isEqualTo(confirmed.lastWorkoutSyncedAt());
         assertThat(service.active(demo).session().id()).isEqualTo(first.id());
-        setClock(SCENARIO_START.plusSeconds(600));
+        setClock(SCENARIO_START.plusSeconds(1801));
         var next = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, source, UUID.randomUUID(),
-                SCENARIO_START.plusSeconds(600), date, "Asia/Seoul");
+                SCENARIO_START.plusSeconds(1801), date, "Asia/Seoul");
         assertThat(service.start(demo, next).created()).isTrue();
-        assertThat(service.detail(demo, first.id()).status()).isEqualTo("AUTO_CLOSED");
+        var closed = service.detail(demo, first.id());
+        assertThat(closed.status()).isEqualTo("AUTO_CLOSED");
+        assertThat(closed.snapshot().state().performedSets()).containsExactly(set);
         assertThatThrownBy(() -> writes.save(demo, first.id(), unchanged))
                 .isInstanceOf(WorkoutSessionFailure.class).hasMessage("SESSION_AUTO_CLOSED");
         assertThat(service.active(owner.id()).session().id()).isEqualTo(normal.id());
         setClock(SCENARIO_START.plus(Duration.ofHours(24)));
         assertThat(service.active(owner.id()).session()).isNull();
+        assertThat(service.active(demo).session()).isNull();
     }
 
     @Test void otpSessionFollowsTheScenarioClockAndRejectsRequestsBeforeLogin() throws Exception {

@@ -1,6 +1,8 @@
 package com.overload.overload_server.security;
 
 import jakarta.servlet.http.HttpSession;
+import com.overload.overload_server.account.PublicDemoAccount;
+import java.util.UUID;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -34,7 +36,7 @@ public class SessionPolicy {
 		if (metadata.userId() == null || metadata.loginStartedAt() == null || metadata.absoluteExpiresAt() == null
 				|| metadata.reauthenticatedAt() == null
 				|| metadata.loginStartedAt().isAfter(now)
-				|| !metadata.absoluteExpiresAt().equals(metadata.loginStartedAt().plus(ABSOLUTE_LIFETIME))
+				|| !metadata.absoluteExpiresAt().equals(metadata.loginStartedAt().plus(lifetime(metadata.userId())))
 				|| !now.isBefore(metadata.absoluteExpiresAt())
 				|| metadata.reauthenticatedAt().isBefore(metadata.loginStartedAt())
 				|| metadata.reauthenticatedAt().isAfter(now)) {
@@ -46,6 +48,10 @@ public class SessionPolicy {
 	public boolean hasRecentReauthentication(HttpSession session) {
 		return activeMetadata(session).map(metadata ->
 				!metadata.reauthenticatedAt().isBefore(now().minus(RECENT_REAUTHENTICATION))).orElse(false);
+	}
+
+	public static Duration lifetime(UUID owner) {
+		return PublicDemoAccount.is(owner) ? PublicDemoAccount.LOGIN_LIFETIME : ABSOLUTE_LIFETIME;
 	}
 
 	public int remainingSeconds(SessionMetadata metadata) {

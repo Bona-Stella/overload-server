@@ -45,13 +45,13 @@ public class WorkoutSessionService {
             if(sessions.exists(owner,input.dataGeneration(),input.id())) {
                 var old=find(owner,input.dataGeneration(),input.id(),true);
                 if(!old.deload()||!old.deloadPlanId.equals(request.planId())||!old.startedDeviceId.equals(input.editorDeviceId())||!old.startedAt.equals(input.startedAt())||!old.workoutDate.equals(input.workoutDate())||!old.startedTimeZone.equals(input.startedTimeZone())||!InitialPlan.read(old.initialPlan).routineVersion().equals(Long.toString(request.planVersion())))throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
-                old.expireIfDue(clock.instant());sessions.flush();return new WorkoutSessionResponses.Started(false,response(old));
+                sessions.expireIfDue(old, clock.instant());sessions.flush();return new WorkoutSessionResponses.Started(false,response(old));
             }
             if(sessions.occupied(input.id()))throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
             var active=sessions.activeId(owner,input.dataGeneration());
-            if(active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant().minus(PublicDemoAccount.idleTimeout(owner))))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
+            if(active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant()))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
             var plan=temporary.forStart(owner,input.dataGeneration(),request.planId(),request.planVersion(),input.workoutDate(),input.startedTimeZone(),input.startedAt());
-            if(active.isPresent()){var old=find(owner,input.dataGeneration(),active.get(),true);old.expireIfDue(clock.instant());sessions.flush();if(old.status.equals("ACTIVE"))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);}
+            if(active.isPresent()){var old=find(owner,input.dataGeneration(),active.get(),true);sessions.expireIfDue(old, clock.instant());sessions.flush();if(old.status.equals("ACTIVE"))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);}
             var session=WorkoutSession.start(owner,input,InitialPlan.deload(plan),clock.instant());session.deloadPeriodId=plan.periodId();session.deloadPlanId=plan.planId();
             sessions.insert(session);sessions.flush();snapshots.initialize(session);sessions.flush();return new WorkoutSessionResponses.Started(true,response(session));
         }, value -> value.created() ? "APPLIED" : "CONFIRMED_EXISTING");
@@ -81,20 +81,20 @@ public class WorkoutSessionService {
             if (sessions.exists(owner,input.dataGeneration(),input.id())) {
                 var previous=find(owner,input.dataGeneration(),input.id(),true);
                 if (!previous.sameStart(input)) throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
-                previous.expireIfDue(clock.instant()); sessions.flush();
+                sessions.expireIfDue(previous, clock.instant()); sessions.flush();
                 return new WorkoutSessionResponses.Started(false, response(previous));
             }
             sessions.requireGeneralStart(owner,input);
             if (sessions.occupied(input.id())) throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
             var active=sessions.activeId(owner,input.dataGeneration());
-            if (active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant().minus(PublicDemoAccount.idleTimeout(owner))))
+            if (active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant()))
                 throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
             // Preserve routine -> definition -> session order, including expiry during a new START.
             var source = routines.planForWorkoutStart(owner, input.dataGeneration(), input.routineId())
                     .orElseThrow(() -> new WorkoutSessionFailure(ROUTINE_NOT_FOUND));
             if (active.isPresent()) {
                 var previous=find(owner,input.dataGeneration(),active.get(),true);
-                previous.expireIfDue(clock.instant()); sessions.flush();
+                sessions.expireIfDue(previous, clock.instant()); sessions.flush();
                 if (previous.status.equals("ACTIVE")) throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
             }
             var session = WorkoutSession.start(owner, input, InitialPlan.copy(source), clock.instant());
@@ -168,7 +168,7 @@ public class WorkoutSessionService {
             var session = find(owner, input.dataGeneration(), id, true);
             sessions.requireSessionWrite(session);
             if(session.deletedAt!=null)throw new WorkoutSessionFailure(SESSION_DELETED);
-            if (session.expireIfDue(clock.instant())) { sessions.flush(); return null; }
+            if (sessions.expireIfDue(session, clock.instant())) { sessions.flush(); return null; }
             if (session.status.equals("AUTO_CLOSED")) return null;
             session.takeover(input, clock.instant()); sessions.flush();
             return response(session);
@@ -180,21 +180,35 @@ public class WorkoutSessionService {
         TransactionExecution.execute(writes,()->{
             long generation=sessions.generation(owner,true);
             var target=id==null?sessions.activeId(owner,generation):java.util.Optional.of(id);
-            target.flatMap(value->sessions.find(owner,generation,value,true)).ifPresent(value->value.expireIfDue(clock.instant()));
+            target.flatMap(value->sessions.find(owner,generation,value,true)).ifPresent(value->sessions.expireIfDue(value, clock.instant()));
             sessions.flush(); return null;
         });
     }
+    /** Close only the editor whose authenticated DEMO membership has reached its deadline. */
+    public void expireDemoDevice(UUID device) {
+        if (device == null) return;
+        TransactionExecution.execute(writes, () -> {
+            long generation = sessions.generation(PublicDemoAccount.ID, true);
+            sessions.activeId(PublicDemoAccount.ID, generation)
+                .flatMap(id -> sessions.find(PublicDemoAccount.ID, generation, id, true))
+                .filter(session -> device.equals(session.editorDeviceId))
+                .ifPresent(session -> sessions.expireIfDue(session, clock.instant(), true));
+            sessions.flush();
+            return null;
+        });
+    }
+
     int expireBatch() {
         int closed=0;
         var now = clock.instant();
-        var candidates=sessions.expiryCandidates(now.minus(PublicDemoAccount.NORMAL_IDLE_TIMEOUT), now.minus(PublicDemoAccount.IDLE_TIMEOUT));
+        var candidates=sessions.expiryCandidates(now.minus(PublicDemoAccount.NORMAL_IDLE_TIMEOUT));
         for (var candidate:candidates) {
             try {
                 boolean changed=Boolean.TRUE.equals(TransactionExecution.execute(writes,()->{
                     var generation=sessions.currentGeneration(candidate.owner());
                     if (generation.isEmpty()||generation.get()!=candidate.generation()) return false;
                     var session=sessions.lockSkippingBusy(candidate);
-                    boolean expired=session.isPresent()&&session.get().expireIfDue(clock.instant());
+                    boolean expired=session.isPresent()&&sessions.expireIfDue(session.get(), clock.instant(), true);
                     sessions.flush(); return expired;
                 }));
                 if (changed) closed++;

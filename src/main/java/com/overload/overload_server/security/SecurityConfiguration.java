@@ -101,7 +101,8 @@ public class SecurityConfiguration {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionPolicy policy,
 			HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices,
-			Environment environment, LocalCatalogLogin demo, ObjectProvider<com.overload.overload_server.admin.AdminAccess> adminAccess) throws Exception {
+			Environment environment, LocalCatalogLogin demo, ObjectProvider<com.overload.overload_server.admin.AdminAccess> adminAccess,
+            com.overload.overload_server.workoutsession.WorkoutSessionService workouts) throws Exception {
 		boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
 		boolean publicDemo = environment.getProperty("OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED", Boolean.class, false);
 		AccessDeniedHandler denied = (request, response, exception) -> {
@@ -139,11 +140,14 @@ public class SecurityConfiguration {
 						.addLogoutHandler((request, response, authentication) -> {
 							var session = request.getSession(false);
 							if (session != null && authentication != null && authentication.getPrincipal() instanceof SessionPrincipal principal) {
-								devices.revokeCurrent(principal.userId(), session.getId());
+								var device = com.overload.overload_server.account.PublicDemoAccount.is(principal.userId())
+                                        ? devices.currentDevice(principal.userId(), session.getId()) : null;
+                                devices.revokeCurrent(principal.userId(), session.getId());
+                                if (device != null) workouts.expireDemoDevice(device);
 							}
 						})
 						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)))
-				.addFilterAfter(new SessionExpiryFilter(policy, devices), SecurityContextHolderFilter.class)
+				.addFilterAfter(new SessionExpiryFilter(policy, devices, workouts), SecurityContextHolderFilter.class)
 			.addFilterAfter(new PublicDemoRestrictions(() -> !production || publicDemo && demo.demoReady()),
 					org.springframework.security.web.csrf.CsrfFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);

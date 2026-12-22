@@ -1,6 +1,8 @@
 package com.overload.overload_server.security;
 
 import jakarta.servlet.FilterChain;
+import com.overload.overload_server.account.PublicDemoAccount;
+import com.overload.overload_server.workoutsession.WorkoutSessionService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -15,10 +17,12 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 	private final SessionPolicy policy;
 
 	private final AuthDeviceSessions devices;
+	private final WorkoutSessionService workouts;
 
-	SessionExpiryFilter(SessionPolicy policy, AuthDeviceSessions devices) {
+	SessionExpiryFilter(SessionPolicy policy, AuthDeviceSessions devices, WorkoutSessionService workouts) {
 		this.policy = policy;
 		this.devices = devices;
+		this.workouts = workouts;
 	}
 
 	@Override
@@ -33,6 +37,9 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 					|| !metadata.get().userId().equals(principal.userId())
 					|| !devices.authenticates(session.getId(), principal.userId())) {
 				if (session != null) {
+                    if (authentication.getPrincipal() instanceof SessionPrincipal demo && PublicDemoAccount.is(demo.userId())) {
+                        workouts.expireDemoDevice(devices.currentDevice(demo.userId(), session.getId()));
+                    }
 					session.invalidate();
 				}
 				SecurityContextHolder.clearContext();

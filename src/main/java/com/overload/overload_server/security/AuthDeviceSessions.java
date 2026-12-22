@@ -1,6 +1,7 @@
 package com.overload.overload_server.security;
 
 import com.overload.overload_server.account.InternalTestAccount;
+import com.overload.overload_server.account.PublicDemoAccount;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -82,6 +83,7 @@ public class AuthDeviceSessions {
 
     public boolean authenticates(String sessionId, UUID userId) {
 		if (production && InternalTestAccount.is(userId)) return false;
+		if (PublicDemoAccount.is(userId)) return demoWindow(sessionId) != null;
 		var now = Timestamp.from(policy.now().truncatedTo(ChronoUnit.MICROS));
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				WITH current_membership AS (
@@ -97,8 +99,49 @@ public class AuthDeviceSessions {
 				now, now));
 	}
 
+    // Only a CSRF-protected, device-bound activity request advances the DEMO idle deadline.
+    // Regular authentication reads never write the DEMO activity timestamp.
+    record DemoWindow(UUID deviceId, Instant checkedAt, Instant idleExpiresAt, Instant absoluteExpiresAt) { }
+
+    DemoWindow demoWindow(String sessionId) {
+        var now = policy.now();
+        return jdbc.query("""
+                SELECT d.device_id, d.login_started_at, d.last_authenticated_at
+                FROM auth_device_sessions d JOIN spring_session s ON s.primary_id=d.spring_session_primary_id
+                JOIN users u ON u.id=d.user_id
+                WHERE s.session_id=? AND d.user_id=? AND s.principal_name=? AND s.expiry_time>?
+                    AND NOT u.suspended AND NOT u.recovery_auth_locked AND NOT d.admin_scope
+                """, (row, index) -> {
+            var started = row.getTimestamp("login_started_at").toInstant();
+            var activity = row.getTimestamp("last_authenticated_at").toInstant();
+            if (started.isAfter(now) || !now.isBefore(PublicDemoAccount.expiresAt(started, activity))) return null;
+            return new DemoWindow(row.getObject("device_id", UUID.class), now,
+                    activity.plus(PublicDemoAccount.IDLE_TIMEOUT), started.plus(PublicDemoAccount.LOGIN_LIFETIME));
+        }, sessionId, PublicDemoAccount.ID, PublicDemoAccount.ID.toString(), System.currentTimeMillis())
+                .stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
+    DemoWindow demoActivity(String sessionId, UUID device) {
+        var now = policy.now().truncatedTo(ChronoUnit.MICROS);
+        jdbc.update("""
+                UPDATE auth_device_sessions d SET last_authenticated_at=?
+                FROM spring_session s, users u
+                WHERE d.spring_session_primary_id=s.primary_id AND d.user_id=u.id
+                    AND d.user_id=? AND d.device_id=? AND s.session_id=? AND s.principal_name=?
+                    AND s.expiry_time>? AND NOT u.suspended AND NOT u.recovery_auth_locked AND NOT d.admin_scope
+                    AND d.login_started_at<=? AND d.login_started_at>?
+                    AND d.last_authenticated_at>? AND d.last_authenticated_at<=?
+                """, Timestamp.from(now), PublicDemoAccount.ID, device, sessionId, PublicDemoAccount.ID.toString(),
+                System.currentTimeMillis(), Timestamp.from(now), Timestamp.from(now.minus(PublicDemoAccount.LOGIN_LIFETIME)),
+                Timestamp.from(now.minus(PublicDemoAccount.IDLE_TIMEOUT)), Timestamp.from(now.minusSeconds(10)));
+        var window = demoWindow(sessionId);
+        if (window == null || !window.deviceId().equals(device)) throw new SessionReauthentication.SessionChanged();
+        return window;
+    }
+
 	boolean hasMembership(String sessionId, UUID userId) {
 		if (production && InternalTestAccount.is(userId)) return false;
+		if (PublicDemoAccount.is(userId)) return demoWindow(sessionId) != null;
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?

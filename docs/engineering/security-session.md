@@ -63,7 +63,7 @@ Google 가입 시도는 10분간 유효하다. LINK·재인증의 미완료 요�
 | GET /api/v1/health | 기존 200 / 정확히 `{"status":"UP"}` |
 | POST /api/v1/health | 기존 405; 이 정확한 경로·메서드만 CSRF 검사 제외, 상태 변경 없음 |
 | GET /api/v1/auth/csrf | 익명/인증 사용자 모두 200, no-store JSON `{headerName, token}` |
-| GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId,tier}`, 공유 공개 계정은 `{userId,tier:"TEST",publicDemo:true,deviceId}`. 익명 401 |
+| GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId,tier}`, 공유 공개 계정은 `{userId,tier:"TEST",publicDemo:true,deviceId,checkedAt,idleExpiresAt,absoluteExpiresAt}`. 익명 401 |
 | DELETE /api/v1/account | 계정·세대 및 최근 로그인 이메일 소유 증명 확인, 삭제 커밋 후 204. [계약](../api/account-withdrawal.md) |
 | POST /api/v1/auth/logout | 유효한 CSRF 필요, 세션 무효화 후 204 |
 | POST /api/v1/auth/email-otp/request, /api/v1/auth/email-otp/verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |
@@ -103,7 +103,7 @@ Spring SecurityContext와 별도로 직렬화 가능한 `SessionMetadata`를 JDB
 OAuth 필터의 임시 Google principal은 저장하지 않으며, 검증·프로비저닝·영속 자체 세션 확인 뒤만 성공 리디렉션한다.
 principal에는 같은 사용자 UUID만 두며 요청의 userId나 신원 DTO로 SecurityContext를 만들지 않는다.
 
-- 최초 성공 로그인: 서버 Clock으로 시작 시각과 **90 × 24시간** 뒤 절대 만료를 정한다.
+- 일반·내부 TEST 최초 성공 로그인: 서버 Clock으로 시작 시각과 **90 × 24시간** 뒤 절대 만료를 정한다.
 - 활동: 세션이 살아 있는지 재사용 서비스/필터에서 검사하며 원래 시작·만료 시각을 변경하지 않는다.
 - 일반 로그인은 익명 상태에서 시작한다. 활성 인증 상태로 일반 이메일 OTP 또는 Google 로그인에 진입하면
   `409 LOGOUT_REQUIRED`다. 정상 로그아웃 뒤의 성공 로그인은 새 시작 시각과 절대 만료를 가진다.
@@ -115,12 +115,20 @@ principal에는 같은 사용자 UUID만 두며 요청의 userId나 신원 DTO�
   principal/userId 불일치도 인증 상태를 폐기한다. 만료 상태로 보호 경로를 요청하면 401이다.
 - 정책 검사는 실제 Clock을 주입받는다. 저장소 TTL이나 브라우저 쿠키의 존재만으로 인증하지 않는다.
 
-익명 세션의 저장소 비활성 TTL은 `spring.session.timeout=30m`이다. 인증된 세션은 최초 90일,
+익명 세션의 저장소 비활성 TTL은 `spring.session.timeout=30m`이다. 일반·내부 TEST 인증 세션은 최초 90일,
 이후 요청 시 **원래 만료까지 남은 시간**으로 MAX_INACTIVE_INTERVAL을 줄인다.
 활동이 새 90일 비활성 유효기간을 만들지 않으며 별도의 짧은 인증 비활성 제한도 도입하지 않았다.
 남은 시간이 1초 미만인 저장소 TTL은 최소 1초지만, 권한 검사는 Instant 절대 만료를 그대로 적용한다.
 Spring Session의 만료 행 정리는 저장 공간 정리이며 인증 만료 판정의 대체가 아니다.
 정리 전 남아 있는 행도 만료 필터를 통과하지 못한다.
+
+## WORK 02-F-03 공개 DEMO 로그인 만료
+
+예약 공개 체험 UUID에 대해서만 최초 로그인 후 2시간과 실제 사용자 활동 후 30분 중 먼저 도달하는 서버 Clock 시각부터 인증을 거절한다. 쿠키 및 JDBC MAX_INACTIVE_INTERVAL은 최초 2시간 절대 수명에 제한한다. JDBC 자동 접근 시각은 체험 활동 판정에 사용하지 않는다. 기존 V87의 로그인 기기 행에서 `login_started_at`과 `last_authenticated_at`을 사용한다. 전용 CSRF POST에 현재 서버 발급 기기 UUID가 일치하고 두 기한 전일 때만 활동 시각을 저장한다. 서버 최소 기록 간격은 10초다. 일반 조회·자동 동기화·재시도는 해당 시각을 갱신하지 않는다. 공개 계정이 만료되어도 다른 체험 로그인 기기 행은 유효한 자신의 기한을 적용한다.
+
+현재 편집 기기가 만료되면 일반·디로딩 공통 운동 AUTO_CLOSED 처리로 서버 확정 수행을 보존한다. 만료 발견 요청에서 해당 편집 기기만 검사하고, 요청이 없는 경우 기존 운동 만료 작업이 만료 또는 삭제된 로그인 행의 편집권을 정리한다. 공개 계정의 명시적 로그아웃도 자신의 편집권을 정리한다. 제3의 DEMO 로그인에는 쓰기 권한이 생기지 않는다. 재로그인에는 새로운 서버 발급 기기와 새 CSRF를 사용한다. 일일 기준 데이터 갱신과 계정·세대 보호는 기존 계약을 적용한다.
+
+`GET session`과 활동 POST의 응답 시각은 서버 UTC Instant이며 PWA의 표시 및 재확인 예약에 사용한다. 시각 경계의 최종 판단은 서버에서 수행한다. [인증 API](../api/authentication.md#세션기기) · [운동 세션](../api/workout-sessions.md#공개-체험-계정의-운동-세션)
 
 ## 쿠키와 프로필
 

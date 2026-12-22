@@ -118,7 +118,7 @@ public class WorkoutSnapshotService {
 
     private boolean expired(WorkoutSession session) {
         if(session.deletedAt!=null)throw failure(SESSION_DELETED);
-        if (session.expireIfDue(clock.instant())) data.flush();
+        if (sessions.expireIfDue(session, clock.instant())) data.flush();
         return session.status.equals("AUTO_CLOSED");
     }
 
@@ -259,7 +259,7 @@ public class WorkoutSnapshotService {
             var scope = input.decision().equals("REAPPROVE")?routines.lockForWorkoutApproval(owner, input.dataGeneration(), source):null;
             var session = find(owner, input.dataGeneration(), id);
             if(session.deletedAt!=null)throw failure(SESSION_DELETED);
-            if (session.expireIfDue(clock.instant())) { data.flush(); return null; }
+            if (sessions.expireIfDue(session, clock.instant())) { data.flush(); return null; }
             if (session.status.equals("AUTO_CLOSED")) return null;
             guard(session, input.editorDeviceId(), input.writerEpoch());
             return resolveLocked(session,input,scope,null);

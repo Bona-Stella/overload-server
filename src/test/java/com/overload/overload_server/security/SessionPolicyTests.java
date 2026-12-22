@@ -23,6 +23,19 @@ class SessionPolicyTests {
 		assertThat(at(START.plus(Duration.ofDays(90))).activeMetadata(session)).isEmpty();
 	}
 
+    @Test
+    void onlyReservedPublicDemoUsesTwoHourAbsoluteLifetime() {
+        var demo = com.overload.overload_server.account.PublicDemoAccount.ID;
+        var internal = com.overload.overload_server.account.InternalTestAccount.ID;
+        var session = session(new SessionMetadata(demo, START, START.plus(Duration.ofHours(2)), START));
+        assertThat(at(START.plusSeconds(7199)).activeMetadata(session)).isPresent();
+        assertThat(at(START.plusSeconds(7200)).activeMetadata(session)).isEmpty();
+        assertThat(at(START).activeMetadata(session(new SessionMetadata(demo, START, START.plus(Duration.ofDays(90)), START)))).isEmpty();
+        var internalSession = session(new SessionMetadata(internal, START, START.plus(Duration.ofDays(90)), START));
+        assertThat(at(START.plus(Duration.ofDays(90)).minusNanos(1)).activeMetadata(internalSession)).isPresent();
+        assertThat(at(START.plus(Duration.ofDays(90))).activeMetadata(internalSession)).isEmpty();
+    }
+
 	@Test
 	void rejectsMissingMalformedFutureAndArtificiallyExtendedMetadata() {
 		var policy = at(START);

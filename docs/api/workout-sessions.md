@@ -499,7 +499,7 @@ PWA는 CLEAN 및 localRevision=serverRevision인 사본에서만 요청한다. �
 
 ## 24시간 AUTO_CLOSED와 만료 경합
 
-일반·내부 개발 계정은 `now >= lastWorkoutSyncedAt + Duration.ofHours(24)`를 세션 잠금 후 새로 읽은 서버 Clock으로 판정한다. 공개 계정의 10분 기준은 아래 절을 따른다. 먼저 만료를 검사한 뒤 입력을 적용하므로 늦은 snapshot은 종료된 세션을 재개할 수 없다. GET·takeover·중복·높은 무변경 revision·승인 해결은 기한을 연장하지 않는다.
+일반·내부 개발 계정은 `now >= lastWorkoutSyncedAt + Duration.ofHours(24)`를 세션 잠금 후 새로 읽은 서버 Clock으로 판정한다. 공개 계정의 30분 비활동·2시간 절대 로그인 만료 기준은 아래 절을 따른다. 먼저 만료를 검사한 뒤 입력을 적용하므로 늦은 snapshot은 종료된 세션을 재개할 수 없다. GET·takeover·중복·높은 무변경 revision·승인 해결은 기한을 연장하지 않는다.
 
 V14 추가 컬럼은 ended_at(사용자 실제 종료), closed_at(서버 종료 기록), completion_assessment_snapshot 세 개다. 상태별 제약:
 
@@ -520,7 +520,7 @@ snapshot/finish/takeover/승인 해결에서 만료 전환은 트랜잭션 결�
 
 ### 공개 체험 계정의 운동 세션
 
-공개 체험 계정의 만료는 동일 판정에서 10분을 사용한다. 조회·새로고침·무변경 및 중복 저장은 연장하지 않는다. 공개 계정의 시작, 저장, 종료, 진행 중 승인 해결에 쓰는 `editorDeviceId`는 인증된 로그인 세션의 서버 발급 기기 ID와 일치해야 한다. 별도 브라우저 세션에서 발급된 ID로는 다른 기기의 운동을 수정하거나 끝낼 수 없다. 인계는 403 `ACCESS_DENIED`, 다른 기기의 유효한 진행 세션이 있을 때 신규 START는 409 `ACTIVE_SESSION_EXISTS`다. 일반·내부 계정은 기존 24시간과 기기 인계를 사용한다. [공개 체험 운영](../engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)
+공개 체험 계정의 일반·디로딩 ACTIVE는 현재 편집 로그인 기기의 실제 활동 이후 30분 또는 최초 로그인 이후 2시간 경계에서 자동 종료된다. 조회·새로고침·자동 동기화·무변경 및 중복 저장은 연장하지 않는다. 만료 발견 요청 및 기존 예약 작업은 해당 편집 기기의 서버 확정 수행만 보존하여 AUTO_CLOSED로 변경한다. 로그인 행이 사라진 편집 기기는 예약 작업에서 정리한다. 일반 계정의 `lastWorkoutSyncedAt` 기준은 유지한다. 역사적 기준 이력의 내부 재생은 운동 저장 시각 기준 30분을 쓴다. 공개 계정의 시작, 저장, 종료, 진행 중 승인 해결에 쓰는 `editorDeviceId`는 인증된 로그인 세션의 서버 발급 기기 ID와 일치해야 한다. 별도 브라우저 세션에서 발급된 ID로는 다른 기기의 운동을 수정하거나 끝낼 수 없다. 인계는 403 `ACCESS_DENIED`, 다른 기기의 유효한 진행 세션이 있을 때 신규 START는 409 `ACTIVE_SESSION_EXISTS`다. 일반·내부 계정은 기존 24시간과 기기 인계를 사용한다. [공개 체험 운영](../engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)
 
 공개 계정의 디로딩 START·snapshot·FINISH·abandon도 서버가 발급한 현재 로그인 기기와 요청 기기를 대조한다. 다른 로그인 세션이 요청 기기 ID를 입력하더라도 `EDITOR_OWNERSHIP_LOST`로 거절한다. abandon은 디로딩 무수행 세션에만 적용되며 기존 편집권·버전·실제 수행 표식 검증을 거친다. [공통 무수행 정리](#무수행-세션-정리)
 
@@ -628,7 +628,7 @@ V28에서 일반 세션의 `source_routine_id`는 기존 owner/generation 루틴
 
 `POST /api/v1/workout-sessions/{id}/abandon`은 기간을 취소하지 않는다. 현재 편집 기기의 `dataGeneration`, `expectedVersion`, `editorDeviceId`, `writerEpoch`, `localRevision`, `confirm:true`가 일치하는 디로딩 세션에만 적용한다. 서버에 한 번이라도 실제 수행이 저장됐다면 논리삭제 이후에도409 DELOAD_ACTIVITY_RECORDED다. 성공 시 무수행 세션을 이력에서 제외하고 계획 잠금을 풀지만 봉인 출처를 지우지 않는다. 아직 ACTIVE면 AUTO_CLOSED로 정리하고 이미 종료됐다면 기존 FINISH/AUTO_CLOSED 사실은 유지한다. 동일 요청 재시도는 버전이나 시각을 다시 바꾸지 않는다.
 
-클라이언트는 이 API 전 자신이 아는 미동기화 수행·고정 요청을 확인하고 정리 ACK가 오기 전 로컬 원본을 제거하지 않아야 한다. 서버는 아직 전송되지 않은 타 기기 사실을 추정하지 않는다. 동시 snapshot과 정리는 기존 owner 잠금/버전으로 직렬화한다. 유휴 만료는 일반 24시간·공개 10분의 공통 AUTO_CLOSED 정책이며 기간 종료는 별도 상태 전이다. 기간 자동 완료는 ACTIVE 세션이 있으면 기다린다. 기존 FINISH ACK의 서버 멱등 계약은 기간 종료 후에도 적용된다. 종료 확인 뒤 로컬 상태를 폐기한다.
+클라이언트는 이 API 전 자신이 아는 미동기화 수행·고정 요청을 확인하고 정리 ACK가 오기 전 로컬 원본을 제거하지 않아야 한다. 서버는 아직 전송되지 않은 타 기기 사실을 추정하지 않는다. 동시 snapshot과 정리는 기존 owner 잠금/버전으로 직렬화한다. 유휴 만료는 일반 24시간·공개 로그인 비활동 30분 및 절대 2시간의 공통 AUTO_CLOSED 정책이며 기간 종료는 별도 상태 전이다. 기간 자동 완료는 ACTIVE 세션이 있으면 기다린다. 기존 FINISH ACK의 서버 멱등 계약은 기간 종료 후에도 적용된다. 종료 확인 뒤 로컬 상태를 폐기한다.
 
 FINISHED/AUTO_CLOSED가 확정된 무수행 세션은 [기간 취소 트랜잭션](deload-periods.md#완료취소자동-종료--g5-3)에서도 같은 정리 표식으로 제외할 수 있다. 명시적 기간 취소 요청, 해당 기간·세대의 소속, ACTIVE 부재와 최초 수행 표식을 확인한다. 기존 봉인 FINISH 재요청은 같은 ACK를 확인할 수 있다. 진행 중 세션의 정리는 현재 편집 로그인에서 처리하며, 일반·공개 계정 모두 동일한 기간 취소 절차를 사용한다.
 
