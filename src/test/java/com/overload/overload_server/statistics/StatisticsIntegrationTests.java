@@ -108,6 +108,33 @@ class StatisticsIntegrationTests {
         return new Seed(session,ids);
     }
 
+    @Test void overviewDistinguishesAccountHistoryFromCompletedSessionsInTheSelectedRangeAndMode() throws Exception {
+        String general = PATH + "&sessionScope=GENERAL";
+        String deload = PATH + "&sessionScope=DELOAD";
+        seed(owner, "AUTO_CLOSED", true, "2026-11-01T14:30:00Z", "2026-11-01");
+        var active = seed(owner, "ACTIVE", false, "2026-11-01T14:30:00Z", "2026-11-01");
+        var empty = success(browser.get(general));
+        assertThat(empty.get("hasCompletedWorkout").asBoolean()).isFalse();
+        assertThat(empty.get("completedSessions").asInt()).isZero();
+        assertThat(empty.get("noPlannedWorkouts").asBoolean()).isTrue();
+        jdbc.update("UPDATE workout_sessions SET status='AUTO_CLOSED', closed_at=now(), deleted_at=now() WHERE id=?", active.session());
+
+        seed(owner, "FINISHED", false, "2026-10-24T14:30:00Z", "2026-10-24");
+        var pastOnly = success(browser.get(general));
+        assertThat(pastOnly.get("hasCompletedWorkout").asBoolean()).isTrue();
+        assertThat(pastOnly.get("completedSessions").asInt()).isZero();
+
+        seed(owner, "AUTO_CLOSED", false, "2026-11-01T12:30:00Z", "2026-11-01");
+        seed(owner, "FINISHED", false, "2026-11-01T13:30:00Z", "2026-11-01");
+        var free = success(browser.get(general));
+        assertThat(free.get("noPlannedWorkouts").asBoolean()).isTrue();
+        assertThat(free.get("completedSessions").asInt()).isEqualTo(2);
+        assertThat(free.get("statistics").get("summary").get("completedSets").asString()).isEqualTo("6");
+        var otherMode = success(browser.get(deload));
+        assertThat(otherMode.get("hasCompletedWorkout").asBoolean()).isTrue();
+        assertThat(otherMode.get("completedSessions").asInt()).isZero();
+    }
+
     @Test void assistanceContributesZeroWithoutLosingRepsMusclesOrMixedVolume() throws Exception {
         var assisted = seed(owner, "AUTO_CLOSED", false, "2026-11-01T14:30:00Z", "2026-11-01", null, null, "STACK", true);
         jdbc.update("UPDATE performed_sets SET weight=0 WHERE id=?", assisted.sets().getFirst());

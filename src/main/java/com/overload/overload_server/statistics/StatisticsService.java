@@ -100,9 +100,9 @@ public class StatisticsService {
         long generation = repository.generation(owner);
         var range = repository.read(owner, generation, period, sessionScope);
         var facts = range.facts();
-        var plan = sessionScope == ActivityQuery.SessionScope.DELOAD
-                ? planning.deload(owner, generation, period, facts)
-                : PlanningCalculator.calculate(owner, generation, period, facts, planning.read(owner, generation, period, range));
+        var evidence = sessionScope == ActivityQuery.SessionScope.DELOAD ? null : planning.read(owner, generation, period, range);
+        var plan = evidence == null ? planning.deload(owner, generation, period, facts)
+                : PlanningCalculator.calculate(owner, generation, period, facts, evidence);
         var weights=plan.days().stream().filter(d->d.plan()!=null).flatMap(d->d.plan().weightPlacements().stream()
                 .map(w->new StatisticsCalculator.PlannedWeight(d.date(),w.standardExerciseId(),w.exerciseName(),w.setCount()))).toList();
         boolean known=plan.unknownDays()==0,verifiable=known&&plan.unverifiableDays()==0;
@@ -127,9 +127,15 @@ public class StatisticsService {
         String plannedCardioMs = known ? Long.toString(plan.days().stream().filter(day -> day.plan() != null)
                 .flatMap(day -> day.plan().cardioPlacements().stream())
                 .mapToLong(placement -> placement.plan().targetSeconds() * 1000L).sum()) : null;
+        int completedSessions = facts.sessions().size();
+        boolean hasCompletedWorkout = completedSessions > 0 || repository.hasCompletedWorkout(owner, generation);
+        // An account without any registered schedule has no plan. Gaps in a registered schedule remain unknown.
+        boolean neverRegistered = evidence != null && evidence.boundaryVersion() == null && evidence.schedules().isEmpty();
+        boolean noPlannedWorkouts = plan.knownPlannedDays() == 0 && (known || neverRegistered);
         return new StatisticsOverview(statistics, verifiable ? plan.effective().decimal() : null, plan.unknownDays(),
                 plan.unverifiableDays(), plan.days(), StatisticsCalculator.cardioByKind(facts), StatisticsCalculator.cardioByCategory(facts),
                 plannedCardioMs, new ClassifiedSets.PlannedGroups(planned.plannedDimensions(muscles), planned.unknown()),
-                new ClassifiedSets.ActualGroups(actual.actualDimensions(muscles), actual.unknown()));
+                new ClassifiedSets.ActualGroups(actual.actualDimensions(muscles), actual.unknown()),
+                hasCompletedWorkout, completedSessions, noPlannedWorkouts);
     }
 }

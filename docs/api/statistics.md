@@ -100,8 +100,13 @@ ASSISTANCE의 유효 수행은 총중량에 0kg을 기여한다. Overview·일�
 
 인증 principal의 현재 세대에서 읽기 전용 REPEATABLE_READ로 조회한다. 세션 만료·takeover·승인·운동 동기화 시각은 바뀌지 않는다.
 
+`hasCompletedWorkout`은 현재 계정·운동 세대의 전체 날짜와 모드에 유효한 완료 이력이 있는지 나타낸다. 수동 종료와 자동 종료 중 삭제되지 않은 세션을 포함한다. `completedSessions`는 요청 기간·`sessionScope`에서 같은 종료 조건을 충족한 세션 수다. 같은 날 여러 번 운동하면 각각 센다. 입력 기간에서 완료 회차를 찾지 못했을 때만 기존 종료 기록 인덱스를 사용하는 `EXISTS`로 전체 이력을 확인한다.
+
+`noPlannedWorkouts`는 선택 기간에 계획이 없는 것으로 확인됐을 때 참이다. 일반 일정 등록 근거가 전혀 없는 계정, 계획일 0이 확인된 일반·디로딩 조회가 여기에 해당한다. 등록된 일정의 이력에 근거가 빠진 경우에는 거짓이며 기존 `unknownPlanDays`와 nullable 집계 규칙을 유지한다. 이 세 필드는 기존 응답에 추가한다.
+
 ```text
 { statistics: StatisticsResponse,
+  hasCompletedWorkout: boolean, completedSessions: integer, noPlannedWorkouts: boolean,
   effectiveWorkoutDays: Decimal|null,
   unknownPlanDays: integer, unverifiableDays: integer,
   plannedDays: [{ date, status, scheduleVersion, plan: RoutineDetail|null,

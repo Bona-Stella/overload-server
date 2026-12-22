@@ -57,6 +57,10 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-22 · WORK 02-C-01 기록 주간 요약.** 기존 인증 Overview에 전체 완료 이력·요청 기간 완료 회차 수·계획 부재를 추가했다. 계정과 운동 세대를 제한하고 모드 구분은 기간 회차와 실제 집계에 적용한다. 조회의 일관성과 통계 산식을 유지하며 스키마 마이그레이션은 없다. [통계 Overview](../api/statistics.md#get-apiv1statisticsoverview)
+
+통계 계산 7건과 격리 PostgreSQL 통합 42건을 통과했다. 기간 밖 완료 이력, 삭제·진행 세션 제외, 날짜가 같은 두 완료 회차, 모드별 회차 격리와 기존 집계를 확인했다. 공통 검수는 기존 Flyway V86 클러스터에서 v0.15.58 PWA와 함께 교체했으며 확인 대상 8개 테이블의 지문이 유지됐다. [공통 검수](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#work02-c-review)
+
 **2026-12-22 · WORK 02-B-01 일괄 루틴 삭제.** 일반 루틴 삭제는 루틴 계획 이력과 변경된 전체 프리셋, 활성 일정의 실제 적용 이력을 한 트랜잭션으로 반영한다. 디로딩 임시 루틴은 기존 날짜·운동 보호와 마지막 변경의 요청 ID 재확인을 적용한다. 격리 PostgreSQL에서 대상 버전 충돌, 일정 적용 실패의 롤백, 동일 요청 재시도, 여러 프리셋 배정 해제와 운동 원본 보존을 확인했다. 데이터베이스 마이그레이션은 없다. [일반 루틴](../api/routine-management.md) · [디로딩 기간](../api/deload-periods.md)
 
 **2026-12-19 · HOMELAB 1차 CI/CD 인증 준비.** 운영 프로필에서 예약 developer 계정의 신규 및 기존 로그인 세션을 차단한다. 고정 OTP가 허용되지 않는 예약 developer 주소에는 이메일 발송을 시도하지 않는다. 공개 DEMO, 일반 이메일 OTP 및 Google OIDC 로그인 활성화 설정은 `deploy/production/first-ci.env`로 제공하며 DEMO 일일 재생 작업은 V86을 허용한다. 서버 집중 단위 35건, 일회용 PostgreSQL의 developer 발송 차단·로컬 OTP 유지·DEMO 초기화 통합 3건, `bootJar`를 확인했다. 일반 PWA v0.15.47은 인증 검사 71건, 프로덕션 빌드와 Worker 정적 자산 해시 39개를 통과했다. 실제 HOMELAB 환경과 공급자 자격은 배포 때 확인한다. [인증 배포](auth-deployment.md#1차-cicd-테스트-인증-설정)

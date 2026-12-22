@@ -7,7 +7,8 @@ import java.util.*;
 public record StatisticsOverview(StatisticsResponse statistics, String effectiveWorkoutDays, int unknownPlanDays,
                                  int unverifiableDays, List<PlannedDay> plannedDays,List<CardioTotal> cardioByKind,
                                  List<CardioCategoryTotal> cardioByCategory, String plannedCardioMs,
-                                 ClassifiedSets.PlannedGroups plannedGroups, ClassifiedSets.ActualGroups actualGroups) {
+                                 ClassifiedSets.PlannedGroups plannedGroups, ClassifiedSets.ActualGroups actualGroups,
+                                 boolean hasCompletedWorkout, int completedSessions, boolean noPlannedWorkouts) {
     public record CardioCategoryTotal(String category, String activeMs, String distanceKm, String recordsWithoutDistance) { }
     public record CardioTotal(String kind,String activeMs,String distanceKm,String manualDistanceKm,String calculatedDistanceKm,String unknownSourceDistanceKm,
             String manualRecords,String calculatedRecords,String unknownSourceRecords,String recordsWithoutDistance) { }

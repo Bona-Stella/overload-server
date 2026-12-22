@@ -76,6 +76,11 @@ public class StatisticsRepository {
         if (rows.isEmpty()) throw new StatisticsFailure(401, "AUTHENTICATION_REQUIRED");
         return rows.getFirst();
     }
+    boolean hasCompletedWorkout(UUID owner, long generation) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.user_id=? AND ws.data_generation=? AND "
+                        + PerformedFacts.CLOSED + ")", Boolean.class, owner, generation));
+    }
     String normalizeSearch(String query) {
         return query.isEmpty() ? query : jdbc.queryForObject("SELECT normalize_workout_record_name(?)", String.class, query);
     }
