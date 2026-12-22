@@ -36,7 +36,7 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 
 	@Override
 	public boolean ready() {
-		return enabled && !apiKey.isBlank() && !from.isBlank();
+		return enabled && !apiKey.isBlank() && from.matches("[^\\s<>@\"]+@[^\\s<>@\"]+");
 	}
 
 	@Override

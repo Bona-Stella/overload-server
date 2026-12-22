@@ -59,6 +59,11 @@ public final class CommonReviewEnvironment {
             var developerOtp = config.path("developerOtp");
             var developerBaseline = !developerOtp.isMissingNode();
             var email = developerBaseline ? InternalTestAccount.EMAIL : EMAIL;
+            var liveEmail = config.path("liveEmail");
+            var liveEmailEnabled = !liveEmail.isMissingNode();
+            var resendKey = liveEmail.path("apiKey").asText();
+            require(!liveEmailEnabled || developerBaseline && config.path("initialized").asBoolean(false)
+                    && resendKey.matches("re_[A-Za-z0-9_-]+"), "Dedicated common review email configuration required");
             require(!developerBaseline || developerOtp.asString().matches("[0-9]{6}")
                     && scenarios.isEmpty() && exerciseDemo.isEmpty(), "Invalid dedicated developer review configuration");
             var directory = Path.of(args[0]);
@@ -91,14 +96,26 @@ public final class CommonReviewEnvironment {
             new SecureRandom().nextBytes(otpKey);
             var clock = new HomeReviewEnvironment.ReviewClock();
             if (!pending.isEmpty()) clock.at(date.minusDays(15), 9);
-            try (var app = new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class)
+            var application = liveEmailEnabled ? new SpringApplicationBuilder(OverloadServerApplication.class)
+                    : new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class);
+            try (var app = application
                     .initializers(context -> {
+                if (liveEmailEnabled) {
+                    context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("commonReviewLiveEmail", Map.of(
+                            "OTP_EMAIL_ENABLED", "true",
+                            "OVERLOAD_RESEND_API_KEY", resendKey,
+                            "OVERLOAD_RESEND_FROM_EMAIL", "auth@notify.comma.my")));
+                }
                 if (!exerciseDemo.isEmpty()) {
                     context.getEnvironment().getPropertySources()
                             .addFirst(new MapPropertySource("commonReviewExerciseDemo", exerciseDemo));
                 }
                 if (developerBaseline) {
                     DeveloperReviewLoginFixture.register((GenericApplicationContext) context, developerOtp.asString());
+                    if (config.path("initialized").asBoolean()) {
+                        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("commonReviewCalendar",
+                                Map.of("overload.workout.review.enabled", "true")));
+                    }
                 }
                 ((GenericApplicationContext) context).registerBean(HomeReviewEnvironment.ReviewClock.class,
                         () -> clock, definition -> definition.setPrimary(true));
@@ -121,7 +138,7 @@ public final class CommonReviewEnvironment {
                     "--spring.datasource.url=" + url, "--spring.datasource.username=" + USER,
                     "--spring.datasource.password=" + password, "--server.address=" + HOST, "--server.port=0",
                     "--OVERLOAD_NOTICES_PREVIEW=true",
-                    "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(otpKey), "--OTP_EMAIL_ENABLED=false",
+                    "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(otpKey),
                     "--EMAIL_AES_KEY=" + config.path("emailAesKey").asString(),
                     "--EMAIL_SEARCH_HMAC_KEY=" + config.path("emailSearchKey").asString(),
                     "--OVERLOAD_APP_LATEST_VERSION=" + config.path("appLatestVersion").asText("0.1.0"),
@@ -145,7 +162,9 @@ public final class CommonReviewEnvironment {
                 var flyway = app.getBean(Flyway.class);
                 flyway.validate();
                 require(flyway.info().pending().length == 0 && flyway.info().current() != null, "Latest Flyway migrations required");
-                var sender = app.getBean(EmailOtpFixtures.FakeSender.class);
+                var sender = liveEmailEnabled ? new EmailOtpFixtures.FakeSender() : app.getBean(EmailOtpFixtures.FakeSender.class);
+                require(!liveEmailEnabled || app.getBean(com.overload.overload_server.auth.email.OtpEmailSender.class).ready(),
+                        "Common review email sender is not ready");
                 var origin = "http://" + HOST + ":" + ((WebServerApplicationContext) app).getWebServer().getPort();
                 try {
                     if (developerBaseline) {

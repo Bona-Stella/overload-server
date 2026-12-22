@@ -19,6 +19,8 @@ UI 구현·시연·사용자 승인은 [Frontend 개발 절차](../../../overloa
 
 ## 공통 4175
 
+WORK 02-G의 developer 공통 검수는 초기화된 전용 볼륨에서 정상 일별 검토 스케줄을 실행한다. 초기 합성 표본 준비와 일회용 테스트는 기존 고정 클록 및 명시적 판정 호출을 사용한다. 4175·4176의 로컬 실메일 경로는 [공통 실행](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#work-02-g-공통-실메일-검수)의 명시적 옵션으로 연다.
+
 2026-12-18 공개 전 UI/UX 검수 B의 공통 서버 교체는 기존 전용 PostgreSQL 18.7 컨테이너·볼륨·클러스터를 재사용했다. Spring 재기동에서 `V84__admin_management.sql`과 `V85__admin_demo_reset_and_notice_history.sql`이 적용됐다. PC 4175·LAN HTTPS 4176에서 Spring Health 및 v0.15.15 검수 번들을 확인했다. [프론트 검수 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)
 
 검수 C의 PC 4175·LAN HTTPS 4176은 같은 전용 PostgreSQL 18.7에서 v0.15.16을 제공한다. 교체 전후 DB 클러스터 식별자와 V84·V85 체크섬이 일치하며, 최신 Flyway V85와 성공 이력 85건을 확인했다. [프론트 검수 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)

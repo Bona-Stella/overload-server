@@ -413,6 +413,30 @@ class EmailOtpIntegrationTests {
 	}
 
 	@Test
+	void deliveryFailuresAndCooldownRequestsConsumeIssuanceBudgetButLatestCodeStillVerifies() throws Exception {
+		var csrf = token();
+		var body = EmailOtpFixtures.signupRequest("timing-review@example.test");
+		var started = CLOCK.instant();
+		sender.mode = "FAIL";
+		assertThat(post("request", body, csrf).statusCode()).isEqualTo(503);
+		assertThat(post("request", body, csrf).statusCode()).isEqualTo(429);
+		CLOCK.advance(Duration.ofSeconds(60));
+		assertThat(post("request", body, csrf).statusCode()).isEqualTo(503);
+		sender.mode = "ACCEPT";
+		CLOCK.advance(Duration.ofMinutes(14));
+		assertThat(post("request", body, csrf).statusCode()).isEqualTo(202);
+		CLOCK.advance(Duration.ofMinutes(8).plusSeconds(9));
+		var fifth = post("request", body, csrf);
+		assertThat(fifth.statusCode()).isEqualTo(202);
+		var response = JSON.readTree(fifth.body());
+		assertThat(response.at("/requestWait/kind").asString()).isEqualTo("REQUEST_LIMIT");
+		assertThat(response.at("/requestWait/retryAt").asString()).isEqualTo(started.plusSeconds(3600).toString());
+		var id = UUID.fromString(response.get("challengeId").asString());
+		assertThat(post("request", body, csrf).statusCode()).isEqualTo(429);
+		assertThat(post("verify", verification(sender.messages.get(id)), csrf).statusCode()).isEqualTo(204);
+	}
+
+	@Test
 	void verificationIpLimitIsIndependentOfEmailAndPurposeIsLoginOnly() {
 		for (int index = 0; index < 100; index++) {
 			var email = "user" + index + "@example.com";

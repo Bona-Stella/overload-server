@@ -15,17 +15,27 @@ class PlanningRepository {
     private final JdbcTemplate jdbc;
     private final WorkoutCalendarRepository calendars;
     private final DeloadPeriods deloadPeriods;
-    PlanningRepository(JdbcTemplate jdbc, WorkoutCalendarRepository calendars, DeloadPeriods deloadPeriods) {
+    private final Clock clock;
+    PlanningRepository(JdbcTemplate jdbc, WorkoutCalendarRepository calendars, DeloadPeriods deloadPeriods,
+                       org.springframework.beans.factory.ObjectProvider<Clock> clocks) {
         this.jdbc=jdbc;
         this.calendars=calendars;
         this.deloadPeriods=deloadPeriods;
+        this.clock=clocks.getIfAvailable(Clock::systemUTC);
     }
     PlanningCalculator.Result deload(UUID owner, long generation, StatisticsQuery query, StatisticsCalculator.Input facts) {
         var plans = new LinkedHashMap<LocalDate, RoutineResponses.Detail>();
+        var due = new HashSet<LocalDate>();
+        var active = new HashSet<LocalDate>();
+        var now = clock.instant();
         // A started session keeps its dated planning origin even after the calendar slot is reassigned.
         jdbc.query("""
                 SELECT DISTINCT ON (p.planned_date) p.id,
-                    coalesce(ws.initial_plan_snapshot->>'routineVersion',p.version::text), p.planned_date, p.current_plan::text
+                    coalesce(ws.initial_plan_snapshot->>'routineVersion',p.version::text), p.planned_date,
+                    coalesce(ws.initial_plan_snapshot->'deloadOrigin'->'content',p.current_plan)::text,
+                    d.time_zone, EXISTS (SELECT 1 FROM workout_sessions open
+                        WHERE open.deload_plan_id=p.id AND open.workout_date=p.planned_date
+                          AND open.status='ACTIVE' AND open.deleted_at IS NULL AND open.abandoned_at IS NULL)
                 FROM deload_temporary_plans p JOIN deload_periods d ON d.id=p.period_id
                 LEFT JOIN workout_sessions ws ON ws.deload_plan_id=p.id AND ws.workout_date=p.planned_date
                     AND ws.abandoned_at IS NULL AND (ws.deleted_at IS NULL OR ws.had_deload_activity)
@@ -35,10 +45,13 @@ class PlanningRepository {
                 ORDER BY p.planned_date, d.started_at DESC, d.id DESC, ws.started_at NULLS LAST, ws.id, p.id DESC
                 """, row -> {
             var content = JSON.readValue(row.getString(4), com.overload.overload_server.deload.DeloadTemporaryPlans.Content.class);
-            plans.put(row.getObject(3, LocalDate.class), new RoutineResponses.Detail(owner, Long.toString(generation),
-                    row.getObject(1, UUID.class), row.getString(2), content.label(), content.weights(), content.cardio()));
+            var date = row.getObject(3, LocalDate.class);
+            plans.put(date, new RoutineResponses.Detail(owner, Long.toString(generation),
+                    row.getObject(1, UUID.class), row.getString(2), content.label(), content.weights(), content.cardio(), content.tag(), null));
+            if (!date.isAfter(DailyTrainingReviewService.dueDate(now, row.getString(5)))) due.add(date);
+            if (row.getBoolean(6)) active.add(date);
         }, owner, generation, query.fromDate(), query.toDateExclusive());
-        return PlanningCalculator.deload(query, facts, plans);
+        return PlanningCalculator.deload(query, facts, plans, due, active);
     }
 
     PlanningCalculator.Evidence read(UUID owner,long generation,StatisticsQuery query, StatisticsRepository.PeriodRead period) {
@@ -93,6 +106,13 @@ class PlanningRepository {
             SELECT DISTINCT p.recorded_at,p.deleted,p.plan::text FROM routine_plan_history p JOIN daily_training_assessments d
             ON p.user_id=d.user_id AND p.data_generation=d.data_generation AND p.routine_id=d.missed_routine_id AND p.routine_version=d.missed_plan_version
             WHERE d.user_id=:owner AND d.data_generation=:generation AND d.workout_date>=:from AND d.workout_date<:to
+            UNION
+            SELECT p.recorded_at,p.deleted,p.plan::text FROM routine_plan_history p JOIN workout_sessions ws
+            ON p.user_id=ws.user_id AND p.data_generation=ws.data_generation
+              AND p.routine_id::text=ws.initial_plan_snapshot->>'routineId'
+              AND p.routine_version::text=ws.initial_plan_snapshot->>'routineVersion'
+            WHERE ws.user_id=:owner AND ws.data_generation=:generation AND ws.workout_date>=:from AND ws.workout_date<:to
+              AND ws.deload_period_id IS NULL
             """,params,(r,i)->new PlanningCalculator.Revision(r.getTimestamp(1).toInstant(),r.getBoolean(2),JSON.readValue(r.getString(3),RoutineResponses.Detail.class)));
         if(!frozen.isEmpty()){plans=new ArrayList<>(plans);plans.addAll(frozen);}
         var restDays = deloadPeriods.returnedRestDates(owner, generation, query.fromDate(), query.toDateExclusive());

@@ -168,6 +168,8 @@ Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 
 plannedDays에 nullable reviewStatus/reviewRevision을 추가한다. reviewStatus는 PERFORMED/MISSED/PENDING_ACTIVE/UNKNOWN/EMPTY 또는 재검사 중 PENDING이며, 해당 일별 행이 없으면 null이다. 최초 MISS는 늦은 실제 기록에 의해 삭제되지 않는다. 일반 계획 이행률 후보는 여전히 예정 루틴이며, 다른 루틴/휴식일의 실제 세트·유산소는 실제 운동량으로 남긴다. PERFORMED는 종목 전체 완료를 뜻하지 않는다. PWA는 검사 전 또는 재검사 중인0을 자동 미수행으로 확정 표시하지 않는다.
 
+WORK 02-G. 일반 계획에서 시작 시점 루틴의 태그는 해당 버전의 보존 계획에서 조회한다. 디로딩 배정의 표시용 미수행은 배정 기간의 시간대로 다음 날 04시가 지났고, 확정 배정에 진행 운동과 확정 후보가 없을 때 `MISSED`를 반환한다. 활성 후보는 `PENDING`을 반환한다. 운동 후보는 날짜와 배정 ID의 일치를 사용한다. 이 분류는 공식 완료율과 유효일 계산에 영향을 주지 않는다.
+
 읽기 전용 REPEATABLE_READ를 유지한다. 일별 검사는 별도의 자동 작업으로 처리한다. 디로딩 E/N·누적/설정/기간 계산을 이 API에 추가하지 않았다.
 
 ### 2026-11-07 현행 정책과 적용 범위

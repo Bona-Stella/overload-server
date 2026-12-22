@@ -44,6 +44,21 @@ class PlanningCalculatorTests {
         assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().achievement().selectedSessionId()).isNull();
         assertThat(StatisticsCalculator.calculate(owner,0,period,facts,List.of()).summary().volumeLoadKg()).isEqualTo("320");
     }
+    @Test void deloadMissRequiresDueAssignedDateWithoutWorkoutAndUsesCommonCompletion() {
+        var full = session(1, 1);
+        var partial = session(2, 1);
+        var sessions = List.of(full, partial).stream()
+                .map(row -> new Session(row.id(), row.date(), row.initial(), row.applied(), false, 0L, routine)).toList();
+        var sets = new ArrayList<>(completed(full, 4, 1));
+        sets.addAll(completed(partial, 2, 1));
+        var assigned = Map.of(monday, plan(1,"0"), monday.plusDays(1), plan(1,"0"),
+                monday.plusDays(2), plan(1,"0"), monday.plusDays(3), plan(1,"0"), monday.plusDays(4), plan(1,"0"));
+        var result = PlanningCalculator.deload(period, new Input(sessions, sets, List.of()), assigned,
+                Set.of(monday, monday.plusDays(1), monday.plusDays(2), monday.plusDays(3)), Set.of(monday.plusDays(3)));
+        assertThat(result.days()).extracting(day -> day.achievement().displayStatus())
+                .containsExactly("FULL", "PARTIAL", "MISSED", "PENDING", "SCHEDULED", "REST", "REST");
+        assertThat(result.effective().decimal()).isEqualTo("1.5");
+    }
     @Test void deloadManualReturnExcludesOnlyItsRestDateFromTheGeneralDenominator() {
         var actual = session(1, 1);
         var evidence = evidence(List.of(actual), baseline());

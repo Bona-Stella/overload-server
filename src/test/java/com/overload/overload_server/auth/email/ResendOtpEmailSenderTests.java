@@ -160,6 +160,17 @@ class ResendOtpEmailSenderTests {
 		} finally { server.stop(0); }
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"OVERLOAD <sender@example.invalid>", "sender@example.invalid>", "", "sender @example.invalid"})
+	void invalidFromConfigurationIsRejectedBeforeNetworkDelivery(String from) {
+		try (var client = HttpClient.newHttpClient()) {
+			var sender = new ResendOtpEmailSender(true, "test-only", from, client,
+					URI.create("http://127.0.0.1:1/emails"), Duration.ofSeconds(1));
+			assertThat(sender.ready()).isFalse();
+			assertThatThrownBy(() -> sender.send(message())).isInstanceOf(OtpFailure.class).hasMessage("OTP_UNAVAILABLE");
+		}
+	}
+
 	@Test
 	void securityNoticeUsesApprovedMaskedAddressesAndOnlyThePreviousRecipient() throws Exception {
 		var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

@@ -45,7 +45,13 @@ final class PlanningCalculator {
             UUID routine=schedule.assignments().stream().filter(a->a.dayOfWeek()==date.getDayOfWeek().getValue()).map(WeeklySchedule.Assignment::routineId).findFirst().orElse(null);
             if(routine==null){result.add(rest(date,schedule.version()));continue;}
             RoutineResponses.Detail plan;
-            if(pinned!=null)plan=detail(owner,generation,pinned.initial());
+            if(pinned!=null) {
+                var initial = pinned.initial();
+                var tag = evidence.plans().stream().map(Revision::plan)
+                        .filter(p -> p.id().equals(initial.routineId()) && p.version().equals(initial.routineVersion()))
+                        .map(p -> Optional.ofNullable(p.tag())).findFirst().orElse(Optional.empty()).orElse(null);
+                plan=detail(owner,generation,initial,tag);
+            }
             else {
                 Instant cutoff=date.plusDays(1).atStartOfDay(ZoneId.of(schedule.timeZone())).toInstant();
                 var revision=evidence.plans().stream().filter(p->p.plan().id().equals(routine)&&p.recordedAt().isBefore(cutoff)
@@ -73,7 +79,8 @@ final class PlanningCalculator {
         }
         return new Result(List.copyOf(result),planned,unknown,unverifiable,effective);
     }
-    static Result deload(StatisticsQuery query, StatisticsCalculator.Input facts, Map<LocalDate, RoutineResponses.Detail> plans) {
+    static Result deload(StatisticsQuery query, StatisticsCalculator.Input facts, Map<LocalDate, RoutineResponses.Detail> plans,
+                         Set<LocalDate> due, Set<LocalDate> active) {
         var days = new ArrayList<PlannedDay>();
         int scheduled = 0, unverifiable = 0;
         var effective = ExactFraction.ZERO;
@@ -104,10 +111,12 @@ final class PlanningCalculator {
             else unverifiable++;
             int size = plan.weightPlacements().size() + plan.cardioPlacements().size();
             var fraction = known ? new StatisticsOverview.Fraction(lower.numerator().toString(), lower.denominator().toString()) : null;
+            String display = active.contains(date) ? "PENDING" : candidates.isEmpty() && due.contains(date)
+                    ? "MISSED" : displayStatus(candidates, size, null);
             days.add(new PlannedDay(date, known ? "PLANNED" : "UNVERIFIABLE", null, plan, null, null,
                     new StatisticsOverview.Achievement(best == null ? size : best.planned(),
                             known ? best == null ? 0 : best.completed() : null, best == null ? null : best.session(),
-                            fraction, displayStatus(candidates, size, null))));
+                            fraction, display)));
         }
         return new Result(List.copyOf(days), scheduled, 0, unverifiable, effective);
     }
@@ -141,9 +150,9 @@ final class PlanningCalculator {
         if(!end.isAfter(e.boundary()))return legacy(e,day);
         return e.schedules().stream().filter(s->Long.parseLong(s.version())>=e.boundaryVersion()&&s.recordedAt().isBefore(end)).max(Comparator.comparing(WeeklySchedule.Version::recordedAt).thenComparing(s->new BigInteger(s.version()))).orElse(null);
     }
-    private static RoutineResponses.Detail detail(UUID owner,long generation,InitialPlan initial) {
+    private static RoutineResponses.Detail detail(UUID owner,long generation,InitialPlan initial,String tag) {
         return new RoutineResponses.Detail(owner,Long.toString(generation),initial.routineId(),initial.routineVersion(),initial.routineName(),
                 initial.weightExercises().stream().map(w->new RoutineResponses.Weight(w.sourcePlacementId(),w.standardExerciseId(),w.exerciseName(),w.manufacturerId(),w.loadType(),w.setCount(),w.minReps(),w.maxReps(),w.initialWeightKg(),w.approvedWeightKg(),null)).toList(),
-                initial.cardioActivities().stream().map(c->new RoutineResponses.Cardio(c.sourcePlacementId(),c.plan(),null)).toList());
+                initial.cardioActivities().stream().map(c->new RoutineResponses.Cardio(c.sourcePlacementId(),c.plan(),null)).toList(),tag,null);
     }
 }
