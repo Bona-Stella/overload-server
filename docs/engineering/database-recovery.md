@@ -1,6 +1,6 @@
 # PostgreSQL 백업·복원 · WORK 17
 
-WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. 현행 도구는 V86에서 백업과 재개를 확인하며 복원 자격을 충족하는 V79~V86 아카이브를 받아들인다. V79에서 복원하면 Flyway V80이 빈 공지 테이블을 추가하고, 재개 전 V86까지 적용한다. 복원 조정은 평균 BPM과 운동 정정 이력에 남은 평균 BPM을 파기한다. 앱 DB, 복원 제어 DB, 암호화 백업은 별도 저장소를 사용한다. 현행 Docker 복원 도구는 PostgreSQL 18.7을 확인한다. 일반 검수 DB는 별도 등록 전까지 애플리케이션 기능 검수에만 사용한다. 복원은 원래 앱 DB와 이름 및 저장 공간이 다른 빈 DB에 준비한다.
+WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. WORK 02-F의 백업·복원·재개와 체크포인트는 V87을 요구한다. V86 이하 아카이브를 직접 복원하지 않는다. 기존 운영 백업과 원본을 보존하며 실제 전환 전 별도로 승인된 절차에서 V87 기준 백업과 격리 복원을 확인한다. 가입 보류와 인증 세션은 복원하지 않는다. 탈퇴를 반영하고 users_login_email의 지연 검사를 마친 뒤 운동 세대를 재설정한다. 앱 DB, 복원 제어 DB, 암호화 백업은 별도 저장소를 사용한다. 현행 Docker 복원 도구는 PostgreSQL 18.7을 확인한다. 일반 검수 DB는 별도 등록 전까지 애플리케이션 기능 검수에만 사용한다. 복원은 원래 앱 DB와 이름 및 저장 공간이 다른 빈 DB에 준비한다.
 
 ## 백업과 보관
 
@@ -16,7 +16,7 @@ WORK 17의 최초 복원 기준은 PostgreSQL 18.6·V77이다. 현행 도구는 
 
 도구는 각 컨테이너의 `POSTGRES_USER`, `POSTGRES_DB`로 Docker 내부 PostgreSQL에 접속한다. 도구로 초기화한 DB 소유자와 실제 Spring 역할이 다르면 운영자가 Spring 역할에 필요한 데이터·함수·외부 서버 권한과 해당 역할 전용 사용자 매핑을 부여한다. 배포 접근 권한은 Docker 운영자로 제한하고 애플리케이션과 운영자 DB 자격을 분리한다. [PostgreSQL dblink](https://www.postgresql.org/docs/18/dblink.html)
 
-1. 앱 DB에 현행 V86을 적용한 뒤 앱을 안전 종료하고 연결을 비운다. 실제 보호 대상 환경의 Spring에 `OVERLOAD_RECOVERY_REQUIRED=true`를 적용한다. 등록 전·제어 DB 단절·계보 불일치 시 공용 Health와 API가 HTTP 503을 반환한다.
+1. 앱 DB에 현행 V87을 적용한 뒤 앱을 안전 종료하고 연결을 비운다. 실제 보호 대상 환경의 Spring에 `OVERLOAD_RECOVERY_REQUIRED=true`를 적용한다. 등록 전·제어 DB 단절·계보 불일치 시 공용 Health와 API가 HTTP 503을 반환한다.
 2. `node scripts/database-recovery.mjs init-control GUARD`로 새 제어 DB를 초기화한다.
 3. `node scripts/database-recovery.mjs enroll GUARD SOURCE`로 현재 인증 버전의 기준을 등록하고 앱 DB를 연결한다.
 4. 가입·운동 동작과 정상 응답을 확인한 뒤 `node scripts/database-recovery.mjs backup GUARD SOURCE ARCHIVE KEY_FILE`를 실행한다. 키 파일은 32바이트의 16진수 표현 64자다. 출력의 백업 ID와 SHA-256을 운영 기록에 남기고 독립 저장소에 보관한다.

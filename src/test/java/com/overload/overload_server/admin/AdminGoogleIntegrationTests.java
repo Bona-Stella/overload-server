@@ -45,7 +45,9 @@ class AdminGoogleIntegrationTests {
                     "--OVERLOAD_ADMIN_ORIGIN="+origin,"--OVERLOAD_ADMIN_GOOGLE_ENABLED=true","--overload.session.cookie.secure=false")) {
                 var jdbc=app.getBean(JdbcTemplate.class);
                 var owner=app.getBean(AccountProvisioningService.class)
-                    .provision(VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER,provider.subject),"fixture");
+                    .provision(VerifiedIdentity.email("admin@example.test"),"fixture");
+                jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES(?,?,'google',?,?)",
+                    UUID.randomUUID(),owner.id(),VerifiedIdentity.GOOGLE_ISSUER,provider.subject);
                 jdbc.update("UPDATE users SET admin_role='ADMIN' WHERE id=?",owner.id());
                 try(var client=client()) {
                     var callback=flow(client,origin);

@@ -222,3 +222,7 @@ DB 컨테이너 overload-workout-review-93028565와 media overload-workout-media
 ## 관리자 전용 검수 · 2026-12-18
 
 관리자 프론트와 Spring API, 별도 DEMO 비웹 워커, PostgreSQL 18.7 V85를 기존 공통 PWA 검수 환경과 분리한다. 관리자 PC 4180, Spring 15190, DB 15490, 컨테이너 overload-admin-review 및 DB overload_admin_review를 사용한다. 기존 공통 PWA의 4175를 유지한다. 계정·메일·운동 데이터는 격리 합성 픽스처로 검증한다. [실행 안내](../../../overload-admin/README.md) · [검증 기록](../../../overload-admin/docs/verification.md)
+
+## WORK 02-F 공통 검수 · 2026-12-22
+
+공통 검수의 PostgreSQL 18.7을 V86에서 V87로 전환했다. 운동 125건·수행 세트 1,387건·루틴 17건·주간 프리셋 3건·로그인 기기 29건·세션 속성 105건과 신원 소유 정보의 전후 지문이 일치했다. [PC](http://127.0.0.1:4175/)와 [LAN HTTPS](https://192.168.0.3:4176/)에서 Spring UP, v0.15.64, Worker `ce6568c62d83c457168cc080`, 정적 파일 40개 해시를 확인했다. v0.15.62에서 최초 전환한 v0.15.63의 Google 가입 종료 상태를 정리한 후 최종 번들을 교체했다. 구 인증 계약 종료로 최소 지원은 v0.15.37에서 v0.15.64로 상향했다. 미전송 운동 및 IndexedDB 초기화는 없다. 실메일·실제 Google·iPhone·운영 전환은 수행하지 않았다.

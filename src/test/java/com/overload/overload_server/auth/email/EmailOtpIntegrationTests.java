@@ -115,11 +115,9 @@ class EmailOtpIntegrationTests {
 		jdbc.update("DELETE FROM spring_session");
 		jdbc.update("DELETE FROM email_otp_login_claims");
 		jdbc.update("UPDATE email_otp_limits SET active_challenge_id = NULL");
-		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits",
+		jdbc.execute("TRUNCATE " + String.join(",", List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits",
 				"deload_weekly_assessments", "deload_analysis_versions", "routines", "user_workout_settings",
-				"weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) {
-			jdbc.update("DELETE FROM " + table);
-		}
+				"weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) + " CASCADE");
 		cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
 		client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
 	}
@@ -160,6 +158,7 @@ class EmailOtpIntegrationTests {
 		var accounts = application.getBean(AccountProvisioningService.class);
 		var existing = accounts.provision(VerifiedIdentity.email(email), null);
 		var manager = application.getBean(PlatformTransactionManager.class);
+		jdbc.update("UPDATE auth_identities SET local_test=true WHERE user_id=?",existing.id());
 		var local = new EmailOtpService(jdbc, manager, crypto, sender, accounts, CLOCK, new LocalCatalogLogin(testCode, existing.id()), protection());
 		var emailBucket = protection().digest("request-email", protection().lookup(email));
 		var ipBucket = OtpCrypto.identifier("request-ip", ip);
@@ -182,8 +181,8 @@ class EmailOtpIntegrationTests {
 		var verified = local.verifyLogin(email, issuance, testCode, ip, nonce);
 		assertThat(verified.proof()).isNull();
 		assertThat(verified.account().id()).isEqualTo(existing.id());
-		assertThat(jdbc.queryForObject("select verification_source from user_reauthentication_emails where user_id = ?", String.class,
-				verified.account().id())).isEqualTo("LOCAL_TEST");
+		assertThat(jdbc.queryForObject("select local_test from auth_identities where user_id = ?", String.class,
+				verified.account().id())).isEqualTo("t");
 		assertThat(new ReauthenticationEmails(jdbc, manager, CLOCK, LocalCatalogLogin.disabled(), protection()).contact(existing.id())).isEmpty();
 		var nextNonce = UUID.randomUUID().toString();
 		var next = local.request(email, ip, nextNonce);
@@ -250,7 +249,9 @@ class EmailOtpIntegrationTests {
 	@Test
 	void reloginPreservesAccountGenerationEditsAndNeverMergesGoogleByEmail() throws Exception {
 		var accounts = application.getBean(AccountProvisioningService.class);
-		var google = accounts.provision(VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER, "a@example.com"), null);
+		var google = accounts.provision(VerifiedIdentity.email("google@example.test"), null);
+        jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES(?,?,'google',?,?)",
+                UUID.randomUUID(),google.id(),VerifiedIdentity.GOOGLE_ISSUER,"a@example.com");
 		var email = accounts.provision(VerifiedIdentity.email("a@example.com"), "보존할 닉네임");
 
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id = ?", email.id());
@@ -274,7 +275,7 @@ class EmailOtpIntegrationTests {
 		assertThat(jdbc.queryForObject("SELECT id FROM routines WHERE user_id = ?", UUID.class, email.id())).isEqualTo(routine);
 		assertThat(jdbc.queryForObject("SELECT (rest_intervals #>> '{0,seconds}')::int FROM user_workout_settings WHERE user_id = ?", Integer.class, email.id()))
 				.isEqualTo(77);
-		assertCounts(2, 2, 1, 2);
+		assertCounts(2, 3, 1, 2);
 	}
 
 	@Test
@@ -667,7 +668,7 @@ class EmailOtpIntegrationTests {
 		assertThat(jdbc.queryForList("SELECT active_challenge_id FROM email_otp_limits WHERE active_challenge_id IS NOT NULL", UUID.class))
 				.containsExactly(live.issuanceId());
 		assertThat(get("/api/v1/auth/session").statusCode()).isEqualTo(200);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reauthentication_emails", Integer.class)).isOne();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_identities WHERE provider='email'", Integer.class)).isOne();
 		verify(live, "live-ip", "live-browser");
 	}
 
@@ -806,7 +807,7 @@ class EmailOtpIntegrationTests {
 				.doesNotContain("email_otp_challenges_login_recipient_index");
 		assertThat(jdbc.queryForList("""
 				SELECT column_name FROM information_schema.columns
-				WHERE table_name IN ('email_otp_challenges', 'reauth_email_candidates', 'user_reauthentication_emails')
+				WHERE table_name IN ('email_otp_challenges', 'google_signup_attempts', 'auth_identities')
 				AND column_name IN ('recipient', 'email')
 				""", String.class)).isEmpty();
 		assertThatThrownBy(() -> jdbc.update("INSERT INTO email_otp_rate_limits VALUES (?, 'LINK', CURRENT_TIMESTAMP, 0)", "0".repeat(64)))
@@ -850,12 +851,10 @@ class EmailOtpIntegrationTests {
 		assertThat(original.decrypt(before, oldLookup)).isEqualTo(email);
 		CLOCK.advance(Duration.ofHours(1));
 		try {
-			assertThat(EmailKeyRotation.rotate(jdbc, manager, original, replacement, CLOCK.instant())).isEqualTo(2);
+			assertThat(EmailKeyRotation.rotate(jdbc, manager, original, replacement, CLOCK.instant())).isEqualTo(1);
 			var reindexed = replacement.lookup(email);
 			assertThat(reindexed).isNotEqualTo(oldLookup);
 			assertThat(jdbc.queryForObject("SELECT subject FROM auth_identities WHERE user_id = ?", String.class, user)).isEqualTo(reindexed);
-			assertThat(jdbc.queryForObject("SELECT email_lookup FROM user_reauthentication_emails WHERE user_id = ?", String.class, user))
-					.isEqualTo(reindexed);
 			var updated = jdbc.queryForObject("SELECT email_ciphertext FROM auth_identities WHERE user_id = ?", byte[].class, user);
 			assertThat(replacement.decrypt(updated, reindexed)).isEqualTo(email);
 			var check = jdbc.queryForObject("SELECT key_check FROM email_key_configuration", byte[].class);

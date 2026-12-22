@@ -5,7 +5,7 @@ Boot 4.1.2 BOM을 사용하며, JWT를 앱 인증 수단으로 발급하지 않�
 실제 Google 계정의 브라우저 검증은 당시 3A-LIVE에서 수행했습니다. 최신 검증은 실행한 환경과 승인 범위를 별도로 기록합니다.
 이번 재인증 작업의 자동화는 루프백 OIDC 서버의 서명된 토큰과 실제 PostgreSQL을 사용하며 Google 실로그인을 반복하지 않는다.
 일반 SSO가 초기화한 reauthenticatedAt는 [EMAIL 수단 변경의 소유 증명](email-identities.md)이 아니다.
-EMAIL/Google identity 연결·해제에는 최근 대표 이메일 OTP 증명이 따로 필요하다.
+Google 연결·해제와 주소 변경에는 최근 로그인 이메일 OTP 증명이 따로 필요하다.
 Google 변경은 [별도 LINK/UNLINK 계약](google-identities.md)이며 일반 LOGIN 성공/프로비저닝과 분리한다.
 
 V62부터 익명 로그인 시작 시 공용 로그인 세대를 기존 Pending에 기록한다. 서버는 OIDC 콜백에서 subject가 검증된 뒤 현재 신원의 연결 세대를 비교한다. 그 신원의 연결 세대가 시도 세대 이하라면 다른 계정의 탈퇴 후에도 로그인할 수 있다. 현재 신원이 사라져 신규 가입이 필요하거나 더 늦은 세대에 연결된 경우 과거 요청은 기존 로그인 실패로 복귀한다. 다른 계정의 탈퇴를 사이에 둔 미귀속 가입도 새로 시작해야 한다. 콜백 전에는 subject와 계정 소유권을 알 수 없다. [회원 탈퇴 계약](../api/account-withdrawal.md)
@@ -98,8 +98,7 @@ CSRF는 기존 상태 변경 요청 전체에 유지하며 OAuth GET의 state �
 3. 이 트랜잭션이 끝난 뒤 네트워크 토큰 교환·서명/클레임/nonce 검증을 수행한다. provider 실패나 상태 소비 실패는 계정을 만들지 않는다.
 4. 임시 OAuth context는 저장하지 않는다. 필터의 Context repository를 Null로, 필터 자체 세션 전략을 no-op으로 두어
    기본 성공 저장/회전이 최종 자체 세션보다 먼저 일어나지 않게 한다. AuthorizedClient 저장도 폐기형 repository로 대체한다.
-5. 검증된 issuer/sub만 외부 트랜잭션 없이 기존 AccountProvisioningService(REQUIRES_NEW)에 전달한다.
-   기존 유일키/롤백·동시 가입·운동 20개/휴식 기본값·재로그인 보존 경로를 재사용한다.
+5. 검증된 issuer/sub로 기존 계정을 확인한다. 처음 본 신원은 아래의 이메일 보증과 가입 절차를 마친 후에만 다음 단계로 진행한다.
 6. 공용 VerifiedSessionLogin이 새 JDBC primary key 세션을 만들고 기존 AuthenticationSessionService로
    SessionPrincipal(UUID)/SessionMetadata만 저장한다. immediate flush 후 Context·UUID·metadata 전체 일치를 재조회한다.
    이 확인을 통과한 뒤만 성공 302를 보낸다. 같은 공용 경로를 이메일 OTP도 사용한다.
@@ -118,11 +117,13 @@ Google access/ID/refresh token·OidcUser·OAuth2AuthenticationToken은 장기 �
 [007-1C-3B-1](email-reauthentication.md), 별도 Google 최근 재인증은
 [007-1C-3B-2](google-reauthentication.md)는 독립 `GOOGLE_REAUTH_ENABLED=false`로 기본 비활성이다.
 일반 LOGIN에는 이 플래그를 요구하지 않는다. Google 재인증의 개발 클라이언트 auth_time 제공 여부는 LIVE 전까지 미확인이다.
-Google-only의 [대표 이메일 최초 등록](reauthentication-email.md)은 별도 `/oauth2/contact/google` POST와
-`/login/oauth2/code/google-contact` 콜백으로 기존 issuer/sub 및 서명된 verified email 후보만 확인한다.
-추가 OTP까지 검증해야 등록/최근 이메일 재인증을 인정하며, Google 비밀번호 재인증이라고 주장하지 않는다.
-일반 LOGIN 성공은 대표 연락처를 자동 등록하거나 기존 연락처를 Google 이메일로 덮어쓰지 않는다.
-EMAIL·Google 수단 연결·해제는 후속 구현된 [EMAIL 계약](email-identities.md)과 [Google 계약](google-identities.md)을 따른다. LOGIN 성공만으로 기존 계정의 신원을 자동 연결하지 않는다.
+## WORK 02-F 가입과 기존 회원
+
+일반 Google 로그인은 openid와 email을 요청한다. 서명·issuer·audience·nonce 등이 검증된 ID 토큰의 issuer와 sub를 식별자로 사용한다. 기존 회원은 이메일 클레임이 변경되더라도 같은 계정으로 로그인한다. 관리자 전용 로그인은 별도 openid 권한을 유지한다.
+
+최초 Google의 email_verified가 참이고 Gmail 또는 hd가 있는 Workspace인 경우에만 미점유 주소를 자동 등록한다. [Google 소유권 기준](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)을 따른다. 이미 점유된 주소에는 기존 계정 연결 안내 후 명시적 요청과 등록 주소 OTP가 필요하다. 외부·누락·미검증 주소는 직접 입력받고 OTP로 확인한다. 다른 Google이 연결돼 있으면 추가 연결을 거절한다.
+
+익명 보류 시도는 기존 OAuth 세션을 소비한 뒤 새 익명 세션에 바인딩한다. 10분 동안 유효하며 공급자 토큰을 저장하지 않는다. 가입 또는 연결은 소유자와 세대를 재검사하고 OTP 소비와 같은 거래에서 확정한다. 계정·동의·기본 데이터는 새 가입에만 생성한다. [HTTP 계약](../api/authentication.md) · [인증 후 Google 관리](google-identities.md)
 
 ## 검증·실로그인 구분
 
@@ -149,7 +150,7 @@ Google 재인증은 테스트 OIDC/PostgreSQL 검증과 실제 Google 재인증 
 - userinfo·query·fragment·CRLF·다른 경로·상대/프로토콜 상대 URI·인코딩 경로 변형은 거절한다.
 - 요청 next/returnUrl·Host/forwarded header로 복귀 목적지를 만들지 않는다. 잘못된 설정 값 자체를 오류에 출력하지 않는다.
 - code/state/token은 복귀 URL에 포함하지 않는다. 기존 no-store/no-referrer 및 state/nonce/PKCE·JDBC 세션 검증은 유지한다.
-- CONTACT/LINK/조건부 REAUTH의 성공/실패 경로는 바꾸지 않는다. Google 강제 재인증은 계속 기본 비활성이다.
+- LINK/조건부 REAUTH의 성공/실패 경로는 바꾸지 않는다. Google 강제 재인증은 계속 기본 비활성이다.
 
 PWA는 localhost:3000의 Vite 프록시로 시작하지만 기존 공식 LOGIN 콜백은 localhost:8080 그대로다.
 같은 localhost 호스트의 쿠키를 유지하며 localhost와 127.0.0.1/LAN IP를 섞지 않는다.
@@ -161,24 +162,7 @@ PWA는 localhost:3000의 Vite 프록시로 시작하지만 기존 공식 LOGIN �
 고정 URI·주입/미승인 경로 거부는 단위 테스트, 성공/실패 콜백과 JDBC 복원은 실제 PostgreSQL Testcontainers와 서명된 테스트 OIDC로 검증했다.
 프론트 연동/브라우저 범위는 [PWA 인증 연동](../../../overload-pwa/docs/engineering/authentication.md)를 따른다.
 
-### Task 007-1D-2A: CONTACT 전용 선택적 PWA 복귀
-
-`AUTH_CONTACT_FRONTEND_RETURN_URI`는 LOGIN의 `AUTH_FRONTEND_RETURN_URI`와 독립적이다.
-빈 기본값은 기존 성공 `/api/v1/auth/reauth/email/contact`, 실패 `/auth/google/contact/failure`를 보존한다.
-local에서는 `http://localhost:3000/account/contact/complete`만 허용하며 실패는 같은 origin의 `/account/contact/failed`다.
-비로컬 또는 production 혼합 프로필에서는 운영자가 명시한 HTTPS origin의 같은 고정 경로/기본 HTTPS 포트만 허용한다.
-기존 LOGIN과 같은 검증을 공유하여 userinfo/query/fragment/제어문자/다른 경로/포트/인코딩 경로 변형을 거절한다.
-요청 Host/next/returnUrl을 사용하지 않고 토큰/code/state/email/sub를 복귀 URI에 넣지 않는다.
-
-변경은 CONTACT 성공·실패의 목적지뿐이다. POST 시작·CSRF·원본 세션/identity 바인딩·서명/nonce/state/PKCE 검증과
-후보 생성 경계는 그대로다. LOGIN/LINK/기본 비활성 REAUTH의 복귀 계약은 변경하지 않았다.
-React는 복귀 후 서버 contact 상태를 재조회하며, 후보 확인만으로 VERIFIED나 최근 이메일 소유 증명을 표시하지 않는다.
-기존 Google Console CONTACT 콜백 localhost:8080은 그대로이며 React 복귀 경로로 대신 등록하지 않는다.
-실제 `.env`는 수정하지 않았고 후속 LIVE 시 해당 프로세스에만 설정해 검증한다.
-
-기본 계약 회귀 테스트에는 빈 CONTACT 복귀 인자를 명시해 향후 로컬 설정과 격리했다.
-검증은 PostgreSQL 18.6 Testcontainers·서명된 테스트 OIDC·fake sender로 수행했으며 실제 계정/메일을 사용하지 않았다.
-프론트 범위와 결과는 [PWA 인증 연동](../../../overload-pwa/docs/engineering/authentication.md)를 따른다.
+추가 확인은 고정 성공 주소에 ?google=signup만 붙인다. PWA가 같은 세션으로 서버에 상태를 확인한다. CONTACT 전용 복귀는 제거했다.
 
 기존 OIDC 공식 근거:
 

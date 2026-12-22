@@ -125,8 +125,9 @@ public class SecurityConfiguration {
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/csrf", "/api/v1/admin/auth/csrf", "/api/v1/admin/auth/options", "/api/v1/admin/auth/google/admin-google", "/api/v1/admin/auth/google/callback").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/admin/auth/email-otp/request", "/api/v1/admin/auth/email-otp/verify").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/oauth2/authorization/google",
-								"/login/oauth2/code/google", "/auth/google/failure", "/auth/google/reauth/failure", "/auth/google/contact/failure", "/auth/google/link/failure").permitAll()
+								"/login/oauth2/code/google", "/auth/google/failure", "/auth/google/reauth/failure", "/api/v1/auth/google/signup", "/auth/google/link/failure").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST,
+								"/api/v1/auth/google/signup/request", "/api/v1/auth/google/signup/verify", "/api/v1/auth/google/signup/cancel",
 								"/api/v1/auth/email-otp/request", "/api/v1/auth/email-otp/verify",
 								"/api/v1/auth/public-demo/login", PrivateReviewAccess.LOGIN_PATH).permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/exercises").denyAll()

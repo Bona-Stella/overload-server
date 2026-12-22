@@ -779,8 +779,8 @@ class RoutineIntegrationTests {
 				.isEqualTo("1");
 
 		clearFileFixtureWorkoutData();
-		jdbc.update("DELETE FROM auth_identities WHERE user_id=?", owner.id());
-		jdbc.update("DELETE FROM users WHERE id=?", owner.id());
+
+		jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)", owner.id());
 		jdbc.update("DELETE FROM email_otp_rate_limits");
 		var replacement = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null);
 		assertThat(replacement.id()).isNotEqualTo(owner.id());

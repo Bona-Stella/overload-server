@@ -8,22 +8,20 @@
 Google/이메일 자동 병합 금지와 기존 seed 정책은 [계정 계약](account-provisioning.md)을 유지한다.
 EMAIL 수단 변경에는 [typed 이메일 소유 증명](email-identities.md)이 추가로 필요하다. 기존 reauthenticatedAt
 시각만으로는 허용하지 않는다. SessionMetadata 직렬화 형식은 유지하고 별도 세션 속성으로 실제 OTP 출처·
-사용자·세션·대표 연락처·검증 시각을 저장한다. 세션 회전은 허용된 증명의 원래 검증 시각을 보존한다.
+사용자·세션·로그인 이메일·검증 시각을 저장한다. 세션 회전은 허용된 증명의 원래 검증 시각을 보존한다.
 Google 수단 변경도 같은 서버 소유 증명을 사용한다. [LINK/UNLINK](google-identities.md)는 기존 세션·proof 시각을
 갱신하지 않으며, 별도 일회 Pending과 해제 세대로 오래된 연결 완료를 차단한다.
 Google 최근 재인증은 [007-1C-3B-2](google-reauthentication.md)에서 검증된 auth_time을 요구하며
 같은 JDBC 교체/CSRF/최종 응답 검증을 사용하며 독립 `GOOGLE_REAUTH_ENABLED` 기본값은 false다.
-모든 계정의 [공통 대표 이메일 OTP](reauthentication-email.md)는 기존 회전 경계를 재사용한다.
-Google 신원 확인 OIDC만으로 최근 시각을 갱신하지 않으며, 최초 연락처 OTP 소유권 증명 성공 시에만
-등록과 회전을 함께 수행한다. 원래 userId/최초 로그인+90일/최근 10분 정책은 유지한다.
+일반 회원의 [로그인 이메일 소유 증명](reauthentication-email.md)은 기존 세션 회전 경계를 사용한다. Google 로그인만으로 발급하지 않는다. 최초 로그인 기준 90일과 최근 10분 정책을 유지한다.
 
 ## 루틴 파일의 계정 증명과 삭제 정책
 
 루틴 파일은 현재 쿠키 세션과 CSRF를 적용한다. 동일 계정 메모는 로그인 세션에 쓰는 비밀과 독립적인 `ROUTINE_SHARE_HMAC_KEY`와 고유 계정 UUID로 검증한다. 비밀은 서버 환경으로 공급하고 동일 환경 인스턴스가 같은 값을 사용한다. 루틴 파일 본문과 메모, 증명 및 비밀은 운영 로그에서 제외한다. [루틴 파일 API](../api/routine-management.md#n03a-routine-file)
 
-전체 초기화는 같은 계정과 모든 세션을 유지하고 운동 세대만 교체한다. 회원 탈퇴는 현재 JDBC 세션에서 실제 대표 이메일 증명을 확인하고 그 계정 및 모든 JDBC 세션을 한 트랜잭션에서 물리 삭제한다. 트랜잭션 확정 후 현재 세션 쿠키를 만료시킨다. 로그인 기기 원격 종료는 유효한 기기 세션을 대상으로 하며 탈퇴는 만료된 세션과 기기 행이 없는 principal 세션까지 포함한다. [전체 초기화](../api/workout-reset.md) · [회원 탈퇴](../api/account-withdrawal.md)
+전체 초기화는 같은 계정과 모든 세션을 유지하고 운동 세대만 교체한다. 회원 탈퇴는 현재 JDBC 세션에서 실제 로그인 이메일 증명을 확인하고 그 계정 및 모든 JDBC 세션을 한 트랜잭션에서 물리 삭제한다. 트랜잭션 확정 후 현재 세션 쿠키를 만료시킨다. 로그인 기기 원격 종료는 유효한 기기 세션을 대상으로 하며 탈퇴는 만료된 세션과 기기 행이 없는 principal 세션까지 포함한다. [전체 초기화](../api/workout-reset.md) · [회원 탈퇴](../api/account-withdrawal.md)
 
-계정 잠금은 운동 쓰기, 대표 이메일 인증, 신원 변경, 로그인 세션 생성과 회전을 직렬화한다. 계정에 연결된 OTP는 사용자·현재 세션을 확인한 뒤 OTP 제한 행을 잠근다. LOGIN OTP 발급과 Google 익명 시작에서 세대를 기록한다. 검증된 신원이 현재 존재하면 사용자와 신원 행을 잠근 뒤 신원의 연결 세대가 시도 세대 이하인지 확인하므로 다른 계정의 탈퇴 후에도 기존 로그인은 이어진다. 신원이 없을 때는 새 계정을 만들기 전에 공용 세대를 공유 잠금으로 읽고 현재 소유권을 재조회한다. 공용 세대가 달라졌으면 새 가입 인증을 요구한다. 신규 및 재연결 신원은 연결 당시의 세대를 저장하므로 이전 요청으로 재가입 계정에 접근할 수 없다. 기존 인증 세션의 유효성은 계정과 기기 멤버십으로 확인한다. [DB 계약](../database/schema.md#account-withdrawal-data)
+계정 잠금은 운동 쓰기, 로그인 이메일 인증, 신원 변경, 로그인 세션 생성과 회전을 직렬화한다. 계정에 연결된 OTP는 사용자·현재 세션을 확인한 뒤 OTP 제한 행을 잠근다. LOGIN OTP 발급과 Google 익명 시작에서 세대를 기록한다. 검증된 신원이 현재 존재하면 사용자와 신원 행을 잠근 뒤 신원의 연결 세대가 시도 세대 이하인지 확인하므로 다른 계정의 탈퇴 후에도 기존 로그인은 이어진다. 신원이 없을 때는 새 계정을 만들기 전에 공용 세대를 공유 잠금으로 읽고 현재 소유권을 재조회한다. 공용 세대가 달라졌으면 새 가입 인증을 요구한다. 신규 및 재연결 신원은 연결 당시의 세대를 저장하므로 이전 요청으로 재가입 계정에 접근할 수 없다. 기존 인증 세션의 유효성은 계정과 기기 멤버십으로 확인한다. [DB 계약](../database/schema.md#account-withdrawal-data)
 
 N-05B는 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 로그인 화면을 전환한다. 같은 브라우저의 탭에는 계정 범위를 지정한 인증 이벤트를 보낸다. 401이나 일반 세션 만료의 다른 기기는 기존 복원·재인증 경계를 적용한다. [FRONT 인증](../../../overload-pwa/docs/engineering/authentication.md#회원-탈퇴--n-05b)
 
@@ -31,10 +29,7 @@ N-05B는 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 �
 
 ## 이메일 저장과 신뢰 프록시
 
-V72는 EMAIL 신원의 검색에 HMAC-SHA-256을 사용하고, 신원·대표 연락처·등록 후보의 주소를
-AES-256-GCM으로 저장한다. V76부터 재인증 소유 증명은 대표 연락처의 현재 증명 UUID와 주소 검색 HMAC으로 검증한다. 대표 주소를 바꾸면 증명 UUID가 바뀌고 다른 기기의 기존 증명만 효력을 잃는다. [대표 이메일 변경](reauthentication-email.md#대표-재인증-이메일-변경--work-16)
-OAuth의 Google issuer와 sub, OTP 검증용 독립 키, 최대 90일 JDBC 세션과 10분 재인증 정책은
-계속 적용한다. [스키마](../database/schema.md#auth_identities) · [비밀과 프록시 운영](auth-deployment.md)
+V87은 EMAIL 하나에 검색 HMAC-SHA-256과 AES-256-GCM 암호문, 표시용 마스크 및 증명 버전을 둔다. 주소가 바뀌면 다른 기기의 과거 증명이 무효가 된다. [이메일 변경](reauthentication-email.md)
 
 ## 계정 등급과 기능 권한
 
@@ -55,7 +50,7 @@ OAuth의 Google issuer와 sub, OTP 검증용 독립 키, 최대 90일 JDBC 세�
 설정한다. `-` 값은 예약 실행을 끈다. 서버 시간대와 실행 로그를 확인하며, 실행 시 서버가 내려가
 있었다면 다음 예약 실행에서 만료 자료를 정리한다.
 
-Google CONTACT·LINK·재인증의 미완료 요청은 기존 5분 만료 이후 해당 JDBC 속성만 제거한다.
+Google 가입 시도는 10분간 유효하다. LINK·재인증의 미완료 요청은 기존 5분 만료 이후 해당 JDBC 속성만 제거한다.
 일반 Google 로그인 시작 상태와 익명 브라우저 바인딩은 기존 Spring Session의 세션 만료·정리에
 따른다. OTP 중복 로그인 claim은 원래 브라우저 바인딩이 사라질 때까지 유지하며, HTTP OTP 검증은
 소비 트랜잭션에서 원래 익명 세션이 남아 있는지 확인한다. 활성 세션, 인증된 사용자 속성,
@@ -69,7 +64,7 @@ Google CONTACT·LINK·재인증의 미완료 요청은 기존 5분 만료 이후
 | POST /api/v1/health | 기존 405; 이 정확한 경로·메서드만 CSRF 검사 제외, 상태 변경 없음 |
 | GET /api/v1/auth/csrf | 익명/인증 사용자 모두 200, no-store JSON `{headerName, token}` |
 | GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId,tier}`, 공유 공개 계정은 `{userId,tier:"TEST",publicDemo:true,deviceId}`. 익명 401 |
-| DELETE /api/v1/account | 계정·세대 및 최근 대표 이메일 소유 증명 확인, 삭제 커밋 후 204. [계약](../api/account-withdrawal.md) |
+| DELETE /api/v1/account | 계정·세대 및 최근 로그인 이메일 소유 증명 확인, 삭제 커밋 후 204. [계약](../api/account-withdrawal.md) |
 | POST /api/v1/auth/logout | 유효한 CSRF 필요, 세션 무효화 후 204 |
 | POST /api/v1/auth/email-otp/request, /api/v1/auth/email-otp/verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |
 | GET /oauth2/authorization/google, /login/oauth2/code/google | 명시적 활성화 시 OIDC 시작/콜백, 비활성 503; 기존 인증 세션은 409 |
@@ -86,7 +81,7 @@ Google CONTACT·LINK·재인증의 미완료 요청은 기존 5분 만료 이후
 
 ## 로그인 기기와 원격 종료
 
-공유 공개 계정의 `deviceId`는 로그인 성공 시 서버가 발급하고 현재 JDBC 로그인 멤버십에서 조회한다. 서버의 지정 계정 UUID로 정책을 선택한다. 공개 계정은 로그인 기기 목록·환경 갱신·원격 종료, 신원·대표 연락처 관리와 Google 경로가 403이며 현재 세션의 일반 로그아웃은 204다. 운동의 시작·스냅샷·종료·진행 중 승인 해결은 현재 인증 세션의 기기 ID를 검증한다. [공개 인증](email-otp.md#공개-체험-계정) · [운동 권한](../api/workout-sessions.md#공개-체험-계정의-운동-세션)
+공유 공개 계정의 `deviceId`는 로그인 성공 시 서버가 발급하고 현재 JDBC 로그인 멤버십에서 조회한다. 서버의 지정 계정 UUID로 정책을 선택한다. 공개 계정은 로그인 기기 목록·환경 갱신·원격 종료, 신원·로그인 이메일 관리와 Google 경로가 403이며 현재 세션의 일반 로그아웃은 204다. 운동의 시작·스냅샷·종료·진행 중 승인 해결은 현재 인증 세션의 기기 ID를 검증한다. [공개 인증](email-otp.md#공개-체험-계정) · [운동 권한](../api/workout-sessions.md#공개-체험-계정의-운동-세션)
 
 V51 `auth_device_sessions`는 로그인 성공 시 계정·기기 UUID와 Spring Session 기본 키를 연결한다. 유효한 세션만 조회하고 기기별로 묶으며, 현재 기기를 먼저 반환하고 나머지는 최근 인증 요청 시각순이다. 세션 ID 회전은 기기 UUID를 유지하고 멤버십을 새 세션으로 이동한다. 인증된 API 요청은 유효한 멤버십을 검사한다. 세션 삭제는 멤버십에 연쇄된다. [DB 제약과 인덱스](../database/schema.md#auth_device_sessions)
 
@@ -188,6 +183,6 @@ V1/V2는 그대로 두고 V3에 채택 버전 JAR의 공식 PostgreSQL DDL을 �
 
 ## 관리자 인증과 권한 · V84/V85
 
-관리자와 사용자 인증은 각각 OVERLOAD_ADMIN_SESSION 및 SESSION 쿠키와 JDBC 기기 멤버십의 인증 범위로 분리한다. 관리자 API는 설정된 원본 Host·Origin과 현재 활성 운영 역할을 확인한다. 관리자 권한은 사용자 API의 등급과 분리하고, 사용 중지 계정의 기존 기기 세션과 새 로그인 모두를 차단한다. 대표 이메일 OTP 재인증 및 세션 회전은 기존 바인딩을 사용한다. Google 관리자 로그인은 별도 등록 콜백을 사용하며 신규 계정을 생성하지 않는다.
+관리자와 사용자 인증은 각각 OVERLOAD_ADMIN_SESSION 및 SESSION 쿠키와 JDBC 기기 멤버십의 인증 범위로 분리한다. 관리자 API는 설정된 원본 Host·Origin과 현재 활성 운영 역할을 확인한다. 관리자 권한은 사용자 API의 등급과 분리하고, 사용 중지 계정의 기존 기기 세션과 새 로그인 모두를 차단한다. 로그인 이메일 OTP 재인증 및 세션 회전은 기존 바인딩을 사용한다. Google 관리자 로그인은 별도 등록 콜백을 사용하며 신규 계정을 생성하지 않는다.
 
 회원의 역할·이용 상태는 독립 복원 AUTH 증명에 연결한다. 운영 보관·프록시 공개 경계와 실제 외부 OIDC 검증은 운영 준비에서 별도로 확인해야 한다. [관리자 API](../api/admin.md)

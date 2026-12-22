@@ -13,8 +13,6 @@ final class GoogleFrontendReturn {
     static final String LOCAL = "http://localhost:3000/auth/complete";
     private final String success;
     private final String failure;
-    private final String contactSuccess;
-    private final String contactFailure;
     private final String linkSuccess;
     private final String linkFailure;
 
@@ -22,9 +20,6 @@ final class GoogleFrontendReturn {
         String[] login = destination(environment, "AUTH_FRONTEND_RETURN_URI", "/auth/complete", "/auth/failed",
                 "/api/v1/auth/session", "/auth/google/failure");
         success = login[0]; failure = login[1];
-        String[] contact = destination(environment, "AUTH_CONTACT_FRONTEND_RETURN_URI", "/account/contact/complete", "/account/contact/failed",
-                "/api/v1/auth/reauth/email/contact", "/auth/google/contact/failure");
-        contactSuccess = contact[0]; contactFailure = contact[1];
         String[] link = destination(environment, "AUTH_LINK_FRONTEND_RETURN_URI", "/account/link/complete", "/account/link/failed",
                 "/api/v1/auth/identities", "/auth/google/link/failure");
         linkSuccess = link[0]; linkFailure = link[1];
@@ -55,8 +50,7 @@ final class GoogleFrontendReturn {
     }
     String success() { return success; }
     String failure() { return failure; }
-    String contactSuccess() { return contactSuccess; }
-    String contactFailure() { return contactFailure; }
+    String pending() { return success.startsWith("/") ? "/api/v1/auth/google/signup" : success + "?google=signup"; }
     String linkSuccess() { return linkSuccess; }
     String linkFailure() { return linkFailure; }
     boolean linkConfigured() { return !linkSuccess.startsWith("/"); }

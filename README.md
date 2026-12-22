@@ -1,4 +1,6 @@
  <div align="center">
+
+2026-12-22 · WORK 02-F-00~02. 정식 회원의 로그인·재인증 이메일 1개와 선택 Google 최대 1개를 적용했다. Google 최초 가입은 보증된 미점유 주소만 자동 등록하고, 불확실한 주소와 기존 계정 연결은 이메일 OTP로 확인한다. 기존 CONTACT와 EMAIL 다중 연결 경로를 제거했다. [인증 API와 가입 조건](docs/api/authentication.md)
   <h1>🏋️ overload-server</h1>
 
   <h3>꾸준한 운동을 데이터로, 성장의 과정을 기록으로.</h3>

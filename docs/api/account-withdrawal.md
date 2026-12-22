@@ -7,7 +7,7 @@ V72에서 LOGIN 챌린지는 계정의 EMAIL 검색 HMAC으로 찾아 삭제한�
 
 현재 로그인한 Overload 계정과 계정 소유 데이터를 즉시 삭제한다. ACTIVE와 논리 삭제된 서버 기록도 포함한다. 운동 종료나 미전송 자료의 선행 동기화는 필요 없다. 일반 로그아웃과 [전체 운동 데이터 초기화](workout-reset.md)는 각자의 보호 정책을 적용한다. [제품 정책](../../../overload-pwa/docs/product/requirements.md#104-삭제전체-초기화와-실사용-전환)
 
-현재 `SESSION` 쿠키, `X-CSRF-TOKEN`, `Content-Type: application/json`을 사용한다. 선택적 내보내기와 현재 세션에서의 대표 이메일 확인이 끝나면 사용자가 최종 확인한 계정·세대 값을 보내야 한다. 현재 계정 UUID는 `GET /api/v1/auth/session` 또는 `GET /api/v1/workout-settings`에서 확인하고, 세대는 운동 설정에서 확인한다.
+현재 `SESSION` 쿠키, `X-CSRF-TOKEN`, `Content-Type: application/json`을 사용한다. 선택적 내보내기와 현재 세션에서의 로그인 이메일 확인이 끝나면 사용자가 최종 확인한 계정·세대 값을 보내야 한다. 현재 계정 UUID는 `GET /api/v1/auth/session` 또는 `GET /api/v1/workout-settings`에서 확인하고, 세대는 운동 설정에서 확인한다.
 
 ```json
 {"expectedUserId":"3d0dbfb8-9e32-4829-a433-3aa018bfdd26","expectedDataGeneration":"0"}
@@ -15,7 +15,7 @@ V72에서 LOGIN 챌린지는 계정의 EMAIL 검색 HMAC으로 찾아 삭제한�
 
 - `expectedUserId`는 소문자 표준 UUID 문자열이다. 서버가 인증 주체와 대조하는 값이며 삭제 대상을 지정할 권한은 서버 세션이 가진다.
 - `expectedDataGeneration`은 음이 아닌 signed 64-bit 정수의 정규 문자열이다. 두 필드가 모두 필요하며 추가 필드와 query는 거부한다.
-- 서버는 잠근 현재 계정 및 JDBC 세션에서 대표 이메일 소유 증명을 직접 검증한다. 증명은 현재 계정·세션·대표 연락처와 일치하고 기존 10분 유효 기간을 충족해야 한다. 최초 등록이 필요한 계정은 기존 대표 이메일 등록 흐름을 사용한다. 대표 이메일 접근이 불가능한 경우의 별도 확인은 운영 지원 범위다.
+- 서버는 잠근 현재 계정 및 JDBC 세션에서 로그인 이메일 소유 증명을 직접 검증한다. 증명은 현재 계정·세션·로그인 이메일와 일치하고 기존 10분 유효 기간을 충족해야 한다. 로그인 이메일 접근이 불가능한 경우의 별도 확인은 운영 지원 범위다.
 
 **확정 성공은 `204 No Content`다.** 삭제 트랜잭션이 커밋된 뒤 현재 요청의 인증 상태를 해제하고 `SESSION`을 만료시킨다. 응답 본문은 비어 있으며 `Cache-Control: no-store`를 보낸다. 다른 기기의 JDBC 세션도 삭제되며 이후 기존 세션을 이용한 요청은 인증에서 거부된다. 서버 트랜잭션의 삭제 순서와 공유 OTP 제한 보존은 DB 설계서를 따른다. 브라우저 정리·재시도 및 화면 전환은 N-05B에서 연동했다. [저장소와 FK](../database/schema.md#account-withdrawal-data)
 
@@ -24,8 +24,8 @@ V72에서 LOGIN 챌린지는 계정의 EMAIL 검색 HMAC으로 찾아 삭제한�
 | 400 | `INVALID_REQUEST` | 본문·UUID·세대·query 형식 오류 |
 | 401 | `AUTHENTICATION_REQUIRED` | 현재 세션 누락·만료·교체, 또는 계정 삭제 후 기존 세션 사용 |
 | 403 | `CSRF_INVALID` / `ACCESS_DENIED` | 공통 보안 경계에서 요청 거부 |
-| 403 | `EMAIL_OWNERSHIP_PROOF_REQUIRED` | 현재 JDBC 세션의 대표 이메일 증명 누락·불일치·만료 |
-| 409 | `REAUTH_EMAIL_REQUIRED` | 대표 재인증 이메일 최초 등록 필요 |
+| 403 | `EMAIL_OWNERSHIP_PROOF_REQUIRED` | 현재 JDBC 세션의 로그인 이메일 증명 누락·불일치·만료 |
+| 409 | `REAUTH_EMAIL_REQUIRED` | 로그인 이메일 확인 불가 |
 | 409 | `ACCOUNT_MISMATCH` | 최종 확인의 계정 UUID와 현재 인증 주체 불일치 |
 | 409 | `DATA_GENERATION_MISMATCH` | 기대 세대와 현재 세대 불일치 |
 | 503 | `ACCOUNT_WITHDRAWAL_UNAVAILABLE` | DB 또는 삭제 트랜잭션 오류 |

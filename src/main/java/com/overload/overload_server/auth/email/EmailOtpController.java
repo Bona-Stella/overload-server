@@ -92,7 +92,7 @@ public class EmailOtpController {
 
 	private void requireEnabled(){if(!availability.emailEnabled()){throw new OtpFailure(503,"EMAIL_LOGIN_UNAVAILABLE");}}
 
-	private static void requireAnonymous() {
+	static void requireAnonymous() {
 		var authentication = SecurityContextHolder.getContext().getAuthentication();
 		if (authentication != null && authentication.isAuthenticated() && !(authentication instanceof AnonymousAuthenticationToken)) {
 			throw new OtpFailure(409, "LOGOUT_REQUIRED");

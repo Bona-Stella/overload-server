@@ -402,7 +402,7 @@ class StatisticsIntegrationTests {
     }
 
     @Test void scopeExcludesOtherOwnersActiveAndDeletedSessionsAndReadsCorrectionsAndMissingFactRecovery() throws Exception {
-        UUID other=UUID.randomUUID();jdbc.update("INSERT INTO users(id) VALUES (?)",other);
+        UUID other=UUID.randomUUID();com.overload.testfixture.EmailOtpFixtures.insertMember(app, other);
         seed(other,"AUTO_CLOSED",false,"2026-11-01T14:30:00Z","2026-11-01");
         seed(owner,"AUTO_CLOSED",true,"2026-11-01T14:30:00Z","2026-11-01");
         var source=seed(owner,"AUTO_CLOSED",false,"2026-11-01T14:30:00Z","2026-11-01");

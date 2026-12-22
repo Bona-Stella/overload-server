@@ -7,7 +7,6 @@ import com.overload.overload_server.OverloadServerApplication;
 import com.overload.overload_server.http.RequestIdFilter;
 import com.overload.overload_server.auth.email.EmailOtpRequestFixture;
 import com.overload.overload_server.auth.email.EmailOtpService;
-import com.overload.overload_server.auth.email.EmailIdentityService;
 import com.overload.overload_server.auth.email.OtpEmailSender;
 import com.overload.overload_server.auth.identity.IdentityChangeFailure;
 import jakarta.servlet.http.HttpServletRequest;
@@ -69,11 +68,11 @@ import static org.mockito.Mockito.when;
 				"GOOGLE_CLIENT_ID=request-id.apps.googleusercontent.com", "GOOGLE_CLIENT_SECRET=synthetic",
 				"GOOGLE_REDIRECT_URI=https://example.invalid/login/oauth2/code/google",
 				"RESEND_API_KEY=", "RESEND_FROM_EMAIL=", "OTP_HMAC_KEY=",
-				"AUTH_FRONTEND_RETURN_URI=", "AUTH_CONTACT_FRONTEND_RETURN_URI=", "AUTH_LINK_FRONTEND_RETURN_URI="
+				"AUTH_FRONTEND_RETURN_URI=", "AUTH_LINK_FRONTEND_RETURN_URI="
 		})
 @Import({RequestIdHttpTests.Fixtures.class, RequestIdHttpTests.ProbeController.class,
 		SecurityFixtures.class, SecurityFixtures.FixtureController.class})
-@MockitoBean(types = {EmailOtpService.class, EmailIdentityService.class, OtpEmailSender.class})
+@MockitoBean(types = {EmailOtpService.class, OtpEmailSender.class})
 class RequestIdHttpTests {
 	@Container
 	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine")
@@ -92,7 +91,6 @@ class RequestIdHttpTests {
 	@Autowired jakarta.servlet.ServletContext servletContext;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired EmailOtpService otp;
-	@Autowired EmailIdentityService emailIdentities;
 	@Autowired OtpEmailSender sender;
 	@Autowired ProbeController probe;
 	private HttpClient client;
@@ -106,7 +104,7 @@ class RequestIdHttpTests {
 	@BeforeEach
 	void browser() {
 		SecurityFixtures.CLOCK.reset();
-		jdbc.update("INSERT INTO users(id) VALUES (?) ON CONFLICT DO NOTHING", SecurityFixtures.USER_ID);
+		EmailOtpFixtures.insertMember(app,SecurityFixtures.USER_ID);
 		client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
 		cookie = null;
 		capture.start();
@@ -191,33 +189,8 @@ class RequestIdHttpTests {
 	}
 
 	@Test
-	void existingEmailLink201And200AndMappedFailuresKeepExactJsonShape() throws Exception {
-		assertThat(send("POST", "/__test__/login", "{}", csrf(), null).statusCode()).isEqualTo(204);
-		var identity = UUID.randomUUID();
-		for (boolean created : new boolean[] {true, false}) {
-			when(emailIdentities.link(any(UUID.class), any(HttpServletRequest.class)))
-					.thenReturn(new EmailIdentityService.Linked(identity, created));
-			var response = send("POST", "/api/v1/auth/identities/email/link", "{}", csrf(), null);
-			assertThat(response.statusCode()).isEqualTo(created ? 201 : 200);
-			var data = JSON.readTree(response.body());
-			assertThat(data.size()).isEqualTo(2);
-			assertThat(data.get("status").asString()).isEqualTo(created ? "LINKED" : "ALREADY_LINKED");
-			assertThat(data.get("identity").size()).isEqualTo(2);
-			assertThat(data.get("identity").get("id").asString()).isEqualTo(identity.toString());
-			assertThat(data.get("identity").get("provider").asString()).isEqualTo("email");
-			id(response);
-			assertSecurityHeaders(response);
-		}
-		for (var failure : List.of(new IdentityChangeFailure(403, "EMAIL_OWNERSHIP_PROOF_REQUIRED"),
-				new IdentityChangeFailure(404, "IDENTITY_NOT_FOUND"), new IdentityChangeFailure(409, "IDENTITY_ALREADY_OWNED"),
-				new IdentityChangeFailure(503, "IDENTITY_CHANGE_UNAVAILABLE"))) {
-			org.mockito.Mockito.doThrow(failure).when(emailIdentities).link(any(UUID.class), any(HttpServletRequest.class));
-			var response = send("POST", "/api/v1/auth/identities/email/link", "{}", csrf(), null);
-			assertThat(response.statusCode()).isEqualTo(failure.status);
-			assertThat(response.body()).isEqualTo("{\"code\":\"" + failure.code + "\"}");
-			id(response);
-			assertSecurityHeaders(response);
-		}
+	void removedEmailLinkIsUnavailable() throws Exception {
+		assertThat(send("POST","/api/v1/auth/identities/email/link","{}",csrf(),null).statusCode()).isIn(401,404);
 	}
 
 	@Test

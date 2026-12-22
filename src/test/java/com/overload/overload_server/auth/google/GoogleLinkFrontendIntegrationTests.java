@@ -44,7 +44,7 @@ class GoogleLinkFrontendIntegrationTests {
         app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,GoogleOidcFixtures.class)
                 .web(WebApplicationType.SERVLET).run("--spring.profiles.active=local,integration","--server.port=0","--server.address=127.0.0.1",
                         "--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
-                        "--GOOGLE_OIDC_ENABLED=true","--GOOGLE_REAUTH_ENABLED=false","--AUTH_FRONTEND_RETURN_URI=","--AUTH_CONTACT_FRONTEND_RETURN_URI=","--AUTH_LINK_FRONTEND_RETURN_URI="+SUCCESS,
+                        "--GOOGLE_OIDC_ENABLED=true","--GOOGLE_REAUTH_ENABLED=false","--AUTH_FRONTEND_RETURN_URI=","--AUTH_LINK_FRONTEND_RETURN_URI="+SUCCESS,
                         "--OTP_EMAIL_ENABLED=false","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--GOOGLE_CLIENT_ID="+provider.clientId,"--GOOGLE_CLIENT_SECRET="+provider.clientSecret,
                         "--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
         jdbc=app.getBean(JdbcTemplate.class);base="http://127.0.0.1:"+((WebServerApplicationContext)app).getWebServer().getPort();
@@ -90,13 +90,12 @@ class GoogleLinkFrontendIntegrationTests {
         assertThat(before.userId().equals(other)).isFalse();
     }
     @Test void missingProofStartReturnsFailureAndNeverStartsOAuth()throws Exception {
-        login();setProof(null);int exchanges=provider.exchanges.get();assertReturn(start(true,""),FAILURE);assertThat(provider.exchanges.get()).isEqualTo(exchanges);
+        login();setProof(null);int exchanges=provider.exchanges.get();assertThat(start(true,"").statusCode()).isEqualTo(403);assertThat(provider.exchanges.get()).isEqualTo(exchanges);
         assertThat(get("/api/v1/auth/session").statusCode()).isEqualTo(200);
     }
     @Test void callbackPurposeCrossingDoesNotConsumeLinkPending()throws Exception {
         login();var callback=flow(start(true,""));
         assertThat(get(callback.toString().replace("/google-link?","/google?")).statusCode()).isEqualTo(409);
-        assertReturn(get(callback.toString().replace("/google-link?","/google-contact?")),GoogleContactSecurity.FAILURE);
         assertReturn(get(callback.toString()),SUCCESS);
     }
     @Test void anonymousCannotObtainSuccess()throws Exception {
@@ -117,7 +116,7 @@ class GoogleLinkFrontendIntegrationTests {
     HttpResponse<String> post(String path,Object body)throws Exception{return client.send(HttpRequest.newBuilder(URI.create(base+path)).header("Content-Type","application/json").header("X-CSRF-TOKEN",token()).POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());}
     HttpResponse<String> get(String path)throws Exception{return client.send(HttpRequest.newBuilder(URI.create(path.startsWith("http")?path:base+path)).timeout(Duration.ofSeconds(15)).GET().build(),HttpResponse.BodyHandlers.ofString());}
     URI flow(HttpResponse<String> response)throws Exception {
-        assertThat(response.statusCode()).isEqualTo(302);var uri=URI.create(response.headers().firstValue("Location").orElseThrow());assertThat(uri.getHost()).isEqualTo("127.0.0.1");
+        var uri=URI.create(response.statusCode()==200 ? JSON.readTree(response.body()).get("authorizationUrl").asString() : response.headers().firstValue("Location").orElseThrow());assertThat(uri.getHost()).isEqualTo("127.0.0.1");
         try(var http=HttpClient.newHttpClient()){return URI.create(http.send(HttpRequest.newBuilder(uri).GET().build(),HttpResponse.BodyHandlers.ofString()).headers().firstValue("Location").orElseThrow());}
     }
     Session session(){String id=cookies.getCookieStore().getCookies().stream().filter(c->c.getName().equals("SESSION")).findFirst().orElseThrow().getValue();return app.getBean(SessionRepository.class).findById(id);}
@@ -125,7 +124,7 @@ class GoogleLinkFrontendIntegrationTests {
     EmailOwnershipProof proof(){return session().getAttribute(EmailOwnershipProof.ATTRIBUTE);}
     void setProof(EmailOwnershipProof proof){Session s=session();if(proof==null)s.removeAttribute(EmailOwnershipProof.ATTRIBUTE);else s.setAttribute(EmailOwnershipProof.ATTRIBUTE,proof);app.getBean(SessionRepository.class).save(s);}
     // V77 advances the authentication revision on successful identity and contact changes.
-    Object business(){return List.of(jdbc.queryForList("SELECT to_jsonb(u) - 'recovery_auth_version' AS row FROM users u ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM user_reauthentication_emails snapshot ORDER BY user_id"));}
+    Object business(){return List.of(jdbc.queryForList("SELECT to_jsonb(u) - 'recovery_auth_version' AS row FROM users u ORDER BY id"),jdbc.queryForList("SELECT * FROM routines ORDER BY id"),jdbc.queryForList("SELECT * FROM user_workout_settings ORDER BY user_id"),jdbc.queryForList("SELECT to_jsonb(snapshot) AS row FROM auth_identities snapshot WHERE provider='email' ORDER BY user_id"));}
     void assertNoTokens(){for(var raw:jdbc.queryForList("SELECT attribute_bytes FROM spring_session_attributes",byte[].class))assertThat(new String(raw,StandardCharsets.ISO_8859_1)).doesNotContain("OidcUser","OidcIdToken","OAuth2AccessToken","OAuth2AuthorizedClient");}
     static void assertReturn(HttpResponse<String> response,String target){assertThat(response.statusCode()).isEqualTo(302);assertThat(response.headers().firstValue("Location")).contains(target);}
 }

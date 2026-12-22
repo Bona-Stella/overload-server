@@ -124,6 +124,7 @@ public class GoogleOidcFixtures {
 		public volatile Fault fault = Fault.NONE;
 		public volatile Runnable onExchange;
 		public volatile Object authenticationTime;
+		public volatile String hd="example.test";
 		public volatile Object emailVerified=Boolean.TRUE;
 
 		public MockProvider() throws Exception {
@@ -144,7 +145,7 @@ public class GoogleOidcFixtures {
 
 		public void reset() {
 			codes.clear(); secrets.clear(); exchanges.set(0); authorizations.set(0);
-			subject = "google-sub-one"; email = "same-address@example.test"; fault = Fault.NONE; onExchange = null; authenticationTime = null; emailVerified=Boolean.TRUE;
+			subject = "google-sub-one"; email = "same-address@example.test"; hd="example.test"; fault = Fault.NONE; onExchange = null; authenticationTime = null; emailVerified=Boolean.TRUE;
 		}
 
 		private void authorize(HttpExchange exchange) throws IOException {
@@ -183,7 +184,7 @@ public class GoogleOidcFixtures {
 				var now = Instant.now();
 				var claims = new JWTClaimsSet.Builder().issuer("https://accounts.google.com").subject(ticket.subject)
 						.audience(clientId).issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(300)))
-						.claim("nonce", ticket.nonce).claim("email", ticket.email).claim("email_verified", ticket.emailVerified);
+						.claim("hd",hd).claim("nonce", ticket.nonce).claim("email", ticket.email).claim("email_verified", ticket.emailVerified);
 				if (ticket.authenticationTime != null) { claims.claim("auth_time", ticket.authenticationTime); }
 				switch (ticket.fault) {
 					case WRONG_ISSUER -> claims.issuer("https://untrusted.example.test");

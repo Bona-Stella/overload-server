@@ -24,12 +24,10 @@ public class EmailReauthenticationController {
 	private final EmailReauthenticationService reauthentication;
 
 	private final RepresentativeEmailChange emailChange;
-	private final com.overload.overload_server.auth.identity.LoginAvailability availability;
 
 	EmailReauthenticationController(AccountIdentityService identities, EmailReauthenticationService reauthentication,
-			RepresentativeEmailChange emailChange, com.overload.overload_server.auth.identity.LoginAvailability availability) {
+			RepresentativeEmailChange emailChange) {
 		this.emailChange = emailChange;
-		this.availability = availability;
 		this.identities = identities; this.reauthentication = reauthentication;
 	}
 
@@ -54,6 +52,17 @@ public class EmailReauthenticationController {
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 
+	@PostMapping("/api/v1/auth/reauth/email/cancel")
+	ResponseEntity<Void> cancel(@AuthenticationPrincipal SessionPrincipal principal, @RequestBody Cancel body, HttpServletRequest request) {
+		rejectQuery(request);
+		reauthentication.cancel(principal.userId(), body.challengeId(), request);
+		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+	}
+
+	public record Cancel(UUID challengeId) {
+		@com.fasterxml.jackson.annotation.JsonAnySetter public void unexpected(String field,Object value){throw new IllegalArgumentException("Unexpected field");}
+	}
+
 	public record Request() {
 		@com.fasterxml.jackson.annotation.JsonAnySetter public void unexpected(String field,Object value){throw new IllegalArgumentException("Unexpected field");}
 		@Override public String toString() { return "ReauthenticationRequest[redacted]"; }
@@ -65,28 +74,7 @@ public class EmailReauthenticationController {
 
 	@GetMapping({"/api/v1/auth/reauth/email/contact", "/api/v1/admin/auth/reauth/email/contact"})
 	ResponseEntity<Map<String,Object>> contact(@AuthenticationPrincipal SessionPrincipal principal,HttpServletRequest request){
-		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(reauthentication.status(principal.userId(), request, availability.usable("email")));
-	}
-	@PostMapping("/api/v1/auth/reauth/email/registration/request")
-	ResponseEntity<Map<String,Object>> enroll(@AuthenticationPrincipal SessionPrincipal principal,@RequestBody Enrollment body,HttpServletRequest request){
-		rejectQuery(request);
-		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(reauthentication.enrollRequest(principal.userId(),body.candidateId(),request).response());
-	}
-	@PostMapping("/api/v1/auth/reauth/email/registration/verify")
-	ResponseEntity<Void> enrolled(@AuthenticationPrincipal SessionPrincipal principal,@RequestBody EnrollmentVerification body,HttpServletRequest request,HttpServletResponse response){
-		rejectQuery(request);
-		reauthentication.enrollVerify(principal.userId(),body.candidateId(),body.challengeId(),body.code(),request,response);
-		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
-	}
-	@PostMapping("/api/v1/auth/reauth/email/registration/cancel")
-	ResponseEntity<Void> cancel(@AuthenticationPrincipal SessionPrincipal principal){reauthentication.cancel(principal.userId());return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();}
-	public record Enrollment(UUID candidateId){
-		@com.fasterxml.jackson.annotation.JsonAnySetter public void unexpected(String field,Object value){throw new IllegalArgumentException("Unexpected field");}
-		@Override public String toString(){return "ContactEnrollment[redacted]";}
-	}
-	public record EnrollmentVerification(UUID candidateId,UUID challengeId,String code){
-		@com.fasterxml.jackson.annotation.JsonAnySetter public void unexpected(String field,Object value){throw new IllegalArgumentException("Unexpected field");}
-		@Override public String toString(){return "ContactEnrollmentVerification[redacted]";}
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(reauthentication.status(principal.userId(), request));
 	}
 	@PostMapping("/api/v1/auth/reauth/email/change/request")
 	ResponseEntity<Map<String,Object>> requestChange(@AuthenticationPrincipal SessionPrincipal principal,

@@ -42,14 +42,12 @@ class ResendOtpEmailSenderTests {
 			var namespace = switch (purpose) {
 				case LOGIN -> "";
 				case REAUTH -> "reauth/";
-				case CONTACT_ENROLL -> "contact-enroll/";
 				case CONTACT_CHANGE -> "contact-change/";
 			};
 			var title = switch (purpose) {
 				case LOGIN -> "로그인·회원가입 인증 코드";
-				case REAUTH -> "대표 이메일 재인증 코드";
-				case CONTACT_ENROLL -> "대표 이메일 최초 등록 인증 코드";
-				case CONTACT_CHANGE -> "대표 이메일 변경 인증 코드";
+				case REAUTH -> "로그인 이메일 재인증 코드";
+				case CONTACT_CHANGE -> "로그인 이메일 변경 인증 코드";
 			};
 			assertThat(key.get()).isEqualTo("email-otp/" + namespace + message.issuanceId());
 			var payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree(body.get());
@@ -184,7 +182,7 @@ class ResendOtpEmailSenderTests {
 					new AuthEmailRequest(null, null)));
 			var payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree(body.get());
 			assertThat(key.get()).isEqualTo("auth-email/contact-changed/" + changeId);
-			assertThat(payload.path("subject").asString()).isEqualTo("Overload 대표 이메일 변경 완료 알림");
+			assertThat(payload.path("subject").asString()).isEqualTo("Overload 로그인 이메일 변경 완료 알림");
 			assertThat(payload.path("to").size()).isEqualTo(1);
 			assertThat(payload.path("to").get(0).asString()).isEqualTo("previous@example.invalid");
 			for (var field : new String[]{"html", "text"}) {

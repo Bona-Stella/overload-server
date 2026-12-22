@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.Map;
 
-@RestControllerAdvice(assignableTypes = {EmailOtpController.class, EmailReauthenticationController.class,EmailIdentityController.class,com.overload.overload_server.auth.identity.GoogleIdentityController.class})
+@RestControllerAdvice(assignableTypes = {EmailOtpController.class, EmailReauthenticationController.class,GoogleSignup.class,com.overload.overload_server.auth.identity.GoogleIdentityController.class})
 public class EmailOtpErrors {
 
 	@ExceptionHandler(OtpFailure.class)

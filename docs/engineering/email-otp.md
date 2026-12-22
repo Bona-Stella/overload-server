@@ -5,11 +5,7 @@
 후속 1C-2-LIVE에서 별도 승인한 실발송·수신·PostgreSQL 로그인을 검증했다.
 Google OIDC 서버는 [1C-3A](google-oidc.md)로 추가했다. 인증된 사용자용 이메일 재인증은
 [1C-3B-1 별도 계약](email-reauthentication.md)을 따른다. 아래의 소비·프로비저닝 경계는 LOGIN 경로의 계약이다.
-EMAIL 수단 연결·해제는 [별도 명시 API](email-identities.md)이며 새 LOGIN OTP 검증도 현재 대표 주소와
-일치할 때 typed 소유 증명을 제공한다. 대표 이메일 변경은 [전용 OTP](reauthentication-email.md#대표-재인증-이메일-변경--work-16)를 사용한다. 공통 재인증 보완에서는 실제 LOGIN OTP 소비 시각과
-프로비저닝된 EMAIL 신원 소유권을 재사용해 [대표 재인증 이메일](reauthentication-email.md)을 최초 등록한다.
-이미 VERIFIED 연락처가 있으면 변경하지 않으며 추가 메일을 보내지 않는다. 일반 프로비저닝만으로는 등록하지 않는다.
-공통 REAUTH와 CONTACT_ENROLL은 목적/사용자/세션을 분리하며 이 LOGIN API의 익명 성공 계약은 유지한다.
+로그인은 인증된 EMAIL 신원을 [재인증](reauthentication-email.md)에도 사용한다. 일반 LOGIN과 Google 가입용 OTP는 발송 제한을 공유하고 검증 바인딩은 분리한다.
 
 지정 카탈로그 개발 계정의 현행 예외는 [공통 이메일 OTP](#지정-카탈로그-개발-계정의-공통-이메일-otp)를 적용한다.
 
@@ -19,14 +15,14 @@ V62부터 LOGIN OTP는 발급 시점의 세대를 저장하며, 실제 OTP 소�
 
 모든 POST는 기존 GET `/api/v1/auth/csrf`에서 얻은 `X-CSRF-TOKEN`과 같은 세션 쿠키가 필요하다.
 EMAIL_LOGIN_ENABLED는 기본 true다. 명시적으로 false이면 LOGIN request/verify는 503 EMAIL_LOGIN_UNAVAILABLE이며
-공통 REAUTH/CONTACT_ENROLL은 이 플래그로 끄지 않는다. 마지막 로그인 수단 보호는 실제 로컬 ready도 확인한다.
-두 이메일 경로만 익명 POST 접근을 허용하며 CSRF 제외는 추가하지 않았다.
+공통 REAUTH/CONTACT_CHANGE는 이 플래그로 끄지 않는다. 마지막 로그인 수단 보호는 실제 로컬 ready도 확인한다.
+로그인과 가입 보류 경로에 익명 POST 접근을 허용하며 CSRF 제외는 추가하지 않았다.
 이미 인증된 세션에서는 이메일과 관계없이 **409 LOGOUT_REQUIRED**다. 사용자를 암묵적으로 교체하거나
 이 경로를 계정 연결·재인증으로 사용하지 않는다.
 
 | 경로 | 요청 JSON | 성공 |
 |---|---|---|
-| POST /api/v1/auth/email-otp/request | `{email}` | 202 `{status:"ACCEPTED", challengeId}` |
+| POST /api/v1/auth/email-otp/request | `{email, signupDocuments}` | 202 `{status:"ACCEPTED", challengeId}` |
 | POST /api/v1/auth/email-otp/verify | `{email, challengeId, code, deviceId}` | 204, 새 인증 세션 쿠키 |
 
 challengeId는 발급 UUID다. code는 선행 0을 유지하는 **6자리 문자열**이다. deviceId는 필수 브라우저 기기 UUID이며 V51 로그인 멤버십에 사용한다. 계정은 OTP 검증 결과에서 정한다. [기기 세션](security-session.md#로그인-기기와-원격-종료)
@@ -46,7 +42,7 @@ challengeId는 발급 UUID다. code는 선행 0을 유지하는 **6자리 문자
 | 503 | OTP_UNAVAILABLE: 설정/발송/DB/계정/세션 저장 문제, 성공으로 간주하지 않음 |
 
 일반 202는 메일 제공자 요청 수락과 DB 활성화를 의미한다. 전용 로컬 계정은 별도 챌린지의 DB 활성화가 끝나면 202와 `localCode: true`를 받는다. 프런트엔드는 이 필드를 받았을 때 설정된 코드를 안내하고 즉시 다시 요청할 수 있게 한다.
-`requestWait`은 `kind` (`RESEND_COOLDOWN` 또는 `REQUEST_LIMIT`), `retryAt` (재요청 가능 시각), `checkedAt` (응답 계산 시각)을 제공한다. 두 시각은 ISO 8601 UTC다. 일반 발급의 `202`와 발급 단계 `429`는 재전송 간격, 발급 버킷, 오답 누적 제한 중 가장 늦게 끝나는 시각을 반환한다. 검증 단계의 `429`는 기존 `Retry-After`를 유지한다. 코드는 로그인, 대표 이메일 최초 등록·재인증·변경 발급에 같은 계약을 적용한다.
+`requestWait`은 `kind` (`RESEND_COOLDOWN` 또는 `REQUEST_LIMIT`), `retryAt` (재요청 가능 시각), `checkedAt` (응답 계산 시각)을 제공한다. 두 시각은 ISO 8601 UTC다. 일반 발급의 `202`와 발급 단계 `429`는 재전송 간격, 발급 버킷, 오답 누적 제한 중 가장 늦게 끝나는 시각을 반환한다. 검증 단계의 `429`는 기존 `Retry-After`를 유지한다. 코드는 로그인, 이메일 재인증·변경 발급에 같은 계약을 적용한다.
 
 없는 challenge와 오답에도 HMAC 계산·상수시간 비교를 수행한다. SQL/네트워크까지 완전히 같은
 응답 시간을 보장하지는 않는다. OTP 확인 전에는 계정 존재를 조회하지 않는다.
@@ -127,7 +123,7 @@ PENDING/HMAC/쿨다운을 커밋한다. **열린 쓰기 트랜잭션 없이** �
 ## 임시 인증 데이터 자동 정리
 
 서버는 기존 Spring 스케줄러에서 매일 **서버 현지 시각 03:30**에 정리한다. 서버 Clock으로 시각을
-한 번 잡고, 만료 시각에 도달한 LOGIN·REAUTH·CONTACT_ENROLL·CONTACT_CHANGE 챌린지를 삭제한다. 발송 중이거나 사용·폐기된
+한 번 잡고, 만료 시각에 도달한 LOGIN·REAUTH·CONTACT_CHANGE 챌린지를 삭제한다. 발송 중이거나 사용·폐기된
 챌린지에도 기존 5분 만료 기준을 사용한다. 로그인 중복 방지 claim과 연결된 챌린지는 원래 익명
 JDBC 세션의 브라우저 바인딩이 남아 있는 동안 보존한다. 세션이 정리된 뒤 다음 실행에서 활성
 포인터, claim, 챌린지 순서로 참조를 정리한다.
@@ -137,7 +133,7 @@ IP·이메일 요청 및 검증 버킷은 해시 키만으로 요청/검증 용�
 시작 후 1시간을 공통 파기 기준으로 사용한다. 15분 검증 창의 동작과 60초·30분 제한은 그대로다.
 새 요청과 정리가 경합해 만료된 제한 행이 사라지면 요청이 현재 창의 행을 다시 확보한다.
 
-만료·취소·무효화·소비된 이메일 등록 후보와 만료된 Google 바인딩 요청 속성도 함께 정리한다.
+만료된 Google 가입 시도와 만료된 Google 바인딩 요청 속성도 함께 정리한다.
 동시 변경으로 잠긴 데이터는 다음 실행으로 넘긴다. 실패 시 정리 트랜잭션을 롤백하며
 로그에는 성공 여부와 삭제 건수만 기록한다. 계정, 검증된 대표 연락처, 세션, 보안 로그는
 정리 대상으로 잡지 않는다. [세션 및 배포 설정](security-session.md#임시-인증-데이터-정리)
@@ -146,7 +142,7 @@ IP·이메일 요청 및 검증 버킷은 해시 키만으로 요청/검증 용�
 
 PHASE 1-06은 `developer@overload.test`의 로그인과 대표 테스트 이메일 재인증에 같은 서버 설정의 6자리 코드를 적용한다. 발급과 재발급 모두 메일 발송, 일반 발급 카운터 및 재발급 대기시간을 적용하지 않는다. 로그인과 재인증의 목적·세션 바인딩, 챌린지 만료·1회 소비, 오답 및 검증 시도 보호는 적용한다. 이 예외는 기본 비활성이며 [전용 로컬 환경과 기존 계정 UUID](local-postgresql.md#phase-1-05-local-account)에만 적용한다.
 
-내부 계정은 로그인으로 기존 이메일 신원을 확인하고 대표 테스트 연락처를 등록한다. 별도 재인증 코드를 소비하여 현재 세션에 `LOCAL_TEST` 증명을 발급한다. 민감 작업은 기존 최근 재인증·소유권·CSRF·최종 확인 조건을 적용한다. `LOCAL_TEST`는 해당 테스트 이메일만 증명하며 Google OAuth와 실제 외부 이메일 확인은 기존 계약을 사용한다. [대표 이메일 재인증](reauthentication-email.md)
+내부 계정은 로그인으로 기존 이메일 신원을 확인하고 같은 주소로 재인증한다. 별도 재인증 코드를 소비하여 현재 세션에 `LOCAL_TEST` 증명을 발급한다. 민감 작업은 기존 최근 재인증·소유권·CSRF·최종 확인 조건을 적용한다. `LOCAL_TEST`는 해당 테스트 이메일만 증명하며 Google OAuth와 실제 외부 이메일 확인은 기존 계약을 사용한다. [로그인 이메일 재인증](reauthentication-email.md)
 
 ## 공개 체험 계정
 
@@ -171,7 +167,7 @@ connect 3초/request 5초, redirect·자동 재시도 없음. `Idempotency-Key: 
 
 ## 승인된 인증 이메일과 변경 알림
 
-네 OTP와 대표 이메일 변경 완료 알림은 [공통 레이아웃](../../src/main/resources/auth-email/layout.html)과 승인 문구를 사용한다. Resend 요청은 `html`과 같은 내용을 담은 `text`를 함께 보낸다. 공식 PNG는 `cid:overload-wordmark`와 Base64 첨부로 짝지으며, 이미지 차단 시 `OVERLOAD` 대체 텍스트가 있다. [Resend CID 계약](https://resend.com/changelog/embed-images-using-cid)
+세 OTP와 로그인 이메일 변경 완료 알림은 [공통 레이아웃](../../src/main/resources/auth-email/layout.html)과 승인 문구를 사용한다. Resend 요청은 `html`과 같은 내용을 담은 `text`를 함께 보낸다. 공식 PNG는 `cid:overload-wordmark`와 Base64 첨부로 짝지으며, 이미지 차단 시 `OVERLOAD` 대체 텍스트가 있다. [Resend CID 계약](https://resend.com/changelog/embed-images-using-cid)
 
 상세 정보는 서버가 받은 시간(KST), 신뢰 프록시를 반영한 요청 IP, 기존 기기 분류의 유형·OS·브라우저와 인식된 주 버전이다. 식별할 수 없는 항목은 **확인 불가**로 표시한다. 요청 헤더 원문과 별도 접속 이력은 저장하지 않는다. 변경 완료 알림에는 OTP 요청 시각 대신 주소 변경 확정 시각과 검증 요청의 접속 정보를 사용한다. [변경 알림 계약](reauthentication-email.md#대표-재인증-이메일-변경--work-16)
 

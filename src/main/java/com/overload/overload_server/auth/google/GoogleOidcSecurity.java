@@ -68,21 +68,21 @@ public class GoogleOidcSecurity {
 	private final VerifiedSessionLogin sessions;
 	private final HttpClient tokenHttpClient;
 	private final org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication;
-	private final GoogleContactSecurity contact;
+	private final com.overload.overload_server.auth.email.GoogleSignup signup;
 	private final GoogleLinkSecurity linking;
 	private final GoogleFrontendReturn frontend;
     private final String adminOrigin;
 
 	public GoogleOidcSecurity(ClientRegistrationRepository clients, JdbcTemplate jdbc, PlatformTransactionManager manager,
 			SessionRepository<? extends Session> repository, AccountProvisioningService accounts, VerifiedSessionLogin sessions,
-			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication, GoogleContactSecurity contact,GoogleLinkSecurity linking, GoogleFrontendReturn frontend, @org.springframework.beans.factory.annotation.Value("${OVERLOAD_ADMIN_ORIGIN:}") String adminOrigin) {
+			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication, com.overload.overload_server.auth.email.GoogleSignup signup,GoogleLinkSecurity linking, GoogleFrontendReturn frontend, @org.springframework.beans.factory.annotation.Value("${OVERLOAD_ADMIN_ORIGIN:}") String adminOrigin) {
 		this.clients = clients;
 		this.pending = new JdbcAuthorizationRequestRepository(jdbc, manager, repository);
 		this.accounts = accounts;
 		this.sessions = sessions;
 		this.tokenHttpClient = tokenHttpClient;
 		this.reauthentication = reauthentication;
-		this.contact=contact;
+		this.signup=signup;
 		this.linking=linking;
 		this.frontend=frontend; this.adminOrigin=adminOrigin;
 	}
@@ -149,9 +149,14 @@ public class GoogleOidcSecurity {
 						SecurityContextHolder.clearContext();
 						var presented = request.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE);
 						var account = exactGet(request,ADMIN_CALLBACK) ? accounts.confirmOperatorLogin(identity,loginGeneration)
-                                : accounts.provisionForLogin(identity, loginGeneration,
-								presented instanceof SignupDocuments.Presented documents ? documents : null);
-						sessions.establish(request, response, account.id(), deviceId, null);
+								: signup.begin(request, user.getIdToken(), identity, deviceId, loginGeneration,
+                                    presented instanceof SignupDocuments.Presented documents ? documents : null);
+                        if (account == null) {
+                            redirect(request,response,frontend.pending());
+                            return;
+                        }
+						sessions.establish(request, response, account.id(), deviceId, null,
+                                () -> accounts.requireCurrentGoogleLogin(account.id(), identity, loginGeneration));
 						OperationalLog.event(Level.INFO, "auth", "auth-oidc", "auth.oidc.session_established", "SUCCESS")
 								.log("Google login session established");
 						redirect(request,response,exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/":frontend.success());
@@ -186,7 +191,6 @@ public class GoogleOidcSecurity {
 		http.addFilterBefore(new BrowserBoundary(), OAuth2AuthorizationRequestRedirectFilter.class);
 		var experimental=reauthentication.getIfAvailable();
 		if(experimental!=null){experimental.configure(http,tokenClient,users);}
-		contact.configure(http,tokenClient,users);
 		linking.configure(http,tokenClient,users);
 	}
 

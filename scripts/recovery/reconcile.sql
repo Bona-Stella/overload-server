@@ -14,12 +14,11 @@ BEGIN
     ALTER TABLE users DISABLE TRIGGER recovery_reset;
     ALTER TABLE users DISABLE TRIGGER recovery_withdraw;
     ALTER TABLE auth_identities DISABLE TRIGGER recovery_identity;
-    ALTER TABLE user_reauthentication_emails DISABLE TRIGGER recovery_contact;
 
     -- Includes OIDC state, CSRF, email proofs and device sessions via their Spring session.
     TRUNCATE spring_session, spring_session_attributes, auth_device_sessions,
         email_otp_challenges, email_otp_limits, email_otp_login_claims, email_otp_rate_limits,
-        reauth_email_candidates, recovery_receipts;
+        google_signup_attempts, recovery_receipts;
     UPDATE account_login_boundary SET generation = generation + 1;
     -- A request from a backup cannot reset the newer restored generation.
     IF to_regclass('public.admin_demo_reset') IS NOT NULL THEN
@@ -68,6 +67,9 @@ BEGIN
         SELECT FROM recovery_facts f WHERE f.owner = u.id AND f.auth_version = u.recovery_auth_version
     );
 
+    -- Resolve the deferred V87 email FK after withdrawal and before ALTER TABLE.
+    SET CONSTRAINTS users_login_email IMMEDIATE;
+
     -- Rekey the existing relational model. Defer FK checks, then enforce them
     -- before commit. Do not run derived-data and immutability triggers on rekey.
     CREATE TEMP TABLE recovery_keys ON COMMIT DROP AS
@@ -112,7 +114,6 @@ BEGIN
     ALTER TABLE users ENABLE TRIGGER recovery_reset;
     ALTER TABLE users ENABLE TRIGGER recovery_withdraw;
     ALTER TABLE auth_identities ENABLE TRIGGER recovery_identity;
-    ALTER TABLE user_reauthentication_emails ENABLE TRIGGER recovery_contact;
 
     IF EXISTS (SELECT FROM users u JOIN recovery_facts f ON f.owner = u.id WHERE f.withdrawn
               OR f.reset_generation > u.recovery_reset_generation)

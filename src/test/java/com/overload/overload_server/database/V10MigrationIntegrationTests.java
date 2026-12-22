@@ -114,6 +114,10 @@ class V10MigrationIntegrationTests {
         // V10 preserved this synthetic exercise. Remove the fixture before booting through V52.
         assertThat(jdbc.update("DELETE FROM exercise_definitions WHERE id=?", exercise)).isOne();
         assertThat(jdbc.update("DELETE FROM auth_identities WHERE user_id = ?", emailOwner)).isOne();
+        historical("86").migrate();
+        var protection = com.overload.overload_server.auth.email.HistoricalEmailKeys.initialize(jdbc);
+        com.overload.testfixture.EmailOtpFixtures.insertEmailIdentity(jdbc, protection, owner, "owner@example.test");
+        com.overload.testfixture.EmailOtpFixtures.insertEmailIdentity(jdbc, protection, emailOwner, "email-owner@example.test");
         try (var context = app()) {
             MixedPersistenceAssertions.verify(context);
             var read = context.getBean(WorkoutReadService.class);

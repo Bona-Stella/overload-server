@@ -19,7 +19,7 @@ DNS-only 전환 후에는 브라우저가 HOMELAB Caddy에 연결하고 Caddy가
 - 직접 연결에서는 Caddy가 소켓 상대 주소 `{remote_host}`로 `X-Overload-Client-IP`를 단일 값으로 덮어쓴다. NAT·컨테이너 포트 전달·IPv6에서 주소 보존을 검증한다. `CF-Connecting-IP`, `X-Real-IP`, `Forwarded`, `X-Overload-Management-Key`는 업스트림에서 제거한다. Caddy가 생성하는 `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`는 Spring의 IP 판정에 사용하지 않는다. 전환 전에 Cloudflare 프록시를 사용하거나 해당 경로로 복귀할 때는 HOMELAB 설정의 Cloudflare 피어 및 Origin Pull 경계를 함께 검증한다. [Caddy 요청 주소](https://caddyserver.com/docs/caddyfile/concepts#placeholders) · [upstream 헤더](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers) · [Cloudflare Origin Pull](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/)
 - Spring은 `SPRING_PROFILES_ACTIVE=production`, `server.forward-headers-strategy=none`을 사용한다. `AUTH_TRUSTED_PROXY_IPS`에는 실제로 Spring에 연결하는 Caddy의 루프백 또는 전용 사설 IP 리터럴만 쉼표로 구분해 넣는다. 동일 호스트는 기본 루프백을 사용하고, 별도 네트워크는 `OVERLOAD_PRIVATE_BIND_ADDRESS`를 전용 사설 주소로 지정해 Caddy에서만 접근하게 한다.
 - 신뢰된 Caddy 연결 또는 단일 유효 IP 리터럴 조건이 충족되지 않으면 Spring은 `403 ACCESS_DENIED`를 반환한다. 일반 요청 180건/10초, 인증 경로 40건/10초, 동시 처리 48건, 본문 6,000,000바이트와 OTP 계정·IP 제한을 적용한다. 공개 Caddy의 기존 본문 6,000,000바이트, 헤더 읽기 10초, 본문 읽기 30초, 유휴 30초 기준도 운영 설정에서 대조한다. [운영 트래픽 필터](../../src/main/java/com/overload/overload_server/http/ProductionTrafficGuard.java) · [OTP 제한](email-otp.md)
-- Caddy는 같은 HTTPS 호스트에서 API와 OAuth 시작·콜백·오류 API를 Spring으로, 프론트 복귀 경로를 앱 셸로 전달한다. Google을 사용하면 `GOOGLE_REDIRECT_URI=https://<공개 호스트>/login/oauth2/code/google`과 Google Console 등록값을 일치시킨다. 기존 `AUTH_FRONTEND_RETURN_URI`, `AUTH_CONTACT_FRONTEND_RETURN_URI`, `AUTH_LINK_FRONTEND_RETURN_URI`는 같은 호스트의 고정 복귀 경로를 사용한다. Spring 운영 세션은 `Secure`, `HttpOnly`, `SameSite=Lax`를 적용한다. [Google OIDC](google-oidc.md) · [세션·CSRF](security-session.md)
+- Caddy는 같은 HTTPS 호스트에서 API와 OAuth 시작·콜백·오류 API를 Spring으로, 프론트 복귀 경로를 앱 셸로 전달한다. Google을 사용하면 `GOOGLE_REDIRECT_URI=https://<공개 호스트>/login/oauth2/code/google`과 Google Console 등록값을 일치시킨다. 기존 `AUTH_FRONTEND_RETURN_URI`, `AUTH_LINK_FRONTEND_RETURN_URI`는 같은 호스트의 고정 복귀 경로를 사용한다. Spring 운영 세션은 `Secure`, `HttpOnly`, `SameSite=Lax`를 적용한다. [Google OIDC](google-oidc.md) · [세션·CSRF](security-session.md)
 
 ### WORK 21 비공개 검수 패키지
 
@@ -90,6 +90,8 @@ secrets:
 ```
 
 ## 배포 확인
+
+WORK 02-F는 LOGIN·LINK 고정 콜백과 기존 CSP를 유지한다. CONTACT 복귀 설정이 필요 없다. V87 적용 전 EMAIL 누락·복수, 복수 Google, 분리 주소 불일치와 계정 간 중복을 확인한다. 충돌 시 자동 이관을 중단한다. 새 자산의 검증 이후 PWA 최소 지원 0.15.64을 적용한다. 운영 전환은 별도 승인 대상이다.
 
 - 운영에서 `local` 프로필과 두 고정 OTP 활성화 설정을 끈다. DB 계정과 백업의 읽기 권한을 제한하고
   배포·복원에 사용하는 백업을 암호화한다. V72는 평문 인증 데이터가 있는 DB를 거절한다. V1 검수에서는

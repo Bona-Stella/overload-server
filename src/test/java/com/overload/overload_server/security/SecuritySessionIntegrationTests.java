@@ -75,7 +75,7 @@ class SecuritySessionIntegrationTests {
 		CLOCK.reset();
 		application = startApplication(true, false);
 		jdbc = application.getBean(JdbcTemplate.class);
-		jdbc.update("INSERT INTO users (id) VALUES (?)", SecurityFixtures.USER_ID);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,SecurityFixtures.USER_ID);
 	}
 
 	@BeforeEach
@@ -235,7 +235,7 @@ class SecuritySessionIntegrationTests {
 
 	@Test
 	void productionRejectsPersistedDeveloperSessionAndForgedReviewLogin() throws Exception {
-		jdbc.update("INSERT INTO users (id) VALUES (?)", InternalTestAccount.ID);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,InternalTestAccount.ID);
 		assertThat(request("POST", "/__test__/login?userId=" + InternalTestAccount.ID, token()).statusCode()).isEqualTo(204);
 		String developerCookie = sessionId();
 		assertThat(request("GET", "/api/v1/auth/session", null).statusCode()).isEqualTo(200);
@@ -267,7 +267,7 @@ class SecuritySessionIntegrationTests {
 			assertThat(forged.statusCode()).isEqualTo(401);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Integer.class, InternalTestAccount.ID)).isEqualTo(1);
 		} finally {
-			jdbc.update("DELETE FROM users WHERE id=?", InternalTestAccount.ID);
+			jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)", InternalTestAccount.ID);
 		}
 	}
 
@@ -337,7 +337,7 @@ class SecuritySessionIntegrationTests {
 		var current = UUID.randomUUID();
 		var remote = UUID.randomUUID();
 		var otherAccount = UUID.randomUUID();
-		jdbc.update("INSERT INTO users (id) VALUES (?)", otherAccount);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,otherAccount);
 		try (var second = browser(); var third = browser(); var fourth = browser(); var outsider = browser()) {
 			loginDevice(client, current, SecurityFixtures.USER_ID);
 			CLOCK.advance(Duration.ofSeconds(1));
@@ -390,7 +390,7 @@ class SecuritySessionIntegrationTests {
 		var current = UUID.randomUUID();
 		var other = UUID.randomUUID();
 		var outsideUser = UUID.randomUUID();
-		jdbc.update("INSERT INTO users (id) VALUES (?)", outsideUser);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,outsideUser);
 		String endpoint = "/api/v1/auth/devices/current";
 		String standalone = "{\"executionEnvironment\":\"STANDALONE\"}";
 		try (var second = browser(); var outsider = browser()) {

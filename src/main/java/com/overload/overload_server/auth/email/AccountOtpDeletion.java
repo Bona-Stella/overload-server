@@ -28,9 +28,8 @@ public class AccountOtpDeletion {
 				""", String.class, owner));
 		scopedKeys.add(OtpChallenges.changeEmailKey(protection, owner));
 		var contactLookups = jdbc.queryForList("""
-				SELECT email_lookup FROM user_reauthentication_emails WHERE user_id = ?
-				UNION SELECT email_lookup FROM reauth_email_candidates WHERE user_id = ?
-				""", String.class, owner, owner);
+				SELECT subject FROM auth_identities WHERE provider='email' AND user_id = ?
+				""", String.class, owner);
 		for (var lookup : contactLookups) {
 			scopedKeys.add(OtpChallenges.emailKey(protection, lookup, owner, false));
 			scopedKeys.add(OtpChallenges.emailKey(protection, lookup, owner, true));

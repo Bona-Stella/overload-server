@@ -692,7 +692,7 @@ class DeloadSessionIntegrationTests {
         }
         assertThat(sender.messages).hasSize(messages);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM email_otp_challenges", Integer.class)).isEqualTo(challenges);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reauthentication_emails WHERE user_id=?", Integer.class, demo.id())).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_identities WHERE provider='email' AND user_id=?", Integer.class, demo.id())).isOne();
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM spring_session_attributes a JOIN spring_session s ON a.session_primary_id=s.primary_id
                 WHERE s.principal_name=? AND a.attribute_name=?

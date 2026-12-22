@@ -32,7 +32,7 @@ public class AdminUsers {
              AS tier, COALESCE(s.sessions,0) AS "sessionCount", s.activity AS "lastAuthenticatedAt",
                 ARRAY(SELECT DISTINCT provider FROM auth_identities a WHERE a.user_id=u.id ORDER BY provider)::text AS providers
             FROM users u LEFT JOIN exercise_video_access v ON v.user_id=u.id
-            LEFT JOIN user_reauthentication_emails c ON c.user_id=u.id
+            JOIN auth_identities c ON c.user_id=u.id AND c.provider='email'
             LEFT JOIN LATERAL (
                 SELECT count(*) AS sessions, max(d.last_authenticated_at) AS activity
                 FROM auth_device_sessions d JOIN spring_session ss ON ss.primary_id=d.spring_session_primary_id
@@ -67,8 +67,8 @@ public class AdminUsers {
             try { UUID id=UUID.fromString(query); sql.append(" AND u.id=?"); args.add(id); }
             catch (IllegalArgumentException ignored) {
                 String lookup=emailLookup(query);
-                sql.append(" AND (c.email_lookup=? OR EXISTS (SELECT 1 FROM auth_identities i WHERE i.user_id=u.id AND i.provider='email' AND i.subject=?))");
-                args.add(lookup); args.add(lookup);
+                sql.append(" AND c.subject=?");
+                args.add(lookup);
             }
         }
         if (search.tier()!=null && !search.tier().isBlank()) {

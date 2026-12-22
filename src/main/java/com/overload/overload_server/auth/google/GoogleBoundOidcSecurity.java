@@ -78,6 +78,14 @@ abstract class GoogleBoundOidcSecurity {
 		};
 		var redirect = new ReauthenticationRedirectFilter(resolver,registrationId);
 		redirect.setAuthorizationRequestRepository(pending);
+        if ("google-link".equals(registrationId)) {
+            // Never send an external redirect in the response to a form submission.
+            redirect.setAuthorizationRedirectStrategy((request,response,url) -> {
+                response.setContentType("application/json");
+                response.getWriter().write(new tools.jackson.databind.json.JsonMapper()
+                        .writeValueAsString(java.util.Map.of("authorizationUrl",url)));
+            });
+        }
 		redirect.setRequestCache(new NullRequestCache());
 		redirect.setAuthenticationFailureHandler((request, response, failure) -> fail(request, response,failure));
 		var provider = new OidcAuthorizationCodeAuthenticationProvider(grant -> {
@@ -153,7 +161,16 @@ abstract class GoogleBoundOidcSecurity {
 	}
 	private void fail(HttpServletRequest request, HttpServletResponse response,RuntimeException failure)throws IOException {
 		recordCallbackFailure(failure);
-		restore(request);if(!handleFailure(response,failure)){redirect(request,response,failurePath());}
+		restore(request);
+        if (exact(request,"POST",START) && "google-link".equals(registrationId)) {
+            if (failure instanceof com.overload.overload_server.auth.identity.IdentityChangeFailure change)
+                error(response,change.status,change.code);
+            else if (failure instanceof com.overload.overload_server.security.ReauthenticationSessionRepository.EmailProofRequired)
+                error(response,403,"EMAIL_OWNERSHIP_PROOF_REQUIRED");
+            else error(response,409,"GOOGLE_LINK_FAILED");
+            return;
+        }
+        if(!handleFailure(response,failure)){redirect(request,response,failurePath());}
 	}
 
 	static void recordCallbackFailure(RuntimeException failure) {

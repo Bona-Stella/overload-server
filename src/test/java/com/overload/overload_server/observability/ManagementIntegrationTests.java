@@ -97,7 +97,7 @@ class ManagementIntegrationTests {
             assertThat(waitReadiness(http, 200)).isLessThan(Duration.ofSeconds(15));
             assertThat(ops(http, "/health/liveness").body()).isEqualTo("{\"status\":\"UP\"}");
             assertThat(jdbc.queryForObject("SELECT max(installed_rank) FROM flyway_schema_history WHERE success", Integer.class))
-                    .isEqualTo(86);
+                    .isEqualTo(87);
 
             for (int i = 0; i < 12; i++) {
                 var response = authenticated(http, product, "/api/v1/health/fixture/" + UUID.randomUUID(), session);
@@ -185,7 +185,7 @@ class ManagementIntegrationTests {
     }
 
     private String login(HttpClient http, int port) throws Exception {
-        jdbc.update("INSERT INTO users(id) VALUES (?) ON CONFLICT DO NOTHING", SecurityFixtures.USER_ID);
+        com.overload.testfixture.EmailOtpFixtures.insertMember(application, SecurityFixtures.USER_ID);
         var csrf = send(http, port, "GET", "/api/v1/auth/csrf", null, false);
         var anonymous = csrf.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/__test__/login"))

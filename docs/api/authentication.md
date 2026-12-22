@@ -17,40 +17,47 @@
 
 ## 이메일 로그인·재인증·신원
 
-공개 체험은 전용 환경 플래그와 예약 계정의 활성을 확인한다. 일반 주소는 `403 ACCESS_DENIED`, 비활성 환경과 확인할 수 없는 예약 계정은 `503 PUBLIC_DEMO_UNAVAILABLE`, 기존 로그인 상태는 `409 LOGOUT_REQUIRED`다. 전용 시도 예산 초과 시 기존 `429 OTP_RATE_LIMITED`와 `Retry-After`를 사용한다. 대표 이메일 소유 증명은 발급하지 않는다.
+공개 체험은 전용 환경 플래그와 예약 계정의 활성을 확인한다. 일반 주소는 `403 ACCESS_DENIED`, 비활성 환경과 확인할 수 없는 예약 계정은 `503 PUBLIC_DEMO_UNAVAILABLE`, 기존 로그인 상태는 `409 LOGOUT_REQUIRED`다. 전용 시도 예산 초과 시 기존 `429 OTP_RATE_LIMITED`와 `Retry-After`를 사용한다. 로그인 이메일 소유 증명은 발급하지 않는다.
 
 | 메서드와 경로 | 요청 | 성공 |
 | --- | --- | --- |
-| `POST /api/v1/auth/email-otp/request` | `{email}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답은 `localCode:true`를 추가할 수 있다. |
+| `POST /api/v1/auth/email-otp/request` | `{email,signupDocuments}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답은 `localCode:true`를 추가할 수 있다. |
 | `POST /api/v1/auth/public-demo/login` | 익명 CSRF와 `{email:"demo@overload.test"}` | `204`, 회전된 인증 쿠키. 세션 조회에서 TEST와 서버 발급 기기 ID를 확인한다. |
 | `POST /api/v1/auth/email-otp/verify` | `{email,challengeId,code,deviceId}` | `204`, 회전된 인증 쿠키. |
 | `GET /api/v1/auth/identities` | 현재 인증 세션 | `200 {identities:[{id,provider}]}`. `provider`는 `email` 또는 `google`이다. |
 | `POST /api/v1/auth/reauth/email/request` | `{}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답에만 `localCode:true`가 가능하다. |
 | `POST /api/v1/auth/reauth/email/verify` | `{challengeId,code}` | `204`, 회전된 인증 쿠키. |
-| `GET /api/v1/auth/reauth/email/contact` | 현재 인증 세션 | `200`. `VERIFIED`이면 `maskedEmail,emailLoginLinked`와 선택 `emailProof`를 제공한다. EMAIL 신원이 정확히 하나면 `emailLogin:{identityId,maskedEmail,canReplace,contactVersion}`을 추가한다. `REQUIRED`이면 유효한 후보 `candidate:{id,maskedEmail}`를 제공할 수 있다. |
-| `POST /api/v1/auth/reauth/email/registration/request` | `{candidateId}` | `202 {status:"ACCEPTED",challengeId}`. |
-| `POST /api/v1/auth/reauth/email/registration/verify` | `{candidateId,challengeId,code}` | `204`, 회전된 인증 쿠키. |
-| `POST /api/v1/auth/reauth/email/registration/cancel` | 본문 없음 | `204`. 사용하지 않은 후보를 정리하고 이미 확인된 대표 주소는 유지한다. |
-| `POST /api/v1/auth/reauth/email/change/request` | `{email}` | `202 {status:"ACCEPTED",challengeId}`. |
-| `POST /api/v1/auth/reauth/email/change/verify` | `{email,challengeId,code}` | `204`, 대표 연락처 변경과 현재 인증 쿠키 회전. |
-| `POST /api/v1/auth/reauth/email/change/cancel` | `{}` | `204`, 현재 세션의 미완료 변경 발급 폐기. |
-| `POST /api/v1/auth/identities/email/replace` | `{identityId,contactVersion}` | `204`, EMAIL 신원 하나를 현재 대표 주소로 원자적 교체. |
-| `POST /api/v1/auth/identities/email/link` | `{}` | `201 {status:"LINKED",identity:{id,provider:"email"}}` 또는 기존 동일 연결의 `200 ALREADY_LINKED`. |
-| `POST /api/v1/auth/identities/email/unlink` | `{identityId}` | `204`. |
-| `POST /api/v1/auth/identities/google/unlink` | `{identityId}` | `204`. |
+| `POST /api/v1/auth/reauth/email/cancel` | `{challengeId}` | `204`, 현재 세션·주소의 해당 미완료 코드 폐기 |
+| `GET /api/v1/auth/reauth/email/contact` | 현재 인증 세션 | `200 {status:"VERIFIED",maskedEmail,emailProof?}`. 증명에는 verifiedAt, checkedAt, expiresAt, valid 포함 |
+| `POST /api/v1/auth/reauth/email/change/request` | `{email}` | `202 {status:"ACCEPTED",challengeId}` |
+| `POST /api/v1/auth/reauth/email/change/verify` | `{email,challengeId,code}` | `204`, 로그인·재인증 주소 변경과 현재 세션 회전 |
+| `POST /api/v1/auth/reauth/email/change/cancel` | `{}` | `204`, 현재 세션의 미완료 변경 폐기 |
+| `POST /api/v1/auth/identities/google/unlink` | `{identityId}` | `204`, 자기 계정의 지정 Google만 해제 |
 
-OTP는 숫자 여섯 자리의 문자열이고 챌린지·후보·신원·기기 ID는 UUID다. OTP 확인의 `401 OTP_INVALID`는 세션의 `401 AUTHENTICATION_REQUIRED`와 다르다. `429 OTP_RATE_LIMITED`는 `Retry-After` 초를 제공한다. 입력 형식 오류, 현재 세션의 대표 이메일 소유 증명, 마지막 로그인 수단 보호 및 신원 충돌은 각 계약의 조건을 적용한다. [이메일 로그인](../engineering/email-otp.md#http-계약) · [이메일 재인증](../engineering/email-reauthentication.md) · [대표 이메일 등록·변경](../engineering/reauthentication-email.md) · [이메일 로그인 수단](../engineering/email-identities.md) · [Google 로그인 수단](../engineering/google-identities.md)
+일반 회원에게 필수 EMAIL 1개와 선택 Google 최대 1개를 제공한다. 별도 이메일 등록, EMAIL 연결·해제·교체, Google CONTACT는 삭제했다. 변경·연결·해제에는 현재 계정·세션·이메일에 유효한 10분 소유 증명이 필요하다. 변경은 기존 주소 증명과 새 주소 OTP를 모두 확인하고 이전 주소로 알린다. `409 EMAIL_UNCHANGED`, `409 EMAIL_UNAVAILABLE`, `403 EMAIL_OWNERSHIP_PROOF_REQUIRED`를 구분한다. OTP는 숫자 6자리 문자열, ID는 UUID다. 일반 발급의 requestWait은 retryAt과 checkedAt으로 계산한다. `401 OTP_INVALID`는 세션 만료와 다르다. `429 OTP_RATE_LIMITED`는 Retry-After를 따른다.
 
 ## Google 브라우저 플로우
 
-| 기능 | 시작 | 공급자 콜백 | 기본 실패 도착점 |
-| --- | --- | --- | --- |
-| 로그인 | `GET /oauth2/authorization/google?deviceId={UUID}` | `GET /login/oauth2/code/google` | `GET /auth/google/failure`, `401 GOOGLE_LOGIN_FAILED` |
-| 조건부 Google 재인증 | `POST /oauth2/reauth/google`. form `identityId`와 CSRF | `GET /login/oauth2/code/google-reauth` | `GET /auth/google/reauth/failure`, `401 GOOGLE_REAUTH_FAILED` |
-| 대표 이메일 후보 확인 | `POST /oauth2/contact/google`. form `identityId`와 CSRF | `GET /login/oauth2/code/google-contact` | `GET /auth/google/contact/failure`, `401 GOOGLE_CONTACT_FAILED` |
-| 로그인 수단 연결 | `POST /oauth2/link/google`. 빈 form 또는 `_csrf`만 | `GET /login/oauth2/code/google-link` | `GET /auth/google/link/failure`, `401 GOOGLE_LINK_FAILED` |
+| 목적 | 시작 | 고정 콜백 |
+| --- | --- | --- |
+| 로그인 | `GET /oauth2/authorization/google?deviceId={UUID}&termsVersion=1.0&privacyNoticeVersion=1.0` → 302 | `/login/oauth2/code/google` |
+| 연결 | 인증 세션·CSRF 헤더로 본문 없는 `POST /oauth2/link/google` → `200 {authorizationUrl}` | `/login/oauth2/code/google-link` |
+| 실험용 재인증 | 별도 플래그의 `POST /oauth2/reauth/google` | `/login/oauth2/code/google-reauth` |
 
-활성인 플로우는 서버 Security 필터가 시작·콜백을 처리한다. 시작 시 Google로 302, 콜백 성공 시 서버 설정에서 검증한 고정 도착점으로 302를 사용한다. 비활성인 플로우가 Controller에 도달하면 `503 GOOGLE_LOGIN_UNAVAILABLE`, `GOOGLE_REAUTH_UNAVAILABLE`, `GOOGLE_CONTACT_UNAVAILABLE`, `GOOGLE_LINK_UNAVAILABLE` 중 해당 코드를 반환한다. LOGIN 외 시작·콜백은 기존 인증 세션의 경계를 적용한다. 콜백 query는 공급자 프로토콜의 `code,state` 또는 오류 응답이며 PWA가 직접 작성하지 않는다. PWA는 LOGIN·CONTACT·LINK를 최상위 탐색으로 진행한 뒤 각 JSON 상태를 재확인한다. 현재 PWA에서 조건부 Google 재인증 시작을 직접 호출하는 경로는 확인되지 않았다. [Google 로그인 및 복귀](../engineering/google-oidc.md) · [Google 재인증](../engineering/google-reauthentication.md) · [CONTACT](../engineering/reauthentication-email.md) · [LINK](../engineering/google-identities.md) · [PWA 인증](../../../overload-pwa/docs/engineering/authentication.md)
+PWA는 LINK 응답의 HTTPS Google 인가 주소를 확인하고 최상위 탐색한다. 로그인 성공·실패는 설정된 /auth/complete 또는 /auth/failed, 연결 결과는 /account/link/complete 또는 /account/link/failed로 돌아간다. 인증 여부와 연결 결과는 서버에서 재조회한다. 익명 추가 인증은 /auth/complete?google=signup으로 구별한다. 고정 PWA 복귀 미설정 시 해당 상태 API로 복귀한다.
+
+### Google 가입 보류와 기존 계정 연결
+
+기존 신원은 issuer와 sub로만 조회한다. 처음 본 Google의 검증된 Gmail 또는 email_verified와 비어 있지 않은 hd가 있는 Workspace 주소는 미점유 시 즉시 EMAIL과 함께 등록한다. 이미 점유된 경우 기존 회원의 등록 주소에 대한 OTP와 명시적 연결 의도가 필요하다. 외부·미확인·누락 주소는 직접 입력과 OTP를 요구한다. 다른 Google을 가진 계정 또는 예약 계정으로 추가 연결할 수 없다.
+
+| 익명 세션 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /api/v1/auth/google/signup` | 같은 브라우저 | `200 {attemptId,link,maskedEmail}`. link가 참이면 기존 주소 고정 |
+| `POST /api/v1/auth/google/signup/request` | `{attemptId,allowLink:true,email?}` | 주소 직접 입력 시에만 email 지정. `202 {status:"ACCEPTED",challengeId}` 및 발급 대기 정보 |
+| `POST /api/v1/auth/google/signup/verify` | `{attemptId,challengeId,code}` | `204` 후 세션 재조회 |
+| `POST /api/v1/auth/google/signup/cancel` | `{attemptId}` | `204`. 해당 세션의 해당 시도만 삭제 |
+
+10분간 유효한 시도에 Google 신원·기기·로그인 세대·문서·대상 계정을 결합한다. 브라우저가 달라지거나 취소·만료·소유권 경합 시 재시작한다. `409 GOOGLE_SIGNUP_EXPIRED`는 현재 시도로 완료할 수 없다는 뜻이다. 일반 로그인 코드를 재사용할 수 없다. 가입이 확정되기 전에는 인증 principal과 회원 기본 데이터가 없다.
 
 ## 최초 가입의 약관 동의 및 개인정보 처리방침 고지
 

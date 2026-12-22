@@ -19,7 +19,7 @@
 | google | 검증된 `iss`의 `accounts.google.com` / `https://accounts.google.com`을 `https://accounts.google.com`으로 통일. 검증된 `sub`는 대소문자 포함 그대로 유지 |
 | email | 고정 issuer `overload:email`. 검증 주소의 도메인만 Locale.ROOT 소문자화, 로컬 부분의 대소문자·점·플러스 태그는 보존 |
 
-신원은 `(provider, issuer, subject)` 전체로 식별한다. Google 표시 이메일을 저장·비교하거나
+신원은 `(provider, issuer, subject)` 전체로 식별한다. Google 식별자 대신 이메일을 쓰거나
 주소 일치를 이유로 계정을 연결/병합하지 않는다. 이메일의 앞뒤 공백을 조용히 제거하거나
 Gmail 점·플러스 별칭을 합치지 않는다. 입력은 비어 있거나 공백·제어문자를 포함할 수 없다.
 V72의 EMAIL `subject`는 정규화 주소의 검색 HMAC이다. 별도 암호문은 운영 키 교체 시 검색값을
@@ -30,6 +30,8 @@ IDN·국제화 주소 등 미구현 전달/검증 규칙을 이 단계에서 지
 신원 객체의 `toString()`은 실제 subject를 노출하지 않는다.
 
 ## 원자성·동시성
+
+V87부터 EMAIL이 없는 사용자 커밋은 불가능하다. [Google 신규 가입](google-oidc.md)은 joinGoogle에서 검증된 이메일과 Google, 문서 동의·고지와 기본 운동 설정을 같은 트랜잭션에 생성한다. 기존 회원이면 확인한 소유자에게만 Google을 추가한다. 아래 단일 신원 생성 절차는 EMAIL 가입 기준이다.
 
 1. 새로운 READ COMMITTED 트랜잭션에서 신원으로 계정을 찾는다. 재진입 시 사용자 행을
    `FOR UPDATE`로 잠그고 현재 UUID·세대·닉네임을 반환한다. 기존 종목/설정/닉네임을 덮어쓰지 않는다.
@@ -44,7 +46,7 @@ IDN·국제화 주소 등 미구현 전달/검증 규칙을 이 단계에서 지
 서비스는 `REQUIRES_NEW`로 자기 트랜잭션을 소유한다. 호출자의 다른 쓰기와 함께 커밋되는 계약이 아니다.
 007-1C에서 인증 검증 후 **외부 쓰기 트랜잭션을 잡지 않은 경로**로 호출한다.
 외부 트랜잭션이 사용자 잠금을 보유한 상태로 호출하거나 연결 풀을 고갈시키는 중첩 호출을 만들지 않는다.
-명시적 [EMAIL 연결·해제](email-identities.md)는 별도 서비스가 사용자 락과 이메일 소유 증명을 검증하며,
+명시적 [이메일 변경](email-identities.md)는 별도 서비스가 사용자 락과 이메일 소유 증명을 검증하며,
 프로비저닝/seed를 호출하지 않는다. 기존 신원 조회는 사용자 락 이후 credential 소유권도 새로 확인한다.
 계정 생성 정책과 충돌 시 전체 롤백은 유지한다. [Google LINK/UNLINK](google-identities.md)도
 별도 기존 계정 변경이며 프로비저닝/seed를 호출하지 않는다.

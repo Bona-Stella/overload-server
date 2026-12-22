@@ -40,7 +40,7 @@ class DeloadWeeklyCandidatesIntegrationTests {
     @AfterAll static void stop() {if(app!=null)app.close();}
     @BeforeEach void setup() {owner=account(0,true);service=app.getBean(DeloadWeeklyCandidates.class);}
     UUID account(long generation,boolean zone) {
-        UUID id=UUID.randomUUID();jdbc.update("INSERT INTO users(id,data_generation,created_at,updated_at) VALUES (?,?,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",id,generation);
+        UUID id=UUID.randomUUID();com.overload.testfixture.EmailOtpFixtures.insertMember(app, id);jdbc.update("UPDATE users SET data_generation=?,created_at='2026-01-01T00:00:00Z',updated_at='2026-01-01T00:00:00Z' WHERE id=?",generation,id);
         app.getBean(DeloadAnalysisService.class).adoptExisting(id,generation,from);
         if(zone)append(id,generation,1,true,0,from,"TIME_ZONE_SET");return id;
     }

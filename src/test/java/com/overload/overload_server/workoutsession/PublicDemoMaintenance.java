@@ -172,7 +172,7 @@ final class PublicDemoMaintenance {
                 }
             }
             var result=BaselineCatalogDevApply.replace(app,source,plan,localUrl,demo,
-                    localUrl==null?List.of("83","84","85","86"):List.of("78","81","82","83","84","85","86"));
+                    localUrl==null?List.of("87"):List.of("87"));
             if (requested) {
                 jdbc.update("UPDATE admin_demo_reset SET result='SUCCESS',completed_at=clock_timestamp(),applied_generation=? WHERE request_id=?",
                     result.get("generation"),pendingId);

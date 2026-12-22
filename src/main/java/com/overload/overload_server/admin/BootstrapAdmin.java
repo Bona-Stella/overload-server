@@ -30,7 +30,7 @@ public final class BootstrapAdmin {
                 UPDATE users u SET admin_role='SUPER_ADMIN',admin_version=admin_version+1
                 WHERE id=? AND admin_role='USER' AND NOT suspended AND NOT recovery_auth_locked
                   AND EXISTS(SELECT 1 FROM auth_identities a WHERE a.user_id=u.id)
-                  AND EXISTS(SELECT 1 FROM user_reauthentication_emails c WHERE c.user_id=u.id AND c.status='VERIFIED')
+                  AND EXISTS(SELECT 1 FROM auth_identities c WHERE c.user_id=u.id AND c.provider='email')
                 """)) {
                 update.setObject(1,user);
                 if (update.executeUpdate()!=1) throw new IllegalStateException("Account is missing, reserved, locked or has no verified contact");

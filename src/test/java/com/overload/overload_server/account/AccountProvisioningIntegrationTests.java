@@ -78,7 +78,7 @@ class AccountProvisioningIntegrationTests {
 	@Test
 	void createsPrivateSeedsForIndependentIdentitiesWithoutMockWorkoutData() {
 		assertCounts(0, 0, 0, 0);
-		var first = service.provision(VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER, "first"), "첫 계정");
+		var first = service.provision(VerifiedIdentity.email("first@example.test"), "첫 계정");
 		var second = service.provision(VerifiedIdentity.email("second@example.com"), null);
 		assertThat(first.id()).isNotEqualTo(second.id());
 		assertThat(first.dataGeneration()).isZero();
@@ -100,11 +100,11 @@ class AccountProvisioningIntegrationTests {
 				"email_otp_challenges", "email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias",
 				"exercise_combination_memo_writers", "exercise_combination_memos", "exercise_db_v1_candidate", "exercise_muscle",
 				"exercise_source", "exercise_video_access", "exercise_video_grant_guard", "exercise_video_usage", "flyway_schema_history",
-				"google_identity_change_versions", "manufacturer", "muscle", "notices", "performed_sets", "progress_change_events",
-				"public_demo_baseline", "reauth_email_candidates", "record_change_events", "recovery_binding", "recovery_receipts",
+				"google_identity_change_versions", "google_signup_attempts", "manufacturer", "muscle", "notices", "performed_sets", "progress_change_events",
+				"public_demo_baseline", "record_change_events", "recovery_binding", "recovery_receipts",
 				"routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises",
 				"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise",
-				"user_manufacturer_preferences", "user_reauthentication_emails", "user_selected_manufacturers", "user_workout_settings",
+				"user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
 				"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
 				"workout_calendar_control", "workout_sessions");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_versions",Integer.class)).isZero();
@@ -138,8 +138,10 @@ class AccountProvisioningIntegrationTests {
 	void reentryReturnsTheCurrentGenerationWithoutReseedingAnExistingAccount() {
 		var userId = UUID.randomUUID();
 		var routineId = UUID.randomUUID();
+		new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class)).executeWithoutResult(status -> {
 		jdbc.update("INSERT INTO users (id, data_generation, nickname) VALUES (?, 7, '기존 계정')", userId);
 		EmailOtpFixtures.insertEmailIdentity(jdbc, context.getBean(EmailProtection.class), userId, "existing@example.com");
+		});
 		jdbc.update("INSERT INTO routines (id, user_id, data_generation, name, created_at, updated_at) VALUES (?, ?, 7, '개인 루틴', now(), now())",
 				routineId, userId);
 		jdbc.update("""
@@ -159,12 +161,12 @@ class AccountProvisioningIntegrationTests {
 	}
 
 	@Test
-	void neverMergesEmailAndGoogleOrEmailLocalPartAliases() {
+	void neverMergesLocalPartAliases() {
 		var identities = List.of(VerifiedIdentity.email("First.Last+Tag@example.com"),
 				VerifiedIdentity.email("first.last+Tag@example.com"),
 				VerifiedIdentity.email("FirstLast+Tag@example.com"),
 				VerifiedIdentity.email("First.Last@example.com"),
-				VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER, "First.Last+Tag@example.com"));
+				VerifiedIdentity.email("First.Last+Tag@example.org"));
 		var accounts = identities.stream().map(identity -> service.provision(identity, null)).toList();
 		assertThat(accounts.stream().map(Account::id)).doesNotHaveDuplicates();
 		assertCounts(5, 5, 0, 5);
@@ -180,7 +182,7 @@ class AccountProvisioningIntegrationTests {
 				CREATE TRIGGER task007_gate BEFORE INSERT ON auth_identities
 				FOR EACH ROW EXECUTE FUNCTION task007_gate_identity()
 				""");
-		var identity = VerifiedIdentity.google("accounts.google.com", "concurrent-subject");
+		var identity = VerifiedIdentity.email("concurrent@example.test");
 		try (var gate = DriverManager.getConnection(database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
 			 var statement = gate.createStatement();
 			 var executor = Executors.newFixedThreadPool(4)) {

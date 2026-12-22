@@ -53,7 +53,7 @@ class AdminRoleConcurrencyIntegrationTests {
             jdbc.update("UPDATE users SET admin_role='SUPER_ADMIN' WHERE id IN (?,?)",first.id(),second.id());
             var staff=accounts.provision(VerifiedIdentity.email("staff@fixture.invalid"),"staff");
             jdbc.update("UPDATE users SET admin_role='ADMIN' WHERE id=?",staff.id());
-            jdbc.update("INSERT INTO users(id) VALUES (?)",InternalTestAccount.ID);
+            com.overload.testfixture.EmailOtpFixtures.insertMember(app, InternalTestAccount.ID);
             try(var a=new OperatorClient(origin);var b=new OperatorClient(origin);var c=new OperatorClient(origin);var threads=Executors.newFixedThreadPool(2)) {
                 a.login("first@fixture.invalid",mail);b.login("second@fixture.invalid",mail);c.login("staff@fixture.invalid",mail);
                 assertThat(c.change(first.id(),"tier","PLUS","FREE").statusCode()).isEqualTo(403);

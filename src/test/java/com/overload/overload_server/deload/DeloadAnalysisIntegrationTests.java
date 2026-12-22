@@ -145,7 +145,7 @@ class DeloadAnalysisIntegrationTests {
         error(browser.get(PATH),500,"DELOAD_SETTINGS_MISSING");error(put("0",true,"UTC"),500,"DELOAD_SETTINGS_MISSING");
         assertThat(count()).isZero();assertThat(jdbc.queryForMap("SELECT * FROM users WHERE id=?",owner)).isEqualTo(before);
     }
-    UUID legacy() {UUID id=UUID.randomUUID();jdbc.update("INSERT INTO users(id,created_at,updated_at) VALUES (?,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",id);return id;}
+    UUID legacy() {UUID id=UUID.randomUUID();com.overload.testfixture.EmailOtpFixtures.insertMember(app, id);jdbc.update("UPDATE users SET created_at='2026-01-01T00:00:00Z',updated_at='2026-01-01T00:00:00Z' WHERE id=?",id);return id;}
     @Test void explicitAdoptionUsesOnlyFixedBoundaryAndPreservesAnyExistingChoice() {
         UUID id=legacy();var at=Instant.parse("2026-02-01T00:00:00Z");
         assertThat(service.adoptExisting(id,0,at)).isTrue();var first=repository().current(id,0);

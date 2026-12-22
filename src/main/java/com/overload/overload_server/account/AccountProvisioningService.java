@@ -63,7 +63,39 @@ public class AccountProvisioningService {
 				.filter(account -> owner.equals(account.id())).orElseThrow(LoginAttemptSuperseded::new));
 	}
 
-	private Account provisionVerified(VerifiedIdentity identity, String nickname, Long loginGeneration, SignupDocuments.Presented documents) {
+	public java.util.Optional<Account> existing(VerifiedIdentity identity, long generation) {
+        return repository.findByIdentity(identity, generation);
+    }
+
+    /** Caller holds the login boundary in the same transaction as OTP consumption (if needed). */
+    public Account joinGoogle(VerifiedIdentity google, VerifiedIdentity email, long generation,
+                              SignupDocuments.Presented documents, java.util.UUID expectedOwner) {
+        if (google.provider() != VerifiedIdentity.Provider.GOOGLE || email.provider() != VerifiedIdentity.Provider.EMAIL
+                || repository.lockLoginGeneration() != generation || repository.findByIdentity(google, generation).isPresent())
+            throw new LoginAttemptSuperseded();
+        var existing = repository.findByIdentity(email, generation);
+        Account account;
+        if (expectedOwner == null) {
+            if (existing.isPresent()) throw new LoginAttemptSuperseded();
+            if (documents == null || !documents.versions().current()) throw new SignupDocumentsRequired();
+            account = repository.createUser(null);
+            if (!repository.claimIdentity(account,email,generation)) throw new LoginAttemptSuperseded();
+            repository.recordSignupDocuments(account.id(),documents);
+            repository.insertInitialWorkoutData(account.id(),account.dataGeneration());
+        } else {
+            account = existing.filter(owner -> expectedOwner.equals(owner.id()) && !AccountTiers.isTest(owner.id()))
+                    .orElseThrow(LoginAttemptSuperseded::new);
+        }
+        if (!repository.claimIdentity(account,google,generation)) throw new LoginAttemptSuperseded();
+        return account;
+    }
+
+    public void requireCurrentGoogleLogin(java.util.UUID owner, VerifiedIdentity google, long generation) {
+        repository.findByIdentity(google,generation).filter(account -> owner.equals(account.id()))
+                .orElseThrow(LoginAttemptSuperseded::new);
+    }
+
+    private Account provisionVerified(VerifiedIdentity identity, String nickname, Long loginGeneration, SignupDocuments.Presented documents) {
 		Objects.requireNonNull(identity, "identity");
 		var account = transaction.execute(status -> {
 			long currentGeneration = repository.lockLoginGeneration();
@@ -77,6 +109,7 @@ public class AccountProvisioningService {
 			if (loginGeneration != null && (documents == null || !documents.versions().current())) {
 				throw new SignupDocumentsRequired();
 			}
+			if (identity.provider() != VerifiedIdentity.Provider.EMAIL) throw new LoginAttemptSuperseded();
 			var created = repository.createUser(nickname);
 			if (!repository.claimIdentity(created, identity, currentGeneration)) {
 				// A concurrent winner committed this credential. Roll back the losing user as well.

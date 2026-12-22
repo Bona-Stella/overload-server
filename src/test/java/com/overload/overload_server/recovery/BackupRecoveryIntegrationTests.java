@@ -127,13 +127,15 @@ class BackupRecoveryIntegrationTests {
                     "SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
             UUID legacyOwner = UUID.randomUUID();
             sourceJdbc.update("INSERT INTO users(id,nickname) VALUES (?, 'V83 member')", legacyOwner);
+            EmailOtpFixtures.insertEmailIdentity(sourceJdbc, com.overload.overload_server.auth.email.HistoricalEmailKeys.initialize(sourceJdbc),
+                    legacyOwner, "legacy@example.test");
             UUID legacyRoutine = routine(sourceJdbc, legacyOwner);
             try (var application = app(source); var browser = new Browser(application)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(503);
             }
             assertThat(sourceJdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE version::int > 83 ORDER BY installed_rank", String.class))
-                    .containsExactly("84", "85", "86");
+                    .containsExactly("84", "85", "86", "87");
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
@@ -298,7 +300,7 @@ class BackupRecoveryIntegrationTests {
                     "SELECT version, checksum FROM flyway_schema_history WHERE version::int <= 83 ORDER BY installed_rank"))
                     .isEqualTo(originalMigrations);
             assertThat(firstDb.queryForObject(
-                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(86);
+                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(87);
             assertThat(firstDb.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, legacyOwner)).isEqualTo("V83 member");
             assertThat(firstDb.queryForObject("SELECT user_id FROM routines WHERE id=?", UUID.class, legacyRoutine)).isEqualTo(legacyOwner);
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();
@@ -394,12 +396,8 @@ class BackupRecoveryIntegrationTests {
         String next = "new-address@example.test";
         String lookup = emails.lookup(next);
         jdbc.update("DELETE FROM auth_identities WHERE user_id=? AND provider='google'", owner);
-        jdbc.update("UPDATE auth_identities SET subject=?, email_ciphertext=? WHERE user_id=? AND provider='email'",
-                lookup, emails.encrypt(next, lookup), owner);
-        jdbc.update("""
-                UPDATE user_reauthentication_emails SET proof_id=gen_random_uuid(), email_lookup=?, email_ciphertext=?,
-                masked_email='n•••@e•••', verification_source='CONTACT_CHANGE_OTP' WHERE user_id=?
-                """, lookup, emails.encrypt(next, lookup), owner);
+        jdbc.update("UPDATE auth_identities SET subject=?,email_ciphertext=?,proof_id=gen_random_uuid(),masked_email='n•••@e•••' WHERE user_id=? AND provider='email'",
+                lookup,emails.encrypt(next,lookup),owner);
     }
 
     private long assertRestored(JdbcTemplate jdbc, UUID withdrawn, UUID reset, UUID changed, UUID kept, UUID routine, UUID session, UUID editor) {

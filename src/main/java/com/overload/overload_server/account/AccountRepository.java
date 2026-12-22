@@ -100,11 +100,14 @@ class AccountRepository {
 		boolean email = identity.provider() == VerifiedIdentity.Provider.EMAIL;
 		var subject = email ? emails.lookup(identity.subject()) : identity.subject();
 		return jdbc.update("""
-				INSERT INTO auth_identities (id, user_id, provider, issuer, subject, login_generation, email_ciphertext)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT ON CONSTRAINT auth_identities_credential_unique DO NOTHING
+				INSERT INTO auth_identities (id, user_id, provider, issuer, subject, login_generation, email_ciphertext, masked_email, verified_at, local_test)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT DO NOTHING
 				""", UUID.randomUUID(), account.id(), identity.provider().databaseValue(),
-				identity.issuer(), subject, loginGeneration, email ? emails.encrypt(identity.subject(), subject) : null) == 1;
+				identity.issuer(), subject, loginGeneration, email ? emails.encrypt(identity.subject(), subject) : null,
+                email ? com.overload.overload_server.auth.email.ReauthenticationEmails.mask(identity.subject()) : null,
+                email ? java.sql.Timestamp.from(java.time.Instant.now()) : null,
+                email && InternalTestAccount.is(account.id())) == 1;
 	}
 
 	Optional<Long> lockWorkoutGeneration(UUID userId) {
@@ -137,7 +140,6 @@ class AccountRepository {
 	}
 
 	void deleteAccount(UUID owner) {
-		jdbc.update("DELETE FROM reauth_email_candidates WHERE user_id = ?", owner);
 		jdbc.update("DELETE FROM google_identity_change_versions WHERE user_id = ?", owner);
 		jdbc.update("DELETE FROM auth_identities WHERE user_id = ?", owner);
 		// Principal ownership covers sessions without a device membership, including expired rows.

@@ -72,7 +72,7 @@ public class ReauthenticationSessionRepository {
 	}
 
 	private boolean validContact(EmailOwnershipProof proof,String session) {
-		return jdbc.query("SELECT COALESCE(proof_id,id),email_lookup FROM user_reauthentication_emails WHERE user_id=? AND status='VERIFIED'",
+		return jdbc.query("SELECT COALESCE(proof_id,id),subject FROM auth_identities WHERE user_id=? AND provider='email'",
 				(row,index)->proof.matches(proof.userId(),session,row.getObject(1,UUID.class),row.getString(2),policy.now())
 						&& (proof.source() != EmailOwnershipProof.Source.LOCAL_TEST || local.allowsProof(proof.userId(),row.getString(2),protection)),
 				proof.userId()).stream().anyMatch(Boolean.TRUE::equals);

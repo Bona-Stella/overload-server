@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V74](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V87](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -31,7 +31,7 @@
 
 사용자 소유권의 기준은 계정 ID다. 운동 도메인에는 현재 데이터 세대를 함께 저장하고 복합 FK로 보호한다. [V61 전체 초기화](#workout-reset-data)는 기존 운동 행을 삭제하고 계정의 세대를 증가시킨다.
 
-[`users`](#users) · [`auth_identities`](#auth_identities) · [`user_reauthentication_emails`](#user_reauthentication_emails) · [`reauth_email_candidates`](#reauth_email_candidates) · [`google_identity_change_versions`](#google_identity_change_versions) · [`user_workout_settings`](#user_workout_settings)
+[`users`](#users) · [`auth_identities`](#auth_identities) · [`google_signup_attempts`](#google_signup_attempts) · [`google_identity_change_versions`](#google_identity_change_versions) · [`user_workout_settings`](#user_workout_settings)
 
 ### `users`
 
@@ -60,7 +60,7 @@
 
 ### `auth_identities`
 
-인증 공급자 식별자. 공급자·발급자·주체로 계정을 찾고, Google 재인증은 소유자를 함께 확인한다.
+인증 공급자 식별자. [V87](../../src/main/resources/db/migration/V87__single_verified_login_email.sql)에서 UNIQUE(user_id,provider)와 users의 고정 생성 열 required_provider='email'을 사용한다. users(id,required_provider)에서 auth_identities(user_id,provider)로 연결하는 users_login_email FK는 커밋까지 검사를 지연한다. 가입·탈퇴 거래가 끝나면 이메일이 반드시 1개이며 Google은 최대 1개다. 전역 credential UNIQUE는 그대로 적용한다.
 
 근거 [V2](../../src/main/resources/db/migration/V2__create_account_provisioning.sql) · [V5](../../src/main/resources/db/migration/V5__add_email_reauthentication.sql)
 
@@ -72,7 +72,12 @@
 | `issuer` | `text` | NO | — | — | 발급자 식별자. |
 | `subject` | `text` | NO | — | — | Google은 sub, EMAIL은 정규화 이메일의 HMAC-SHA-256 64자리 hex. |
 | `email_ciphertext` | `bytea` | YES | — | — | EMAIL에 필수이며 Google에서 NULL. 키 교체 시 로그인 주소 검색값을 재생성한다. |
-| `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
+| `created_at` | timestamptz | NO | CURRENT_TIMESTAMP | — | 생성 시각 |
+| `proof_id` | uuid | YES | — | UNIQUE | 주소 변경 시 회전하는 증명 버전. 비어 있으면 신원 ID 사용 |
+| `masked_email` | text | YES | — | — | 표시용 마스크 |
+| `verified_at` | timestamptz | YES | — | — | 이메일 확인 시각 |
+| `local_test` | boolean | NO | false | — | 지정 검수 계정 표시 |
+
 
 | 종류 | 제약조건 | 정의 |
 | --- | --- | --- |
@@ -91,74 +96,11 @@
 | `auth_identities_pkey` | `CREATE UNIQUE INDEX auth_identities_pkey ON public.auth_identities USING btree (id)` | `auth_identities_pkey` |
 | `auth_identities_user_id_index` | `CREATE INDEX auth_identities_user_id_index ON public.auth_identities USING btree (user_id)` | — |
 
-### `user_reauthentication_emails`
+### `google_signup_attempts`
 
-사용자의 재인증 이메일과 검증 상태. 물리 계정 삭제 시 연쇄 삭제된다. 대표 주소를 바꿔도 행 ID와 참조는 유지하고 이전 증명을 폐기하기 위해 새 `proof_id`를 부여한다. 변경 이력이 없으면 행 ID로 증명을 확인한다.
+V87의 익명 Google 가입 보류 행이다. UUID id, 고유 session_primary_id(세션 삭제 연쇄), 검증된 subject, device_id, login_generation, terms_version, privacy_version, presented_at, expires_at을 가진다. 이메일을 확인하면 email_lookup 및 email_ciphertext를 함께 저장한다. owner_id는 기존 사용자 충돌 시 소유자를 고정하며 탈퇴 시 연쇄 삭제한다. explicit_link는 Google이 보증한 기존 주소에 대한 연결 안내를 구분한다. 시도는 10분 유효하며 취소·완료 또는 만료 정리로 삭제한다.
 
-근거 [V6](../../src/main/resources/db/migration/V6__add_reauthentication_emails.sql) · [V76](../../src/main/resources/db/migration/V76__allow_representative_email_change.sql)
-
-| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
-| --- | --- | --- | --- | --- | --- |
-| `user_id` | `uuid` | NO | — | PK, FK | 소유 계정 ID. |
-| `id` | `uuid` | NO | — | UK | 행 식별자. |
-| `proof_id` | `uuid` | YES | — | UK | 변경된 대표 주소의 증명 식별자. |
-| `email_lookup` | `text` | NO | — | — | 정규화 이메일의 검색 HMAC. |
-| `email_ciphertext` | `bytea` | NO | — | — | 버전·nonce·AES-256-GCM 암호문과 태그. |
-| `masked_email` | `text` | NO | — | — | 계정 조회에 제공하는 표시값. |
-| `status` | `text` | NO | `'VERIFIED'::text` | — | 행의 수명주기 상태. |
-| `verified_at` | `timestamp with time zone` | NO | — | — | 연락처 검증 시각. |
-| `verification_source` | `text` | NO | — | — | 연락처 검증 경로. |
-
-| 종류 | 제약조건 | 정의 |
-| --- | --- | --- |
-| PK | `user_reauthentication_emails_pkey` | `PRIMARY KEY (user_id)` |
-| FK | `user_reauthentication_emails_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
-| UNIQUE | `user_reauthentication_emails_id_key` | `UNIQUE (id)` |
-| UNIQUE | `user_reauthentication_emails_proof_id_key` | `UNIQUE (proof_id)` |
-| UNIQUE | `user_reauthentication_emails_user_id_id_key` | `UNIQUE (user_id, id)` |
-| CHECK | `user_reauthentication_emails_status_check` | `CHECK ((status = 'VERIFIED'::text))` |
-| CHECK | `user_reauthentication_emails_verification_source_check` | `CHECK ((verification_source = ANY (ARRAY['HISTORICAL_OTP'::text, 'EMAIL_LOGIN_OTP'::text, 'GOOGLE_EMAIL_OTP'::text, 'LOCAL_TEST'::text, 'CONTACT_CHANGE_OTP'::text])))` |
-
-| 인덱스 | 정의 | 지원 제약조건 |
-| --- | --- | --- |
-| `user_reauthentication_emails_id_key` | `CREATE UNIQUE INDEX user_reauthentication_emails_id_key ON public.user_reauthentication_emails USING btree (id)` | `user_reauthentication_emails_id_key` |
-| `user_reauthentication_emails_pkey` | `CREATE UNIQUE INDEX user_reauthentication_emails_pkey ON public.user_reauthentication_emails USING btree (user_id)` | `user_reauthentication_emails_pkey` |
-| `user_reauthentication_emails_user_id_id_key` | `CREATE UNIQUE INDEX user_reauthentication_emails_user_id_id_key ON public.user_reauthentication_emails USING btree (user_id, id)` | `user_reauthentication_emails_user_id_id_key` |
-
-### `reauth_email_candidates`
-
-Google 연결에 귀속된 재인증 이메일 등록 후보. 사용·만료·무효화 및 퇴역 식별자 근거를 보존한다. 계정 FK는 연쇄 삭제한다.
-
-근거 [V6](../../src/main/resources/db/migration/V6__add_reauthentication_emails.sql) · [V8](../../src/main/resources/db/migration/V8__preserve_google_unlink_references.sql)
-
-| 컬럼 | PostgreSQL 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
-| --- | --- | --- | --- | --- | --- |
-| `id` | `uuid` | NO | — | PK | 행 식별자. |
-| `user_id` | `uuid` | NO | — | FK | 소유 계정 ID. |
-| `google_identity_id` | `uuid` | YES | — | FK | 현재 Google 인증 식별자 ID. |
-| `google_subject` | `text` | NO | — | — | 검증 시점의 Google 주체 값. |
-| `email_lookup` | `text` | NO | — | — | 정규화 이메일의 검색 HMAC. |
-| `email_ciphertext` | `bytea` | NO | — | — | 버전·nonce·AES-256-GCM 암호문과 태그. |
-| `masked_email` | `text` | NO | — | — | 계정 조회에 제공하는 표시값. |
-| `binding_hash` | `character(64)` | NO | — | — | 요청이 묶인 브라우저 바인딩 해시. |
-| `expires_at` | `timestamp with time zone` | NO | — | — | 만료 시각. |
-| `consumed_at` | `timestamp with time zone` | YES | — | — | 사용된 시각. |
-| `retired_google_identity_id` | `uuid` | YES | — | — | 교체된 Google 식별자의 과거 UUID. |
-| `invalidated_at` | `timestamp with time zone` | YES | — | — | 후보가 무효화된 시각. |
-
-| 종류 | 제약조건 | 정의 |
-| --- | --- | --- |
-| PK | `reauth_email_candidates_pkey` | `PRIMARY KEY (id)` |
-| FK | `reauth_email_candidate_identity_fk` | `FOREIGN KEY (user_id, google_identity_id) REFERENCES auth_identities(user_id, id)` · 삭제 `NO ACTION` |
-| FK | `reauth_email_candidates_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
-| UNIQUE | `reauth_email_candidates_user_id_id_key` | `UNIQUE (user_id, id)` |
-| CHECK | `reauth_email_candidates_check` | `CHECK ((((google_identity_id IS NOT NULL) AND (retired_google_identity_id IS NULL)) OR ((google_identity_id IS NULL) AND (retired_google_identity_id IS NOT NULL) AND (invalidated_at IS NOT NULL))))` |
-
-| 인덱스 | 정의 | 지원 제약조건 |
-| --- | --- | --- |
-| `reauth_email_candidates_owner_index` | `CREATE INDEX reauth_email_candidates_owner_index ON public.reauth_email_candidates USING btree (user_id)` | — |
-| `reauth_email_candidates_pkey` | `CREATE UNIQUE INDEX reauth_email_candidates_pkey ON public.reauth_email_candidates USING btree (id)` | `reauth_email_candidates_pkey` |
-| `reauth_email_candidates_user_id_id_key` | `CREATE UNIQUE INDEX reauth_email_candidates_user_id_id_key ON public.reauth_email_candidates USING btree (user_id, id)` | `reauth_email_candidates_user_id_id_key` |
+이전 연락처와 후보 테이블을 제거한다. EMAIL 누락·복수, 복수 Google, 주소 불일치, 연락처 중복은 V87에서 중단한다. 이전 연락처의 proof_id 또는 id를 승계하고 OTP FK는 같은 사용자의 이메일 신원 ID로 변경한다. 재등록 발급은 중단하며 과거 CONTACT_ENROLL 이력만 남는다.
 
 ### `google_identity_change_versions`
 
@@ -288,7 +230,7 @@ V72에서 수신 주소 컬럼과 LOGIN 수신자 인덱스를 제거했다. 기
 | --- | --- | --- |
 | PK | `email_otp_challenges_pkey` | `PRIMARY KEY (id)` |
 | FK | `email_otp_challenges_email_key_purpose_fkey` | `FOREIGN KEY (email_key, purpose) REFERENCES email_otp_limits(email_key, purpose)` · 삭제 `NO ACTION` |
-| FK | `email_otp_challenges_reauth_user_id_reauth_contact_id_fkey` | `FOREIGN KEY (reauth_user_id, reauth_contact_id) REFERENCES user_reauthentication_emails(user_id, id)` · 삭제 `NO ACTION` |
+| FK | `email_otp_challenges_reauth_user_id_reauth_contact_id_fkey` | `FOREIGN KEY (reauth_user_id, reauth_contact_id) REFERENCES auth_identities(user_id, id)` · 삭제 `NO ACTION` |
 | FK | `email_otp_reauth_identity_fk` | `FOREIGN KEY (reauth_user_id, reauth_identity_id) REFERENCES auth_identities(user_id, id)` · 삭제 `NO ACTION` |
 | FK | `email_otp_reauth_user_fk` | `FOREIGN KEY (reauth_user_id) REFERENCES users(id)` · 삭제 `NO ACTION` |
 | UNIQUE | `email_otp_challenges_email_key_purpose_id_key` | `UNIQUE (email_key, purpose, id)` |
@@ -1928,7 +1870,7 @@ V61은 `user_workout_settings.rest_intervals`의 삽입 기본값을 변경하�
 
 같은 트랜잭션으로 `users.data_generation`을 증가시키고 `user_workout_settings`, `deload_analysis_versions`, `weekly_schedule_presets`, `weekly_schedule_state`를 새 세대에 생성한다. 다른 계정의 행과 아래 데이터를 보존한다.
 
-- 계정·인증은 `users`의 나머지 컬럼, `auth_identities`, `user_reauthentication_emails`, `reauth_email_candidates`, `google_identity_change_versions`, `auth_device_sessions`, `spring_session`, `spring_session_attributes`에 남는다.
+- 계정·인증은 `users`의 나머지 컬럼, `auth_identities`, `google_signup_attempts`, `google_identity_change_versions`, `auth_device_sessions`, `spring_session`, `spring_session_attributes`에 남는다.
 - OTP와 남용 방지는 `email_otp_challenges`, `email_otp_limits`, `email_otp_login_claims`, `email_otp_rate_limits`에 남는다.
 - 공용 운동·분류·미디어는 `standard_exercise`, `exercise_alias`, `exercise_muscle`, `muscle`, `manufacturer`, `cardio_activity_catalog`, `exercise_source`, `exercise_db_v1_candidate`에 남는다. 계정의 시연 접근과 사용량은 `exercise_video_access`, `exercise_video_usage`에 남는다. `flyway_schema_history`도 보존한다.
 
@@ -1940,9 +1882,9 @@ V61은 `user_workout_settings.rest_intervals`의 삽입 기본값을 변경하�
 
 1. `account_login_boundary`의 단일 행을 갱신하고 `users`의 기존 계정 행을 잠근다. 계정의 데이터 세대 및 현재 JDBC 세션에 저장된 대표 이메일 소유 증명을 검증한 뒤, 기존 24개 운동 테이블의 물리 삭제를 실행한다. V60 가져오기 메타데이터는 `routines`에 포함된다.
 2. `email_otp_challenges`에서 `reauth_user_id`가 일치하는 챌린지와 현재 계정의 고유 EMAIL 로그인 신원에 해당하는 LOGIN 챌린지를 찾는다. 연결된 `email_otp_limits.active_challenge_id`를 비우고 `email_otp_login_claims`와 챌린지를 차례로 삭제한다. UUID 기반 REAUTH·CONTACT_ENROLL·CONTACT_CHANGE 제한과 요청·검증 주소 버킷도 삭제한다. 공용 주소·IP 기반 버킷은 기존 제한 기간을 적용한다. 다른 계정의 대표 이메일이 같은 경우 대표 이메일 문자열만으로 그 계정의 챌린지를 선택하지 않는다.
-3. `reauth_email_candidates`, `google_identity_change_versions`, `auth_identities`는 사용자 삭제에 앞서 명시적으로 삭제한다. OTP를 먼저 제거해 연락처와 인증 신원 FK를 해소한다.
+3. google_identity_change_versions와 auth_identities를 같은 탈퇴 거래에서 제거한다. 사용자 및 세션에 연결된 google_signup_attempts는 연쇄 삭제된다.
 4. `spring_session.principal_name`이 사용자 UUID이거나 그 사용자의 기기 멤버십에 연결된 JDBC 세션을 삭제한다. `spring_session_attributes`와 `auth_device_sessions`가 FK로 연쇄 삭제된다.
-5. `users` 삭제로 `user_reauthentication_emails`, `exercise_video_access`, `exercise_video_usage`와 남아 있는 해당 사용자 멤버십이 FK로 연쇄 삭제된다. 공용 카탈로그와 다른 계정 행은 유지된다. 계정의 운동 세대 증가 및 초기 운동 생성은 전체 초기화 경로에서 수행한다.
+5. `users` 삭제로 `exercise_video_access`, `exercise_video_usage`와 남아 있는 해당 사용자 멤버십이 FK로 연쇄 삭제된다. 공용 카탈로그와 다른 계정 행은 유지된다. 계정의 운동 세대 증가 및 초기 운동 생성은 전체 초기화 경로에서 수행한다.
 
 V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `singleton=TRUE`와 음이 아닌 BIGINT `generation`으로 구성되며 초기값은 0이다. 사용자 UUID, 신원 및 탈퇴 시각을 저장하는 열은 없다. `email_otp_challenges.login_generation`과 `auth_identities.login_generation`은 기본값 0의 non-null BIGINT다. V61에서 이어지는 신원은 세대 0에 속한다. Google 익명 시작은 같은 세대를 기존 JDBC Pending에 저장한다.
 

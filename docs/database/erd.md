@@ -56,7 +56,7 @@ erDiagram
 
 ### 1. 계정·인증·휴식 설정
 
-데이터 세대가 필요한 참조는 `users(id, data_generation)`을 사용한다. `user_reauthentication_emails`와 `reauth_email_candidates`의 직접 계정 FK에 삭제 연쇄가 있다.
+V87은 users의 생성 열 required_provider와 지연 FK로 이메일 1개를 강제한다. Google은 최대 1개이며 가입 보류는 익명 세션에 종속된다.
 
 예약 developer·demo UUID는 TEST로 판정한다. 다른 계정에 `exercise_video_access` 행이 있으면 PLUS, 없으면 FREE다. V73은 디로딩 날짜 보호 함수만 변경한다.
 
@@ -75,14 +75,10 @@ erDiagram
         uuid id PK
         uuid user_id FK
     }
-    user_reauthentication_emails {
-        uuid user_id PK, FK
-        uuid id UK
-    }
-    reauth_email_candidates {
+    google_signup_attempts {
         uuid id PK
-        uuid user_id FK
-        uuid google_identity_id FK
+        uuid owner_id FK
+        string session_primary_id UK, FK
     }
     google_identity_change_versions {
         uuid user_id PK, FK
@@ -93,11 +89,10 @@ erDiagram
         jsonb rest_intervals
         bigint version
     }
-    users ||..o{ auth_identities : "user_id"
+    users ||..|{ auth_identities : "user_id / provider"
+    users |o..o{ google_signup_attempts : "owner_id (CASCADE)"
+    spring_session ||..o| google_signup_attempts : "session_primary_id (CASCADE)"
     users ||--o| google_identity_change_versions : "user_id"
-    auth_identities |o..o{ reauth_email_candidates : "user_id, google_identity_id"
-    users ||..o{ reauth_email_candidates : "user_id (CASCADE)"
-    users ||--o| user_reauthentication_emails : "user_id (CASCADE)"
     users ||..o| user_workout_settings : "user_id, data_generation"
 ```
 
@@ -137,7 +132,7 @@ erDiagram
         varchar(200) attribute_name PK
     }
     email_otp_limits ||..o{ email_otp_challenges : "email_key, purpose"
-    user_reauthentication_emails |o..o{ email_otp_challenges : "reauth_user_id, reauth_contact_id"
+    auth_identities |o..o{ email_otp_challenges : "reauth_user_id, reauth_contact_id"
     auth_identities |o..o{ email_otp_challenges : "reauth_user_id, reauth_identity_id"
     users |o..o{ email_otp_challenges : "reauth_user_id"
     email_otp_challenges |o..o| email_otp_limits : "email_key, purpose, active_challenge_id"

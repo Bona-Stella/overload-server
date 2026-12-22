@@ -83,7 +83,7 @@ class GoogleOidcIntegrationTests {
 		application = new SpringApplicationBuilder(sources).web(WebApplicationType.SERVLET)
 				.run("--spring.profiles.active=local,integration", "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
 						"--spring.datasource.username=" + POSTGRES.getUsername(), "--spring.datasource.password=" + POSTGRES.getPassword(),
-						"--GOOGLE_OIDC_ENABLED=" + enabled, "--OTP_EMAIL_ENABLED=false", "--OTP_HMAC_KEY=" + HMAC, "--AUTH_FRONTEND_RETURN_URI=" + frontend, "--AUTH_LINK_FRONTEND_RETURN_URI=", "--AUTH_CONTACT_FRONTEND_RETURN_URI=",
+						"--GOOGLE_OIDC_ENABLED=" + enabled, "--OTP_EMAIL_ENABLED=false", "--OTP_HMAC_KEY=" + HMAC, "--AUTH_FRONTEND_RETURN_URI=" + frontend, "--AUTH_LINK_FRONTEND_RETURN_URI=",
 						// Ephemeral credentials are accepted only by the loopback mock, never written to .env.
 						"--GOOGLE_CLIENT_ID=" + provider.clientId, "--GOOGLE_CLIENT_SECRET=" + provider.clientSecret,
 						"--server.address=127.0.0.1", "--server.port=" + port, "--spring.session.jdbc.cleanup-cron=-",
@@ -101,8 +101,8 @@ class GoogleOidcIntegrationTests {
 		// Only this test class's disposable database; never the Compose developer DB.
 		jdbc.update("DELETE FROM spring_session"); jdbc.update("DELETE FROM email_otp_login_claims");
 		jdbc.update("UPDATE email_otp_limits SET active_challenge_id=NULL");
-		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits",
-				"deload_weekly_assessments", "deload_analysis_versions", "routines", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) { jdbc.update("DELETE FROM " + table); }
+		jdbc.execute("TRUNCATE " + String.join(",", List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits",
+				"deload_weekly_assessments", "deload_analysis_versions", "routines", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) + " CASCADE");
 		application.getBean(EmailOtpFixtures.FakeSender.class).reset();
 		browser = new Browser();
 	}
@@ -143,13 +143,13 @@ class GoogleOidcIntegrationTests {
 	static void stop() { if (application != null) { application.close(); } if (provider != null) { provider.close(); } }
 
 	@Test
-	void googleOnlyIdentityCannotRequestEmailReauthenticationOrBorrowAnOtpAccount() throws Exception {
+	void googleLoginRejectsIdentityOverridesForEmailReauthentication() throws Exception {
 		assertSuccess(complete(browser, begin(browser)));
 		var google = stored(browser);
 		var metadata = (SessionMetadata) google.getAttribute(SessionMetadata.ATTRIBUTE);
 		var accounts = application.getBean(com.overload.overload_server.account.AccountProvisioningService.class);
-		var email = accounts.provision(com.overload.overload_server.account.VerifiedIdentity.email(provider.email), null);
-		var ownId = jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=?", UUID.class, metadata.userId());
+		var email = accounts.provision(com.overload.overload_server.account.VerifiedIdentity.email("foreign@example.test"), null);
+		var ownId = jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=? AND provider='google'", UUID.class, metadata.userId());
 		var foreignId = jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=?", UUID.class, email.id());
 		var identities = get(browser, "/api/v1/auth/identities");
 		assertThat(identities.statusCode()).isEqualTo(200);
@@ -358,19 +358,94 @@ class GoogleOidcIntegrationTests {
 			assertThat(complete(browser, flow).statusCode()).isEqualTo(409);
 			assertThat(provider.exchanges.get()).isZero();
 			assertThat(originalCookie.equals(browser.cookie())).isTrue(); assertThat(userId(browser)).isEqualTo(otpUser);
-			assertSuccess(complete(google, flow)); var googleUser = userId(google);
-			assertThat(googleUser.equals(otpUser)).isFalse();
-			assertThat(get(google, "/oauth2/authorization/google?deviceId=6fdddd81-b57d-4486-bbdd-019c5bbef3a1&termsVersion=1.0&privacyNoticeVersion=1.0").statusCode()).isEqualTo(409);
-			assertThat(complete(google, flow).statusCode()).isEqualTo(409);
-			assertThat(userId(google)).isEqualTo(googleUser);
-			var forged = get(browser, "/api/v1/auth/session?userId=" + googleUser);
-			assertThat(JSON.readTree(forged.body()).get("userId").asString()).isEqualTo(otpUser.toString());
-		}
-		provider.subject = "different-google-sub";
-		try (var another = new Browser()) { assertSuccess(complete(another, begin(another))); }
-		assertThat(count("SELECT count(*) FROM users")).isEqualTo(3);
-		assertThat(count("SELECT count(*) FROM routines")).isZero();
-		assertThat(count("SELECT count(*) FROM user_workout_settings")).isEqualTo(3);
+			assertThat(complete(google, flow).headers().firstValue("Location")).contains(SIGNUP);
+            assertThat(get(google,"/api/v1/auth/session").statusCode()).isEqualTo(401);
+            assertThat(count("SELECT count(*) FROM users")).isOne();
+            CLOCK.advance(Duration.ofSeconds(61));
+            finishSignup(google,true);
+            assertThat(userId(google)).isEqualTo(otpUser);
+        }
+        provider.subject = "different-google-sub";
+        try (var another = new Browser()) { assertFailure(complete(another, begin(another))); }
+        assertThat(count("SELECT count(*) FROM users")).isOne();
+        assertThat(count("SELECT count(*) FROM auth_identities")).isEqualTo(2);
+    }
+
+    private static final String SIGNUP = "/api/v1/auth/google/signup";
+
+    private void finishSignup(Browser current,boolean link) throws Exception {
+        var pending=JSON.readTree(get(current,SIGNUP).body());
+        assertThat(pending.get("link").asBoolean()).isEqualTo(link);
+        var id=pending.get("attemptId").asString();
+        var csrf=csrf(current);
+        var intent=link ? Map.of("attemptId",id,"allowLink",true)
+                : Map.of("attemptId",id,"allowLink",true,"email","manual@example.test");
+        try(var attacker=new Browser()) {
+            assertThat(post(attacker,SIGNUP+"/request",intent,csrf(attacker)).statusCode()).isEqualTo(409);
+        }
+        assertThat(post(current,SIGNUP+"/request",Map.of("attemptId",id),csrf).statusCode()).isEqualTo(409);
+        var issued=post(current,SIGNUP+"/request",intent,csrf);
+        assertThat(issued.statusCode()).isEqualTo(202);
+        var challenge=UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());
+        var message=application.getBean(EmailOtpFixtures.FakeSender.class).messages.get(challenge);
+        var verify=Map.of("attemptId",id,"challengeId",challenge,"code",message.code());
+        assertThat(post(current,SIGNUP+"/verify",verify,csrf).statusCode()).isEqualTo(204);
+        assertThat(post(current,SIGNUP+"/verify",verify,csrf).statusCode()).isNotEqualTo(204);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"external","absent","unverified"})
+    void untrustedClaimRequiresBoundOtpBeforeAnyMemberExists(String kind) throws Exception {
+        provider.hd=null;
+        if(kind.equals("absent"))provider.email=null;
+        if(kind.equals("unverified")){provider.email="unverified@gmail.com";provider.emailVerified=false;}
+        assertThat(complete(browser,begin(browser)).headers().firstValue("Location")).contains(SIGNUP);
+        assertThat(count("SELECT count(*) FROM users")).isZero();
+        assertThat(count("SELECT count(*) FROM user_workout_settings")).isZero();
+        assertThat(get(browser,"/api/v1/auth/session").statusCode()).isEqualTo(401);
+        finishSignup(browser,false);
+        assertThat(count("SELECT count(*) FROM account_signup_documents")).isOne();
+        try(var email=new Browser()){
+            CLOCK.advance(Duration.ofSeconds(61));
+            otpLogin(email,"manual@example.test");
+            assertThat(userId(email)).isEqualTo(userId(browser));
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void abandonedGoogleSignupCannotReuseItsIssuedCode(boolean cancel) throws Exception {
+        provider.hd = null;
+        provider.email = null;
+        assertThat(complete(browser, begin(browser)).headers().firstValue("Location")).contains(SIGNUP);
+        var id = JSON.readTree(get(browser, SIGNUP).body()).get("attemptId").asString();
+        var token = csrf(browser);
+        var request = Map.of("attemptId", id, "allowLink", true, "email", "abandoned@example.test");
+        var issued = post(browser, SIGNUP + "/request", request, token);
+        assertThat(issued.statusCode()).isEqualTo(202);
+        var challenge = UUID.fromString(JSON.readTree(issued.body()).get("challengeId").asString());
+        var message = application.getBean(EmailOtpFixtures.FakeSender.class).messages.get(challenge);
+        if (cancel) {
+            assertThat(post(browser, SIGNUP + "/cancel", Map.of("attemptId", id), token).statusCode()).isEqualTo(204);
+            assertThat(count("SELECT count(*) FROM google_signup_attempts")).isZero();
+        } else {
+            CLOCK.advance(Duration.ofMinutes(10));
+        }
+        assertThat(post(browser, SIGNUP + "/verify",
+                Map.of("attemptId", id, "challengeId", challenge, "code", message.code()), token).statusCode()).isEqualTo(409);
+        assertThat(get(browser, "/api/v1/auth/session").statusCode()).isEqualTo(401);
+        assertThat(count("SELECT count(*) FROM users")).isZero();
+        assertThat(count("SELECT count(*) FROM user_workout_settings")).isZero();
+    }
+
+    @Test void gmailSignupEnablesEmailAndDoesNotGrantOtpProof() throws Exception {
+        provider.hd=null; provider.email="member@gmail.com";
+        assertSuccess(complete(browser,begin(browser)));
+        assertThat(get(browser,"/api/v1/auth/reauth/email/contact").body()).doesNotContain("emailProof");
+        try(var email=new Browser()){
+            otpLogin(email,provider.email);
+            assertThat(userId(email)).isEqualTo(userId(browser));
+        }
 	}
 
 	@Test

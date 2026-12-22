@@ -15,9 +15,9 @@ public class GooglePendingInvalidation {
         var rows=jdbc.query("""
                 SELECT a.session_primary_id,a.attribute_name,a.attribute_bytes FROM spring_session_attributes a
                 JOIN spring_session s ON s.primary_id=a.session_primary_id
-                WHERE s.principal_name=? AND a.attribute_name IN (?,?,?)
+                WHERE s.principal_name=? AND a.attribute_name IN (?,?)
                 """,(row,index)->new Attribute(row.getString(1),row.getString(2),row.getBytes(3)),user.toString(),
-                GoogleContactRequests.class.getName()+".pending",GoogleReauthenticationRequests.class.getName()+".pending",GoogleLinkRequests.class.getName()+".pending");
+                GoogleReauthenticationRequests.class.getName()+".pending",GoogleLinkRequests.class.getName()+".pending");
         for(var row:rows){
             var value=new DeserializingConverter().convert(row.bytes());
             if(value instanceof GoogleBoundRequests.Pending pending && user.equals(pending.snapshot().userId())
@@ -30,9 +30,8 @@ public class GooglePendingInvalidation {
     public int deleteExpired(Instant now) {
         var attempts = jdbc.query("""
                 SELECT session_primary_id, attribute_name, attribute_bytes FROM spring_session_attributes
-                WHERE attribute_name IN (?, ?, ?) FOR UPDATE SKIP LOCKED
+                WHERE attribute_name IN (?, ?) FOR UPDATE SKIP LOCKED
                 """, (row, index) -> new Attribute(row.getString(1), row.getString(2), row.getBytes(3)),
-                GoogleContactRequests.class.getName() + ".pending",
                 GoogleReauthenticationRequests.class.getName() + ".pending",
                 GoogleLinkRequests.class.getName() + ".pending");
         var deserializer = new DeserializingConverter();

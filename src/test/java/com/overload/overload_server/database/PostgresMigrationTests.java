@@ -54,6 +54,36 @@ class PostgresMigrationTests {
 	}
 
 	@Test
+	void v87RejectsAmbiguityAndPreservesMatchingProofAndOwner() {
+		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		Flyway.configure().dataSource(source).target("86").load().migrate();
+		var jdbc = new JdbcTemplate(source);
+		var owner = UUID.randomUUID();
+		var proof = UUID.randomUUID();
+		jdbc.update("INSERT INTO users(id) VALUES (?)", owner);
+		jdbc.update("""
+				INSERT INTO auth_identities(id,user_id,provider,issuer,subject,email_ciphertext)
+				VALUES (gen_random_uuid(),?,'email','overload:email',repeat('a',64),decode('00','hex'))
+				""", owner);
+		jdbc.update("""
+				INSERT INTO user_reauthentication_emails(user_id,id,verified_at,verification_source,email_lookup,email_ciphertext,masked_email)
+				VALUES (?,?,now(),'EMAIL_LOGIN_OTP',repeat('b',64),decode('00','hex'),'a***@e***.test')
+				""", owner, proof);
+		var latest = Flyway.configure().dataSource(source).load();
+		assertThatThrownBy(latest::migrate).hasStackTraceContaining("V87 requires review");
+		jdbc.update("UPDATE user_reauthentication_emails SET email_lookup=repeat('a',64)");
+		var revision = jdbc.queryForObject("SELECT recovery_auth_version FROM users",UUID.class);
+		latest.migrate();
+		assertThat(jdbc.queryForObject("SELECT proof_id FROM auth_identities WHERE user_id=?",UUID.class,owner)).isEqualTo(proof);
+		assertThat(jdbc.queryForObject("SELECT recovery_auth_version FROM users",UUID.class)).isEqualTo(revision);
+		assertThatThrownBy(() -> jdbc.update("DELETE FROM auth_identities WHERE user_id=?",owner))
+				.isInstanceOf(DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> jdbc.update("INSERT INTO users(id) VALUES (gen_random_uuid())"))
+				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
 	void v60PreservesExistingRoutineAndPlanningHistoryWhileAddingScopedRequestMetadata() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
 				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -419,21 +449,21 @@ class PostgresMigrationTests {
 					"email_otp_challenges", "email_otp_limits", "email_otp_login_claims", "email_otp_rate_limits", "exercise_alias",
 					"exercise_combination_memo_writers", "exercise_combination_memos", "exercise_db_v1_candidate", "exercise_muscle",
 					"exercise_source", "exercise_video_access", "exercise_video_grant_guard", "exercise_video_usage", "flyway_schema_history",
-					"google_identity_change_versions", "manufacturer", "muscle", "notices", "performed_sets", "progress_change_events",
-					"public_demo_baseline", "reauth_email_candidates", "record_change_events", "recovery_binding", "recovery_receipts",
+					"google_identity_change_versions", "google_signup_attempts", "manufacturer", "muscle", "notices", "performed_sets", "progress_change_events",
+					"public_demo_baseline", "record_change_events", "recovery_binding", "recovery_receipts",
 					"routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises",
 					"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise",
-					"user_manufacturer_preferences", "user_reauthentication_emails", "user_selected_manufacturers", "user_workout_settings",
+					"user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
 					"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
 					"workout_calendar_control", "workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("86");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("87");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(86);
+			assertThat(history).hasSize(87);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
@@ -459,7 +489,7 @@ class PostgresMigrationTests {
 			assertThat(history.get(71)).containsEntry("version", "72").containsEntry("script", "V72__protect_authentication_email_addresses.sql").containsEntry("success", true);
 			assertThat(history.get(72)).containsEntry("version", "73").containsEntry("script", "V73__preserve_delayed_deload_cancellation_protection.sql").containsEntry("success", true);
 			assertThat(history.get(74)).containsEntry("version", "75").containsEntry("script", "V75__preserve_started_deload_origins_during_swaps.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "86").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "87").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -500,7 +530,7 @@ class PostgresMigrationTests {
 			assertThat(history.get(15)).containsEntry("version","16").containsEntry("script","V16__create_standard_exercise_catalog.sql").containsEntry("success",true);
 			assertThat(history.get(12)).containsEntry("version","13").containsEntry("script","V13__add_workout_snapshots.sql").containsEntry("success",true);
 			assertThat(history.get(11)).containsEntry("version","12").containsEntry("script","V12__create_workout_sessions.sql").containsEntry("success",true);
-            jdbc.update("INSERT INTO users (id) VALUES (?)", userId);
+            com.overload.testfixture.EmailOtpFixtures.insertMember(context,userId);
 			var user = jdbc.queryForMap("SELECT * FROM users WHERE id = ?", userId);
 			assertThat(user).containsEntry("id", userId).containsEntry("data_generation", 0L)
 					.containsEntry("nickname", null);
@@ -766,7 +796,7 @@ class PostgresMigrationTests {
 			statement.setObject(1, existingUser);
 			statement.executeUpdate();
 		}
-		try (var context = startApplication(WebApplicationType.NONE)) {
+		try (var context = startApplication(WebApplicationType.NONE, "86")) {
 			var jdbc = context.getBean(JdbcTemplate.class);
 			assertThat(jdbc.queryForMap("SELECT id, nickname, data_generation FROM users"))
 					.containsEntry("id", existingUser).containsEntry("nickname", "existing")
@@ -788,7 +818,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("86");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("87");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();
@@ -814,7 +844,7 @@ class PostgresMigrationTests {
 		var original = jdbc.queryForMap("SELECT * FROM weekly_schedule_presets WHERE id=?", preset);
 		var state = jdbc.queryForMap("SELECT * FROM weekly_schedule_state WHERE user_id=?", owner);
 		var checksums = jdbc.queryForList("SELECT version,checksum FROM flyway_schema_history ORDER BY installed_rank");
-		try (var context = startApplication(WebApplicationType.NONE)) {
+		try (var context = startApplication(WebApplicationType.NONE, "86")) {
 			var migrated = context.getBean(JdbcTemplate.class);
 			var withName = migrated.queryForMap("SELECT * FROM weekly_schedule_presets WHERE id=?", preset);
 			assertThat(withName).containsEntry("name", null);
@@ -825,7 +855,7 @@ class PostgresMigrationTests {
 					.isEqualTo(checksums);
 			migrated.update("UPDATE weekly_schedule_presets SET name=? WHERE id=?", "지속되는 일정", preset);
 		}
-		try (var context = startApplication(WebApplicationType.NONE)) {
+		try (var context = startApplication(WebApplicationType.NONE, "86")) {
 			assertThat(context.getBean(JdbcTemplate.class).queryForObject("SELECT name FROM weekly_schedule_presets WHERE id=?", String.class, preset))
 					.isEqualTo("지속되는 일정");
 			assertThat(context.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
@@ -981,7 +1011,7 @@ class PostgresMigrationTests {
 			 var insert = connection.prepareStatement("INSERT INTO users (id, data_generation) VALUES (?, 11)")) {
 			insert.setObject(1, userId); insert.executeUpdate();
 		}
-		try (var context = startApplication(WebApplicationType.NONE)) {
+		try (var context = startApplication(WebApplicationType.NONE, "86")) {
 			var latest = context.getBean(Flyway.class);
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(3).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
@@ -1164,7 +1194,7 @@ class PostgresMigrationTests {
 					"id:uuid:NO", "data_generation:int8:NO", "nickname:text:YES",
 					"created_at:timestamptz:NO", "updated_at:timestamptz:NO", "recovery_auth_version:uuid:NO",
 					"recovery_auth_locked:bool:NO", "recovery_reset_generation:int8:YES", "admin_role:text:NO",
-					"suspended:bool:NO", "admin_version:int8:NO");
+					"suspended:bool:NO", "admin_version:int8:NO", "required_provider:text:YES");
 			assertThatThrownBy(() -> jdbc.update(
 					"INSERT INTO users (id, data_generation) VALUES (?, -1)", UUID.randomUUID()))
 					.isInstanceOf(DataIntegrityViolationException.class)
@@ -1179,8 +1209,8 @@ class PostgresMigrationTests {
 						"INSERT INTO users (id, " + column + ") VALUES (?, NULL)", UUID.randomUUID()))
 						.isInstanceOf(DataIntegrityViolationException.class);
 			}
-			var userId = UUID.randomUUID();
-			jdbc.update("INSERT INTO users (id, nickname) VALUES (?, ?)", userId, "테스트 사용자");
+			var userId = context.getBean(com.overload.overload_server.account.AccountProvisioningService.class)
+                    .provision(com.overload.overload_server.account.VerifiedIdentity.email("migration@example.test"),"테스트 사용자").id();
 			assertThatThrownBy(() -> jdbc.update("INSERT INTO users (id) VALUES (?)", userId))
 					.isInstanceOf(DataIntegrityViolationException.class);
 			assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id = ?", String.class, userId))

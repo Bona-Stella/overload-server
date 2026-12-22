@@ -160,7 +160,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		var owner = UUID.randomUUID();
 		long generation = 9007199254740993L;
 		var instant = Instant.parse("2026-10-27T00:00:00.123456Z");
-		jdbc.update("INSERT INTO users(id,data_generation) VALUES (?,?)", owner, generation);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(app, owner);jdbc.update("UPDATE users SET data_generation=? WHERE id=?",generation,owner);
 		jdbc.update("INSERT INTO user_workout_settings (user_id,data_generation, rest_intervals,created_at,updated_at) VALUES (?,?, '[{\"minReps\":1,\"maxReps\":5,\"seconds\":77},{\"minReps\":6,\"maxReps\":10,\"seconds\":150},{\"minReps\":11,\"maxReps\":12,\"seconds\":88},{\"minReps\":13,\"maxReps\":null,\"seconds\":99}]',?,?)", owner, generation,
 				java.sql.Timestamp.from(instant), java.sql.Timestamp.from(instant));
 		var settings = app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow();

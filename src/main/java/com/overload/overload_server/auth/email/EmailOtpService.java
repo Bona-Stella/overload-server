@@ -103,12 +103,12 @@ public class EmailOtpService {
 			var identity = VerifiedIdentity.email(email);
 			if (fixedCode != null) {
 				var account = accounts.confirmExistingLogin(identity, proofOfLogin.generation(), localLogin.owner());
-				contacts.registerLocalContact(account.id(), email, proofOfLogin.at());
+				contacts.verifiedEmailLogin(account.id(), email);
 				return new VerifiedLogin(account, null, context.lookup(), proofOfLogin.generation());
 			}
 			var account = accounts.provisionForLogin(identity, proofOfLogin.generation(), documents);
 			var provedAt = proofOfLogin.at();
-			var contact=contacts.verifiedEmailLogin(account.id(),email,provedAt);
+			var contact=contacts.verifiedEmailLogin(account.id(),email);
 			var proof=contact.lookup().equals(context.lookup())
 					? EmailOwnershipProof.verified(contact.proofId(),contact.lookup(),provedAt,EmailOwnershipProof.Source.EMAIL_LOGIN) : null;
 			return new VerifiedLogin(account, proof, context.lookup(), proofOfLogin.generation());

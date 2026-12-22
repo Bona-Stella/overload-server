@@ -298,10 +298,10 @@ class WorkoutWriteIntegrationTests {
 	@Test
 	void authenticatedSessionCannotRecreateAMissingOwner() throws Exception {
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?",owner.id());
-		jdbc.update("DELETE FROM auth_identities WHERE user_id=?",owner.id());
+
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner.id());
 		WeeklyPresetFixtures.clear(jdbc, owner.id());
-		jdbc.update("DELETE FROM users WHERE id=?",owner.id());
+		jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)",owner.id());
 		error(changeSettings(),401,"AUTHENTICATION_REQUIRED");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?",Integer.class,owner.id())).isZero();
 	}

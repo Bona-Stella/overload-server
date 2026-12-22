@@ -60,7 +60,7 @@ class GoogleReauthenticationIntegrationTests {
 		app = new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class, GoogleOidcFixtures.class, GoogleReauthenticationFixtures.class)
 				.web(WebApplicationType.SERVLET).run("--spring.profiles.active=local,integration",
 						"--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
-						"--spring.datasource.password=" + POSTGRES.getPassword(), "--GOOGLE_OIDC_ENABLED=true", "--AUTH_FRONTEND_RETURN_URI=", "--AUTH_CONTACT_FRONTEND_RETURN_URI=", "--GOOGLE_REAUTH_ENABLED=true", "--OTP_EMAIL_ENABLED=false",
+						"--spring.datasource.password=" + POSTGRES.getPassword(), "--GOOGLE_OIDC_ENABLED=true", "--AUTH_FRONTEND_RETURN_URI=", "--GOOGLE_REAUTH_ENABLED=true", "--OTP_EMAIL_ENABLED=false",
 						"--GOOGLE_CLIENT_ID=" + provider.clientId, "--GOOGLE_CLIENT_SECRET=" + provider.clientSecret, "--OTP_HMAC_KEY=" + HMAC,
 						"--server.address=127.0.0.1", "--server.port=" + port, "--spring.session.jdbc.cleanup-cron=-",
 						"--spring.datasource.hikari.maximum-pool-size=2", "--spring.datasource.hikari.minimum-idle=1",
@@ -75,7 +75,7 @@ class GoogleReauthenticationIntegrationTests {
 		jdbc.execute("DROP TRIGGER IF EXISTS google_reauth_fail ON spring_session_attributes");
 		jdbc.update("DELETE FROM spring_session"); jdbc.update("DELETE FROM email_otp_login_claims"); jdbc.update("UPDATE email_otp_limits SET active_challenge_id=NULL");
 		// Exclusively this class's disposable Testcontainer. Never the developer Compose DB.
-		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits", "reauth_email_candidates", "user_reauthentication_emails", "deload_weekly_assessments", "deload_analysis_versions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) { jdbc.update("DELETE FROM " + table); }
+		jdbc.execute("TRUNCATE " + String.join(",", List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits", "deload_weekly_assessments", "deload_analysis_versions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) + " CASCADE");
 		app.getBean(EmailOtpFixtures.FakeSender.class).reset(); browser = new Browser();
 	}
 	@AfterEach void close() { GoogleReauthenticationFixtures.reset(); browser.close(); }
@@ -103,7 +103,7 @@ class GoogleReauthenticationIntegrationTests {
 		assertThat(start(browser, UUID.randomUUID(), null).statusCode()).isEqualTo(401);
 		assertThat(start(browser, UUID.randomUUID(), csrf(browser)).statusCode()).isEqualTo(401);
 		otpLogin(browser, "email-only@example.test");
-		var other = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.google(VerifiedIdentity.GOOGLE_ISSUER, "other-sub"), null);
+		var other = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email("other@example.test"), null);
 		var foreign = jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=?", UUID.class, other.id());
 		assertThat(start(browser, foreign, null).statusCode()).isEqualTo(403);
 		assertThat(start(browser, foreign, csrf(browser)).statusCode()).isEqualTo(404);
@@ -289,9 +289,7 @@ class GoogleReauthenticationIntegrationTests {
 
 	@Test void emailAndGoogleReauthenticationShareRotationAndInvalidateEachOthersPendingProofs() throws Exception {
 		login(browser); var user=metadata(browser).userId();
-		// An already-linked identity is fixture data only. No production linking endpoint or automatic merge.
-		var emailIdentity=UUID.randomUUID(); String email="linked-fixture@example.test";
-		EmailOtpFixtures.insertEmailIdentity(jdbc, app.getBean(com.overload.overload_server.auth.email.EmailProtection.class), emailIdentity, user, email);
+		String email=provider.email;
 		var googleIdentity=identity;
 		try(var emailProof=new Browser()){otpLogin(emailProof,email);}
 		identity=googleIdentity;
@@ -335,28 +333,6 @@ class GoogleReauthenticationIntegrationTests {
 		} finally {
 			jdbc.execute("DROP TRIGGER google_reauth_audit ON spring_session_attributes"); jdbc.execute("DROP FUNCTION google_reauth_audit()"); jdbc.execute("DROP TABLE google_reauth_audit");
 		}
-	}
-
-	@Test void contactConfirmationAndStrictReauthenticationKeepSeparateFiltersAndOneTimeStatesWhenBothEnabled() throws Exception {
-		login(browser);var flow=begin(browser);var identityId=identity;var before=metadata(browser);
-		var started=postFormContact(browser,identityId,csrf(browser));
-		assertThat(started.statusCode()).isEqualTo(302);
-		URI callback;
-		try(var providerBrowser=HttpClient.newHttpClient()){
-			var authorization=URI.create(started.headers().firstValue("Location").orElseThrow());
-			assertThat(authorization.getHost()).isEqualTo("127.0.0.1");
-			var response=providerBrowser.send(HttpRequest.newBuilder(authorization).GET().build(),HttpResponse.BodyHandlers.ofString());
-			callback=URI.create(response.headers().firstValue("Location").orElseThrow());
-		}
-		assertFailure(get(browser,GoogleReauthenticationSecurity.CALLBACK+"?"+callback.getRawQuery()));
-		var confirmed=browser.client.send(HttpRequest.newBuilder(callback).GET().build(),HttpResponse.BodyHandlers.ofString());
-		assertThat(confirmed.statusCode()).isEqualTo(302);assertThat(confirmed.headers().firstValue("Location").orElse("")).isEqualTo("/api/v1/auth/reauth/email/contact");
-		assertThat(metadata(browser)).isEqualTo(before);assertSuccess(complete(browser,flow));
-		assertThat(count("SELECT count(*) FROM user_reauthentication_emails")).isZero();
-	}
-	private HttpResponse<String> postFormContact(Browser current,UUID identity,String csrf)throws Exception{
-		return current.client.send(HttpRequest.newBuilder(URI.create(base+GoogleContactSecurity.START)).header("Content-Type","application/x-www-form-urlencoded").header("X-CSRF-TOKEN",csrf)
-				.POST(HttpRequest.BodyPublishers.ofString("identityId="+identity)).build(),HttpResponse.BodyHandlers.ofString());
 	}
 
 	private void login(Browser current) throws Exception {
