@@ -2,16 +2,16 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V87](../../src/main/resources/db/migration/)의 누적 결과다. 아래 집계는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V87](../../src/main/resources/db/migration/)의 누적 결과다. WORK 03-B의 마지막 적용 기록은 공통 4175 PostgreSQL 18.7·V87이다. 개별 표의 미갱신 기초 데이터는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그이며 이후 migration 설명으로 변경 범위를 보완한다. 2026-12-23 V87의 읽기 전용 카탈로그 재대조 결과는 아래 현행 집계와 [V87 실제 테이블·컬럼·제약·인덱스](catalog-v87.md)를 사용한다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
-| 항목 | 4175 V55 카탈로그 |
-| --- | ---: |
-| 기본 테이블 / 컬럼 | 47 / 469 |
-| PK / FK / UNIQUE / CHECK / NOT NULL | 47 / 70 / 27 / 232 / 331 |
-| 인덱스 / 시퀀스 | 111 / 1 |
-| 사용자 정의 함수 / 비내부 트리거 / 뷰 | 28 / 28 / 1 |
+| 항목 | 4175 V55 당시 카탈로그 | 4175 V87 현행 카탈로그(2026-12-23) |
+| --- | ---: | ---: |
+| 기본 테이블 / 컬럼 | 47 / 469 | 64 / 576 |
+| PK / FK / UNIQUE / CHECK / NOT NULL | 47 / 70 / 27 / 232 / 331 | 64 / 82 / 29 / 273 / 411 |
+| 인덱스 / 시퀀스 | 111 / 1 | 142 / 1 |
+| 사용자 정의 함수 / 비내부 트리거 / 뷰 | 28 / 28 / 1 | 52 / 42 / 1 |
 
 컬럼의 `YES`/`NO`는 NULL 허용 여부다. `—`는 해당 표에서 별도 기본값, 키 또는 지원 제약조건이 없음을 뜻한다. 생성식은 기본값과 구분했다. 복합 키의 컬럼 조합과 순서는 제약조건 표를 따른다. FK는 PostgreSQL 기본 `MATCH SIMPLE`을 사용한다. `ON UPDATE`는 모두 `NO ACTION`이고, 삭제 동작은 각 FK에 표시했다. 인덱스 정의의 `public.`은 카탈로그에 출력된 스키마 한정 이름이다.
 
@@ -1900,7 +1900,7 @@ V63은 기존 SETS_REPS를 RESISTANCE로 채우고 다른 기록 방식은 NULL�
 
 ## V65 지정 로컬 테스트 이메일 출처
 
-`user_reauthentication_emails.verification_source`의 CHECK에 `LOCAL_TEST`를 추가한다. 허용된 기존 전용 계정의 대표 테스트 연락처와 재인증 증명을 구분한다. 기존 저장 행과 연락처·챌린지의 참조 관계를 보존한다. [V65](../../src/main/resources/db/migration/V65__record_local_test_email_contact_source.sql) · [인증 계약](../engineering/reauthentication-email.md#지정-로컬-테스트-이메일-재인증)
+`user_reauthentication_emails.verification_source`의 CHECK에 `LOCAL_TEST`를 추가한다. 허용된 기존 전용 계정의 대표 테스트 연락처와 재인증 증명을 구분한다. 기존 저장 행과 연락처·챌린지의 참조 관계를 보존한다. [V65](../../src/main/resources/db/migration/V65__record_local_test_email_contact_source.sql) · [인증 계약](../engineering/reauthentication-email.md)
 
 ## V66 제조사 분류와 계정 선택
 

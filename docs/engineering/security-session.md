@@ -1,7 +1,6 @@
 # 보안·JDBC 세션 기반 (Task 007-1C-1)
 
-현재 단계는 Spring Security 7.1.2 / Spring Session JDBC 4.1.1 기반이다. Boot 4.1.2 BOM으로
-관리한다. 이메일 OTP는 [007-1C-2](email-otp.md), Google OIDC는 [007-1C-3A](google-oidc.md)로 추가했다.
+현행 빌드는 Spring Boot 4.1.3 BOM으로 Spring Security와 Spring Session JDBC 의존성을 관리한다. 이전 도입 단계의 7.1.2 / 4.1.1은 당시 확인 버전이다. 이메일 OTP는 [007-1C-2](email-otp.md), Google OIDC는 [007-1C-3A](google-oidc.md)로 추가했다.
 [007-1C-3B-1](email-reauthentication.md)에 인증 수단 조회와 이메일 재인증을 추가했다. `VerifiedIdentity` 생성은
 인증 성공이 아니다. 후속 검증 코드가 계정 프로비저닝을 완료한 뒤 검증된 계정 UUID만
 `AuthenticationSessionService.establishAfterVerification`에 전달해야 한다.
@@ -41,7 +40,7 @@ V87은 EMAIL 하나에 검색 HMAC-SHA-256과 AES-256-GCM 암호문, 표시용 �
 
 `AccountTiers`는 예약 UUID를 먼저 확인한다. `GET /api/v1/auth/session`과 영상 API는 요청마다 현재 등급을 읽는다. 등급은 세션에 저장하지 않으며 V84부터 관리자 등급 변경 HTTP API를 적용한다. PWA는 확인된 세션 값으로 설정의 계정 요약과 영상 접근 UI를 표시한다. OTP, Google 로그인, 재인증, 기기 세션과 공개 체험의 나머지 접근 제한은 각각 기존 정책을 적용한다.
 
-[PLUS SQL 운영](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [디로딩 자격](../api/deload-periods.md#시작-자격) · [서버 구현](../../src/main/java/com/overload/overload_server/account/AccountTiers.java)
+[PLUS SQL 운영](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [디로딩 자격](../api/deload-periods.md#자격) · [서버 구현](../../src/main/java/com/overload/overload_server/account/AccountTiers.java)
 
 ## 임시 인증 데이터 정리
 

@@ -7,8 +7,7 @@
 ## HTTP 및 활성화 계약
 
 `GOOGLE_REAUTH_ENABLED=false`가 독립 기본값이다. `GOOGLE_OIDC_ENABLED`와 `GOOGLE_REAUTH_ENABLED`가
-모두 true여야 이 실험 기능을 등록한다. 일반 Google LOGIN과 [대표 이메일 등록 확인](reauthentication-email.md)은
-Google LOGIN 플래그만 따르며 이 실험 플래그가 false여도 동작한다. 실제 `.env`는 변경하지 않는다.
+모두 true여야 이 실험 기능을 등록한다. 일반 Google LOGIN과 [이메일 확인이 필요한 신규 가입](../api/authentication.md#google-가입-보류와-기존-계정-연결)은 Google LOGIN 플래그를 따르며 이 실험 플래그가 false여도 동작한다. 실제 `.env`는 변경하지 않는다.
 동일한 검증된 Google 웹 클라이언트를 사용하되 등록 ID `google-reauth`는 서버 내부 구분이다.
 
 Google [공식 Security Bundle 문서](https://developers.google.com/identity/siwg/security-bundle)는 Google 계정의

@@ -1,7 +1,6 @@
 # 계정 프로비저닝·운영 초기값 (Task 007-1B)
 
-현재는 **인증 검증 후 호출할 서버 내부 경로**만 구현되어 있다.
-`AccountProvisioningService.provision(VerifiedIdentity, nickname)`은 계정 생성·재진입을 처리한다.
+현행 V87의 회원 생성은 검증된 이메일 OTP의 `AccountProvisioningService.provisionForLogin` 및 검증된 Google·이메일의 `joinGoogle`을 호출하는 기존 인증 흐름이다. `provision(VerifiedIdentity, nickname)`은 서버 내부 프로비저닝 경로다. 최초 일반 회원에게는 UUID·세대 0, 선택적 닉네임(null 가능), 가입 문서 확인 기록, 기본 휴식/알림, 분석 초기 ON 및 0주, 빈 활성 주간 프리셋 1개(자동 순환 OFF)를 마련한다. 루틴·운동 기록은 사용자 작성 전 비어 있고 제조사 선택 행이 없으면 전체 사용 기본값이다. 가입 이후 온보딩 상태를 저장하는 계약은 아직 없다. [인증 API](../api/authentication.md) · [스키마](../database/schema.md)
 이메일 OTP 접점은 [007-1C-2](email-otp.md), Google OIDC 검증 접점은 [007-1C-3A](google-oidc.md)에 구현했다.
 실제 Google 브라우저 로그인은 도입 당시 확인했습니다. 현행 Frontend 연동은 [PWA 인증](../../../overload-pwa/docs/engineering/authentication.md), 최신 환경 검증은 [테스트 환경](test-environment.md)을 적용합니다.
 공개 계정 생성 HTTP API, 테스트용 HTTP 우회 경로, 앱 시작 시 임의 계정/seed 생성은 없다.

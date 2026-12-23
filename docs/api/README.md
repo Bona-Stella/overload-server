@@ -1,6 +1,6 @@
 # Overload HTTP API 인덱스
 
-2026-12-14 KST 기준 `overload-server` 소스의 제품 HTTP 경로는 **114개**다. 메서드와 전체 경로를 한 건으로 센다. 23개 Controller의 112개 매핑에 Security 로그아웃과 진단 수집 필터의 2개 매핑을 포함한다. `/api/v1` 102개와 Google OAuth 브라우저 플로우 12개로 구성된다. OAuth의 활성 필터와 비활성 시 fallback Controller는 같은 HTTP 경로이므로 한 번 센다. 인벤토리는 경로 목록이며 각 표의 계약 문서가 요청·응답과 정책을 설명한다.
+과거 WORK 11 감사(2026-12-14 KST) 기준 `overload-server` 소스의 제품 HTTP 경로는 **114개**다. 메서드와 전체 경로를 한 건으로 센다. 23개 Controller의 112개 매핑에 Security 로그아웃과 진단 수집 필터의 2개 매핑을 포함한다. `/api/v1` 102개와 Google OAuth 브라우저 플로우 12개로 구성된다. OAuth의 활성 필터와 비활성 시 fallback Controller는 같은 HTTP 경로이므로 한 번 센다. 인벤토리는 경로 목록이며 각 표의 계약 문서가 요청·응답과 정책을 설명한다.
 
 **WORK 11 API Docs 감사 COMPLETE.** 제품 경로 114/114의 문서와 인덱스 연결을 확인했다. 별도 루프백 관리 경로 5개도 아래에 기록했다. Backend `534ab07`의 소스와 문서를 정적으로 대조했다. 전체 API 요청·응답을 실제 서버에 재전송하는 검증은 감사 범위에서 제외했다. 감사에서 Swagger/OpenAPI 의존성과 런타임 엔드포인트는 발견되지 않았다. [감사 결과와 검증 범위](../../../overload-pwa/docs/engineering/reports/WORK11-TECHNICAL-CLOSEOUT.md#backend-api-docs-감사)
 
@@ -13,6 +13,8 @@
 
 ## 제품 경로
 
+2026-12-23 현행 V87 변경은 인증·공개 DEMO와 일반/디로딩 루틴 일괄 삭제에 반영한다. 이전 전체 경로 감사 수치는 해당 커밋에 한정되며 개별 계약과 실제 매핑이 현행 요청의 기준이다.
+
 ### 상태·버전·진단 (3)
 
 공개 Health는 익명 요청에 `200 {"status":"UP"}`를 반환한다. DB 또는 전용 관리 readiness는 별도 확인 경로를 사용한다. [앱 버전](app-version.md) · [브라우저 진단](client-diagnostics.md) · [PWA 버전 검사](../../../overload-pwa/src/pwa/registration.ts) · [PWA 진단 호출](../../../overload-pwa/src/diagnostics/client.ts)
@@ -23,40 +25,42 @@
 | `POST` | `/api/v1/diagnostics/client` |
 | `GET` | `/api/v1/health` |
 
-### 인증·세션 및 OAuth (30)
+### 인증·세션 및 OAuth (32)
 
-[인증·세션 HTTP 계약](authentication.md) · [PWA 인증 호출](../../../overload-pwa/src/features/auth/api.ts). OAuth 콜백은 공급자 응답과 브라우저 탐색으로 유입된다.
+[인증·세션 HTTP 계약](authentication.md) · [PWA 인증 호출](../../../overload-pwa/src/features/auth/api.ts). 공개 DEMO와 Google 가입 보류의 새 경로를 포함한다. Google 재인증의 실험 플래그 및 OAuth 콜백 조건은 개별 계약을 따른다. EMAIL 연결/해제, 별도 재인증 이메일 등록, Google CONTACT는 V87에서 폐기했다.
 
 | 메서드 | HTTP 경로 |
 | --- | --- |
 | `GET` | `/api/v1/auth/csrf` |
+| `GET` | `/api/v1/auth/session` |
 | `GET` | `/api/v1/auth/devices` |
 | `PATCH` | `/api/v1/auth/devices/current` |
 | `POST` | `/api/v1/auth/devices/logout` |
+| `POST` | `/api/v1/auth/logout` |
+| `POST` | `/api/v1/auth/public-demo/login` |
+| `POST` | `/api/v1/auth/public-demo/activity` |
 | `POST` | `/api/v1/auth/email-otp/request` |
 | `POST` | `/api/v1/auth/email-otp/verify` |
 | `GET` | `/api/v1/auth/identities` |
-| `POST` | `/api/v1/auth/identities/email/link` |
-| `POST` | `/api/v1/auth/identities/email/unlink` |
 | `POST` | `/api/v1/auth/identities/google/unlink` |
-| `POST` | `/api/v1/auth/logout` |
 | `GET` | `/api/v1/auth/reauth/email/contact` |
-| `POST` | `/api/v1/auth/reauth/email/registration/cancel` |
-| `POST` | `/api/v1/auth/reauth/email/registration/request` |
-| `POST` | `/api/v1/auth/reauth/email/registration/verify` |
 | `POST` | `/api/v1/auth/reauth/email/request` |
 | `POST` | `/api/v1/auth/reauth/email/verify` |
-| `GET` | `/api/v1/auth/session` |
-| `GET` | `/auth/google/contact/failure` |
+| `POST` | `/api/v1/auth/reauth/email/cancel` |
+| `POST` | `/api/v1/auth/reauth/email/change/request` |
+| `POST` | `/api/v1/auth/reauth/email/change/verify` |
+| `POST` | `/api/v1/auth/reauth/email/change/cancel` |
+| `GET` | `/api/v1/auth/google/signup` |
+| `POST` | `/api/v1/auth/google/signup/request` |
+| `POST` | `/api/v1/auth/google/signup/verify` |
+| `POST` | `/api/v1/auth/google/signup/cancel` |
 | `GET` | `/auth/google/failure` |
 | `GET` | `/auth/google/link/failure` |
 | `GET` | `/auth/google/reauth/failure` |
 | `GET` | `/login/oauth2/code/google` |
-| `GET` | `/login/oauth2/code/google-contact` |
 | `GET` | `/login/oauth2/code/google-link` |
 | `GET` | `/login/oauth2/code/google-reauth` |
 | `GET` | `/oauth2/authorization/google` |
-| `POST` | `/oauth2/contact/google` |
 | `POST` | `/oauth2/link/google` |
 | `POST` | `/oauth2/reauth/google` |
 
@@ -91,7 +95,7 @@
 | `GET` | `/api/v1/workout-settings` |
 | `PATCH` | `/api/v1/workout-settings` |
 
-### 루틴·조합 메모·장비 선호 (12)
+### 루틴·조합 메모·장비 선호 (13)
 
 [루틴, 조합 메모 및 제조사 선호](routine-management.md) · [PWA 운동·루틴 호출](../../../overload-pwa/src/features/workout-online/api.ts).
 
@@ -101,6 +105,7 @@
 | `PUT` | `/api/v1/exercise-combination-memos/{exerciseId}` |
 | `GET` | `/api/v1/routines` |
 | `POST` | `/api/v1/routines` |
+| `DELETE` | `/api/v1/routines` |
 | `DELETE` | `/api/v1/routines/{id}` |
 | `GET` | `/api/v1/routines/{id}` |
 | `PUT` | `/api/v1/routines/{id}` |
@@ -152,7 +157,7 @@
 | `PUT` | `/api/v1/weekly-schedule/presets/{id}/name` |
 | `PUT` | `/api/v1/weekly-schedule/rotation` |
 
-### 디로딩 (22)
+### 디로딩 (23)
 
 [분석·추천·자격](deload-analysis.md) · [디로딩 기간과 임시 계획](deload-periods.md) · [G5 디로딩 세션](workout-sessions.md#g5-2-디로딩-세션) · [PWA 디로딩 호출](../../../overload-pwa/src/features/deload/api.ts).
 
@@ -171,6 +176,7 @@
 | `POST` | `/api/v1/deload-periods/{period}/method/preview` |
 | `PUT` | `/api/v1/deload-periods/{period}/return-to-general` |
 | `POST` | `/api/v1/deload-periods/{period}/routines` |
+| `DELETE` | `/api/v1/deload-periods/{period}/routines` |
 | `DELETE` | `/api/v1/deload-periods/{period}/routines/{routine}` |
 | `PUT` | `/api/v1/deload-periods/{period}/routines/{routine}` |
 | `PUT` | `/api/v1/deload-periods/{period}/routines/{routine}/retention` |

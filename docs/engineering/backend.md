@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+2026-12-23 · WORK 03-B. PWA v0.15.73의 시작 화면과 실제 인증 연결은 기존 인증·세션·공개 DEMO 계약을 사용한다. 공통 PostgreSQL 18.7·Flyway V87의 데이터 및 서버 API 변경은 없다. 실제 Spring과 격리 V87에서 직접 DEMO 로그인, START·snapshot·FINISH 및 OTP 흐름을 검증한 이력이다. [프런트엔드 개발 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태). WORK 03-C 신규 일반 회원 온보딩은 미구현이며 신규 회원 생성·기본값은 [계정 프로비저닝](account-provisioning.md)을 적용한다.
+
 2026-12-22 · WORK 02-H. OTP 제한 정책은 현행 시간·횟수와 목적별 범위를 유지한다. 격리 PostgreSQL에서 실패 발급 두 건과 간격 위반 한 건을 포함해 다섯 번째 요청의 발급 제한이 반환되더라도 유효한 최신 OTP를 검증할 수 있음을 확인했다. 실제 공통 로그의 503 두 건·429 한 건·202 두 건과 36분대 안내의 관계를 [이메일 OTP 계약](email-otp.md#정책기술-제한값)에 기록했다. 같은 V87 공통 환경을 사용한다.
 
 2026-12-22 · WORK 02-G 실발송 후속. 공통 검수에서 Resend HTTP 422와 앱 HTTP 503을 같은 요청으로 확인했다. 발신 주소 설정의 중복 표시명을 제거하고 발송 준비 검사에 주소 형태를 적용했다. 집중 로컬 발송 대역의 인증 목적 3종과 보안 알림, 잘못된 발신 설정 4종을 확인했다. DB·프런트 번들 변경은 없다. [실발송 설정](email-otp.md)
@@ -127,7 +129,7 @@ OTP 클래스 전체에서 실패한 20건은 같은 HEAD의 격리 복사본에
 
 **2026-12-15 · WORK 16 Phase C·D.** 승인된 HTML 네 OTP와 변경 보안 알림을 기존 발송기에 연결했다. HTML·일반 텍스트 및 공식 CID 워드마크를 제공하고 요청 정보는 기존 인증 경계에서 가져온다. 신규 migration은 없다. 로컬 발송·OTP 단위 31건과 격리 PostgreSQL·Spring 통합 4건을 통과했다. 공통 PC/LAN 및 Google 검수 Spring에 적용했고 V76, v0.10.0/최소 v0.4.1, 기존 PWA 릴리스와 Spring Health를 확인했다. 검수 실발송은 비활성 상태다. OVERLOAD 전용 키와 외부 사서함 수신·CID 표시는 Phase E 범위다. [이메일 계약](email-otp.md#승인된-인증-이메일과-변경-알림) · [변경 완료 통지](reauthentication-email.md#대표-재인증-이메일-변경--work-16)
 
-**2026-12-15 · WORK 16 Phase B.** V76의 대표 이메일 변경 전용 OTP와 세션 증명 버전을 사용한다. EMAIL 로그인 신원은 별도 원자적 교체에서 공용 로그인 세대를 전진시킨다. 기존 계정·운동 세대·Google 신원·다른 기기 로그인과 편집권을 유지한다. PC/LAN 공통 검수 DB와 Google 검수 DB에 V76 적용을 확인했다. [대표 이메일 계약](reauthentication-email.md#대표-재인증-이메일-변경--work-16) · [EMAIL 로그인 주소 교체](email-identities.md#email-로그인-주소-교체--work-16) · [검증·적용 범위](../../../overload-pwa/docs/engineering/reports/WORK16-PHASE-B-EMAIL-CHANGE.md)
+**2026-12-15 · WORK 16 Phase B.** V76의 대표 이메일 변경 전용 OTP와 세션 증명 버전을 사용한다. EMAIL 로그인 신원은 별도 원자적 교체에서 공용 로그인 세대를 전진시킨다. 기존 계정·운동 세대·Google 신원·다른 기기 로그인과 편집권을 유지한다. PC/LAN 공통 검수 DB와 Google 검수 DB에 V76 적용을 확인했다. [대표 이메일 계약](reauthentication-email.md#대표-재인증-이메일-변경--work-16) · [EMAIL 로그인 주소 교체](email-identities.md) · [검증·적용 범위](../../../overload-pwa/docs/engineering/reports/WORK16-PHASE-B-EMAIL-CHANGE.md)
 
 **2026-12-13 · WORK 11 Phase B.** Request ID와 대표 request dispatch, 안전한 예외 원인 및 쓰기 트랜잭션 결과, 작업 실행 정보, 제한된 PWA 진단 수신 및 루프백 준비 상태·지표를 제공한다. 공통 검수 v0.9.1은 기존 V74를 사용한다. [관측성 명세](../../../overload-pwa/docs/engineering/observability.md) · [진단 API](../api/client-diagnostics.md)
 
