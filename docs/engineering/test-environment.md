@@ -31,7 +31,9 @@ WORK 02-G의 developer 공통 검수는 초기화된 전용 볼륨에서 정상 
 
 WORK 11 Phase B-R02 Windows 검수는 PC 4175, 기존 CA의 LAN HTTPS 4176, 호스트 Spring과 Docker PostgreSQL 18.6/V74를 사용한다. 제품·검수 제어·Actuator 관리는 각각 별도 루프백 포트다. 아래 세대별 포트·Flyway 값은 당시 적용 이력이다. [운영 관측성](../../../overload-pwa/docs/engineering/observability.md) · [WORK 11 R02](../../../overload-pwa/docs/engineering/reports/WORK11-PHASE-B-R02-LIBRARY-ADOPTION.md)
 
-마지막 문서화된 WORK 03-B(2026-12-23)는 PostgreSQL 18.7·Flyway V87과 PWA v0.15.73, 최소 지원 v0.15.66을 사용했다. 4176 HTTPS는 같은 서버의 신뢰 CA 검수 경로다. V55~V86은 각 호스트와 시점의 기록이다. 2026-12-23 문서 현행화 작업에서 PC HTTP·LAN HTTPS(기존 공개 CA 검증)의 Health UP, 최신/최소 버전, 기존 WORK 03-B 정적 자산 해시 각 8개를 읽기 전용으로 재확인했다. PostgreSQL 18.7·Flyway V87 및 [실제 카탈로그](../database/catalog-v87.md)를 대조했다. 실제 실행 상태와 접속 주소는 검수 직전에 확인한다. [WORK 03-B 실행 근거](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#work-03-b-실제-시작-화면과-인증)
+2026-12-23 WORK 03-C-01~02-R01은 기존 PostgreSQL 18.7·Flyway V87의 같은 검수 볼륨에서 PWA v0.15.75를 제공한다. PC 4175 HTTP와 같은 호스트의 4176 신뢰 CA 기반 LAN HTTPS에서 Spring Health UP, 최소 지원 v0.15.66 및 정적 자산을 확인했다. 교체 전후 회원·운동·세션 등 23개 테이블의 건수와 지문이 일치한다. 실제 실행 상태와 접속 주소는 검수 직전에 확인한다. [공통 실행과 적용 근거](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#work03-c-r01-common-review) · [카탈로그](../database/catalog-v87.md)
+
+2026-12-24 WORK 03-C-01~02-R02에서 같은 PostgreSQL 18.7·Flyway V87 볼륨으로 PWA v0.15.76을 제공한다. PC 4175 및 검수 CA의 LAN HTTPS 4176에서 Spring Health UP을 확인했다. 회원·루틴·일정·운동·세션을 포함한 23개 테이블의 건수와 지문이 교체 전후 일치했다. 실제 생성, 삭제, START 및 FINISH는 격리 DB에서 검증했다. [R02 실행과 적용 근거](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#work03-c-r02-common-review)
 
 - PC `http://127.0.0.1:4175/`, 현행 LAN `http://192.168.0.9:4175/`. `GET /api/v1/health`의 `200 {"status":"UP"}`와 별도로 실제 DB의 Flyway 이력을 확인한다. Spring과 제어 포트, DB 호스트 매핑은 실행마다 달라질 수 있으므로 실행 상태를 참조한다. LAN에 공개하는 앱 포트는 4175다. 3D 대조 시점의 loopback 포트는 Spring 59708, 제어 59709, PostgreSQL 32835였다.
 - 2026-12-02 전환 작업은 V53 백업을 격리 DB에 복원 검증한 후 기존 컨테이너·볼륨에 V54·V55를 적용했다. 전환 기록상 기존 계정, 운동 기록 40건, 설정, 영상 허용 및 사용량을 보존했다. Chrome PC와 LAN 모바일 뷰포트에서 기존 계정 OTP, 홈·루틴·기록 상세·카탈로그·기기 관리·휴식과 알림을 확인했고, 해당 검수의 외부 영상 API 호출은 0건이다.

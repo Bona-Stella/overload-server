@@ -20,6 +20,8 @@
 | `/api/v1/statistics/trend` | 필수 날짜 쌍과 `dimension`, 선택 `sessionScope`(기본 ALL). ALL에는 target 없음, EXERCISE/MUSCLE은 UUID, FRONT_BACK/PPL/REGION은 해당 코드 `target` 필요. | `{userId,dataGeneration,range,dimension,target,days,totals}`. 일별 `date,completedSets,volumeKg`와 기간 합계. |
 | `/api/v1/statistics/weekly-muscle-plan` | `presetId` UUID 필수. | `{userId,dataGeneration,presetId,presetVersion,scheduleVersion,routineVersions,plannedSets,plannedWorkoutDays,byDimension,muscleGroupSubtotals}`. 선택 당시 현재 배정과 루틴 계획. |
 
+WORK 03-C-03 일반 홈은 `performed-exercises`의 하루 날짜 범위와 `sessionScope=GENERAL&limit=1`을 사용한다. 날짜 범위는 종료 시각과 별개인 저장된 `workoutDate`에 적용한다. 인증 계정·현재 운동 세대의 삭제되지 않은 FINISHED·AUTO_CLOSED 안에서 남아 있는 웨이트 수행 세트 또는 COMPLETED 유산소를 읽는다. 조회 성공의 빈 후보 목록은 해당 날짜와 모드에서 유효한 후보를 찾지 못한 결과다. [홈 전환](../../../overload-pwa/docs/engineering/screen-transitions.md#work03-home-record-return)
+
 수행 후보의 기본값은 날짜 제한 없음, ALL 및 EXERCISE다. 전체 운동 이력의 운동별 검색에서는 반환된 `key`를 [종료 기록 검색](workout-sessions.md#종료-운동-목록)의 `target`으로 사용한다. 기간 쌍은 지정 시 1~366일이다. 후보와 추이는 실제 유효 수행을 사용하며 최근 검색의 북마크는 계정·세대·조건에 묶인다. 전면/후면·PPL·부위·근육은 독립 기준이고, 근육별 참여·기여와 공식 총중량은 분리한다. 선택 프리셋 계획은 적용 이력이나 실제 수행량을 바꾸지 않는다. [query와 응답](../../src/main/java/com/overload/overload_server/statistics/ActivityQuery.java) · [근육 계획 DTO](../../src/main/java/com/overload/overload_server/statistics/ClassifiedSets.java)
 
 수행 후보의 세션 범위 기본값은 `ALL`이다. `GENERAL` 또는 `DELOAD` 지정 시 서버는 후보 그룹화와 페이지 생성 전에 해당 범위의 세션으로 제한한다. 커서는 발급된 조회 범위에서만 재사용한다.
@@ -147,6 +149,7 @@ Weight = { plannedSets, completedSets, reps, volumeLoadKg, setsWithoutVolume }
 - 시작 시점의 `InitialPlan`에 부하 의미가 없는 웨이트 배치는 `plannedDays[].plan.weightPlacements[]`의 `loadSemantics`를 생략한다. 현재 루틴 상세의 확정 부하 의미와 과거 계획 스냅샷의 사실을 구별한다. 이 직렬화 규칙은 ASSISTANCE의 수행 세트 및 총중량 집계에 영향을 주지 않는다.
 
 - 날짜별로 해당 날짜에 유효한 최신 일정 version을 찾는다. 최초 등록은 당일 즉시 적용하며 첫 주 등록 전 날짜만 BEFORE_REGISTRATION으로 제외한다. 그 날짜에는 적용 계획·완료 근거가 없고 unknownPlanDays를 증가시키지 않는다. 휴식 또는 소급 계획을 만들지 않는다. 최초 등록 주보다 앞선 주는 UNKNOWN이며 과거 분모를 추정하지 않는다. 명시적 휴식 일정은 REST다.
+- 일반 홈의 당일 기록 안내는 같은 오늘 날짜의 `plannedDays`가 `status: REST`, `plan: null`일 때 휴식일 문구를 사용한다. 시작 당시 배정 계획이 보존된 날에는 현재 등록된 루틴이나 프리셋 배정이 없어도 기록 탭을 안내한다. [홈 화면 조작](../../../overload-pwa/docs/product/ui-ux.md#31-홈--home)
 - 예정일에 해당 루틴을 시작한 증거가 있으면 가장 이른 시작의 불변 InitialPlan을 그날 계획 표시/계획 세트 원본으로 사용한다. 삭제/ACTIVE 세션도 시작 계획의 증거는 유지하며 실제 수행 분자에는 기존처럼 미삭제 종료 세션만 사용한다. 시작한 세션이 없으면 당시 계획 이력의 현지 날짜 종료 이전 최신값을 사용한다. 미래/오늘 계획에는 현재 확인된 최신 자료만 반영하며 지난 날짜를 이후 편집으로 바꾸지 않는다.
 - routine_plan_history는 조회 구간의 날짜별 마지막 계획과 구간 직전 기준만, 일정은 적용일별 마지막 version·구간 직전 기준·최초version1을 읽는다. 최초 이력은 같은 SQL의 UNION으로 확보하여 최근20개 편집에 의존하지 않는다. 세션/근육별 N+1 없이 추가 최대3개 고정 query를 사용한다. 적용 계획의 세트에는 **운동하지 않은 예정일**도 포함한다. 근육별 분류·중복 제거는 위의 실제 집계와 같은 기준이다.
 - 완료 후보는 예정일 날짜·예정 루틴이 모두 일치하는 미삭제 FINISHED/AUTO_CLOSED 세션이다. 각 후보의 **자기 InitialPlan**과 현재 유효 수행을 비교한다. 웨이트는 원래 슬롯 또는 ST-18이 인정하는 대체 슬롯의 유효 완료 세트 수와 최초 setCount를 비교한다. AppliedPlan 축소나 순수 추가 종목은 분자/분모를 바꾸지 않는다. 반복·승인 중량 성과 평가를 이 달성률 산식에 섞지 않는다.

@@ -57,7 +57,9 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
-2026-12-23 · WORK 03-B. PWA v0.15.73의 시작 화면과 실제 인증 연결은 기존 인증·세션·공개 DEMO 계약을 사용한다. 공통 PostgreSQL 18.7·Flyway V87의 데이터 및 서버 API 변경은 없다. 실제 Spring과 격리 V87에서 직접 DEMO 로그인, START·snapshot·FINISH 및 OTP 흐름을 검증한 이력이다. [프런트엔드 개발 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태). WORK 03-C 신규 일반 회원 온보딩은 미구현이며 신규 회원 생성·기본값은 [계정 프로비저닝](account-provisioning.md)을 적용한다.
+2026-12-23 · WORK 03-B. PWA v0.15.73의 시작 화면과 실제 인증 연결은 기존 인증·세션·공개 DEMO 계약을 사용한다. 공통 PostgreSQL 18.7·Flyway V87의 데이터 및 서버 API 변경은 없다. 실제 Spring과 격리 V87에서 직접 DEMO 로그인, START·snapshot·FINISH 및 OTP 흐름을 검증한 이력이다. [프런트엔드 개발 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태). WORK 03-C-01~02는 기존 루틴과 적용 일정 응답을 사용하는 [PWA 홈 안내](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#work03-home-setup-decision)다. 신규 회원 생성·기본값은 [계정 프로비저닝](account-provisioning.md)을 적용한다.
+
+2026-12-24 · WORK 03-C-01~02-R02의 홈 생성 완료는 기존 루틴 생성 응답과 후속 목록·일정 조회 계약을 사용한다. 생성 응답이 확인된 뒤 목록 조회에 실패한 경우 PWA에서 읽기 복구를 제공한다. 마지막 루틴 삭제 뒤 재등록해도 적용 일정과 서버 이력은 기존 계약으로 조회한다. [PWA 전환과 읽기 복구](../../../overload-pwa/docs/engineering/screen-transitions.md#work03-home-setup-transitions)
 
 2026-12-22 · WORK 02-H. OTP 제한 정책은 현행 시간·횟수와 목적별 범위를 유지한다. 격리 PostgreSQL에서 실패 발급 두 건과 간격 위반 한 건을 포함해 다섯 번째 요청의 발급 제한이 반환되더라도 유효한 최신 OTP를 검증할 수 있음을 확인했다. 실제 공통 로그의 503 두 건·429 한 건·202 두 건과 36분대 안내의 관계를 [이메일 OTP 계약](email-otp.md#정책기술-제한값)에 기록했다. 같은 V87 공통 환경을 사용한다.
 
