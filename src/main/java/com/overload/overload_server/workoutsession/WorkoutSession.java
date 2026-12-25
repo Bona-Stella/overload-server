@@ -61,6 +61,16 @@ public class WorkoutSession {
         return true;
     }
 
+    /** The user discarded a workout in progress. Closing and deleting it at one instant is the durable mark of that choice. */
+    void cancel(Instant at) {
+        status = "AUTO_CLOSED";
+        closedAt = at;
+        deletedAt = at;
+        updatedAt = at.isBefore(updatedAt) ? updatedAt : at;
+        version++;
+    }
+    boolean cancelled() { return status.equals("AUTO_CLOSED") && deletedAt != null && deletedAt.equals(closedAt); }
+
     void markDeloadAbandoned(Instant at) {
         if (status.equals("ACTIVE")) {
             status = "AUTO_CLOSED";

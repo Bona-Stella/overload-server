@@ -1058,6 +1058,63 @@ class WorkoutSessionIntegrationTests {
         calendarAt("2026-11-09T19:00:00Z");reviewDates();assertThat(daily("2026-11-09").get("state")).isEqualTo("PERFORMED");
         var revision=daily("2026-11-09").get("revision");node(sendFinish(finished));assertThat(daily("2026-11-09").get("revision")).isEqualTo(revision);assertThat(daily("2026-11-09").get("needs_recheck")).isEqualTo(false);
     }
+    @Test void cancellingErasesAWorkoutInProgressAsIfItNeverStarted() throws Exception {
+        calendarAt("2026-11-09T00:00:00Z");
+        node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
+        var before=plannedMonday();
+        var base=startOn("2026-11-09");
+        var recorded=state(base,List.of(calendarSet(base,"2026-11-09",1)),List.of(),List.of(),List.of(),List.of());
+        node(save(1,recorded));
+        assertThat(plannedMonday().get("achievement").get("displayStatus").asString()).isEqualTo("PENDING");
+
+        var body=cancelBody();
+        var stale=new LinkedHashMap<>(body);stale.put("localRevision","0");
+        error(cancel(stale),409,"REVISION_STALE");
+        var otherDevice=new LinkedHashMap<>(body);otherDevice.put("editorDeviceId",UUID.randomUUID().toString());
+        error(cancel(otherDevice),409,"EDITOR_OWNERSHIP_LOST");
+        assertThat(row().get("status")).isEqualTo("ACTIVE");
+
+        var cancelled=node(cancel(body));
+        assertThat(cancelled.get("status").asString()).isEqualTo("AUTO_CLOSED");
+        assertThat(cancelled.get("deletedAt").isNull()).isFalse();
+        assertThat(cancelled.get("snapshot").get("state").get("performedSets").size()).isZero();
+        assertThat(node(cancel(body))).isEqualTo(cancelled);
+        assertThat(row()).containsEntry("version",2L).containsEntry("abandoned_at",null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=? AND deleted_at IS NULL",Integer.class,session)).isZero();
+
+        assertThat(node(browser.get(BASE+"/active")).get("session").isNull()).isTrue();
+        assertThat(node(browser.get(BASE+"/closed?view=MONTH&month=2026-11")).get("sessions").size()).isZero();
+        var after=plannedMonday();
+        assertThat(after.get("status")).isEqualTo(before.get("status"));
+        assertThat(after.get("plan")).isEqualTo(before.get("plan"));
+        assertThat(after.get("achievement")).isEqualTo(before.get("achievement"));
+        error(save(2,recorded),409,"SESSION_DELETED");
+        error(sendFinish(finishBody(2,recorded)),409,"SESSION_DELETED");
+
+        calendarAt("2026-11-09T19:00:00Z");reviewDates();
+        assertThat(daily("2026-11-09")).containsEntry("state","MISSED").containsEntry("first_session_id",null);
+    }
+    @Test void aWorkoutStartedAfterACancelledOneIsAssessedNormally() throws Exception {
+        calendarAt("2026-11-09T00:00:00Z");
+        node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
+        startOn("2026-11-09");node(cancel(cancelBody()));
+        session=UUID.randomUUID();var again=startOn("2026-11-09");
+        var sets=List.of(calendarSet(again,"2026-11-09",1),calendarSet(again,"2026-11-09",2),calendarSet(again,"2026-11-09",3));
+        finishOn(again,"2026-11-09",sets);
+        // The planned cardio is left out, so the second workout itself is a partial result.
+        assertThat(plannedMonday().get("achievement").get("displayStatus").asString()).isEqualTo("PARTIAL");
+        assertThat(daily("2026-11-09").get("first_session_id")).isEqualTo(session);
+        error(cancel(cancelBody()),409,"SESSION_NOT_ACTIVE");
+    }
+    private JsonNode plannedMonday() throws Exception {
+        return node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-09&toDateExclusive=2026-11-16")).get("plannedDays").get(0);
+    }
+    private Map<String,Object> cancelBody() {
+        var current=row();
+        return new LinkedHashMap<>(Map.of("dataGeneration","0","expectedVersion",current.get("version").toString(),"editorDeviceId",current.get("editor_device_id").toString(),
+                "writerEpoch",current.get("writer_epoch").toString(),"localRevision",current.get("local_revision").toString(),"confirm",true));
+    }
+    private HttpResponse<String> cancel(Map<String,Object> body) throws Exception { return browser.send("POST",path()+"/abandon",json(body),csrf); }
     @Test void swappingPastWeekdayKeepsTheCompletedFactsAndAddsOneAppliedVersion() throws Exception {
         calendarAt("2026-11-09T00:00:00Z");
         node(browser.send("PUT", schedulePath(), json(scheduleBody("0", List.of(

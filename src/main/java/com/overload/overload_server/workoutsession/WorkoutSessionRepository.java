@@ -171,4 +171,5 @@ public class WorkoutSessionRepository {
     }
     void insert(WorkoutSession value) { entityManager.persist(value); }
     void flush() { entityManager.flush(); }
+    void refresh(WorkoutSession session) { entityManager.refresh(session); }
 }

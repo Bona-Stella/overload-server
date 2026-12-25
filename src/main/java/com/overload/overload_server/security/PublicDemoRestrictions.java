@@ -16,7 +16,7 @@ final class PublicDemoRestrictions extends OncePerRequestFilter {
     private final BooleanSupplier available;
     private static final String UUID_SEGMENT = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
     private static final Pattern DELOAD_ROUTINE = Pattern.compile("/api/v1/deload-periods/" + UUID_SEGMENT + "/routines(?:/" + UUID_SEGMENT + ")?");
-    private static final Pattern DELOAD_ABANDON = Pattern.compile("/api/v1/workout-sessions/" + UUID_SEGMENT + "/abandon");
+    private static final Pattern WORKOUT_CANCEL = Pattern.compile("/api/v1/workout-sessions/" + UUID_SEGMENT + "/abandon");
 
     PublicDemoRestrictions(BooleanSupplier available) { this.available = available; }
 
@@ -47,6 +47,6 @@ final class PublicDemoRestrictions extends OncePerRequestFilter {
                 || (method.equals("DELETE") && path.startsWith("/api/v1/") && !DELOAD_ROUTINE.matcher(path).matches())
                 || (path.startsWith("/api/v1/workout-sessions/")
                     && (path.endsWith("/takeover") || path.endsWith("/abandon")
-                        && !(method.equals("POST") && DELOAD_ABANDON.matcher(path).matches())));
+                        && !(method.equals("POST") && WORKOUT_CANCEL.matcher(path).matches())));
     }
 }

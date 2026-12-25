@@ -60,14 +60,23 @@ public class WorkoutSessionService {
     WorkoutSessionResponses.Detail abandon(UUID owner,UUID id,WorkoutSessionRequests.Abandon input) {
         return TransactionExecution.observe("workout-session", "workout.abandon", starts,()->{
             if(sessions.lockOwnerForStart(owner)!=input.generation())throw new WorkoutSessionFailure(DATA_GENERATION_MISMATCH);
-            var session=find(owner,input.generation(),id,true);if(!session.deload())throw new WorkoutSessionFailure(INVALID_SNAPSHOT);
+            var session=find(owner,input.generation(),id,true);
             if(!session.editorDeviceId.equals(input.device())||session.writerEpoch!=input.epoch())throw new WorkoutSessionFailure(EDITOR_OWNERSHIP_LOST);
             if(session.localRevision!=input.revision())throw new WorkoutSessionFailure(REVISION_STALE);
-            if(session.abandonedAt!=null){if(input.version()==Long.MAX_VALUE||session.version!=input.version()+1)throw new WorkoutSessionFailure(SESSION_VERSION_CONFLICT);return response(session);}
+            if(session.deload()?session.abandonedAt!=null:session.cancelled()){if(input.version()==Long.MAX_VALUE||session.version!=input.version()+1)throw new WorkoutSessionFailure(SESSION_VERSION_CONFLICT);return response(session);}
+            if(!session.deload()&&session.deletedAt!=null)throw new WorkoutSessionFailure(SESSION_DELETED);
+            if(!session.deload()&&!session.status.equals("ACTIVE"))throw new WorkoutSessionFailure(session.status.equals("AUTO_CLOSED")?SESSION_AUTO_CLOSED:SESSION_NOT_ACTIVE);
             if(session.version!=input.version())throw new WorkoutSessionFailure(SESSION_VERSION_CONFLICT);
-            if(sessions.hadActivity(id))throw new WorkoutSessionFailure(DELOAD_ACTIVITY_RECORDED);
+            if(session.deload()&&sessions.hadActivity(id))throw new WorkoutSessionFailure(DELOAD_ACTIVITY_RECORDED);
             if(session.version==Long.MAX_VALUE)throw new WorkoutSessionFailure(WRITE_CONFLICT);
-            var at=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);if(at.isBefore(session.startedAt))throw new WorkoutSessionFailure(CLOCK_CONTEXT_INVALID);
+            var at=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            if(!session.deload()){
+                session.cancel(at);sessions.flush();
+                // The deletion trigger erased the stored plan and performances. Answer with what is left.
+                sessions.refresh(session);
+                return response(session);
+            }
+            if(at.isBefore(session.startedAt))throw new WorkoutSessionFailure(CLOCK_CONTEXT_INVALID);
             session.markDeloadAbandoned(at);
             sessions.flush();
             return response(session);

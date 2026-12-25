@@ -634,6 +634,15 @@ FINISHED/AUTO_CLOSED가 확정된 무수행 세션은 [기간 취소 트랜잭�
 
 실제 수행 표식 `had_deload_activity`는 유효 웨이트 세트 또는 양의 COMPLETED 유산소와 같은 트랜잭션에서 한 번 설정한다. V83에서 실제 최초 활동 시각을 파기하고 수행 여부만 일정 보호에 사용한다. START·SKIPPED·무수행 종료는 표식을 설정하지 않는다. 기록 저장이 롤백되면 표식도 롤백된다. 최초 수행 이후에는 정정·삭제·종료에 관계없이 기간의 일정 보호에 사용한다.
 
+### 진행 중 운동 취소
+
+`POST /api/v1/workout-sessions/{id}/abandon`은 일반 운동의 [운동 취소](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-cancel)에도 사용한다. 요청 필드와 편집 기기·epoch·revision·version 확인은 위 디로딩 정리와 같다. 공개 체험 계정도 현재 로그인 기기에서 사용할 수 있다.
+
+- ACTIVE 일반 세션을 한 트랜잭션에서 같은 시각의 `closedAt`·`deletedAt`을 가진 AUTO_CLOSED로 바꾸고 version을 1 올린다. 두 시각이 같은 AUTO_CLOSED가 취소의 표식이다. 기존 삭제 트리거가 계획과 수행값을 파기하며 `abandonedAt`은 설정하지 않는다.
+- 취소한 세션은 ACTIVE·종료 목록·통계와 그날의 최초 시작 근거에서 제외한다. 이미 루틴에 반영한 승인 중량은 기록 삭제와 같이 유지한다.
+- 같은 요청의 재시도는 최초 결과를 그대로 반환한다. 이미 종료된 세션은 409 SESSION_NOT_ACTIVE 또는 SESSION_AUTO_CLOSED, 삭제된 세션은 409 SESSION_DELETED다. 취소 뒤의 snapshot·FINISH도 409 SESSION_DELETED다.
+- 디로딩 세션은 수행 기록이 있으면 기존대로 409 DELOAD_ACTIVITY_RECORDED다.
+
 ## 일반 운동 PWA 소비 확인 — 2026-11-13
 
 당시의 일반 운동 평가·정정과 화면 연결 근거를 보존한다. 현재는 detail과 봉인 weight-review·변경 이력을 사용한다. 조합별 메모는 [독립 메모 API](workout-online-write.md#getput-apiv1exercise-combination-memosexerciseid)와 로컬 저장이 담당한다. [Frontend 현행 구현](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태)

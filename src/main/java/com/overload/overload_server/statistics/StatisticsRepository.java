@@ -20,6 +20,8 @@ import static com.overload.overload_server.statistics.StatisticsCalculator.*;
 public class StatisticsRepository {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String OWNER_RANGE = " ws.user_id=? AND ws.data_generation=? AND ws.workout_date>=? AND ws.workout_date<? ";
+    /** A cancelled workout was closed and deleted at one instant and counts as never started. */
+    private static final String NOT_CANCELLED = " AND (ws.status<>'AUTO_CLOSED' OR ws.deleted_at IS DISTINCT FROM ws.closed_at)";
     private static final String OWNER_DATES = OWNER_RANGE + " AND ws.deleted_at IS NULL ";
     private static final String SCOPE = OWNER_RANGE + " AND " + PerformedFacts.CLOSED + " ";
     private static final String SET_ROWS = """
@@ -261,7 +263,8 @@ public class StatisticsRepository {
                        ws.deload_period_id IS NULL AS general, ws.workout_timeline::text, ws.status, ws.ended_at,
                        ws.timing_completed_at_checkpoint, ws.started_at, ws.schedule_version_at_start, ws.deload_plan_id,
                 """ + PerformedFacts.CLOSED + " AS closed FROM workout_sessions ws WHERE " + OWNER_RANGE
-                + sessionScope.predicate() + " AND (ws.deload_period_id IS NULL OR (" + PerformedFacts.CLOSED + "))", row -> {
+                + sessionScope.predicate() + " AND (ws.deload_period_id IS NULL OR (" + PerformedFacts.CLOSED + "))"
+                + NOT_CANCELLED, row -> {
             var id = row.getObject(1, UUID.class);
             var day = row.getObject(2, LocalDate.class);
             var initial = JSON.readValue(row.getString(3), InitialPlan.class);
