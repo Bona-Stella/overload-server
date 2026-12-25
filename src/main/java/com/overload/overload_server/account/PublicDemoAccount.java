@@ -1,7 +1,6 @@
 package com.overload.overload_server.account;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.UUID;
 
 /** The single shared account is identified by its reserved server-side identity. */
@@ -15,12 +14,6 @@ public final class PublicDemoAccount {
     private PublicDemoAccount() { }
 
     public static boolean is(UUID owner) { return ID.equals(owner); }
-
-    public static Instant expiresAt(Instant started, Instant activity) {
-        var absolute = started.plus(LOGIN_LIFETIME);
-        var idle = activity.plus(IDLE_TIMEOUT);
-        return idle.isBefore(absolute) ? idle : absolute;
-    }
 
     public static Duration idleTimeout(UUID owner) { return is(owner) ? IDLE_TIMEOUT : NORMAL_IDLE_TIMEOUT; }
 }

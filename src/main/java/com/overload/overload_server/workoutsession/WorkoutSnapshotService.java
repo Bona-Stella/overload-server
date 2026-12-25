@@ -82,6 +82,7 @@ public class WorkoutSnapshotService {
             session.completionWeightReview=data.reviewReferences(WorkoutReviewService.freeze(session,assessments.weightReview(session,now),locked.scope(),locked.definitions()));
             session.endedAt=input.endedAt();session.closedAt=now;session.status="FINISHED";
             data.flush();
+            sessions.recordDemoFinish(session);
             benchmarks.publish(session,assessment);
             return finishAck(session,false);
         }, value -> value.duplicate() ? "CONFIRMED_EXISTING" : "APPLIED");

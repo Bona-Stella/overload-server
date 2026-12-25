@@ -99,42 +99,43 @@ public class AuthDeviceSessions {
 				now, now));
 	}
 
-    // Only a CSRF-protected, device-bound activity request advances the DEMO idle deadline.
+    // A CSRF-protected, device-bound activity request or a confirmed workout finish advances the DEMO idle deadline.
+    // While this login edits an ACTIVE workout, only the absolute deadline applies.
     // Regular authentication reads never write the DEMO activity timestamp.
     record DemoWindow(UUID deviceId, Instant checkedAt, Instant idleExpiresAt, Instant absoluteExpiresAt) { }
 
     DemoWindow demoWindow(String sessionId) {
         var now = policy.now();
         return jdbc.query("""
-                SELECT d.device_id, d.login_started_at, d.last_authenticated_at
+                SELECT d.device_id, d.login_started_at, d.last_authenticated_at,
+                    EXISTS (SELECT 1 FROM workout_sessions w
+                        WHERE w.user_id=d.user_id AND w.editor_device_id=d.device_id AND w.status='ACTIVE') AS working_out
                 FROM auth_device_sessions d JOIN spring_session s ON s.primary_id=d.spring_session_primary_id
                 JOIN users u ON u.id=d.user_id
                 WHERE s.session_id=? AND d.user_id=? AND s.principal_name=? AND s.expiry_time>?
                     AND NOT u.suspended AND NOT u.recovery_auth_locked AND NOT d.admin_scope
                 """, (row, index) -> {
             var started = row.getTimestamp("login_started_at").toInstant();
-            var activity = row.getTimestamp("last_authenticated_at").toInstant();
-            if (started.isAfter(now) || !now.isBefore(PublicDemoAccount.expiresAt(started, activity))) return null;
-            return new DemoWindow(row.getObject("device_id", UUID.class), now,
-                    activity.plus(PublicDemoAccount.IDLE_TIMEOUT), started.plus(PublicDemoAccount.LOGIN_LIFETIME));
+            var absolute = started.plus(PublicDemoAccount.LOGIN_LIFETIME);
+            var idle = row.getBoolean("working_out") ? absolute
+                    : row.getTimestamp("last_authenticated_at").toInstant().plus(PublicDemoAccount.IDLE_TIMEOUT);
+            if (started.isAfter(now) || !now.isBefore(idle) || !now.isBefore(absolute)) return null;
+            return new DemoWindow(row.getObject("device_id", UUID.class), now, idle, absolute);
         }, sessionId, PublicDemoAccount.ID, PublicDemoAccount.ID.toString(), System.currentTimeMillis())
                 .stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
     }
 
     DemoWindow demoActivity(String sessionId, UUID device) {
-        var now = policy.now().truncatedTo(ChronoUnit.MICROS);
-        jdbc.update("""
-                UPDATE auth_device_sessions d SET last_authenticated_at=?
-                FROM spring_session s, users u
-                WHERE d.spring_session_primary_id=s.primary_id AND d.user_id=u.id
-                    AND d.user_id=? AND d.device_id=? AND s.session_id=? AND s.principal_name=?
-                    AND s.expiry_time>? AND NOT u.suspended AND NOT u.recovery_auth_locked AND NOT d.admin_scope
-                    AND d.login_started_at<=? AND d.login_started_at>?
-                    AND d.last_authenticated_at>? AND d.last_authenticated_at<=?
-                """, Timestamp.from(now), PublicDemoAccount.ID, device, sessionId, PublicDemoAccount.ID.toString(),
-                System.currentTimeMillis(), Timestamp.from(now), Timestamp.from(now.minus(PublicDemoAccount.LOGIN_LIFETIME)),
-                Timestamp.from(now.minus(PublicDemoAccount.IDLE_TIMEOUT)), Timestamp.from(now.minusSeconds(10)));
         var window = demoWindow(sessionId);
+        if (window != null && window.deviceId().equals(device)) {
+            var now = window.checkedAt().truncatedTo(ChronoUnit.MICROS);
+            jdbc.update("""
+                    UPDATE auth_device_sessions d SET last_authenticated_at=? FROM spring_session s
+                    WHERE d.spring_session_primary_id=s.primary_id AND s.session_id=?
+                        AND d.user_id=? AND d.device_id=? AND d.last_authenticated_at<=?
+                    """, Timestamp.from(now), sessionId, PublicDemoAccount.ID, device, Timestamp.from(now.minusSeconds(10)));
+            window = demoWindow(sessionId);
+        }
         if (window == null || !window.deviceId().equals(device)) throw new SessionReauthentication.SessionChanged();
         return window;
     }

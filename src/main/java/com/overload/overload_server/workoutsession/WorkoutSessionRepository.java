@@ -110,16 +110,26 @@ public class WorkoutSessionRepository {
         if (!session.status.equals("ACTIVE")) return false;
         if (PublicDemoAccount.is(session.userId)) {
             var deadline = jdbc.query("""
-                    SELECT d.login_started_at,d.last_authenticated_at FROM auth_device_sessions d
+                    SELECT d.login_started_at FROM auth_device_sessions d
                     JOIN spring_session s ON s.primary_id=d.spring_session_primary_id
                     WHERE d.user_id=? AND d.device_id=? AND s.principal_name=? AND NOT d.admin_scope
-                    """, (row,index) -> PublicDemoAccount.expiresAt(row.getTimestamp(1).toInstant(),row.getTimestamp(2).toInstant()),
+                    """, (row,index) -> row.getTimestamp(1).toInstant().plus(PublicDemoAccount.LOGIN_LIFETIME),
                     session.userId,session.editorDeviceId,session.userId.toString()).stream().findFirst();
+            // An uninterrupted exercise sends no new facts, so its editor login only has the absolute deadline.
             if (deadline.isPresent()) return !now.isBefore(deadline.get());
             // The baseline replay has no login membership. The live expiry job also retires orphaned editors.
             if (closeOrphan) return true;
         }
         return !now.isBefore(session.lastWorkoutSyncedAt.plus(PublicDemoAccount.idleTimeout(session.userId)));
+    }
+
+    /** A finish may be confirmed long after the last reported touch. Keep the DEMO login for its summary. */
+    void recordDemoFinish(WorkoutSession session) {
+        if (!PublicDemoAccount.is(session.userId)) return;
+        jdbc.update("""
+                UPDATE auth_device_sessions SET last_authenticated_at=greatest(last_authenticated_at,?)
+                WHERE user_id=? AND device_id=? AND NOT admin_scope
+                """, java.sql.Timestamp.from(session.closedAt), session.userId, session.editorDeviceId);
     }
 
     boolean expireIfDue(WorkoutSession session, Instant now) {

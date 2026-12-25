@@ -799,8 +799,20 @@ class DeloadSessionIntegrationTests {
             // The expired observer must not close the current writer's exercise.
             assertThat(ok(writer.get(expiredPath)).get("status").asString()).isEqualTo("ACTIVE");
             assertThat(other.loginAsPublicDemo()).isNotEqualTo(otherDevice);
-            clock("2026-11-08T03:30:10Z");
+            // The editor stays signed in past the idle limit while its workout is ACTIVE.
+            clock("2026-11-08T03:45:00Z");
+            var working = ok(writer.get("/api/v1/auth/session"));
+            assertThat(working.get("idleExpiresAt").asString()).isEqualTo("2026-11-08T05:00:10Z");
+            assertThat(working.get("absoluteExpiresAt")).isEqualTo(working.get("idleExpiresAt"));
+            var activity = JSON.writeValueAsString(Map.of("deviceId", device));
+            assertThat(writer.send("POST", "/api/v1/auth/public-demo/activity", activity, writer.csrf()).statusCode()).isEqualTo(200);
+            assertThat(ok(writer.get(expiredPath)).get("status").asString()).isEqualTo("ACTIVE");
+            rejected(other.send("POST", cancelPath, cancel, other.csrf()), "ACTIVE_SESSION_EXISTS");
+            clock("2026-11-08T05:00:09Z");
+            assertThat(ok(writer.get(expiredPath)).get("status").asString()).isEqualTo("ACTIVE");
+            clock("2026-11-08T05:00:10Z");
             assertThat(writer.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
+            other.loginAsPublicDemo();
             assertThat(ok(other.get(expiredPath)).get("status").asString()).isEqualTo("AUTO_CLOSED");
             assertThat(ok(other.send("POST", cancelPath, cancel, other.csrf())).at("/period/status").asString()).isEqualTo("CANCELLED");
             assertThat(ok(other.get(expiredPath)).get("deletedAt").isNull()).isFalse();
@@ -816,12 +828,15 @@ class DeloadSessionIntegrationTests {
                     JSON.writeValueAsString(startBody(todayPlan(),UUID.randomUUID(),newDevice)),writer.csrf());
             assertThat(exerciseResponse.statusCode()).as(exerciseResponse.body()).isEqualTo(201);
             var performedSession = JSON.readTree(exerciseResponse.body());
-            clock("2026-11-08T03:33:00Z");
+            // Finishing after a long quiet exercise leaves a full idle window for its summary.
+            clock("2026-11-08T05:36:00Z");
+            other.loginAsPublicDemo();
             var actual = saveBody(performedSession,1,withSets(performedSession,1));
             actual.put("endedAt",EmailOtpFixtures.CLOCK.instant());
             var finished = ok(writer.send("POST","/api/v1/workout-sessions/"+performedSession.get("id").asString()+"/finish",
                     JSON.writeValueAsString(actual),writer.csrf()));
             assertThat(finished.get("approvalResults").size()).isZero();
+            assertThat(ok(writer.get("/api/v1/auth/session")).get("idleExpiresAt").asString()).isEqualTo("2026-11-08T06:06:00Z");
             var completed = ok(writer.send("POST",PATH+"/"+nextPeriod+"/complete",JSON.writeValueAsString(command()),writer.csrf()));
             assertThat(completed.at("/period/status").asString()).isEqualTo("COMPLETED");
             var priorVersion = completed.at("/period/version").asString();
