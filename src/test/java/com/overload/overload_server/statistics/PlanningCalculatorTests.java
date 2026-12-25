@@ -85,9 +85,10 @@ class PlanningCalculatorTests {
         assertThat(result.effective().decimal()).isEqualTo("0.5");assertThat(result.days().get(2).status()).isEqualTo("REST");
         assertThat(result.days().get(2).achievement().officialFraction()).isNull();
     }
-    @Test void withoutScheduleEvidenceThePastIsUnknownNotAnInventedZeroDaySchedule() {
+    @Test void neverRegisteredScheduleHasNoPlanInsteadOfUnknownEvidence() {
         var a=session(1,1);var result=calc(List.of(a),completed(a,4,1),scheduleEvidence(List.of(),baseline(),List.of()));
-        assertThat(result.unknownDays()).isEqualTo(7);assertThat(result.days()).allSatisfy(d->assertThat(d.status()).isEqualTo("UNKNOWN"));
+        assertThat(result.unknownDays()).isZero();assertThat(result.knownPlannedDays()).isZero();
+        assertThat(result.days()).allSatisfy(d->{assertThat(d.status()).isEqualTo("BEFORE_REGISTRATION");assertThat(d.plan()).isNull();});
     }
     @Test void thursdayFirstRegistrationExcludesEarlierDaysAndCountsOnlyThreeRemainingPlannedDays() {
         var thursday=monday.plusDays(3);
@@ -102,7 +103,13 @@ class PlanningCalculatorTests {
         var next=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.plusDays(7),monday.plusDays(14)),new Input(List.of(),List.of(),List.of()),proof);
         assertThat(next.knownPlannedDays()).isEqualTo(4);assertThat(next.unknownDays()).isZero();
         var past=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.minusDays(7),monday),new Input(List.of(),List.of(),List.of()),proof);
-        assertThat(past.unknownDays()).isEqualTo(7);
+        assertThat(past.unknownDays()).isZero();assertThat(past.knownPlannedDays()).isZero();
+        assertThat(past.days()).allSatisfy(d->assertThat(d.status()).isEqualTo("BEFORE_REGISTRATION"));
+    }
+    @Test void missingPlanHistoryAfterRegistrationRemainsUnknown() {
+        var result=calc(List.of(),List.of(),scheduleEvidence(List.of(schedule()),List.of(),List.of()));
+        assertThat(result.unknownDays()).isEqualTo(4);assertThat(result.knownPlannedDays()).isZero();
+        assertThat(result.days().getFirst().status()).isEqualTo("UNKNOWN");
     }
     @Test void sundayRegistrationWithNoRemainingWorkoutDayHasKnownZeroDenominator() {
         var first=new WeeklySchedule.Version("1",monday.plusDays(6),"Asia/Seoul",Instant.EPOCH,List.of(new WeeklySchedule.Assignment(1,routine)));

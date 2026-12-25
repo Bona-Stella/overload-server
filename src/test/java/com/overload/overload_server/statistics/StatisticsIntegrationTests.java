@@ -283,8 +283,8 @@ class StatisticsIntegrationTests {
         assertThat(data.get("summary").get("volumeLoadKg").asString()).isEqualTo("2140");
         assertThat(data.get("summary").get("completedSets").asString()).isEqualTo("3");
         assertThat(data.get("summary").get("plannedSets").asString()).isEqualTo("0");
-        assertThat(data.get("planCoverage").asString()).isEqualTo("PARTIAL_SCHEDULE_HISTORY");
-        assertThat(data.get("plannedWorkoutDays").isNull()).isTrue();assertThat(data.get("routineAchievementPercent").isNull()).isTrue();
+        assertThat(data.get("planCoverage").asString()).isEqualTo("FULL_SCHEDULE_HISTORY");
+        assertThat(data.get("plannedWorkoutDays").asInt()).isZero();assertThat(data.get("routineAchievementPercent").isNull()).isTrue();
         var groups = success(browser.get(PATH)).get("actualGroups");
         assertThat(groups.at("/unknownByDimension/region").asString()).isEqualTo("3");
         assertThat(groups.at("/byDimension/muscles").size()).isGreaterThanOrEqualTo(32);
@@ -473,7 +473,7 @@ class StatisticsIntegrationTests {
         assertThat(data.get("userId").asString()).isEqualTo(owner.toString());
         assertThat(data.get("dataGeneration").asString()).isEqualTo(Long.toString(generation));
         assertThat(data.get("summary").get("completedSets").asString()).isEqualTo("0");
-        assertThat(data.get("plannedWorkoutDays").isNull()).isTrue();
+        assertThat(data.get("plannedWorkoutDays").asInt()).isZero();
     }
     @Test void retiredStatisticsEndpointHasNoHandler() {
         var mappings=app.getBean(org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
@@ -481,9 +481,9 @@ class StatisticsIntegrationTests {
                 .doesNotContain("/api/v1/statistics").contains("/api/v1/statistics/overview");
     }
     String csrf() throws Exception{return JSON.readTree(browser.get("/api/v1/auth/csrf").body()).get("token").asString();}
-    @Test void unregisteredDatesRemainUnknownWithTheNewEvidenceQueries(){
+    @Test void unregisteredDatesHaveNoPlanWithTheNewEvidenceQueries(){
         var result=app.getBean(StatisticsService.class).overview(owner,new StatisticsQuery(LocalDate.of(2026,11,2),LocalDate.of(2026,11,9)));
-        assertThat(result.unknownPlanDays()).isEqualTo(7);assertThat(result.statistics().plannedWorkoutDays()).isNull();
+        assertThat(result.unknownPlanDays()).isZero();assertThat(result.statistics().plannedWorkoutDays()).isZero();
     }
     JsonNode routine(int setCount) throws Exception {
         return routine(setCount,CatalogFixtures.reviewedExercise(jdbc));
@@ -571,7 +571,7 @@ class StatisticsIntegrationTests {
         assertThat(result.get("effectiveWorkoutDays").asString()).isEqualTo("2.25");assertThat(stats.get("summary").get("plannedSets").asString()).isEqualTo("16");
         assertThat(stats.get("summary").get("completedSets").asString()).isEqualTo("14");
         assertThat(result.get("plannedDays").get(4).at("/achievement/officialFraction/numerator").asString()).isEqualTo("0");
-        assertThat(overview(monday.minusDays(14)).get("statistics").get("plannedWorkoutDays").isNull()).isTrue();
+        assertThat(overview(monday.minusDays(14)).get("statistics").get("plannedWorkoutDays").asInt()).isZero();
     }
     @Test void weeklySetTotalsIncludeUnperformedPlansAndPreserveExtraSessions() throws Exception {
         var standard = CatalogFixtures.reviewedExercise(jdbc);
@@ -596,7 +596,7 @@ class StatisticsIntegrationTests {
         assertThat(partial.at("/statistics/summary/plannedSets").asString()).isEqualTo("66");
         assertThat(partial.at("/statistics/summary/completedSets").asString()).isEqualTo("18");
         assertThat(partial.at("/plannedDays/5/achievement/completedExercises").asInt()).isZero();
-        assertThat(overview(monday.minusDays(7)).at("/statistics/planCoverage").asString()).isEqualTo("PARTIAL_SCHEDULE_HISTORY");
+        assertThat(overview(monday.minusDays(7)).at("/statistics/planCoverage").asString()).isEqualTo("FULL_SCHEDULE_HISTORY");
 
         for (int i = 0; i < 5; i++) perform(full, monday.plusDays(2), 4);
         var excess = overview(monday);
@@ -665,7 +665,9 @@ class StatisticsIntegrationTests {
         var changed=schedule(r,"1",List.of(2,4));assertThat(changed.get("appliedAt").asString().substring(0,10)).isEqualTo(thursday.toString());
         assertThat(overview(monday).get("plannedDays").get(3).get("plan")).isEqualTo(first.get("plannedDays").get(3).get("plan"));assertThat(overview(monday.plusDays(7)).get("statistics").get("plannedWorkoutDays").asInt()).isEqualTo(2);
         assertThat(jdbc.queryForMap("SELECT * FROM weekly_schedule_versions WHERE user_id=? AND version=1",owner)).isEqualTo(original);
-        assertThat(overview(monday.minusDays(7)).get("statistics").get("plannedWorkoutDays").isNull()).isTrue();
+        var beforeFirstWeek=overview(monday.minusDays(7));
+        assertThat(beforeFirstWeek.get("statistics").get("plannedWorkoutDays").asInt()).isZero();assertThat(beforeFirstWeek.get("statistics").get("routineAchievementPercent").isNull()).isTrue();
+        assertThat(beforeFirstWeek.get("unknownPlanDays").asInt()).isZero();assertThat(beforeFirstWeek.get("noPlannedWorkouts").asBoolean()).isTrue();
     }
     @Test void sundayRegistrationWithNoRemainingPlannedDayDoesNotInventAchievementAndNextWeekHasAllDays() throws Exception {
         var sunday=LocalDate.of(2026,11,15);
@@ -703,7 +705,7 @@ class StatisticsIntegrationTests {
         assertThat(activate(applied, activeId(applied), null)).isEqualTo(applied);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=?", Integer.class, owner)).isZero();
         var day = LocalDate.parse(applied.get("appliedAt").asString().substring(0,10));
-        assertThat(overview(day.minusDays(1)).get("plannedDays").get(0).get("status").asString()).isEqualTo("UNKNOWN");
+        assertThat(overview(day.minusDays(1)).get("plannedDays").get(0).get("status").asString()).isEqualTo("BEFORE_REGISTRATION");
     }
 
     @Test void concurrentPresetCreationCapsAtFourAndDeletingCompactsWithoutChangingIds() throws Exception {

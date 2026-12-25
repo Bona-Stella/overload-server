@@ -26,7 +26,7 @@ final class PlanningCalculator {
         var cardio=new HashMap<UUID,Map<UUID,InitialPlanCompletion.CardioEvidence>>();
         facts.cardio().forEach(c->cardio.computeIfAbsent(c.sessionId(),ignored->new HashMap<>()).put(c.activityId(),new InitialPlanCompletion.CardioEvidence(c.activeMs(),c.distance(),c.actualSpeedKmh())));
         var registration=evidence.schedules().stream().filter(s->s.version().equals("1")).map(WeeklySchedule.Version::effectiveFrom).findFirst().orElse(null);
-        var firstMonday=registration==null?null:registration.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        boolean neverRegistered=evidence.schedules().isEmpty();
         for(LocalDate date:query.fromDate().datesUntil(query.toDateExclusive()).toList()) {
             var daily=evidence.daily().get(date);
             var pinned=firstStart(evidence,date);
@@ -37,7 +37,8 @@ final class PlanningCalculator {
                 continue;
             }
             if(schedule==null){
-                if(registration!=null&&date.isBefore(registration)&&!date.isBefore(firstMonday))
+                // No schedule existed yet, so there is no plan to verify. Only a gap after registration is missing evidence.
+                if(neverRegistered||registration!=null&&date.isBefore(registration))
                     result.add(new PlannedDay(date,"BEFORE_REGISTRATION",null,null));
                 else {unknown++;result.add(new PlannedDay(date,"UNKNOWN",null,null));}
                 continue;

@@ -129,9 +129,8 @@ public class StatisticsService {
                 .mapToLong(placement -> placement.plan().targetSeconds() * 1000L).sum()) : null;
         int completedSessions = facts.sessions().size();
         boolean hasCompletedWorkout = completedSessions > 0 || repository.hasCompletedWorkout(owner, generation);
-        // An account without any registered schedule has no plan. Gaps in a registered schedule remain unknown.
-        boolean neverRegistered = evidence != null && evidence.boundaryVersion() == null && evidence.schedules().isEmpty();
-        boolean noPlannedWorkouts = plan.knownPlannedDays() == 0 && (known || neverRegistered);
+        // Days before the first registered schedule have no plan. Gaps in a registered schedule remain unknown.
+        boolean noPlannedWorkouts = known && plan.knownPlannedDays() == 0;
         return new StatisticsOverview(statistics, verifiable ? plan.effective().decimal() : null, plan.unknownDays(),
                 plan.unverifiableDays(), plan.days(), StatisticsCalculator.cardioByKind(facts), StatisticsCalculator.cardioByCategory(facts),
                 plannedCardioMs, new ClassifiedSets.PlannedGroups(planned.plannedDimensions(muscles), planned.unknown()),
