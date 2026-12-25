@@ -123,10 +123,16 @@ class AccountRepository {
 				""", Long.class, userId, generation);
 	}
 
+	/** Starting values for a new account and for a full workout reset; saved values are never rewritten. */
+	private static final String DEFAULT_REST = """
+			[{"minReps": 1, "maxReps": 10, "seconds": 180}, {"minReps": 11, "maxReps": 12, "seconds": 150},
+			 {"minReps": 13, "maxReps": 15, "seconds": 120}, {"minReps": 16, "maxReps": null, "seconds": 90}]
+			""";
+
 	void insertInitialWorkoutData(UUID userId, long generation) {
 		jdbc.update("""
-				INSERT INTO user_workout_settings (user_id, data_generation) VALUES (?, ?)
-				""", userId, generation);
+				INSERT INTO user_workout_settings (user_id, data_generation, rest_intervals) VALUES (?, ?, ?::jsonb)
+				""", userId, generation, DEFAULT_REST);
 		analysis.initializeWorkoutGeneration(userId, generation);
 		var presetId = UUID.randomUUID();
 		jdbc.update("""

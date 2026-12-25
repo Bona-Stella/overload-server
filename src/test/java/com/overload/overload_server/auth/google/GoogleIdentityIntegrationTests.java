@@ -317,7 +317,7 @@ class GoogleIdentityIntegrationTests {
             assertThat(count("SELECT count(*) FROM workout_sessions")).isZero();
             assertThat(count("SELECT count(*) FROM routines")).isZero();
             var rest = JSON.readTree(get(fresh, "/api/v1/workout-settings").body()).get("rest");
-            assertThat(rest.findValues("seconds").stream().map(value -> value.asInt())).containsExactly(210, 180, 120, 90);
+            assertThat(rest.findValues("seconds").stream().map(value -> value.asInt())).containsExactly(180, 150, 120, 90);
             assertError(withdraw(fresh, newOwner, csrf(fresh)), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
             assertNoTokens();
         }

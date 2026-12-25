@@ -136,7 +136,7 @@ Google 식별자 연결 변경 버전을 사용자별로 관리한다.
 | `created_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 생성 시각. |
 | `updated_at` | `timestamp with time zone` | NO | `CURRENT_TIMESTAMP` | — | 마지막 갱신 시각. |
 | `version` | `bigint` | NO | `0` | — | 행 또는 이력의 버전. |
-| `rest_intervals` | `jsonb` | NO | 1~5회 210초, 6~10회 180초, 11~15회 120초, 16회 이상 90초 (V61 신규 행) | — | 순서가 있는 `{minReps,maxReps,seconds}` 배열. 마지막 `maxReps`는 JSON null. |
+| `rest_intervals` | `jsonb` | NO | 1~5회 210초, 6~10회 180초, 11~15회 120초, 16회 이상 90초 (V61 컬럼 기본값. 가입·초기화는 앱이 [현재 기본값](../api/workout-online-write.md#patch-apiv1workout-settings)을 명시) | — | 순서가 있는 `{minReps,maxReps,seconds}` 배열. 마지막 `maxReps`는 JSON null. |
 | `visual` | `text` | NO | `'FLASH'::text` | — | 시각 모드. |
 | `top` | `boolean` | NO | `true` | — | 타이머 상단 시각 표시. |
 | `bottom` | `boolean` | NO | `true` | — | 타이머 하단 시각 표시. |
