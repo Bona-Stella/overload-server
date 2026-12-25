@@ -14,14 +14,16 @@ public record StatisticsOverview(StatisticsResponse statistics, String effective
             String manualRecords,String calculatedRecords,String unknownSourceRecords,String recordsWithoutDistance) { }
     public record Fraction(String numerator, String denominator) { }
     public record Achievement(Integer plannedExercises, Integer completedExercises, UUID selectedSessionId,
-                              Fraction officialFraction, String displayStatus) { }
+                              Fraction officialFraction, String displayStatus, PerformedRoutine performedRoutine) { }
+    /** The routine of the selected session. It can differ from the routine assigned to the date. */
+    public record PerformedRoutine(UUID id, String name, String tag) { }
     public record PlannedDay(LocalDate date, String status, String scheduleVersion, RoutineResponses.Detail plan,
                              String reviewStatus, String reviewRevision, Achievement achievement) {
         public PlannedDay(LocalDate date, String status, String version, RoutineResponses.Detail plan) {
             this(date, status, version, plan, null, null,
                     "REST".equals(status)
-                            ? new Achievement(0, 0, null, null, "REST")
-                            : new Achievement(null, null, null, null, "UNVERIFIABLE"));
+                            ? new Achievement(0, 0, null, null, "REST", null)
+                            : new Achievement(null, null, null, null, "UNVERIFIABLE", null));
         }
     }
 }

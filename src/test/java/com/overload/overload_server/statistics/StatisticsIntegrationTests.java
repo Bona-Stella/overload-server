@@ -434,7 +434,8 @@ class StatisticsIntegrationTests {
         WorkoutReadFixtures.observer = event -> {
             String query = event.sql().stripLeading().toLowerCase(Locale.ROOT);
             if (!event.before() || (!query.startsWith("select") && !query.startsWith("with"))
-                    || query.contains("spring_session") || query.startsWith("select recovery_service_open(")) return;
+                    || query.contains("spring_session") || query.startsWith("select recovery_service_open(")
+                    || query.startsWith("select recovery_settle(")) return; // Scheduled every five seconds on another thread.
             selects.add(event.sql());assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
             try { assertThat(event.connection().isReadOnly()).isTrue();assertThat(event.connection().getTransactionIsolation()).isEqualTo(java.sql.Connection.TRANSACTION_REPEATABLE_READ); }
             catch(java.sql.SQLException failure){throw new AssertionError(failure);}
@@ -561,16 +562,20 @@ class StatisticsIntegrationTests {
         var finish=Map.of("dataGeneration","0","editorDeviceId",device,"writerEpoch","0","localRevision","1","snapshot",snapshot,"endedAt",at.plusSeconds(600));
         assertThat(browser.send("POST","/api/v1/workout-sessions/"+id+"/finish",JSON.writeValueAsString(finish),csrf()).statusCode()).isEqualTo(200);
     }
-    @Test void weeklyScheduleCountsMissedDaysAndBestSingleInitialPlanSession() throws Exception {
+    @Test void weeklyScheduleCountsBestSingleSessionsAndRestDayWorkForTheMissedDay() throws Exception {
         var routine=routine(1);var saved=schedule(routine,"0",List.of(1,2,4,5));var monday=LocalDate.parse(saved.get("appliedAt").asString().substring(0,10));
         assertThat(saved.get("appliedScheduleVersion").asString()).isEqualTo("1");
         perform(routine,monday,4);perform(routine,monday.plusDays(1),2);perform(routine,monday.plusDays(3),3);
         perform(routine,monday.plusDays(1),1);perform(routine,monday.plusDays(2),4);
         var result=overview(monday);var stats=result.get("statistics");
-        assertThat(stats.get("plannedWorkoutDays").asInt()).isEqualTo(4);assertThat(stats.get("routineAchievementPercent").asString()).isEqualTo("56.25");
-        assertThat(result.get("effectiveWorkoutDays").asString()).isEqualTo("2.25");assertThat(stats.get("summary").get("plannedSets").asString()).isEqualTo("16");
+        assertThat(stats.get("plannedWorkoutDays").asInt()).isEqualTo(4);assertThat(stats.get("routineAchievementPercent").asString()).isEqualTo("81.25");
+        assertThat(result.get("effectiveWorkoutDays").asString()).isEqualTo("3.25");assertThat(stats.get("summary").get("plannedSets").asString()).isEqualTo("16");
         assertThat(stats.get("summary").get("completedSets").asString()).isEqualTo("14");
         assertThat(result.get("plannedDays").get(4).at("/achievement/officialFraction/numerator").asString()).isEqualTo("0");
+        assertThat(result.get("plannedDays").get(2).at("/achievement/displayStatus").asString()).isEqualTo("FULL");
+        assertThat(result.get("plannedDays").get(2).at("/achievement/performedRoutine/id").asString()).isEqualTo(routine.get("id").asString());
+        var untilTuesday=success(browser.get("/api/v1/statistics/overview?fromDate="+monday+"&toDateExclusive="+monday.plusDays(2)));
+        assertThat(untilTuesday.get("plannedDays").size()).isEqualTo(2);assertThat(untilTuesday.at("/statistics/summary/completedSets").asString()).isEqualTo("7");
         assertThat(overview(monday.minusDays(14)).get("statistics").get("plannedWorkoutDays").asInt()).isZero();
     }
     @Test void weeklySetTotalsIncludeUnperformedPlansAndPreserveExtraSessions() throws Exception {
@@ -603,7 +608,7 @@ class StatisticsIntegrationTests {
         assertThat(excess.at("/statistics/summary/plannedSets").asString()).isEqualTo("66");
         assertThat(excess.at("/statistics/summary/completedSets").asString()).isEqualTo("78");
     }
-    @Test void sharedJudgmentKeepsScheduledBestSingleResultAndStoredFactsUnchanged() throws Exception {
+    @Test void sharedJudgmentUsesBestSingleResultAndRestDayWorkWithoutChangingStoredFacts() throws Exception {
         var r=routine(4);var saved=schedule(r,"0",List.of(1,2));var monday=LocalDate.parse(saved.get("appliedAt").asString().substring(0,10));
         perform(r,monday,2);perform(r,monday,3);
         var extra=routine(1);perform(extra,monday,4);perform(r,monday.plusDays(2),4);
@@ -617,14 +622,14 @@ class StatisticsIntegrationTests {
         }
         assertThat(fractions).containsExactlyInAnyOrder(com.overload.overload_server.completion.ExactFraction.of(1,2),com.overload.overload_server.completion.ExactFraction.of(3,4));
         var result=overview(monday);
-        assertThat(result.get("effectiveWorkoutDays").asString()).isEqualTo("0.75");
+        assertThat(result.get("effectiveWorkoutDays").asString()).isEqualTo("1.75");
         assertThat(result.get("statistics").get("plannedWorkoutDays").asInt()).isEqualTo(2);
-        assertThat(result.get("statistics").get("routineAchievementPercent").asString()).isEqualTo("37.5");
+        assertThat(result.get("statistics").get("routineAchievementPercent").asString()).isEqualTo("87.5");
         assertThat(result.get("plannedDays").get(2).get("status").asString()).isEqualTo("REST");
         assertThat(jdbc.queryForList("SELECT to_jsonb(s)::text FROM workout_sessions s WHERE user_id=? ORDER BY id",String.class,owner)).isEqualTo(before);
         assertThat(jdbc.queryForList("SELECT to_jsonb(p)::text FROM performed_sets p WHERE session_id IN(SELECT id FROM workout_sessions WHERE user_id=?) ORDER BY id",String.class,owner)).isEqualTo(setsBefore);
     }
-    @Test void independentDeloadReadIncludesUnscheduledAndRestWorkWhileGeneralPlanStaysZero() throws Exception {
+    @Test void independentDeloadReadIncludesUnscheduledWorkWhileGeneralPlanAcceptsOnlyScheduledRoutines() throws Exception {
         // This historical API fixture uses October's clock; align its new account before creating exercise facts.
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);
         jdbc.update("UPDATE users SET created_at='2026-10-01T00:00:00Z' WHERE id=?",owner);
@@ -638,9 +643,9 @@ class StatisticsIntegrationTests {
         assertThat(independent.n()).isEqualTo(2);assertThat(independent.lowerE()).isEqualTo(com.overload.overload_server.completion.ExactFraction.of(2,1));
         assertThat(independent.e()).isNull(); // G3 cursor/dirty inputs still await their ordinary review.
         var general=overview(monday);
-        assertThat(general.get("effectiveWorkoutDays").asString()).isEqualTo("0");
+        assertThat(general.get("effectiveWorkoutDays").asString()).isEqualTo("1");
         assertThat(general.get("statistics").get("plannedWorkoutDays").asInt()).isEqualTo(2);
-        assertThat(general.get("statistics").get("routineAchievementPercent").asString()).isEqualTo("0");
+        assertThat(general.get("statistics").get("routineAchievementPercent").asString()).isEqualTo("50");
         assertThat(general.get("plannedDays").get(2).get("status").asString()).isEqualTo("REST");
         assertThat(success(browser.get("/api/v1/deload-analysis")).get("confirmedWeeks").isNull()).isTrue();
         assertThat(jdbc.queryForList("SELECT to_jsonb(s)::text FROM workout_sessions s WHERE user_id=? ORDER BY id",String.class,owner)).isEqualTo(sessions);

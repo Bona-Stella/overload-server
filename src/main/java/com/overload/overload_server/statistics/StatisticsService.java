@@ -98,11 +98,13 @@ public class StatisticsService {
 
     StatisticsOverview overview(UUID owner, StatisticsQuery period, ActivityQuery.SessionScope sessionScope) {
         long generation = repository.generation(owner);
-        var range = repository.read(owner, generation, period, sessionScope);
-        var facts = range.facts();
-        var evidence = sessionScope == ActivityQuery.SessionScope.DELOAD ? null : planning.read(owner, generation, period, range);
-        var plan = evidence == null ? planning.deload(owner, generation, period, facts)
-                : PlanningCalculator.calculate(owner, generation, period, facts, evidence);
+        boolean deload = sessionScope == ActivityQuery.SessionScope.DELOAD;
+        // Another day of the same week can make up a planned date, so read whole weeks and total only the period.
+        var weeks = deload ? period : period.wholeWeeks();
+        var range = repository.read(owner, generation, weeks, sessionScope);
+        var facts = range.facts().within(period);
+        var plan = deload ? planning.deload(owner, generation, period, facts)
+                : PlanningCalculator.calculate(owner, generation, period, range.facts(), planning.read(owner, generation, weeks, range));
         var weights=plan.days().stream().filter(d->d.plan()!=null).flatMap(d->d.plan().weightPlacements().stream()
                 .map(w->new StatisticsCalculator.PlannedWeight(d.date(),w.standardExerciseId(),w.exerciseName(),w.setCount()))).toList();
         boolean known=plan.unknownDays()==0,verifiable=known&&plan.unverifiableDays()==0;

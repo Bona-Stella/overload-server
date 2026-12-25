@@ -77,13 +77,66 @@ class PlanningCalculatorTests {
         assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().achievement().completedExercises()).isZero();
         assertThat(result.days().getFirst().plan().weightPlacements()).allSatisfy(w->assertThat(w.setCount()).isEqualTo(4));
     }
-    @Test void bestSingleSessionWinsWithoutCombiningDisjointHalfSessionsAndRestDayDoesNotFillPlan() {
+    @Test void bestSingleSessionWinsWithoutCombiningDisjointHalfSessionsAndRestDayFillsOneMissingDay() {
         var a=session(1,1);var b=session(1,1);var rest=session(3,1);var sets=new ArrayList<>(completed(a,2,1));
         for(int n=2;n<4;n++)sets.add(new SetFact(UUID.randomUUID(),b.id(),b.initial().weightExercises().get(n).sessionExerciseId(),standard,"lift",BigDecimal.TEN,8,null));
         sets.addAll(completed(rest,4,1));
         var result=calc(List.of(a,b,rest),sets,evidence(List.of(a,b,rest),baseline()));
-        assertThat(result.effective().decimal()).isEqualTo("0.5");assertThat(result.days().get(2).status()).isEqualTo("REST");
-        assertThat(result.days().get(2).achievement().officialFraction()).isNull();
+        assertThat(result.effective().decimal()).isEqualTo("1.5");assertThat(result.days().get(2).status()).isEqualTo("REST");
+        assertThat(result.days().get(2).plan()).isNull();
+        assertThat(result.days().get(2).achievement().displayStatus()).isEqualTo("FULL");
+        assertThat(result.days().get(2).achievement().performedRoutine().id()).isEqualTo(routine);
+    }
+    final UUID legs=UUID.randomUUID();
+    /** Monday: routine, Wednesday: legs, Friday: routine. */
+    WeeklySchedule.Version mixed(){return new WeeklySchedule.Version("1",monday,"Asia/Seoul",monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),
+            List.of(new WeeklySchedule.Assignment(1,routine),new WeeklySchedule.Assignment(3,legs),new WeeklySchedule.Assignment(5,routine)));}
+    Session of(UUID id,int weekday){var s=session(weekday,1);var p=s.initial();return new Session(s.id(),s.date(),new InitialPlan(2,id,"other","0",p.weightExercises(),p.cardioActivities()),s.applied());}
+    PlanningCalculator.Result mixedWeek(StatisticsQuery query,List<Session> sessions,List<SetFact> sets,Set<Integer> missed) {
+        var plan=plan(1,"0");
+        var revisions=new ArrayList<>(baseline());
+        revisions.add(new PlanningCalculator.Revision(monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),false,
+                new RoutineResponses.Detail(owner,"0",legs,"0","legs",plan.weightPlacements(),List.of(),"LEGS",null)));
+        var daily=new HashMap<LocalDate,PlanningCalculator.Daily>();
+        missed.forEach(day->daily.put(monday.plusDays(day-1),new PlanningCalculator.Daily(null,Instant.EPOCH,"1",day==3?legs:routine,"0","MISSED",1,false)));
+        var anchors=sessions.stream().map(s->new PlanningCalculator.Anchor(s.id(),s.date(),s.date().atTime(10,0).toInstant(ZoneOffset.UTC),s.initial(),null)).toList();
+        return PlanningCalculator.calculate(owner,0,query,new Input(sessions,sets,List.of()),
+                new PlanningCalculator.Evidence(List.of(mixed()),revisions,anchors,null,null,daily,Set.of(),Set.of()));
+    }
+    @Test void anotherScheduledRoutineCompletesThePlannedDayAndKeepsTheAssignedPlan() {
+        var first=session(1,1);var swapped=session(3,1);
+        var sets=new ArrayList<>(completed(first,4,1));sets.addAll(completed(swapped,2,1));
+        var result=mixedWeek(period,List.of(first,swapped),sets,Set.of());
+        var wednesday=result.days().get(2);
+        assertThat(wednesday.plan().id()).isEqualTo(legs);
+        assertThat(wednesday.achievement().displayStatus()).isEqualTo("PARTIAL");
+        assertThat(wednesday.achievement().performedRoutine().id()).isEqualTo(routine);
+        assertThat(result.effective().decimal()).isEqualTo("1.5");
+    }
+    @Test void restDayWorkoutReplacesOneMissedDayAndTheOtherMissedDayRemains() {
+        var thursday=of(legs,4);var result=mixedWeek(period,List.of(thursday),completed(thursday,4,1),Set.of(1,3));
+        assertThat(result.days()).extracting(d->d.achievement().displayStatus())
+                .containsExactly("MADE_UP","REST","MISSED","FULL","SCHEDULED","REST","REST");
+        assertThat(result.days().get(3).achievement().performedRoutine().tag()).isEqualTo("LEGS");
+        assertThat(result.knownPlannedDays()).isEqualTo(3);assertThat(result.effective().decimal()).isEqualTo("1");
+        // A range that ends before the make-up reports the same day result.
+        var monthEnd=mixedWeek(new StatisticsQuery(monday.minusDays(3),monday.plusDays(1)),List.of(thursday),completed(thursday,4,1),Set.of(1,3));
+        assertThat(monthEnd.days()).hasSize(4);assertThat(monthEnd.days().getLast().achievement().displayStatus()).isEqualTo("MADE_UP");
+        assertThat(monthEnd.effective().decimal()).isEqualTo("1");
+    }
+    @Test void extraRestWorkoutsNeverExceedThePlannedDays() {
+        var sessions=List.of(session(1,1),of(legs,2),session(4,1),session(5,1),session(6,1));
+        var sets=sessions.stream().flatMap(s->completed(s,4,1).stream()).toList();
+        var result=mixedWeek(period,sessions,sets,Set.of(3));
+        assertThat(result.effective().decimal()).isEqualTo("3");assertThat(result.days().get(2).achievement().displayStatus()).isEqualTo("MADE_UP");
+    }
+    @Test void unscheduledRoutineAndRestWorkoutBelowThePartialStandardAreOnlyRecords() {
+        var unscheduled=of(UUID.randomUUID(),3);var tooShort=session(4,1);
+        var sets=new ArrayList<>(completed(unscheduled,4,1));sets.addAll(completed(tooShort,1,1));
+        var result=mixedWeek(period,List.of(unscheduled,tooShort),sets,Set.of());
+        assertThat(result.effective().decimal()).isEqualTo("0");
+        assertThat(result.days().get(2).achievement().selectedSessionId()).isNull();
+        assertThat(result.days().get(3).achievement().displayStatus()).isEqualTo("REST");
     }
     @Test void neverRegisteredScheduleHasNoPlanInsteadOfUnknownEvidence() {
         var a=session(1,1);var result=calc(List.of(a),completed(a,4,1),scheduleEvidence(List.of(),baseline(),List.of()));
