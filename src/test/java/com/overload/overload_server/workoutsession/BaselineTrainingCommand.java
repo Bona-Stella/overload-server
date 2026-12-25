@@ -198,9 +198,10 @@ public final class BaselineTrainingCommand {
 
     private static void verifyGrowth(tools.jackson.databind.JsonNode history, boolean assistance) {
         var points = history.path("points");
-        require(points.isArray() && points.size() >= 3, "Missing official approval milestones");
+        require(points.isArray() && growthWeights(history).size() >= 4, "Missing official approval milestones");
         boolean improving = false, regression = false;
         for (var point : points) {
+            if (point.path("source").asString().equals("FIRST_WORKOUT")) continue;
             var next = new BigDecimal(point.path("approvedWeightKg").asString());
             var previous = new BigDecimal(point.path("previousWeightKg").asString());
             int change = next.compareTo(previous);
@@ -211,7 +212,8 @@ public final class BaselineTrainingCommand {
     }
 
     private static List<String> growthWeights(tools.jackson.databind.JsonNode growth) {
-        var points = List.copyOf(growth.path("points").values());
+        var points = growth.path("points").values().stream()
+                .filter(point -> !point.path("source").asString().equals("FIRST_WORKOUT")).toList();
         var result = new ArrayList<String>();
         result.add(points.getLast().path("previousWeightKg").asString());
         for (var p : points.reversed()) result.add(p.path("approvedWeightKg").asString());

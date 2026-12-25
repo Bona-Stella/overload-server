@@ -32,7 +32,7 @@ public class GrowthService {
         long generation = owners.generation(owner);
         var range = query.range(clock.instant());
         var rows = repository.points(owner, generation, standard, range, query.position(owner, generation, standard, range));
-        if (rows.isEmpty() && !repository.hasApproval(owner, generation, standard))
+        if (rows.isEmpty() && !repository.hasPoint(owner, generation, standard))
             throw new StatisticsFailure(404, "GROWTH_EXERCISE_NOT_FOUND");
         var page = rows.stream().limit(100).toList();
         String next = null;

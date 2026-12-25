@@ -1106,6 +1106,33 @@ class WorkoutSessionIntegrationTests {
         assertThat(daily("2026-11-09").get("first_session_id")).isEqualTo(session);
         error(cancel(cancelBody()),409,"SESSION_NOT_ACTIVE");
     }
+    @Test void growthStartsAtTheHeaviestSetOfAPlacementsFirstClosedWorkout() throws Exception {
+        String growth="/api/v1/statistics/growth/exercises",history=growth+"/"+exercise+"?period=all&timeZone=UTC";
+        calendarAt("2026-11-09T00:00:00Z");
+        startOn("2026-11-09");node(cancel(cancelBody()));
+        error(browser.get(history),404,"GROWTH_EXERCISE_NOT_FOUND");
+
+        session=UUID.randomUUID();var first=startOn("2026-11-09");
+        error(browser.get(history),404,"GROWTH_EXERCISE_NOT_FOUND");
+        var item=first.appliedPlan().weightExercises().getFirst().sessionExerciseId();
+        var heavier=new SetValue(UUID.randomUUID(),item,2,"62.5",8,Instant.parse("2026-11-09T03:05:00Z"),new Context("INITIAL_APPROVED",null),null,null);
+        finishOn(first,"2026-11-09",List.of(calendarSet(first,"2026-11-09",1),heavier));
+        var firstSession=session;
+        calendarAt("2026-11-10T00:00:00Z");session=UUID.randomUUID();var second=startOn("2026-11-10");
+        finishOn(second,"2026-11-10",List.of(calendarSet(second,"2026-11-10",1)));
+
+        var points=node(browser.get(history)).get("points");
+        assertThat(points.size()).isOne();
+        var start=points.get(0);
+        assertThat(start.get("source").asString()).isEqualTo("FIRST_WORKOUT");
+        assertThat(start.get("performedWeightKg").asString()).isEqualTo("62.5");
+        assertThat(start.get("previousWeightKg").isNull()&&start.get("approvedWeightKg").isNull()).isTrue();
+        assertThat(start.get("occurredAt").asString()).isEqualTo("2026-11-09T03:01:00Z");
+        assertThat(start.get("sessionId").asString()).isEqualTo(firstSession.toString());
+        var found=node(browser.get(growth+"?period=all&timeZone=UTC")).get("exercises");
+        assertThat(found.size()).isOne();
+        assertThat(found.get(0).get("lastApprovalAt").isNull()).isTrue();
+    }
     private JsonNode plannedMonday() throws Exception {
         return node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-09&toDateExclusive=2026-11-16")).get("plannedDays").get(0);
     }
@@ -2833,6 +2860,7 @@ class WorkoutSessionIntegrationTests {
         var growth = node(browser.get("/api/v1/statistics/growth/exercises/"+assisted+"?period=all&timeZone=Asia%2FSeoul"));
         assertThat(growth.get("loadSemantics").asString()).isEqualTo("ASSISTANCE");
         assertThat(growth.at("/points/0/approvedWeightKg").asString()).isEqualTo("45");
+        assertThat(growth.at("/points/1/performedWeightKg").asString()).isEqualTo("50");
         var totals = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02")).at("/statistics/summary");
         assertThat(totals.get("completedSets").asString()).isEqualTo("3");
         assertThat(totals.get("volumeLoadKg").asString()).isEqualTo("0");

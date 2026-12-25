@@ -65,6 +65,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 2026-12-26 · 2차 배포 전 피드백. `abandon`을 일반 운동의 취소에도 사용한다. 취소한 세션은 같은 시각의 `closed_at`·`deleted_at`을 가진 AUTO_CLOSED이며 종료 목록·통계·최초 시작 근거에서 제외한다. PWA와 함께 배포해야 하며 DB migration은 없다. [세션 계약](../api/workout-sessions.md#진행-중-운동-취소)
 
+2026-12-26 · 2차 배포 전 피드백. 신규 가입과 전체 초기화의 기본 휴식을 1~10회 180초, 11~12회 150초, 13~15회 120초, 16회 이상 90초로 바꿨다. `AccountRepository`가 값을 명시하며 저장된 계정의 값은 유지한다. 성장 조회는 배치별 [첫 운동 기록](../api/approved-weight-growth.md#첫-운동-기록)을 함께 반환한다. DB 스키마 변경은 없으며 PWA와 함께 배포해야 한다.
+
 2026-12-23 · WORK 03-B. PWA v0.15.73의 시작 화면과 실제 인증 연결은 기존 인증·세션·공개 DEMO 계약을 사용한다. 공통 PostgreSQL 18.7·Flyway V87의 데이터 및 서버 API 변경은 없다. 실제 Spring과 격리 V87에서 직접 DEMO 로그인, START·snapshot·FINISH 및 OTP 흐름을 검증한 이력이다. [프런트엔드 개발 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태). WORK 03-C-01~02는 기존 루틴과 적용 일정 응답을 사용하는 [PWA 홈 안내](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#work03-home-setup-decision)다. 신규 회원 생성·기본값은 [계정 프로비저닝](account-provisioning.md)을 적용한다.
 
 2026-12-24 · WORK 03-C-01~02-R02의 홈 생성 완료는 기존 루틴 생성 응답과 후속 목록·일정 조회 계약을 사용한다. 생성 응답이 확인된 뒤 목록 조회에 실패한 경우 PWA에서 읽기 복구를 제공한다. 마지막 루틴 삭제 뒤 재등록해도 적용 일정과 서버 이력은 기존 계약으로 조회한다. [PWA 전환과 읽기 복구](../../../overload-pwa/docs/engineering/screen-transitions.md#work03-home-setup-transitions)
