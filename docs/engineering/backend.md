@@ -1635,4 +1635,6 @@ WorkoutSessionController/WorkoutRecordService/WorkoutAssessment의 현행 계약
 
 2026-12-26에 관리자 세션 기한(로그인 후 12시간, 미사용 30분), 관리자 여부를 드러내지 않는 인증번호 응답, 로그인·로그아웃 활동 기록을 추가했다. DB 스키마는 바뀌지 않았다. 운영 환경에는 적용하지 않았다.
 
+2026-12-26에 V88 `support_inquiries`와 [회원 문의 접수](../api/support-inquiries.md), [관리자 문의 관리](../api/admin.md#문의-관리), 완료 30일 후 삭제 작업을 추가했다. 접수는 회원당 1분에 1건, 하루 5건, 미완료 3건으로 제한한다. PWA의 문의 화면은 아직 연결하지 않았다. 공통 4175와 운영 DB에는 V88을 적용하지 않았다.
+
 [관리자 전용 검수 및 T01~T14 결과](../../../overload-admin/docs/verification.md)

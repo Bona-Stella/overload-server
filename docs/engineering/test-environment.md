@@ -227,7 +227,7 @@ DB 컨테이너 overload-workout-review-93028565와 media overload-workout-media
 
 관리자 프론트와 Spring API, 별도 DEMO 비웹 워커, PostgreSQL 18.7 V85를 기존 공통 PWA 검수 환경과 분리한다. 관리자 PC 4180, Spring 15190, DB 15490, 컨테이너 overload-admin-review 및 DB overload_admin_review를 사용한다. 기존 공통 PWA의 4175를 유지한다. 계정·메일·운동 데이터는 격리 합성 픽스처로 검증한다. [실행 안내](../../../overload-admin/README.md) · [검증 기록](../../../overload-admin/docs/verification.md)
 
-2026-12-26에 같은 컨테이너와 볼륨을 V85에서 V87로 전환했다. 전환 전 덤프를 만들었고 회원 3명, 공지 2건, 활동 기록 517건, 표준 운동 136건이 전환 후에도 같았다. 실행기는 검수할 서버 체크아웃을 `-Server`로 받는다.
+2026-12-26에 같은 컨테이너와 볼륨을 V85에서 V87로 전환했다. 전환 전 덤프를 만들었고 회원 3명, 공지 2건, 활동 기록 517건, 표준 운동 136건이 전환 후에도 같았다. 실행기는 검수할 서버 체크아웃을 `-Server`로 받는다. 같은 날 회원 문의용 V88도 이 환경에만 적용했고 기존 건수는 유지됐다.
 
 ## WORK 02-F 공통 검수 · 2026-12-22
 

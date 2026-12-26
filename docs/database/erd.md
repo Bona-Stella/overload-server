@@ -465,4 +465,4 @@ V71에서 `deload_routines`는 계정·운동 세대 소속이며 `retained`를 
 
 ## 관리자 데이터 관계 · V84/V85
 
-관리자 역할 및 상태는 users에 속하고, auth_device_sessions.admin_scope는 현재 인증 경로를 나타낸다. admin_activity, admin_delete_receipt, admin_invitation, admin_demo_reset은 운영 증적에 필요한 UUID를 보존하며 사용자 계정 삭제에 따라 증적이 연쇄 삭제되지 않는다. 기존 exercise_video_access는 PLUS를 판정하고, notices와 account_notice_reads는 기존 관계 및 revision을 유지한다. [스키마](schema.md)
+관리자 역할 및 상태는 users에 속하고, auth_device_sessions.admin_scope는 현재 인증 경로를 나타낸다. admin_activity, admin_delete_receipt, admin_invitation, admin_demo_reset은 운영 증적에 필요한 UUID를 보존하며 사용자 계정 삭제에 따라 증적이 연쇄 삭제되지 않는다. 기존 exercise_video_access는 PLUS를 판정하고, notices와 account_notice_reads는 기존 관계 및 revision을 유지한다. V88의 support_inquiries는 users에 삭제 연쇄로 속하며 회원 한 명이 여러 건을 가진다. [스키마](schema.md)

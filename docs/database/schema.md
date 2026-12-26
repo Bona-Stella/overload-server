@@ -2,7 +2,7 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V87](../../src/main/resources/db/migration/)의 누적 결과다. WORK 03-B의 마지막 적용 기록은 공통 4175 PostgreSQL 18.7·V87이다. 개별 표의 미갱신 기초 데이터는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그이며 이후 migration 설명으로 변경 범위를 보완한다. 2026-12-23 V87의 읽기 전용 카탈로그 재대조 결과는 아래 현행 집계와 [V87 실제 테이블·컬럼·제약·인덱스](catalog-v87.md)를 사용한다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V88](../../src/main/resources/db/migration/)의 누적 결과다. V88은 [회원 문의](#회원-문의--v88) 테이블만 추가하며 관리자 전용 검수에만 적용했다. WORK 03-B의 마지막 적용 기록은 공통 4175 PostgreSQL 18.7·V87이다. 개별 표의 미갱신 기초 데이터는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그이며 이후 migration 설명으로 변경 범위를 보완한다. 2026-12-23 V87의 읽기 전용 카탈로그 재대조 결과는 아래 현행 집계와 [V87 실제 테이블·컬럼·제약·인덱스](catalog-v87.md)를 사용한다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
@@ -1963,3 +1963,15 @@ V75는 `guard_deload_initial_plan()`의 함수 정의만 갱신한다. 시작된
 - admin_demo_reset, admin_demo_worker: 별도 워커의 세대 기대값·요청 결과와 최근 활동 확인. 복원에서 이전 대기 요청을 STALE 처리한다.
 
 [관리자 API](../api/admin.md)
+
+## 회원 문의 · V88
+
+`support_inquiries`는 회원이 보낸 문의 한 건을 한 행으로 저장한다. 기존 테이블과 데이터는 바꾸지 않는다.
+
+- `id`: 클라이언트의 요청 UUID. 재전송이 중복 행을 만들지 않게 한다.
+- `user_id`: `users.id` 삭제 연쇄 FK. 탈퇴와 관리자 회원 삭제에서 문의도 삭제한다. 운동 세대에는 속하지 않는다.
+- `kind`(BUG, FEATURE, GENERAL), `body`(1~2,000자), `app_version`, `execution`: 접수 내용.
+- `error_detail`: BUG에만 허용하는 JSON 객체. 앱이 보여 준 오류 상세의 정해진 필드만 담는다.
+- `status`(RECEIVED, IN_PROGRESS, DONE)와 `completed_at`: DONE일 때만 완료 시각이 있다. 완료 30일 후 행을 삭제한다.
+
+접수 제한은 별도 테이블 없이 이 행의 시각과 상태로 계산한다. [접수 API](../api/support-inquiries.md) · [V88](../../src/main/resources/db/migration/V88__add_support_inquiries.sql)

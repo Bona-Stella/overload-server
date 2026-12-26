@@ -15,6 +15,14 @@
 
 2026-12-23 현행 V87 변경은 인증·공개 DEMO와 일반/디로딩 루틴 일괄 삭제에 반영한다. 이전 전체 경로 감사 수치는 해당 커밋에 한정되며 개별 계약과 실제 매핑이 현행 요청의 기준이다.
 
+### 회원 문의
+
+[회원 문의 접수](support-inquiries.md) · [관리자 문의 관리](admin.md#문의-관리)
+
+| 메서드 | HTTP 경로 |
+| --- | --- |
+| `POST` | `/api/v1/support/inquiries` |
+
 ### 상태·버전·진단 (3)
 
 공개 Health는 익명 요청에 `200 {"status":"UP"}`를 반환한다. DB 또는 전용 관리 readiness는 별도 확인 경로를 사용한다. [앱 버전](app-version.md) · [브라우저 진단](client-diagnostics.md) · [PWA 버전 검사](../../../overload-pwa/src/pwa/registration.ts) · [PWA 진단 호출](../../../overload-pwa/src/diagnostics/client.ts)

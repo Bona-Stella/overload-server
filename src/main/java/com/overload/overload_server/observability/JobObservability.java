@@ -19,7 +19,7 @@ import java.util.function.LongSupplier;
 public final class JobObservability {
     private static final long REPEAT_MS = 300_000;
     private static final List<String> JOB_NAMES = List.of("auth-cleanup", "workout-expiry",
-            "deload-expiry", "routine-rotation", "training-review", "deload-weekly");
+            "deload-expiry", "routine-rotation", "training-review", "deload-weekly", "inquiry-retention");
     private static final ThreadLocal<Batch> BATCH = new ThreadLocal<>();
     private final Map<String, State> jobs = new HashMap<>();
 

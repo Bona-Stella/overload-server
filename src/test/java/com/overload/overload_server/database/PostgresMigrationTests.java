@@ -452,18 +452,18 @@ class PostgresMigrationTests {
 					"google_identity_change_versions", "google_signup_attempts", "manufacturer", "muscle", "notices", "performed_sets", "progress_change_events",
 					"public_demo_baseline", "record_change_events", "recovery_binding", "recovery_receipts",
 					"routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises",
-					"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise",
+					"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise", "support_inquiries",
 					"user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
 					"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
 					"workout_calendar_control", "workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("87");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("88");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(87);
+			assertThat(history).hasSize(88);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
@@ -489,7 +489,7 @@ class PostgresMigrationTests {
 			assertThat(history.get(71)).containsEntry("version", "72").containsEntry("script", "V72__protect_authentication_email_addresses.sql").containsEntry("success", true);
 			assertThat(history.get(72)).containsEntry("version", "73").containsEntry("script", "V73__preserve_delayed_deload_cancellation_protection.sql").containsEntry("success", true);
 			assertThat(history.get(74)).containsEntry("version", "75").containsEntry("script", "V75__preserve_started_deload_origins_during_swaps.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "87").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "88").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -818,7 +818,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("87");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("88");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();

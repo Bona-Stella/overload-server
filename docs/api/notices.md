@@ -14,7 +14,7 @@
 
 ## 운영 명령
 
-다음 명령은 운영자가 명시한 Docker PostgreSQL 컨테이너 및 데이터베이스에 접속한다. 노출 대상과 DB 이름을 확인하고 현재 관리 명령은 V85에서 사용한다. 입력 파일은 UTF-8 JSON이다. 게시·수정은 앱 변경이나 재배포 없이 적용된다.
+다음 명령은 운영자가 명시한 Docker PostgreSQL 컨테이너 및 데이터베이스에 접속한다. 노출 대상과 DB 이름을 확인하고 현재 관리 명령은 V88에서 사용한다. 입력 파일은 UTF-8 JSON이다. 게시·수정은 앱 변경이나 재배포 없이 적용된다.
 
 ```text
 node scripts/notices.mjs list CONTAINER DATABASE

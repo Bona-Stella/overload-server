@@ -26,6 +26,8 @@
 | GET/POST | /notices | ADMIN 이상 |
 | GET/PATCH/DELETE | /notices/{id} | ADMIN 이상 |
 | POST | /notices/{id}/publish, /notices/{id}/unpublish | ADMIN 이상 |
+| GET | /inquiries, /inquiries/{id}, /inquiries/{id}/contact | ADMIN 이상 |
+| PUT | /inquiries/{id}/status | ADMIN 이상 |
 | POST | /operations/demo/reset | SUPER_ADMIN |
 | GET | /audit-logs | ADMIN 본인, SUPER_ADMIN 전체 |
 
@@ -34,6 +36,16 @@
 가입 초대는 `requestId,email`을 받는다. 발송 접수는 실제 가입 완료가 아니다. 사용자 본인의 현행 가입·인증·동의가 계정을 생성한다. 실제 발송 여부가 미확인된 건은 다시 새 발송을 시작하지 않고 PENDING으로 보관한다.
 
 공지 초안은 서버 고유 UUID를 키로 사용하며 API 입력의 requestId를 멱등 식별자로 사용한다. 수정과 게시에는 PostgreSQL microsecond 정밀도의 expectedUpdatedAt이 필요하다. 수정의 revisionChange는 KEEP/INCREASE다. 날짜와 게시 시각은 LocalDate 또는 ISO 8601 offset 시각을 사용한다. 게시 중단 시 실제 공개 이력은 보존된다. 사용자 앱의 공지 조회와 읽음 계약은 기존과 같다.
+
+### 문의 관리
+
+[회원 문의](support-inquiries.md)를 유형별로 읽고 처리한다.
+
+- 목록은 선택 필터 `kind`(BUG, FEATURE, GENERAL)와 `status`(OPEN, RECEIVED, IN_PROGRESS, DONE), `page`, `size`를 받는다. 필터를 생략하거나 비우면 전체를 조회한다. OPEN은 완료하지 않은 문의다. 최근 접수 순으로 본문 앞 120자까지 반환한다.
+- 상세는 전체 본문, 앱 버전, 첨부된 오류를 반환한다. 회원 이메일은 넣지 않는다.
+- `GET /inquiries/{id}/contact`는 답변에 쓸 회원의 전체 이메일을 `{email}`로 반환한다. 관리자 API에서 전체 주소를 제공하는 유일한 경로이며, 조회할 때마다 활동 기록에 남긴다. 사용할 수 있는 주소가 없으면 `409 CONTACT_UNAVAILABLE`이다.
+- 상태 변경은 `{expected, value}`를 받는다. 현재 상태가 `expected`와 다르면 `409 STATE_CHANGED`다. 완료한 문의는 다시 처리 중으로 바꿀 수 있고, 이때 삭제 예정도 취소된다.
+- 활동 기록의 행위는 `INQUIRY_LIST`, `INQUIRY_LIST_ACCESS`, `INQUIRY_READ`, `INQUIRY_CONTACT_READ`, `INQUIRY_STATUS`다. 대상은 회원 UUID이며 본문과 주소는 저장하지 않는다.
 
 DEMO 수동 요청은 `requestId, expectedGeneration, reason`과 최근 소유 증명이 필요하다. 별도 워커가 대기 요청을 처리하며 최근 정상 상태를 확인할 수 없는 경우 접수를 차단한다. PENDING, SUCCESS, STALE 및 워커 확인 시각·결과를 운영 요약에서 조회한다.
 
