@@ -104,6 +104,14 @@ public class AdminController {
     Object inquiry(HttpServletRequest r,@PathVariable UUID id) { return checked(r,null,"INQUIRY_READ",()->inquiries.detail(r,id)); }
     @GetMapping("/inquiries/{id}/contact")
     Object inquiryContact(HttpServletRequest r,@PathVariable UUID id) { return checked(r,null,"INQUIRY_CONTACT_READ",()->inquiries.contact(r,id)); }
+    @PutMapping("/inquiries/status")
+    Object inquiryStatuses(HttpServletRequest r,@RequestBody AdminInquiries.Selection body) {
+        return checked(r,null,"INQUIRY_STATUS",()->inquiries.statuses(r,body));
+    }
+    @DeleteMapping("/inquiries")
+    Object inquiryDelete(HttpServletRequest r,@RequestBody AdminInquiries.Selection body) {
+        return checked(r,null,"INQUIRY_DELETE",()->inquiries.delete(r,body));
+    }
     @PutMapping("/inquiries/{id}/status")
     Object inquiryStatus(HttpServletRequest r,@PathVariable UUID id,@RequestBody AdminInquiries.Change body) {
         return checked(r,null,"INQUIRY_STATUS",()->inquiries.status(r,id,body));

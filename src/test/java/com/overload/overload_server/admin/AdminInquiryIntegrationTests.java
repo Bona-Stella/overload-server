@@ -166,6 +166,60 @@ class AdminInquiryIntegrationTests {
         }
     }
 
+    @Test
+    void operatorsChangeAndDeleteASelectionTogetherOrNotAtAll() throws Exception {
+        var member=account("selected@fixture.invalid");
+        var operator=account("selector@fixture.invalid");
+        jdbc.update("UPDATE users SET admin_role='ADMIN' WHERE id=?",operator);
+        var first=stored(member);
+        var second=stored(member);
+        var untouched=stored(member);
+        try(var admin=new OperatorClient(origin)) {
+            admin.csrf();
+            assertThat(admin.send("/inquiries","DELETE",selection(null,first,"RECEIVED")).statusCode()).isEqualTo(401);
+            admin.login("selector@fixture.invalid",mail);
+            assertThat(admin.send("/inquiries/"+first+"/status","PUT",Map.of("expected","RECEIVED","value","IN_PROGRESS")).statusCode()).isEqualTo(200);
+
+            assertFailure(admin.send("/inquiries/status","PUT",selection("DONE",first,"RECEIVED",second,"RECEIVED")),409,"STATE_CHANGED");
+            assertFailure(admin.send("/inquiries","DELETE",selection(null,first,"RECEIVED",second,"RECEIVED")),409,"STATE_CHANGED");
+            assertFailure(admin.send("/inquiries","DELETE",selection(null,second,"RECEIVED",UUID.randomUUID(),"RECEIVED")),409,"STATE_CHANGED");
+            for(var invalid : List.of(selection("DONE"),selection("OPEN",second,"RECEIVED"),selection("DONE",second,"RECEIVED",second,"RECEIVED")))
+                assertFailure(admin.send("/inquiries/status","PUT",invalid),400,"INVALID_REQUEST");
+            assertFailure(admin.send("/inquiries","DELETE",selection(null)),400,"INVALID_REQUEST");
+            assertThat(statuses(member)).containsExactlyInAnyOrder("IN_PROGRESS","RECEIVED","RECEIVED");
+
+            var changed=admin.send("/inquiries/status","PUT",selection("IN_PROGRESS",first,"IN_PROGRESS",second,"RECEIVED"));
+            assertThat(OperatorClient.json(changed).path("count").asInt()).as("already in progress is left alone").isEqualTo(1);
+            assertThat(admin.send("/inquiries/status","PUT",selection("DONE",first,"IN_PROGRESS",second,"IN_PROGRESS")).statusCode()).isEqualTo(200);
+            assertThat(statuses(member)).containsExactlyInAnyOrder("DONE","DONE","RECEIVED");
+            var deleted=admin.send("/inquiries","DELETE",selection(null,first,"DONE",second,"DONE"));
+            assertThat(OperatorClient.json(deleted).path("count").asInt()).isEqualTo(2);
+            assertThat(jdbc.queryForList("SELECT id FROM support_inquiries WHERE user_id=?",UUID.class,member)).containsExactly(untouched);
+
+            assertThat(jdbc.queryForList("SELECT action||':'||before_value||':'||coalesce(after_value,'') FROM admin_activity WHERE actor_id=? AND target_id=? AND result='SUCCESS'",String.class,operator,member))
+                .containsExactlyInAnyOrder("INQUIRY_STATUS:RECEIVED:IN_PROGRESS","INQUIRY_STATUS:RECEIVED:IN_PROGRESS",
+                    "INQUIRY_STATUS:IN_PROGRESS:DONE","INQUIRY_STATUS:IN_PROGRESS:DONE","INQUIRY_DELETE:DONE:","INQUIRY_DELETE:DONE:");
+        }
+    }
+
+    private static UUID stored(UUID member) {
+        var id=UUID.randomUUID();
+        jdbc.update("INSERT INTO support_inquiries(id,user_id,kind,body,created_at) VALUES (?,?,'GENERAL','선택할 문의',clock_timestamp())",id,member);
+        return id;
+    }
+
+    private static Map<String,Object> selection(String value,Object... idsAndStatuses) {
+        var items=new java.util.ArrayList<Map<String,Object>>();
+        for(int i=0;i<idsAndStatuses.length;i+=2) items.add(Map.of("id",idsAndStatuses[i],"expected",idsAndStatuses[i+1]));
+        var body=new HashMap<String,Object>(Map.of("items",items));
+        body.put("value",value);
+        return body;
+    }
+
+    private static List<String> statuses(UUID member) {
+        return jdbc.queryForList("SELECT status FROM support_inquiries WHERE user_id=?",String.class,member);
+    }
+
     private static UUID account(String email) {
         return app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email),"fixture").id();
     }

@@ -28,6 +28,8 @@ public class AdminInquiries {
     }
 
     record Change(String expected,String value) {}
+    record Selected(UUID id,String expected) {}
+    record Selection(List<Selected> items,String value) {}
 
     @Transactional
     public AdminUsers.Page list(HttpServletRequest request,String kind,String status,Integer page,Integer size) {
@@ -74,10 +76,54 @@ public class AdminInquiries {
         var inquiry=find(id,true);
         if (!Objects.equals(change.expected(),inquiry.get("status"))) AdminUsers.conflict();
         if (change.value().equals(change.expected())) return inquiry;
-        jdbc.update("UPDATE support_inquiries SET status=?,completed_at=? WHERE id=?",change.value(),
-            "DONE".equals(change.value())?Timestamp.from(clock.instant()):null,id);
-        access.record(request,actor,(UUID)inquiry.get("userId"),"INQUIRY_STATUS","SUCCESS",null,change.expected(),change.value());
+        change(request,actor,inquiry,change.value());
         return find(id,false);
+    }
+
+    /** All or nothing: one inquiry that changed since it was listed leaves the whole selection untouched. */
+    @Transactional
+    public Map<String,Object> statuses(HttpServletRequest request,Selection selection) {
+        UUID actor=access.lockActor(request,false);
+        status(selection.value());
+        int changed=0;
+        for (var inquiry : lock(selection)) {
+            if (selection.value().equals(inquiry.get("status"))) continue;
+            change(request,actor,inquiry,selection.value());
+            changed++;
+        }
+        return Map.of("count",changed);
+    }
+
+    @Transactional
+    public Map<String,Object> delete(HttpServletRequest request,Selection selection) {
+        UUID actor=access.lockActor(request,false);
+        var inquiries=lock(selection);
+        for (var inquiry : inquiries) {
+            jdbc.update("DELETE FROM support_inquiries WHERE id=?",inquiry.get("id"));
+            access.record(request,actor,(UUID)inquiry.get("userId"),"INQUIRY_DELETE","SUCCESS",null,(String)inquiry.get("status"),null);
+        }
+        return Map.of("count",inquiries.size());
+    }
+
+    private void change(HttpServletRequest request,UUID actor,Map<String,Object> inquiry,String value) {
+        jdbc.update("UPDATE support_inquiries SET status=?,completed_at=? WHERE id=?",value,
+            "DONE".equals(value)?Timestamp.from(clock.instant()):null,inquiry.get("id"));
+        access.record(request,actor,(UUID)inquiry.get("userId"),"INQUIRY_STATUS","SUCCESS",null,(String)inquiry.get("status"),value);
+    }
+
+    private List<Map<String,Object>> lock(Selection selection) {
+        var expected=new HashMap<UUID,String>();
+        if (selection.items()!=null) for (var item : selection.items()) {
+            if (item==null || item.id()==null) throw new AdminFailure(400,"INVALID_REQUEST");
+            status(item.expected());
+            expected.put(item.id(),item.expected());
+        }
+        if (expected.isEmpty() || expected.size()>100 || expected.size()!=selection.items().size()) throw new AdminFailure(400,"INVALID_REQUEST");
+        var inquiries=jdbc.queryForList("SELECT id,user_id AS \"userId\",status FROM support_inquiries WHERE id IN ("
+            +String.join(",",Collections.nCopies(expected.size(),"?"))+") ORDER BY id FOR UPDATE",expected.keySet().toArray());
+        if (inquiries.size()!=expected.size() || inquiries.stream().anyMatch(row->!expected.get(row.get("id")).equals(row.get("status"))))
+            AdminUsers.conflict();
+        return inquiries;
     }
 
     private static void status(String value) { AdminUsers.enumValue(value,"RECEIVED","IN_PROGRESS","DONE"); }

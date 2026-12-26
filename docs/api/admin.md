@@ -51,7 +51,8 @@
 - 상세는 전체 본문, 앱 버전, 첨부된 오류를 반환한다. 회원 이메일은 넣지 않는다.
 - `GET /inquiries/{id}/contact`는 답변에 쓸 회원의 전체 이메일을 `{email}`로 반환한다. 관리자 API에서 전체 주소를 제공하는 유일한 경로이며, 조회할 때마다 활동 기록에 남긴다. 사용할 수 있는 주소가 없으면 `409 CONTACT_UNAVAILABLE`이다.
 - 상태 변경은 `{expected, value}`를 받는다. 현재 상태가 `expected`와 다르면 `409 STATE_CHANGED`다. 완료한 문의는 다시 처리 중으로 바꿀 수 있고, 이때 삭제 예정도 취소된다.
-- 활동 기록의 행위는 `INQUIRY_LIST`, `INQUIRY_LIST_ACCESS`, `INQUIRY_READ`, `INQUIRY_CONTACT_READ`, `INQUIRY_STATUS`다. 대상은 회원 UUID이며 본문과 주소는 저장하지 않는다.
+- `PUT /inquiries/status`는 `{items: [{id, expected}], value}`로 고른 문의의 상태를 한꺼번에 바꾸고, `DELETE /inquiries`는 `{items: [{id, expected}]}`로 고른 문의를 영구 삭제한다. 한 번에 1~100건이며 처리한 수를 `{count}`로 반환한다. 이미 원하는 상태인 문의는 그대로 두고 세지 않는다. 하나라도 상태가 `expected`와 다르거나 없으면 `409 STATE_CHANGED`이고 아무것도 바꾸지 않는다. 완료하지 않은 문의도 삭제할 수 있다.
+- 활동 기록의 행위는 `INQUIRY_LIST`, `INQUIRY_LIST_ACCESS`, `INQUIRY_READ`, `INQUIRY_CONTACT_READ`, `INQUIRY_STATUS`, `INQUIRY_DELETE`다. 한꺼번에 처리해도 문의마다 남긴다. 대상은 회원 UUID이며 본문과 주소는 저장하지 않는다.
 
 DEMO 수동 요청은 `requestId, expectedGeneration, reason`과 최근 소유 증명이 필요하다. 별도 워커가 대기 요청을 처리하며 최근 정상 상태를 확인할 수 없는 경우 접수를 차단한다. PENDING, SUCCESS, STALE 및 워커 확인 시각·결과를 운영 요약에서 조회한다.
 

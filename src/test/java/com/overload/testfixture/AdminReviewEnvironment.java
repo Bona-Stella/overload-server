@@ -6,12 +6,17 @@ import com.overload.overload_server.account.VerifiedIdentity;
 import com.overload.overload_server.admin.BootstrapAdmin;
 import com.overload.overload_server.auth.email.EmailOtpService;
 import com.overload.overload_server.auth.email.OtpEmailSender;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.nio.file.*;
 import java.util.*;
@@ -76,6 +81,22 @@ public final class AdminReviewEnvironment {
     @TestConfiguration(proxyBeanMethods=false)
     static class Mailbox {
         @Bean @org.springframework.context.annotation.Primary ReviewSender reviewSender() { return new ReviewSender(); }
+        /** The one-click review sign-in repeats often, so only its own requests start with fresh sign-in limits. */
+        @Bean WebMvcConfigurer reviewLogin(JdbcTemplate jdbc) {
+            return new WebMvcConfigurer() {
+                @Override public void addInterceptors(InterceptorRegistry registry) {
+                    registry.addInterceptor(new HandlerInterceptor() {
+                        @Override public boolean preHandle(HttpServletRequest request,HttpServletResponse response,Object handler) {
+                            if ("1".equals(request.getHeader("X-Overload-Review-Otp"))) {
+                                jdbc.update("DELETE FROM email_otp_rate_limits WHERE purpose='LOGIN'");
+                                jdbc.update("UPDATE email_otp_limits SET last_issued_at=NULL,failed_attempts=0 WHERE purpose='LOGIN'");
+                            }
+                            return true;
+                        }
+                    }).addPathPatterns("/api/v1/admin/auth/email-otp/request");
+                }
+            };
+        }
     }
 
     static final class ReviewSender implements OtpEmailSender {
