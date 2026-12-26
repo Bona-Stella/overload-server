@@ -6,7 +6,7 @@ header {
     X-Frame-Options "DENY"
     Referrer-Policy "no-referrer"
     Permissions-Policy "camera=(), microphone=(), geolocation=()"
-    Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; media-src 'self' https://cdn.exercisedb.dev"
+    Content-Security-Policy "script-src 'self' 'sha256-kEzKN0M3OVGMsOlD/lT1qBzcJiNh819FuDq3i8q5HuA=' 'sha256-QQVnDalJz5+wN++HcnHVwkhGaCJE7WQ1TKfgSTvmPsY=' 'sha256-AGrmlUJUjQ/aVILexg6LgSnMPbiRUGZtCqwXd7trjLM='; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; media-src 'self' https://cdn.exercisedb.dev"
     -Server
 }
 
