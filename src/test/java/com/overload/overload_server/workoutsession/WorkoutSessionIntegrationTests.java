@@ -3897,7 +3897,7 @@ class WorkoutSessionIntegrationTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"snapshot", "finish", "start", "correction", "routine", "schedule", "memo",
-            "settings", "reset", "reauth", "identity", "duplicate", "login"})
+            "settings", "reset", "reauth", "contact-change", "google-unlink", "duplicate", "login"})
     void queuedMutationCannotRestoreAWithdrawnAccount(String action) throws Exception {
         var active = List.of("snapshot", "finish", "correction").contains(action) ? initialState() : null;
         var recorded = action.equals("correction") ? confirmed(active, new int[]{8}, new Context("INITIAL_APPROVED", null)) : null;
@@ -3947,7 +3947,16 @@ class WorkoutSessionIntegrationTests {
                             """;
                 }
                 case "reset" -> { method = "POST"; route = RESET; body = json(Map.of("expectedDataGeneration", "0")); }
-                case "identity" -> { method = "POST"; route = "/api/v1/auth/identities/email/link"; body = "{}"; }
+                case "contact-change" -> {
+                    method = "POST";
+                    route = "/api/v1/auth/reauth/email/change/verify";
+                    body = json(Map.of("email", UUID.randomUUID() + "@example.test", "challengeId", UUID.randomUUID(), "code", "000000"));
+                }
+                case "google-unlink" -> {
+                    method = "POST";
+                    route = "/api/v1/auth/identities/google/unlink";
+                    body = json(Map.of("identityId", UUID.randomUUID()));
+                }
                 case "reauth" -> {
                     method = "POST";
                     route = "/api/v1/auth/reauth/email/verify";
@@ -3968,8 +3977,8 @@ class WorkoutSessionIntegrationTests {
             }
             var token = otherToken;
             var waitSql = switch (action) {
-                case "duplicate" -> "UPDATE account_login_boundary";
-                case "identity" -> "SELECT generation FROM account_login_boundary";
+                case "duplicate", "google-unlink" -> "UPDATE account_login_boundary";
+                case "contact-change" -> "SELECT generation FROM account_login_boundary";
                 default -> "SELECT";
             };
             WorkoutReadFixtures.observer = event -> {
