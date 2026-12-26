@@ -87,11 +87,6 @@ public class StatisticsService {
                 Long.toString(counts.total()), plannedDays.size(), counts.planDimensions(muscles), counts.plannedMuscleSubtotals(muscles));
     }
 
-    // General actuals keep completed deload sets and use the canonical performed-set rows as their source.
-    ClassifiedSets.Counts classifiedActualSets(UUID owner, StatisticsQuery period) {
-        var sets = repository.classifiedActualSetCounts(owner, repository.generation(owner), period);
-        return ClassifiedSets.count(sets, catalog.classifications(sets.keySet()));
-    }
     StatisticsOverview overview(UUID owner,StatisticsQuery period) {
         return overview(owner, period, ActivityQuery.SessionScope.ALL);
     }

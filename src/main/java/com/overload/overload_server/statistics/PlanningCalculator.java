@@ -15,7 +15,7 @@ final class PlanningCalculator {
     record Anchor(UUID id,LocalDate date,Instant startedAt,InitialPlan initial,Long scheduleVersion) { }
     record Daily(UUID firstSession,Instant firstMissed,String missedSchedule,UUID missedRoutine,String missedPlan,String state,long revision,boolean dirty) { }
     record Evidence(List<WeeklySchedule.Version> schedules,List<Revision> plans,List<Anchor> anchors,
-                    Long boundaryVersion,Instant boundary,Map<LocalDate,Daily> daily,Set<LocalDate> activeDates,Set<LocalDate> returnedRestDates) { }
+                    Map<LocalDate,Daily> daily,Set<LocalDate> activeDates,Set<LocalDate> returnedRestDates) { }
     record Result(List<PlannedDay> days,int knownPlannedDays,int unknownDays,int unverifiableDays,ExactFraction effective) { }
     /** One date before weekly make-up. {@code open} is a planned date without any recognized workout. */
     private record Assessed(PlannedDay day,ExactFraction value,boolean open) {
@@ -189,18 +189,13 @@ final class PlanningCalculator {
         return e.anchors().stream().filter(a->a.date().equals(day)&&scheduled(e,a)).min(Comparator.comparing(Anchor::startedAt).thenComparing(Anchor::id)).orElse(null);
     }
     private static UUID assigned(WeeklySchedule.Version s,LocalDate day){return s==null?null:s.assignments().stream().filter(a->a.dayOfWeek()==day.getDayOfWeek().getValue()).map(WeeklySchedule.Assignment::routineId).findFirst().orElse(null);}
-    private static WeeklySchedule.Version legacy(Evidence e,LocalDate day){return e.schedules().stream().filter(s->(e.boundaryVersion()==null||Long.parseLong(s.version())<e.boundaryVersion())&&!s.effectiveFrom().isAfter(day)).max(Comparator.comparing(WeeklySchedule.Version::effectiveFrom).thenComparing(s->new BigInteger(s.version()))).orElse(null);}
     private static WeeklySchedule.Version atStart(Evidence e,Anchor a){
-        if(a.scheduleVersion()!=null)return e.schedules().stream().filter(s->s.version().equals(a.scheduleVersion().toString())).findFirst().orElse(null);
-        return e.boundary()==null||a.startedAt().isBefore(e.boundary())?legacy(e,a.date()):null;
+        return a.scheduleVersion()==null?null:e.schedules().stream().filter(s->s.version().equals(a.scheduleVersion().toString())).findFirst().orElse(null);
     }
     private static boolean scheduled(Evidence e,Anchor a){return a.initial().routineId().equals(assigned(atStart(e,a),a.date()));}
     private static WeeklySchedule.Version atDayEnd(Evidence e,LocalDate day){
-        if(e.boundaryVersion()==null)return legacy(e,day);
-        String zone=e.schedules().stream().filter(s->s.version().equals(e.boundaryVersion().toString())).map(WeeklySchedule.Version::timeZone).findFirst().orElse("UTC");
-        Instant end=day.plusDays(1).atStartOfDay(ZoneId.of(zone)).toInstant();
-        if(!end.isAfter(e.boundary()))return legacy(e,day);
-        return e.schedules().stream().filter(s->Long.parseLong(s.version())>=e.boundaryVersion()&&s.recordedAt().isBefore(end)).max(Comparator.comparing(WeeklySchedule.Version::recordedAt).thenComparing(s->new BigInteger(s.version()))).orElse(null);
+        return e.schedules().stream().filter(s->s.recordedAt().isBefore(day.plusDays(1).atStartOfDay(ZoneId.of(s.timeZone())).toInstant()))
+                .max(Comparator.comparing(WeeklySchedule.Version::recordedAt).thenComparing(s->new BigInteger(s.version()))).orElse(null);
     }
     private static RoutineResponses.Detail detail(UUID owner,long generation,InitialPlan initial,String tag) {
         return new RoutineResponses.Detail(owner,Long.toString(generation),initial.routineId(),initial.routineVersion(),initial.routineName(),

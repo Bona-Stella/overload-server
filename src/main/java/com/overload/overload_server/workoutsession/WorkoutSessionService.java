@@ -107,7 +107,7 @@ public class WorkoutSessionService {
                 if (previous.status.equals("ACTIVE")) throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
             }
             var session = WorkoutSession.start(owner, input, InitialPlan.copy(source), clock.instant());
-            session.scheduleVersionAtStart=calendars.origin(owner,input.dataGeneration(),input.startedAt(),input.workoutDate());
+            session.scheduleVersionAtStart=calendars.origin(owner,input.dataGeneration(),input.startedAt());
             analysis.bindForStart(owner,input.dataGeneration(),input.startedTimeZone());
             sessions.insert(session); sessions.flush();
             calendars.recordStart(owner,input.dataGeneration(),session.id,session.scheduleVersionAtStart,session.workoutDate,session.sourceRoutineId);
@@ -186,6 +186,8 @@ public class WorkoutSessionService {
         return result;
     }
     private void expireForRead(UUID owner,UUID id) {
+        // Reads are frequent and rarely find a session to close, so look before taking the write locks.
+        if(!sessions.hasExpiryCandidate(owner,clock.instant()))return;
         TransactionExecution.execute(writes,()->{
             long generation=sessions.generation(owner,true);
             var target=id==null?sessions.activeId(owner,generation):java.util.Optional.of(id);

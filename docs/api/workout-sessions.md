@@ -185,7 +185,7 @@ ACTIVE 부분 UNIQUE는 **user_id 단독**이다. 세대가 바뀌어도 한 계
 G1부터 START는 workoutTransactionManager의 READ_COMMITTED 쓰기 트랜잭션 하나에서 users FOR UPDATE → routine FOR SHARE → 종목 UUID순 공유 잠금 → InitialPlan/세션 INSERT를 처리한다. owner 잠금 대기 이후 최신 커밋 상태를 읽고 루틴 PUT/DELETE·주간 일정 PUT과 직렬화한다.
 관리 변경이 먼저 확정되면 START는 최신 계획을 복사하고, START가 먼저 확정되면 해당 원본 구성/삭제·주간 배정의 실제 변경은409 ACTIVE_SESSION_EXISTS다. 기존 세션 승인·snapshot/FINISH·ACK·임시 계획·정정/복구에는 새 관리 guard를 적용하지 않는다. 동시 START는 사용자 행에서 직렬화하고 ACTIVE UNIQUE도 유지한다. 경합 실패는409, 자동 재시도/병합 없음이다.
 같은 트랜잭션에서 JDBC owner 조회와 JPA 잠금·삽입을 처리한다. takeover는 users 공유 잠금→본인 세션 FOR UPDATE로 직렬화한다.
-세션 상세/ACTIVE는 짧은 별도 users 공유 잠금→session 배타 잠금 트랜잭션에서 자동 만료를 먼저 확정한 뒤, 기존 readOnly REPEATABLE_READ로 owner/generation 및 DTO를 일관되게 완성한다. 만료 전환 외 수행 변경·만료 연장·seed를 하지 않는다. Task 008 종목/설정 GET의 읽기 전용 경계는 변경하지 않는다.
+세션 상세/ACTIVE는 예약 작업과 같은 후보 조건을 잠금 없이 먼저 확인한다. 만료 후보가 있을 때만 짧은 별도 users 공유 잠금→session 배타 잠금 트랜잭션에서 기한을 다시 판정하고 자동 만료를 확정한다. 그다음 기존 readOnly REPEATABLE_READ로 owner/generation 및 DTO를 일관되게 완성한다. 만료 전환 외 수행 변경·만료 연장·seed를 하지 않는다. Task 008 종목/설정 GET의 읽기 전용 경계는 변경하지 않는다.
 기존 primary JDBC 관리자·Spring Session REQUIRES_NEW·CSRF·인증 수명 정책은 유지한다.
 
 ## 오류

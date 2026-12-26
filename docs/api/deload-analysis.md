@@ -137,6 +137,6 @@ V25는 `deload_analysis_versions`와 `deload_weekly_assessments` 및 scope/FK/CH
 
 V26의 EXCLUDED는 E/N·operation·contribution을 NULL로 저장하며 판정 시각·입력 식별·revision을 유지한다. ON 구간 밖의 여행 주에 후보가 없어졌거나, G5-3의 보호 날짜로 인해 RESET을 억제해야 하고 나머지 근거가 해결됐을 때 사용한다. 같은 입력을 두 번 확인한 뒤 CAS로 확정한다. EXCLUDED도 입력이 바뀌면 다시 평가한다. V29는 완료 기간을 참조하는 `DELOAD_COMPLETED` epoch, 종료 메타데이터 및 재개 날짜 조회를 추가한다. [완료와 취소 후 재개](#g5-3-완료와-취소-후-분석-재개)
 
-**스키마 migration은 기존 계정을 채우지 않는다.** 내부 `DeloadAnalysisService.adoptExisting(owner,generation,T_adopt)`만 명시적 경계로 이행할 수 있도록 준비했다. HTTP·scheduler·startup hook·자동 T_adopt는 없다. owner 잠금·현재세대 확인 후 설정이 없을 때만 ADOPTED_INITIAL·ON·version0/epoch0을 삽입한다. T_adopt는 필수 마이크로초 시각이고 users.created_at 이전/서버 미래를 거부한다. 기존 일정 시간대는 재사용한다. 이미 설정이 있으면 선택을 보존하며 재실행/동시 호출은 한 번만 생성한다. 과거 users.created_at으로 소급하지 않는다. 실제 기록의 ON/epoch 구간 필터는 G4-3 내부 계산에서 사용하며 주간 확정/내부 fold는 G4-4, 과거 정정 재계산/최종 조회는 G4-5~6 범위다.
+**스키마 migration은 기존 계정을 채우지 않는다.** 현재 계정은 가입과 운동 데이터 초기화에서 INITIAL 설정을 함께 저장한다. V25 이전 계정을 이행하던 내부 `adoptExisting`은 대상 계정이 없어 2026-12-26에 제거했다. DB의 `ADOPTED_INITIAL` 허용 값은 적용된 migration에 남아 있으며 새로 저장하지 않는다. 실제 기록의 ON/epoch 구간 필터는 G4-3 내부 계산에서 사용하며 주간 확정/내부 fold는 G4-4, 과거 정정 재계산/최종 조회는 G4-5~6 범위다.
 
 실제 적용은 대상·전환 시각 확정, 가입/관리 쓰기 정지, 영구 백업·격리 복원, 스키마 적용·명시적 이행 검증 및 별도 승인이 선행되어야 한다. **V25/V26은 Testcontainers에서만 검증했으며 기존 검토 DB(V24), 개인/운영 DB에는 migration/이행을 실행하지 않는다.** 기존 검토 서버를 새 빌드로 재시작하지 않는다.

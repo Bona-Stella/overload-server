@@ -55,10 +55,9 @@ class PlanningRepository {
     }
 
     PlanningCalculator.Evidence read(UUID owner,long generation,StatisticsQuery query, StatisticsRepository.PeriodRead period) {
-        var calendar=calendars.control(owner,generation);long boundary=calendar.map(WorkoutCalendarRepository.Control::baselineVersion).orElse(Long.MAX_VALUE);
-        String calendarZone=calendar.map(WorkoutCalendarRepository.Control::timeZone).orElse("UTC");
+        String calendarZone=calendars.control(owner,generation).map(WorkoutCalendarRepository.Control::timeZone).orElse("UTC");
         var named=new NamedParameterJdbcTemplate(jdbc);var params=new HashMap<String,Object>();
-        params.put("owner",owner);params.put("generation",generation);params.put("boundary",boundary);params.put("zone",calendarZone);
+        params.put("owner",owner);params.put("generation",generation);
         var originVersions = period.anchors().stream().map(PlanningCalculator.Anchor::scheduleVersion)
                 .filter(Objects::nonNull).distinct().toList();
         params.put("originVersions", originVersions.isEmpty() ? List.of(-1L) : originVersions);
@@ -67,15 +66,13 @@ class PlanningRepository {
         params.put("toInstant",java.sql.Timestamp.from(query.toDateExclusive().atStartOfDay(ZoneId.of(calendarZone)).toInstant()));
         var schedules=named.query("""
             WITH scoped AS NOT MATERIALIZED (SELECT * FROM weekly_schedule_versions WHERE user_id=:owner AND data_generation=:generation),
-            legacy AS (SELECT DISTINCT ON(effective_from) * FROM scoped WHERE version<:boundary AND effective_from<:to
-                AND(effective_from>=:from OR effective_from=(SELECT max(effective_from) FROM scoped WHERE version<:boundary AND effective_from<:from)) ORDER BY effective_from,version DESC),
-            modern AS (SELECT DISTINCT ON((recorded_at AT TIME ZONE time_zone)::date) * FROM scoped WHERE version>=:boundary AND recorded_at<:toInstant
-                AND(recorded_at>=:fromInstant OR recorded_at=(SELECT max(recorded_at) FROM scoped WHERE version>=:boundary AND recorded_at<:fromInstant))
+            daily AS (SELECT DISTINCT ON((recorded_at AT TIME ZONE time_zone)::date) * FROM scoped WHERE recorded_at<:toInstant
+                AND(recorded_at>=:fromInstant OR recorded_at=(SELECT max(recorded_at) FROM scoped WHERE recorded_at<:fromInstant))
                 ORDER BY (recorded_at AT TIME ZONE time_zone)::date,recorded_at DESC,version DESC),
             origins AS (SELECT missed_schedule_version FROM daily_training_assessments
                 WHERE user_id=:owner AND data_generation=:generation AND workout_date>=:from AND workout_date<:to),
-            relevant AS (SELECT * FROM legacy UNION SELECT * FROM modern UNION SELECT * FROM scoped
-                WHERE version=1 OR version=:boundary OR version IN (:originVersions) OR version IN (SELECT * FROM origins))
+            relevant AS (SELECT * FROM daily UNION SELECT * FROM scoped
+                WHERE version=1 OR version IN (:originVersions) OR version IN (SELECT * FROM origins))
             SELECT version,effective_from,time_zone,recorded_at,assignments::text FROM relevant ORDER BY recorded_at,version
             """,params,(r,i)->new WeeklySchedule.Version(r.getString(1),r.getObject(2,LocalDate.class),r.getString(3),r.getTimestamp(4).toInstant(),List.of(JSON.readValue(r.getString(5),WeeklySchedule.Assignment[].class))));
         var ids=schedules.stream().flatMap(s->s.assignments().stream()).map(WeeklySchedule.Assignment::routineId).distinct().toList();
@@ -116,6 +113,6 @@ class PlanningRepository {
             """,params,(r,i)->new PlanningCalculator.Revision(r.getTimestamp(1).toInstant(),r.getBoolean(2),JSON.readValue(r.getString(3),RoutineResponses.Detail.class)));
         if(!frozen.isEmpty()){plans=new ArrayList<>(plans);plans.addAll(frozen);}
         var restDays = deloadPeriods.returnedRestDates(owner, generation, query.fromDate(), query.toDateExclusive());
-        return new PlanningCalculator.Evidence(schedules,plans,period.anchors(),calendar.isEmpty()?null:boundary,calendar.map(WorkoutCalendarRepository.Control::boundary).orElse(null),daily,period.activeDates(),restDays);
+        return new PlanningCalculator.Evidence(schedules,plans,period.anchors(),daily,period.activeDates(),restDays);
     }
 }

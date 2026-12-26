@@ -145,39 +145,6 @@ class DeloadAnalysisIntegrationTests {
         error(browser.get(PATH),500,"DELOAD_SETTINGS_MISSING");error(put("0",true,"UTC"),500,"DELOAD_SETTINGS_MISSING");
         assertThat(count()).isZero();assertThat(jdbc.queryForMap("SELECT * FROM users WHERE id=?",owner)).isEqualTo(before);
     }
-    UUID legacy() {UUID id=UUID.randomUUID();com.overload.testfixture.EmailOtpFixtures.insertMember(app, id);jdbc.update("UPDATE users SET created_at='2026-01-01T00:00:00Z',updated_at='2026-01-01T00:00:00Z' WHERE id=?",id);return id;}
-    @Test void explicitAdoptionUsesOnlyFixedBoundaryAndPreservesAnyExistingChoice() {
-        UUID id=legacy();var at=Instant.parse("2026-02-01T00:00:00Z");
-        assertThat(service.adoptExisting(id,0,at)).isTrue();var first=repository().current(id,0);
-        assertThat(first.epochStartedAt()).isEqualTo(at);assertThat(first.reason()).isEqualTo("ADOPTED_INITIAL");
-        service.save(id,new DeloadAnalysisRequests.Save(0,0,false,"UTC"));var before=repository().current(id,0);
-        assertThat(service.adoptExisting(id,0,at)).isFalse();assertThat(repository().current(id,0)).isEqualTo(before);
-        assertThatThrownBy(()->service.adoptExisting(legacy(),0,null)).hasMessage("INVALID_REQUEST");
-        assertThatThrownBy(()->service.adoptExisting(legacy(),0,Instant.parse("2025-01-01T00:00:00Z"))).hasMessage("INVALID_REQUEST");
-        assertThatThrownBy(()->service.adoptExisting(legacy(),0,Instant.parse("9999-01-01T00:00:00Z"))).hasMessage("INVALID_REQUEST");
-    }
-    @Test void adoptedScheduleTimeZoneIsReusedWithoutChangingSchedule()throws Exception {
-        node(browser.send("PUT",schedulePath(),"{\"dataGeneration\":\"0\",\"expectedStateVersion\":\"0\",\"expectedPresetVersion\":\"0\",\"timeZone\":\"Asia/Seoul\",\"assignments\":[]}",browser.csrf()));
-        var before=jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=?",owner);
-        assertThat(before).hasSize(1);
-        jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);
-        // Model an account that existed before the explicit adoption date.
-        var adoptedAt = DeloadScenarioClock.START;
-        jdbc.update("UPDATE users SET created_at=? WHERE id=?", java.sql.Timestamp.from(adoptedAt.minusSeconds(1)), owner);
-        assertThat(service.adoptExisting(owner, 0, adoptedAt)).isTrue();
-        var adopted = repository().current(owner, 0);
-        assertThat(adopted.epochStartedAt()).isEqualTo(adoptedAt);
-        assertThat(adopted.timeZone()).isEqualTo("Asia/Seoul");
-        assertThat(jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=?", owner)).isEqualTo(before);
-    }
-    @Test void concurrentExplicitAdoptionCreatesOnlyOneInitialEpoch()throws Exception {
-        UUID id=legacy();var at=Instant.parse("2026-02-01T00:00:00Z");var go=new CountDownLatch(1);
-        try(var pool=Executors.newFixedThreadPool(2)) {
-            var a=pool.submit(()->{go.await();return service.adoptExisting(id,0,at);});var b=pool.submit(()->{go.await();return service.adoptExisting(id,0,at);});go.countDown();
-            assertThat(List.of(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(true,false);
-        } finally {go.countDown();}
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Long.class,id)).isEqualTo(1);
-    }
     String schedulePath() {
         return "/api/v1/weekly-schedule/presets/"+jdbc.queryForObject("SELECT active_preset_id FROM weekly_schedule_state WHERE user_id=?",UUID.class,owner)+"/assignments";
     }

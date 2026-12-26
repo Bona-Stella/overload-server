@@ -66,7 +66,7 @@ class DeloadWeeklyFinalizationIntegrationTests {
 
     UUID account(long generation,boolean zone) {
         UUID id=UUID.randomUUID();com.overload.testfixture.EmailOtpFixtures.insertMember(app, id);jdbc.update("UPDATE users SET data_generation=?,created_at='2026-01-01T00:00:00Z',updated_at='2026-01-01T00:00:00Z' WHERE id=?",generation,id);
-        app.getBean(DeloadAnalysisService.class).adoptExisting(id,generation,from);
+        DeloadAnalysisFixtures.begin(app,id,generation,from);
         if(zone)append(id,generation,1,true,0,from,"TIME_ZONE_SET");return id;
     }
     void append(UUID id,long generation,long version,boolean enabled,long epoch,Instant at,String reason) {

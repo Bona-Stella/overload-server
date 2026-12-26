@@ -68,16 +68,6 @@ public class DeloadAnalysisService {
         var next = current.change(current.enabled(), zone, now.isBefore(current.recordedAt()) ? current.recordedAt() : now);
         if(next!=current)repository.append(owner,generation,next);
     }
-    /** Internal, explicit adoption only. No controller, scheduler, startup hook or default T_adopt. */
-    @Transactional(transactionManager="workoutTransactionManager",isolation=Isolation.READ_COMMITTED)
-    public boolean adoptExisting(UUID owner,long generation,Instant adoptedAt) {
-        if(adoptedAt==null||adoptedAt.getNano()%1000!=0)throw DeloadAnalysisRequests.invalid();
-        requireGeneration(owner,generation);
-        if(repository.find(owner,generation).isPresent())return false;
-        if(adoptedAt.isBefore(repository.createdAt(owner))||adoptedAt.isAfter(repository.now()))throw DeloadAnalysisRequests.invalid();
-        repository.append(owner,generation,new DeloadAnalysisState(0,true,0,adoptedAt,adoptedAt,repository.scheduleZone(owner,generation),"ADOPTED_INITIAL"));
-        return true;
-    }
     private void requireGeneration(UUID owner,long generation) {
         if(repository.generation(owner,true)!=generation)throw new DeloadAnalysisFailure(DATA_GENERATION_MISMATCH);
     }

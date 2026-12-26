@@ -57,12 +57,24 @@ public class RoutineRepository {
 		public void complete(java.time.Instant now){if(changed){routine.changed(now);entityManager.flush();history.record(planForHistory(routine),now,false);}}
 	}
 
-    public UUID approvalEventId(UUID owner,long generation,UUID routine,UUID placement) {
-        return jdbc.query("""
-                SELECT id FROM progress_change_events
-                WHERE user_id=? AND data_generation=? AND routine_id=? AND placement_id=?
-                ORDER BY approval_order DESC NULLS LAST,recorded_at DESC,id DESC LIMIT 1
-                """,(r,i)->r.getObject(1,UUID.class),owner,generation,routine,placement).stream().findFirst().orElse(null);
+    private static final String LATEST_APPROVAL="ORDER BY approval_order DESC NULLS LAST,recorded_at DESC,id DESC LIMIT 1";
+    private UUID approvalEventId(UUID owner,long generation,UUID routine,UUID placement) {
+        return jdbc.query("SELECT id FROM progress_change_events WHERE user_id=? AND data_generation=? AND routine_id=? AND placement_id=? "+LATEST_APPROVAL,
+                (r,i)->r.getObject(1,UUID.class),owner,generation,routine,placement).stream().findFirst().orElse(null);
+    }
+    public record CurrentPlacement(UUID exercise,UUID manufacturer,String load,java.math.BigDecimal weight,int sets,int min,int max,UUID approvalEventId) {
+        public boolean matchesCombination(UUID exercise,UUID manufacturer,String load) {
+            return this.exercise.equals(exercise)&&Objects.equals(this.manufacturer,manufacturer)&&Objects.equals(this.load,load);
+        }
+    }
+    public Map<UUID,CurrentPlacement> currentPlacements(UUID owner,long generation,UUID routine) {
+        var placements=new HashMap<UUID,CurrentPlacement>();
+        jdbc.query("SELECT p.id,p.standard_exercise_id,p.manufacturer_id,p.load_type,p.approved_weight,p.set_count,p.min_reps,p.max_reps,"
+                +"(SELECT e.id FROM progress_change_events e WHERE e.user_id=? AND e.data_generation=? AND e.routine_id=p.routine_id AND e.placement_id=p.id "+LATEST_APPROVAL+")"
+                +" FROM routine_weight_placements p WHERE p.routine_id=? AND p.deleted_at IS NULL",
+                (org.springframework.jdbc.core.RowCallbackHandler)r->placements.put(r.getObject(1,UUID.class),new CurrentPlacement(r.getObject(2,UUID.class),
+                        r.getObject(3,UUID.class),r.getString(4),r.getBigDecimal(5),r.getInt(6),r.getInt(7),r.getInt(8),r.getObject(9,UUID.class))),owner,generation,routine);
+        return placements;
     }
 
 	RoutineResponses.Detail schedulePlan(UUID owner, long generation, UUID id) {

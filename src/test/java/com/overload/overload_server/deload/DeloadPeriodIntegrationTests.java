@@ -1230,7 +1230,7 @@ class DeloadPeriodIntegrationTests {
     }
     @Test void lastConfirmedPrefixSurvivesPauseAndOffOnDoesNotCloseThePeriod()throws Exception {
         var repository=app.getBean(DeloadAnalysisRepository.class);jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);jdbc.update("UPDATE users SET created_at='2026-01-01T00:00:00Z' WHERE id=?",owner);
-        var beginning=from.minus(Duration.ofDays(7));app.getBean(DeloadAnalysisService.class).adoptExisting(owner,0,beginning);var state=repository.current(owner,0);repository.append(owner,0,state.change(true,"Asia/Seoul",beginning));
+        var beginning=from.minus(Duration.ofDays(7));DeloadAnalysisFixtures.begin(app,owner,0,beginning);var state=repository.current(owner,0);repository.append(owner,0,state.change(true,"Asia/Seoul",beginning));
         weight(-7,1,1);weight(-6,1,1);assertThat(app.getBean(DeloadWeeklyFinalization.class).finalizeWeek(owner,0,0,monday.minusWeeks(1)).confirmed()).isEqualTo(1);
         weight(2,1,1);start(rest());clock("2026-11-16T03:00:00Z");app.getBean(DeloadWeeklyFinalization.class).runBatch();
         var response=ok(browser.get("/api/v1/deload-analysis"));assertThat(response.get("calculationStatus").asString()).isEqualTo("PAUSED");assertThat(response.get("confirmedWeeks").get("numerator").asString()).isEqualTo("1");assertThat(response.get("recommendationReady").asBoolean()).isFalse();
@@ -1265,7 +1265,7 @@ class DeloadPeriodIntegrationTests {
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);
         jdbc.update("UPDATE users SET created_at='2026-01-01T00:00:00Z' WHERE id=?",owner);
         var beginning=from.minus(Duration.ofDays(35));
-        app.getBean(DeloadAnalysisService.class).adoptExisting(owner,0,beginning);
+        DeloadAnalysisFixtures.begin(app,owner,0,beginning);
         analysis().append(owner,0,analysis().current(owner,0).change(true,"Asia/Seoul",beginning));
         for(int day=-35;day<=-14;day+=7) {
             weight(day,1,1);

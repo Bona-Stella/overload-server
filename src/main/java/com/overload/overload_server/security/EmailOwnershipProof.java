@@ -4,7 +4,7 @@ import java.io.Serializable;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Server-owned evidence, independent of the backwards-compatible SessionMetadata timestamp. */
+/** Server-owned evidence, independent of the SessionMetadata timestamp. */
 public record EmailOwnershipProof(UUID userId, String sessionId, UUID contactId, String emailLookup,
         Instant verifiedAt, Source source) implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -17,10 +17,6 @@ public record EmailOwnershipProof(UUID userId, String sessionId, UUID contactId,
 
     public boolean matchesContact(UUID user, String session, UUID contact, String lookup, Instant now) {
         return sameSession(user, session, now) && contact.equals(contactId) && lookup.equals(emailLookup);
-    }
-
-    public boolean boundTo(UUID user,String session,Instant now) {
-        return sameSession(user, session, now) && !verifiedAt.isBefore(now.minus(SessionPolicy.RECENT_REAUTHENTICATION));
     }
 
     private boolean sameSession(UUID user, String session, Instant now) {

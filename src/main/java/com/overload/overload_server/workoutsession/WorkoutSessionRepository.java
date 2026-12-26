@@ -96,6 +96,11 @@ public class WorkoutSessionRepository {
                 """, (r,i)->new ExpiryCandidate(r.getObject(1,UUID.class),r.getLong(2),r.getObject(3,UUID.class)),
                 java.sql.Timestamp.from(cutoff), PublicDemoAccount.ID);
     }
+    /** The candidate rule above for one owner. The locked check still decides whether the session closes. */
+    boolean hasExpiryCandidate(UUID owner,Instant now) {
+        return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE user_id=? AND status='ACTIVE' AND (last_workout_synced_at<=? OR user_id=?))",
+                Boolean.class,owner,java.sql.Timestamp.from(now.minus(PublicDemoAccount.NORMAL_IDLE_TIMEOUT)),PublicDemoAccount.ID);
+    }
     Optional<UUID> activeId(UUID owner,long generation) {
         return jdbc.query("SELECT id FROM workout_sessions WHERE user_id=? AND data_generation=? AND status='ACTIVE'",
                 (r,i)->r.getObject(1,UUID.class),owner,generation).stream().findFirst();

@@ -107,14 +107,6 @@ public class StandardExercise {
         if (value != null && value.isBlank()) throw new IllegalArgumentException("Blank standard exercise value");
     }
 
-    public void linkCardioActivity(UUID activityId, Instant now) {
-        if (activityId != null && recordMethod != RecordMethod.CARDIO) {
-            throw new IllegalArgumentException("Cardio record method required");
-        }
-        this.updatedAt = Objects.requireNonNull(now);
-        this.cardioActivityId = activityId;
-    }
-
     public boolean isPublished() {
         return active && muscleTargetsReviewed && splitsReviewed
                 && (recordMethod != RecordMethod.SETS_REPS || hasCompleteWeightClassification());

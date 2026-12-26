@@ -108,7 +108,7 @@ START·MISS·G3/G4·통계는 `weekly_schedule_versions`와 당시 불변 근거
 
 이전 단일 일정 API는 시간대 쿼리를 받던 GET, `contractVersion: "immediate-v1"`을 사용하던 루트 PUT, 페이지 방식의 `GET /history`로 구성됐다. 2단계는 루트 GET을 전체 상태 조회로 교체했다. 루트 PUT과 사용자 화면에서 사용하지 않던 `/history`는 제거했다. 내부 이력은 계속 사용한다.
 
-V24의 initialize_workout_calendar는 해당 owner를 잠그고 가장 최근 저장한 배정 의도를 새 version으로 한 번 승격한다. 기준 version과 그 행의 recorded_at을 구/신 해석 경계로 사용한다. 재실행하면 기존 control이 있어 추가 승격하지 않는다. 구 행/JSON/날짜/이전 migration은 변경하지 않는다. 경계 이전은 effective_from, 이후는 신규 recorded_at/version으로 해석하므로 예전11/09 예약이 나중에 새 현재값을 덮지 않는다.
+V24의 initialize_workout_calendar는 기존 계정의 배정을 승격하던 함수이며 V55에서 제거됐다. 통계는 모든 일정 버전을 하나의 규칙으로 해석한다. 시작한 세션은 `schedule_version_at_start`의 버전을, 그 밖의 날짜는 일정 시간대의 그날이 끝나기 전에 마지막으로 기록된 `recorded_at`/version을 사용한다. `effective_from`으로 해석하던 구 예약 일정 경로는 2026-12-26에 제거했다. `baseline_version`은 최초 등록 버전이며 구/신 해석 경계로 쓰지 않는다.
 
 ## M1 저장 구조
 

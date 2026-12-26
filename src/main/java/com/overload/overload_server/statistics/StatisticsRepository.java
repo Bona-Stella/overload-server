@@ -237,15 +237,6 @@ public class StatisticsRepository {
                 owner, generation, presetId);
     }
 
-    Map<UUID, Long> classifiedActualSetCounts(UUID owner, long generation, StatisticsQuery period) {
-        return jdbc.query("SELECT se.standard_exercise_id, count(*) " + SET_SOURCE + WEIGHT_SET + SCOPE
-                + " GROUP BY se.standard_exercise_id", rows -> {
-            var counts = new HashMap<UUID, Long>();
-            while (rows.next()) counts.put(rows.getObject(1, UUID.class), rows.getLong(2));
-            return counts;
-        }, owner, generation, period.fromDate(), period.toDateExclusive());
-    }
-
     record PeriodRead(Input facts, List<PlanningCalculator.Anchor> anchors, Set<LocalDate> activeDates) { }
 
     PeriodRead read(UUID owner, long generation, StatisticsQuery period, boolean generalOnly) {

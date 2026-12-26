@@ -328,18 +328,13 @@ class StatisticsIntegrationTests {
                     ppl_split='LEGS', front_back_split='BACK' WHERE id=?
                 """, standard);
         jdbc.update("UPDATE performed_sets SET deleted_at=now() WHERE id=?", unknown.sets().getFirst());
-        var actual = app.getBean(StatisticsService.class).classifiedActualSets(owner,
-                new StatisticsQuery(LocalDate.of(2026, 10, 26), LocalDate.of(2026, 11, 2)));
-        assertThat(actual.total()).isEqualTo(5);
-        assertThat(actual.unknown()).isEqualTo(new ClassifiedSets.Unknown("2", "2", "2", "2"));
-        assertThat(actual.region()).containsEntry(com.overload.overload_server.catalog.Muscle.Group.LEGS, 3L);
-        assertThat(actual.muscles().values()).extracting(ClassifiedSets.Participation::contribution)
-                .containsExactlyInAnyOrder("3", "3", "1.5");
         var overview = success(browser.get(PATH));
+        assertThat(overview.at("/actualGroups/byDimension/muscles").valueStream().map(row -> row.get("contributionSets").asString())
+                .filter(sets -> !"0".equals(sets))).containsExactlyInAnyOrder("3", "3", "1.5");
         assertThat(overview.at("/statistics/summary/completedSets").asString()).isEqualTo("5");
         assertThat(overview.at("/statistics/summary/volumeLoadKg").asString()).isEqualTo("3480");
         assertThat(overview.at("/statistics/officialWorkoutMs").asString()).isEqualTo("0");
-        assertThat(overview.at("/actualGroups/unknownByDimension/region").asString()).isEqualTo("2");
+        assertThat(overview.at("/actualGroups/unknownByDimension").valueStream().map(tools.jackson.databind.JsonNode::asString)).containsOnly("2");
         for (var dimension : List.of("frontBack", "ppl", "region")) {
             assertThat(overview.at("/actualGroups/byDimension/" + dimension).valueStream()
                     .mapToInt(row -> Integer.parseInt(row.get("completedSets").asString())).sum()).isEqualTo(3);
@@ -860,12 +855,10 @@ class StatisticsIntegrationTests {
         var historical = overview(LocalDate.of(2026, 10, 26));
         assertThat(historical.at("/statistics/summary/plannedSets").asString()).isEqualTo("4");
         assertThat(historical.at("/statistics/summary/completedSets").asString()).isEqualTo("1");
-        var actual = app.getBean(StatisticsService.class).classifiedActualSets(owner,
-                new StatisticsQuery(LocalDate.of(2026, 10, 26), LocalDate.of(2026, 11, 2)));
-        assertThat(actual.total()).isEqualTo(1);
-        assertThat(actual.region().get(com.overload.overload_server.catalog.Muscle.Group.SHOULDERS)).isEqualTo(1L);
-        assertThat(actual.muscles().get(muscleIds.get(2)).sets()).isEqualTo(1);
-        assertThat(actual.muscles().get(muscleIds.get(2)).contribution()).isEqualTo("0.5");
+        assertThat(historical.at("/actualGroups/byDimension/region").valueStream().filter(row -> "SHOULDERS".equals(row.get("code").asString())))
+                .singleElement().satisfies(row -> assertThat(row.get("completedSets").asString()).isEqualTo("1"));
+        assertThat(historical.at("/actualGroups/byDimension/muscles").valueStream().filter(row -> muscleIds.get(2).toString().equals(row.get("muscleId").asString())))
+                .singleElement().satisfies(row -> assertThat(row.get("contributionSets").asString()).isEqualTo("0.5"));
         var deleted = success(deletePreset(schedule(), selected, "1"));
         expectError(browser.get(path), 404, "PRESET_NOT_FOUND");
         assertThat(activeId(deleted)).isEqualTo(activeId(applied));
