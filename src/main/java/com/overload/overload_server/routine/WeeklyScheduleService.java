@@ -215,8 +215,8 @@ public class WeeklyScheduleService {
     private WeeklySchedule.View view(Scope scope) {
         var state = state(scope);
         var current = applied.current(scope);
-        return new WeeklySchedule.View(Long.toString(scope.generation()), Long.toString(state.version()), state.activePresetId(),
-                state.autoEnabled(), applied.timeZone(scope, current), state.nextRotationAt(),
+        return new WeeklySchedule.View(scope.owner(), Long.toString(scope.generation()), Long.toString(state.version()),
+                state.activePresetId(), state.autoEnabled(), applied.timeZone(scope, current), state.nextRotationAt(),
                 current.map(WeeklySchedule.Version::version).orElse(null),
                 current.map(WeeklySchedule.Version::recordedAt).orElse(null), store.presets(scope));
     }

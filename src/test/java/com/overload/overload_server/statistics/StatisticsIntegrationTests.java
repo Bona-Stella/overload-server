@@ -684,6 +684,7 @@ class StatisticsIntegrationTests {
     }
     @Test void readDoesNotProvisionOrApplyAndExplicitEmptyActivationAppliesExactlyOnce() throws Exception {
         var before = schedule();
+        assertThat(before.get("userId").asString()).isEqualTo(owner.toString());
         assertThat(before.get("appliedScheduleVersion").isNull()).isTrue();
         assertThat(before.get("appliedAt").isNull()).isTrue();
         assertThat(before.get("timeZone").isNull()).isTrue();
