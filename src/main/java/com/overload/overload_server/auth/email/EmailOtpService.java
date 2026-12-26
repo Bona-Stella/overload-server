@@ -14,6 +14,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -42,14 +43,27 @@ public class EmailOtpService {
         this.jdbc = jdbc;
 	}
 
-	public void requireAdminLogin(String inputEmail) {
-        String lookup = protection.lookup(normalizeEmail(inputEmail));
-        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
-            SELECT EXISTS (SELECT 1 FROM auth_identities a JOIN users u ON u.id=a.user_id
-                WHERE a.provider='email' AND a.issuer='overload:email' AND a.subject=?
-                  AND u.admin_role IN ('ADMIN','SUPER_ADMIN') AND NOT u.suspended AND NOT u.recovery_auth_locked)
-            """, Boolean.class, lookup))) throw new OtpFailure(403,"ACCESS_DENIED");
-    }
+	Optional<UUID> activeOperator(String inputEmail) {
+		return jdbc.queryForList("""
+				SELECT u.id FROM auth_identities a JOIN users u ON u.id=a.user_id
+				WHERE a.provider='email' AND a.issuer='overload:email' AND a.subject=?
+				  AND u.admin_role IN ('ADMIN','SUPER_ADMIN') AND NOT u.suspended AND NOT u.recovery_auth_locked
+				""", UUID.class, protection.lookup(normalizeEmail(inputEmail))).stream().findFirst();
+	}
+
+	/** Every address receives the same answer and limits, so the response never reveals who operates the service. */
+	LoginChallenge requestAdminLogin(String inputEmail, AuthEmailRequest request, String browserNonce) {
+		if (activeOperator(inputEmail).isPresent()) return requestLogin(inputEmail, request, browserNonce);
+		return issue(login(normalizeEmail(inputEmail), browserNonce, null), request, null, () -> { }, () -> null);
+	}
+
+	/** Spends the ordinary verification limits. Even a guessed code cannot sign in an address without operator access. */
+	OtpFailure rejectAdminLogin(String inputEmail, UUID issuanceId, String code, String remoteIp, String browserNonce, String sessionId) {
+		challenges.consume(login(normalizeEmail(inputEmail), browserNonce, null), issuanceId, code, remoteIp,
+				() -> challenges.lockLoginSession(sessionId), LoginProof::new);
+		challenges.releaseLogin(issuanceId);
+		return new OtpFailure(401, "OTP_INVALID");
+	}
 
     public UUID request(String inputEmail, String remoteIp, String browserNonce) {
 		return requestLogin(inputEmail, new AuthEmailRequest(remoteIp, null), browserNonce).challengeId();

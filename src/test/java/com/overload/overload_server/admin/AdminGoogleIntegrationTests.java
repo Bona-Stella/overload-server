@@ -56,6 +56,7 @@ class AdminGoogleIntegrationTests {
                     assertThat(get(client,origin+"/api/v1/admin/me").body()).contains(owner.id().toString(),"ADMIN");
                     assertThat(get(client,origin+"/api/v1/auth/session").statusCode()).isEqualTo(401);
                     assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_device_sessions WHERE user_id=? AND admin_scope",Long.class,owner.id())).isEqualTo(1L);
+                    assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_activity WHERE actor_id=? AND action='ADMIN_LOGIN' AND result='SUCCESS' AND after_value='GOOGLE'",Long.class,owner.id())).isEqualTo(1L);
                     jdbc.update("UPDATE users SET admin_role='USER' WHERE id=?",owner.id());
                     assertThat(get(client,origin+"/api/v1/admin/me").statusCode()).isEqualTo(403);
                 }

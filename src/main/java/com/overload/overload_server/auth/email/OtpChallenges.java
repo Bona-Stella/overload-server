@@ -86,7 +86,8 @@ final class OtpChallenges {
 		if (reservation.message() == null) {
 			throw new OtpFailure(429, "OTP_RATE_LIMITED", reservation.waitAt(now()));
 		}
-		try { sender.send(reservation.message()); }
+		// No recipient: the challenge spends the same limits, but its code is never disclosed.
+		try { if (reservation.message().recipient() != null) sender.send(reservation.message()); }
 		catch (RuntimeException exception) {
 			transaction.executeWithoutResult(status -> repository.deliveryFailed(reservation.message().issuanceId(), context.purpose()));
 			throw new OtpFailure(503, "OTP_UNAVAILABLE", reservation.waitAt(now()));

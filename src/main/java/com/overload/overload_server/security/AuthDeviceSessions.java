@@ -89,6 +89,7 @@ public class AuthDeviceSessions {
 				WITH current_membership AS (
 					SELECT d.id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+					AND (NOT d.admin_scope OR d.login_started_at > ? AND d.last_authenticated_at > ?)
                     AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked)
 				), activity AS (
 					UPDATE auth_device_sessions SET last_authenticated_at = ?
@@ -96,7 +97,8 @@ public class AuthDeviceSessions {
 				)
 				SELECT EXISTS (SELECT FROM current_membership)
 				""", Boolean.class, sessionId, userId, userId.toString(), System.currentTimeMillis(),
-				now, now));
+				Timestamp.from(now.toInstant().minus(SessionPolicy.ADMIN_LIFETIME)),
+				Timestamp.from(now.toInstant().minus(SessionPolicy.ADMIN_IDLE_TIMEOUT)), now, now));
 	}
 
     // A CSRF-protected, device-bound activity request or a confirmed workout finish advances the DEMO idle deadline.

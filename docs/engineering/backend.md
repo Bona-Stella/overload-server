@@ -1633,4 +1633,6 @@ WorkoutSessionController/WorkoutRecordService/WorkoutAssessment의 현행 계약
 
 기존 REST 서버 및 PostgreSQL에 별도 관리자 웹앱의 인증·권한, 회원 관리, 공지, 운영 상태, 활동 기록 및 비웹 최초 관리자 명령을 추가했다. 사용자 PWA 코드는 해당 작업에 포함하지 않는다. 적용 계약은 [관리자 API](../api/admin.md)와 [보안 규칙](security-session.md#관리자-인증과-권한--v84v85)에서 관리한다. 검수 환경은 관리자 저장소의 README 및 검증 기록을 기준으로 확인한다.
 
+2026-12-26에 관리자 세션 기한(로그인 후 12시간, 미사용 30분), 관리자 여부를 드러내지 않는 인증번호 응답, 로그인·로그아웃 활동 기록을 추가했다. DB 스키마는 바뀌지 않았다. 운영 환경에는 적용하지 않았다.
+
 [관리자 전용 검수 및 T01~T14 결과](../../../overload-admin/docs/verification.md)
