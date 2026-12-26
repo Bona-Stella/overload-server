@@ -100,16 +100,18 @@ class PlanningRepository {
             var missed=r.getTimestamp("first_missed_at");daily.put(r.getObject("workout_date",LocalDate.class),new PlanningCalculator.Daily(r.getObject("first_session_id",UUID.class),missed==null?null:missed.toInstant(),r.getString("missed_schedule_version"),r.getObject("missed_routine_id",UUID.class),r.getString("missed_plan_version"),r.getString("state"),r.getLong("revision"),r.getBoolean("needs_recheck")));
         },owner,generation,query.fromDate(),query.toDateExclusive());
         var frozen=named.query("""
-            SELECT DISTINCT p.recorded_at,p.deleted,p.plan::text FROM routine_plan_history p JOIN daily_training_assessments d
+            WITH started AS MATERIALIZED (
+              SELECT DISTINCT initial_plan_snapshot->>'routineId' AS routine_id,initial_plan_snapshot->>'routineVersion' AS routine_version
+              FROM workout_sessions WHERE user_id=:owner AND data_generation=:generation AND workout_date>=:from AND workout_date<:to
+                AND deload_period_id IS NULL
+            )
+            SELECT p.recorded_at,p.deleted,p.plan::text FROM routine_plan_history p JOIN daily_training_assessments d
             ON p.user_id=d.user_id AND p.data_generation=d.data_generation AND p.routine_id=d.missed_routine_id AND p.routine_version=d.missed_plan_version
             WHERE d.user_id=:owner AND d.data_generation=:generation AND d.workout_date>=:from AND d.workout_date<:to
             UNION
-            SELECT p.recorded_at,p.deleted,p.plan::text FROM routine_plan_history p JOIN workout_sessions ws
-            ON p.user_id=ws.user_id AND p.data_generation=ws.data_generation
-              AND p.routine_id::text=ws.initial_plan_snapshot->>'routineId'
-              AND p.routine_version::text=ws.initial_plan_snapshot->>'routineVersion'
-            WHERE ws.user_id=:owner AND ws.data_generation=:generation AND ws.workout_date>=:from AND ws.workout_date<:to
-              AND ws.deload_period_id IS NULL
+            SELECT p.recorded_at,p.deleted,p.plan::text FROM routine_plan_history p JOIN started
+            ON p.routine_id::text=started.routine_id AND p.routine_version::text=started.routine_version
+            WHERE p.user_id=:owner AND p.data_generation=:generation
             """,params,(r,i)->new PlanningCalculator.Revision(r.getTimestamp(1).toInstant(),r.getBoolean(2),JSON.readValue(r.getString(3),RoutineResponses.Detail.class)));
         if(!frozen.isEmpty()){plans=new ArrayList<>(plans);plans.addAll(frozen);}
         var restDays = deloadPeriods.returnedRestDates(owner, generation, query.fromDate(), query.toDateExclusive());

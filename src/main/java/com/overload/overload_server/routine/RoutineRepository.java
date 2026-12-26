@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** Aggregate-scoped persistence, always called inside workoutTransactionManager. */
 @Repository
@@ -85,7 +86,7 @@ public class RoutineRepository {
 
 	private RoutineResponses.Detail planForHistory(Routine routine) {
 		var weights = weights(routine).stream().filter(p -> p.deletedAt == null).toList();
-		var definitions = exercises(routine.userId, routine.dataGeneration, weights.stream().map(p -> p.standardExerciseId).collect(java.util.stream.Collectors.toSet()), false);
+		var definitions = exercises(routine.userId, routine.dataGeneration, weights.stream().map(p -> p.standardExerciseId).collect(Collectors.toSet()), false);
 		return new RoutineResponses.Detail(routine.userId, Long.toString(routine.dataGeneration), routine.id, Long.toString(routine.version), routine.name,
 				weights.stream().map(p -> new RoutineResponses.Weight(p.id,p.standardExerciseId,definitions.get(p.standardExerciseId).getName(),p.manufacturerId,p.loadType,
 						p.setCount,p.minReps,p.maxReps,RoutineResponses.decimal(p.initialWeight),RoutineResponses.decimal(p.approvedWeight),null)).toList(),
@@ -176,6 +177,12 @@ public class RoutineRepository {
 		if (lock) query.setLockMode(LockModeType.PESSIMISTIC_WRITE);
 		return query.getResultStream().findFirst().orElseThrow(() -> new RoutineFailure(RoutineFailure.Reason.ROUTINE_NOT_FOUND));
 	}
+	Map<UUID, Routine> findAll(UUID owner, long generation, Collection<UUID> ids) {
+		if (ids.isEmpty()) return Map.of();
+		return entityManager.createQuery("select r from Routine r where r.userId=:owner and r.dataGeneration=:generation and r.id in :ids", Routine.class)
+				.setParameter("owner", owner).setParameter("generation", generation).setParameter("ids", ids)
+				.getResultStream().collect(Collectors.toMap(value -> value.id, value -> value));
+	}
 	record ImportRequest(String hash, RoutineFile.Imported result) {}
 
 	Optional<ImportRequest> importRequest(UUID owner, long generation, UUID requestId) {
@@ -203,6 +210,18 @@ public class RoutineRepository {
 	List<RoutineCardioPlacement> cardio(Routine routine) {
 		return entityManager.createQuery("select p from RoutineCardioPlacement p where p.userId=:owner and p.dataGeneration=:generation and p.routineId=:id order by p.position,p.id", RoutineCardioPlacement.class)
 				.setParameter("owner", routine.userId).setParameter("generation", routine.dataGeneration).setParameter("id", routine.id).getResultList();
+	}
+	Map<UUID, List<RoutineWeightPlacement>> activeWeights(UUID owner, long generation, Collection<UUID> routines) {
+		if (routines.isEmpty()) return Map.of();
+		return entityManager.createQuery("select p from RoutineWeightPlacement p where p.userId=:owner and p.dataGeneration=:generation and p.routineId in :ids and p.deletedAt is null order by p.position,p.id", RoutineWeightPlacement.class)
+				.setParameter("owner", owner).setParameter("generation", generation).setParameter("ids", routines)
+				.getResultStream().collect(Collectors.groupingBy(value -> value.routineId));
+	}
+	Map<UUID, List<RoutineCardioPlacement>> activeCardio(UUID owner, long generation, Collection<UUID> routines) {
+		if (routines.isEmpty()) return Map.of();
+		return entityManager.createQuery("select p from RoutineCardioPlacement p where p.userId=:owner and p.dataGeneration=:generation and p.routineId in :ids and p.deletedAt is null order by p.position,p.id", RoutineCardioPlacement.class)
+				.setParameter("owner", owner).setParameter("generation", generation).setParameter("ids", routines)
+				.getResultStream().collect(Collectors.groupingBy(value -> value.routineId));
 	}
 	Map<UUID, StandardExercise> exercises(UUID owner, long generation, Set<UUID> ids, boolean lock) {
 		if (ids.isEmpty()) return Map.of();
