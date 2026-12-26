@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-27 · WORK 03-C-08-R01 · 설계 확정.** 서버 `619e966`·PWA `0221c5a`과 이번 문서 변경에서 [승인된 가이드 저장·동기화 설계](../plans/spotlight-guide-state.md)을 [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#work03-guide-decision)에 연결했다. 문서 diff·경로·링크와 기존 계정/운동 세대 경계를 점검했다. 현재 V87 소스에는 가이드 테이블·HTTP 계약이 없다. [03-C-09-02 서버 구현·격리 검증, 05~06 연동과 03-C-10 통합 검수](../../../overload-pwa/docs/product/spotlight-guides.md#delivery)가 남았다. 서버 실행·격리 DB 검증·실제 적용은 하지 않았다.
+
 2026-12-23 · WORK 03-B. PWA v0.15.73의 시작 화면과 실제 인증 연결은 기존 인증·세션·공개 DEMO 계약을 사용한다. 공통 PostgreSQL 18.7·Flyway V87의 데이터 및 서버 API 변경은 없다. 실제 Spring과 격리 V87에서 직접 DEMO 로그인, START·snapshot·FINISH 및 OTP 흐름을 검증한 이력이다. [프런트엔드 개발 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태). WORK 03-C-01~02는 기존 루틴과 적용 일정 응답을 사용하는 [PWA 홈 안내](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#work03-home-setup-decision)다. 신규 회원 생성·기본값은 [계정 프로비저닝](account-provisioning.md)을 적용한다.
 
 2026-12-24 · WORK 03-C-01~02-R02의 홈 생성 완료는 기존 루틴 생성 응답과 후속 목록·일정 조회 계약을 사용한다. 생성 응답이 확인된 뒤 목록 조회에 실패한 경우 PWA에서 읽기 복구를 제공한다. 마지막 루틴 삭제 뒤 재등록해도 적용 일정과 서버 이력은 기존 계약으로 조회한다. [PWA 전환과 읽기 복구](../../../overload-pwa/docs/engineering/screen-transitions.md#work03-home-setup-transitions)
