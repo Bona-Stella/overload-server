@@ -12,6 +12,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -101,6 +102,46 @@ class AdminLoginSecurityIntegrationTests {
             assertThat(busy.send("/me","GET",null).statusCode()).isEqualTo(200);
             advance(Duration.ofMinutes(1));
             assertThat(busy.send("/me","GET",null).statusCode()).isEqualTo(401);
+            assertThat(user.send("/auth/session","GET",null).statusCode()).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void onlyAMemberWhoProvesTheAddressLearnsThatTheAccountIsSuspended() throws Exception {
+        String email="stopped@fixture.invalid";
+        operator("suspender@fixture.invalid");
+        var member=app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email),null).id();
+        try(var admin=new OperatorClient(origin);var user=new OperatorClient(origin,"/api/v1")) {
+            admin.login("suspender@fixture.invalid",mail);
+            jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)",member);
+            var before=OperatorClient.json(admin.send("/dashboard","GET",null));
+            assertThat(before.path("plusUsers").asLong()).isEqualTo(1);
+            assertThat(before.path("openInquiries").asLong()).isZero();
+            jdbc.update("INSERT INTO support_inquiries(id,user_id,kind,body,created_at) VALUES (?,?,'GENERAL','question',now())",UUID.randomUUID(),member);
+            assertThat(OperatorClient.json(admin.send("/dashboard","GET",null)).path("openInquiries").asLong()).isEqualTo(1);
+
+            long version=0;
+            for (var reason : List.of(List.of("POLICY_VIOLATION","POLICY_VIOLATION"),List.of("CORRECTION","OPERATIONS"))) {
+                assertThat(admin.send("/users/"+member+"/status","PUT",Map.of("value","SUSPENDED","expected","ACTIVE",
+                    "expectedVersion",version++,"reason",reason.getFirst())).statusCode()).isEqualTo(200);
+                advance(Duration.ofMinutes(2));
+                var requested=user.requestCode(email);
+                assertThat(requested.statusCode()).isEqualTo(202);
+                assertThat(requested.body()).doesNotContain("SUSPENDED");
+                var id=UUID.fromString(OperatorClient.json(requested).path("challengeId").asString());
+                var wrong=user.verify(email,id,"000000".equals(mail.messages.get(id).code())?"000001":"000000");
+                assertThat(wrong.statusCode()).isEqualTo(401);
+                assertThat(OperatorClient.json(wrong).path("code").asString()).isEqualTo("OTP_INVALID");
+                var proved=user.verify(email,id,mail.messages.get(id).code());
+                assertThat(proved.statusCode()).isEqualTo(403);
+                assertThat(OperatorClient.json(proved).path("code").asString()).isEqualTo("ACCOUNT_SUSPENDED");
+                assertThat(OperatorClient.json(proved).path("reason").asString()).isEqualTo(reason.getLast());
+                assertThat(user.send("/auth/session","GET",null).statusCode()).isEqualTo(401);
+                assertThat(admin.send("/users/"+member+"/status","PUT",Map.of("value","ACTIVE","expected","SUSPENDED",
+                    "expectedVersion",version++,"reason","CORRECTION")).statusCode()).isEqualTo(200);
+            }
+            advance(Duration.ofMinutes(2));
+            user.login(email,mail);
             assertThat(user.send("/auth/session","GET",null).statusCode()).isEqualTo(200);
         }
     }

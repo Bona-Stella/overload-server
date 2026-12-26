@@ -37,6 +37,12 @@
 
 공지 초안은 서버 고유 UUID를 키로 사용하며 API 입력의 requestId를 멱등 식별자로 사용한다. 수정과 게시에는 PostgreSQL microsecond 정밀도의 expectedUpdatedAt이 필요하다. 수정의 revisionChange는 KEEP/INCREASE다. 날짜와 게시 시각은 LocalDate 또는 ISO 8601 offset 시각을 사용한다. 게시 중단 시 실제 공개 이력은 보존된다. 사용자 앱의 공지 조회와 읽음 계약은 기존과 같다.
 
+### 대시보드와 이용 정지
+
+`GET /dashboard`는 전체 회원, 오늘 가입, PLUS 회원(`plusUsers`), 이용 정지, 미완료 문의(`openInquiries`), 게시 중인 공지 수를 반환한다. 회원 수에는 예약 계정 두 개를 넣지 않는다.
+
+이용 정지에 고른 사유는 회원이 다음에 로그인할 때 [이용 정지 안내](authentication.md#이용-정지-안내)로 전달한다. POLICY_VIOLATION과 USER_REQUEST는 그대로, 나머지는 OPERATIONS로 전달한다.
+
 ### 문의 관리
 
 [회원 문의](support-inquiries.md)를 유형별로 읽고 처리한다.

@@ -57,7 +57,8 @@ class AccountRepository {
 				WHERE a.provider = ? AND a.issuer = ? AND a.subject = ?
 				FOR UPDATE OF u
 				""", (row, index) -> {
-					if (row.getBoolean("recovery_auth_locked") || row.getBoolean("suspended")) throw new AccountProvisioningService.LoginAttemptSuperseded();
+					if (row.getBoolean("recovery_auth_locked")) throw new AccountProvisioningService.LoginAttemptSuperseded();
+					if (row.getBoolean("suspended")) throw new AccountProvisioningService.AccountSuspended(suspensionReason(row.getObject("id", UUID.class)));
 					return new Account(row.getObject("id", UUID.class), row.getLong("data_generation"), row.getString("nickname"));
 				},
 				identity.provider().databaseValue(), identity.issuer(), subject).stream().findFirst();
@@ -82,6 +83,17 @@ class AccountRepository {
 				VALUES (?, ?, ?, ?, ?)
 				""", owner, documents.versions().termsVersion(), java.sql.Timestamp.from(documents.presentedAt()),
 				documents.versions().privacyNoticeVersion(), java.sql.Timestamp.from(documents.presentedAt()));
+	}
+
+	/** Internal categories and expired records are shown to the member as an operational restriction. */
+	private String suspensionReason(UUID owner) {
+		return jdbc.queryForList("""
+				SELECT coalesce(reason, '') FROM admin_activity
+				WHERE target_id = ? AND action = 'USER_STATUS' AND result = 'SUCCESS' AND after_value = 'SUSPENDED'
+				ORDER BY occurred_at DESC LIMIT 1
+				""", String.class, owner).stream()
+				.filter(reason -> reason.equals("POLICY_VIOLATION") || reason.equals("USER_REQUEST"))
+				.findFirst().orElse("OPERATIONS");
 	}
 
 	Account createUser(String nickname) {

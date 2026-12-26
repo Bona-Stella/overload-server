@@ -131,6 +131,10 @@ public class EmailOtpService {
 			challenges.releaseLogin(issuanceId);
 			throw new OtpFailure(409, "SIGNUP_DOCUMENTS_REQUIRED");
 		}
+		catch (AccountProvisioningService.AccountSuspended suspended) {
+			challenges.releaseLogin(issuanceId);
+			throw new OtpFailure(suspended);
+		}
 		catch (AccountProvisioningService.LoginAttemptSuperseded superseded) {
 			challenges.releaseLogin(issuanceId);
 			throw new OtpFailure(401, "OTP_INVALID");

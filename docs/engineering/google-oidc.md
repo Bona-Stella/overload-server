@@ -58,6 +58,7 @@ Google 계정 선택·비밀번호·2FA·동의는 사용자가 직접 수행하
 | GET /login/oauth2/code/google | 활성 상태: 표준 code/state 검증; 비활성: 같은 503 |
 | 검증·가입·실제 세션 저장 성공 | 고정 `/api/v1/auth/session`으로 302 |
 | 프로토콜 취소·오류·저장 실패 | 고정 `/auth/google/failure`로 302 |
+| 이용이 정지된 회원 | 같은 실패 주소에 고정 값 `?google=suspended&reason=…`을 붙여 302. [이용 정지 안내](../api/authentication.md#이용-정지-안내) |
 | GET /auth/google/failure | 401 `{code:"GOOGLE_LOGIN_FAILED"}` |
 | GET /api/v1/auth/session | 인증 시 200 `{userId,tier}`. 공개 체험 계정은 `publicDemo:true,deviceId` 추가. 익명 401. [세션 응답](../api/authentication.md#세션기기) |
 | 기존 인증 세션의 Google 시작/콜백 | 409 `{code:"LOGOUT_REQUIRED"}`, 현재 로그인 유지 |

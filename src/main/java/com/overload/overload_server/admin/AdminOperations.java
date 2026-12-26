@@ -34,7 +34,9 @@ public class AdminOperations {
             SELECT count(*) AS "totalUsers",
               count(*) FILTER (WHERE created_at >= date_trunc('day',statement_timestamp() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'
                       AND created_at < (date_trunc('day',statement_timestamp() AT TIME ZONE 'Asia/Seoul')+interval '1 day') AT TIME ZONE 'Asia/Seoul') AS "newUsers",
-              count(*) FILTER (WHERE suspended) AS suspended
+              count(*) FILTER (WHERE suspended) AS suspended,
+              count(*) FILTER (WHERE EXISTS (SELECT 1 FROM exercise_video_access v WHERE v.user_id=users.id)) AS "plusUsers",
+              (SELECT count(*) FROM support_inquiries WHERE status<>'DONE') AS "openInquiries"
             FROM users WHERE id NOT IN ('3c395d21-a451-47af-88fe-6951aaa4c5d7','19ba717d-5187-4386-bdaa-89945b66be68')
             """);
         result.put("publishedNotices",notices.visibleCount());

@@ -60,6 +60,13 @@ class AdminGoogleIntegrationTests {
                     jdbc.update("UPDATE users SET admin_role='USER' WHERE id=?",owner.id());
                     assertThat(get(client,origin+"/api/v1/admin/me").statusCode()).isEqualTo(403);
                 }
+                jdbc.update("UPDATE users SET suspended=true WHERE id=?",owner.id());
+                try(var suspended=client();var operatorPage=client()) {
+                    assertThat(flow(suspended,origin,"/oauth2/authorization/google").headers().firstValue("Location"))
+                        .contains("/auth/google/failure?google=suspended&reason=OPERATIONS");
+                    assertThat(get(suspended,origin+"/api/v1/auth/session").statusCode()).isEqualTo(401);
+                    assertThat(flow(operatorPage,origin).headers().firstValue("Location")).contains(origin+"/?login=failed");
+                }
                 provider.subject="unregistered-google-subject";
                 try(var outsider=client()) {
                     assertThat(flow(outsider,origin).headers().firstValue("Location")).contains(origin+"/?login=failed");
@@ -75,7 +82,11 @@ class AdminGoogleIntegrationTests {
     }
 
     private static HttpResponse<String> flow(HttpClient client,String origin) throws Exception {
-        var start=get(client,origin+"/api/v1/admin/auth/google/admin-google?deviceId="+UUID.randomUUID());
+        return flow(client,origin,"/api/v1/admin/auth/google/admin-google");
+    }
+
+    private static HttpResponse<String> flow(HttpClient client,String origin,String path) throws Exception {
+        var start=get(client,origin+path+"?deviceId="+UUID.randomUUID());
         assertThat(start.statusCode()).isEqualTo(302);
         var provider=get(client,start.headers().firstValue("Location").orElseThrow());
         assertThat(provider.statusCode()).isEqualTo(302);

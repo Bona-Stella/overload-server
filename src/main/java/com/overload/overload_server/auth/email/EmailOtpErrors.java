@@ -21,6 +21,7 @@ public class EmailOtpErrors {
 		}
 		var body = new java.util.HashMap<String, Object>(Map.of("code", failure.code));
 		if (failure.requestWait != null) body.put("requestWait", failure.requestWait);
+		if (failure.reason != null) body.put("reason", failure.reason);
 		return builder.body(body);
 	}
 
