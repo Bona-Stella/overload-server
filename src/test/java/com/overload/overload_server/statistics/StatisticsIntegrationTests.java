@@ -540,7 +540,14 @@ class StatisticsIntegrationTests {
     }
     JsonNode overview(LocalDate from) throws Exception{return success(browser.get("/api/v1/statistics/overview?fromDate="+from+"&toDateExclusive="+from.plusDays(7)));}
     void perform(JsonNode routine,LocalDate day,int completed) throws Exception {
-        Instant at=day.atTime(10,0).toInstant(ZoneOffset.UTC);UUID id=UUID.randomUUID(),device=UUID.randomUUID();
+        // The server refuses a start that lies ahead of its own clock, so record at the workout's time and return.
+        Instant at=day.atTime(10,0).toInstant(ZoneOffset.UTC),before=EmailOtpFixtures.CLOCK.instant();
+        if(before.isBefore(at))EmailOtpFixtures.CLOCK.advance(Duration.between(before,at));
+        try{record(routine,day,completed,at);}
+        finally{EmailOtpFixtures.CLOCK.advance(Duration.between(EmailOtpFixtures.CLOCK.instant(),before));}
+    }
+    private void record(JsonNode routine,LocalDate day,int completed,Instant at) throws Exception {
+        UUID id=UUID.randomUUID(),device=UUID.randomUUID();
         var start=Map.of("id",id,"dataGeneration","0","routineId",routine.get("id").asString(),"editorDeviceId",device,"startedAt",at,"workoutDate",day.toString(),"startedTimeZone","Asia/Seoul");
         var started=browser.send("POST","/api/v1/workout-sessions",JSON.writeValueAsString(start),csrf());assertThat(started.statusCode()).isEqualTo(201);
         var detail=JSON.readTree(started.body());var initial=detail.get("initialPlan");

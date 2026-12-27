@@ -74,7 +74,7 @@ class V10MigrationIntegrationTests {
             var account = context.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email("fresh-v10@example.test"), null);
             var read = context.getBean(WorkoutReadService.class);
             assertThat(jdbc().queryForObject("SELECT count(*) FROM routines WHERE user_id=?",Integer.class,account.id())).isZero();
-            assertThat(read.settings(account.id()).rest().getFirst().seconds()).isEqualTo(210);
+            assertThat(read.settings(account.id()).rest().getFirst().seconds()).isEqualTo(180);
         }
         assertThat(flyway.migrate().migrationsExecuted).isZero();
     }

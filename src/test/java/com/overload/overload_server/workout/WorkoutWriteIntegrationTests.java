@@ -209,8 +209,8 @@ class WorkoutWriteIntegrationTests {
 		var before = snapshot(owner.id());
 		var defaults = JSON.readTree(browser.get(SETTINGS).body());
 		assertThat(defaults.get("rest")).isEqualTo(JSON.valueToTree(List.of(
-				new RestInterval(1, 5, 210), new RestInterval(6, 10, 180),
-				new RestInterval(11, 15, 120), new RestInterval(16, null, 90))));
+				new RestInterval(1, 10, 180), new RestInterval(11, 12, 150),
+				new RestInterval(13, 15, 120), new RestInterval(16, null, 90))));
 		String body = """
 				{"dataGeneration":"0","expectedVersion":"0","rest":[
 				 {"minReps":1,"maxReps":2,"seconds":0},{"minReps":3,"maxReps":null,"seconds":3600}],

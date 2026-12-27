@@ -141,7 +141,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		assertThat(settings.getDataGeneration()).isZero();
 		assertThat(settings.getCreatedAt()).isNotNull();
 		assertThat(settings.getUpdatedAt()).isEqualTo(settings.getCreatedAt());
-		assertThat(settings.getRest()).extracting(UserWorkoutSettings.RestInterval::seconds).containsExactly(210, 180, 120, 90);
+		assertThat(settings.getRest()).extracting(UserWorkoutSettings.RestInterval::seconds).containsExactly(180, 150, 120, 90);
 		assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(UUID.randomUUID(), 0)).isEmpty();
 		assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(account.id(), 1)).isEmpty();
 		assertThat(rows()).isEqualTo(before);

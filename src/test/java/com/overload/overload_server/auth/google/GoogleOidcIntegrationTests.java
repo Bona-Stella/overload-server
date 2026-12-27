@@ -184,7 +184,7 @@ class GoogleOidcIntegrationTests {
 		assertThat(count("SELECT count(*) FROM routines")).isZero();
 		assertThat(count("""
 				SELECT count(*) FROM user_workout_settings WHERE jsonb_array_length(rest_intervals) = 4
-				    AND (rest_intervals #>> '{0,seconds}')::int = 210 AND (rest_intervals #>> '{1,seconds}')::int = 180
+				    AND (rest_intervals #>> '{0,seconds}')::int = 180 AND (rest_intervals #>> '{1,seconds}')::int = 150
 				    AND (rest_intervals #>> '{2,seconds}')::int = 120 AND (rest_intervals #>> '{3,seconds}')::int = 90
 				""")).isEqualTo(1);
 		var status = get(browser, "/api/v1/auth/session");

@@ -46,7 +46,8 @@ class V9MigrationCompatibilityTests {
 		}
 		jdbc.update("INSERT INTO user_workout_settings(user_id,data_generation,rest_low_seconds,rest_medium_seconds,rest_high_seconds,created_at,updated_at) VALUES (?,?,17,29,43,'2026-10-01T00:00:00.123456Z','2026-10-02T00:00:00.654321Z')", owner, generation);
 		var users = jdbc.queryForList("SELECT id,data_generation,nickname,created_at,updated_at FROM users ORDER BY id");
-		var identities = jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id");
+		var googleIdentities = "SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities WHERE provider='google' ORDER BY id";
+		var identities = jdbc.queryForList(googleIdentities);
 		var exercises = jdbc.queryForList("SELECT id,user_id,data_generation,name,created_at,updated_at FROM exercise_definitions ORDER BY id");
 		var settings = jdbc.queryForList("SELECT user_id,data_generation,created_at,updated_at FROM user_workout_settings");
 		var v9 = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("9").load();
@@ -58,6 +59,10 @@ class V9MigrationCompatibilityTests {
 				.isEqualTo(exercises);
 		// V9 preserved both synthetic exercises. Remove the retired definitions before booting the current schema.
 		assertThat(jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", owner)).isEqualTo(2);
+		// V87 stops on an account without a login email. Emails are stored encrypted since V72, so add it between the two.
+		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("86").load().migrate();
+		jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject,email_ciphertext) VALUES (?,?,'email','overload:email',?,?)",
+				UUID.randomUUID(), owner, "ab".repeat(32), new byte[] { 1 });
 		try (var app = new SpringApplicationBuilder(OverloadServerApplication.class).web(WebApplicationType.NONE)
 				.run("--spring.profiles.active=integration", "--spring.datasource.url=" + postgres.getJdbcUrl(),
 						"--spring.datasource.username=" + postgres.getUsername(), "--spring.datasource.password=" + postgres.getPassword(),
@@ -67,7 +72,7 @@ class V9MigrationCompatibilityTests {
 			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("87");
 			assertThat(Arrays.stream(flyway.info().applied()).limit(8).map(value -> value.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(jdbc.queryForList("SELECT id,data_generation,nickname,created_at,updated_at FROM users ORDER BY id")).isEqualTo(users);
-			assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id")).isEqualTo(identities);
+			assertThat(jdbc.queryForList(googleIdentities)).isEqualTo(identities);
 			assertThat(jdbc.queryForList("SELECT user_id,data_generation,created_at,updated_at FROM user_workout_settings")).isEqualTo(settings);
 			assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow().getRest().getFirst().seconds()).isEqualTo(180);
 			var provisioning = app.getBean(AccountProvisioningService.class);
@@ -76,7 +81,7 @@ class V9MigrationCompatibilityTests {
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM routines", Integer.class)).isZero();
 			var freshSettings = app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(fresh.id(), 0).orElseThrow();
 			assertThat(freshSettings.getRest()).extracting(com.overload.overload_server.workoutsettings.UserWorkoutSettings.RestInterval::seconds)
-					.containsExactly(210, 180, 120, 90);
+					.containsExactly(180, 150, 120, 90);
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
 		}
 	}

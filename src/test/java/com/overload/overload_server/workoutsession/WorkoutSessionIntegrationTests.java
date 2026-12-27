@@ -956,7 +956,9 @@ class WorkoutSessionIntegrationTests {
     }
     Map<String,Object> daily(String day){return jdbc.queryForMap("SELECT * FROM daily_training_assessments WHERE user_id=? AND workout_date=?::date",owner.id(),day);}
     State startOn(String day) throws Exception {
-        var body=startBody();body.put("startedAt",day+"T03:00:00Z");body.put("workoutDate",day);
+        // The server refuses a start that lies ahead of its own clock.
+        var at=Instant.parse(day+"T03:00:00Z");if(EmailOtpFixtures.CLOCK.instant().isBefore(at))setClock(at);
+        var body=startBody();body.put("startedAt",at.toString());body.put("workoutDate",day);
         return JSON.treeToValue(node(start(body)).get("snapshot").get("state"),State.class);
     }
     SetValue calendarSet(State base,String day,int ordinal){return new SetValue(UUID.randomUUID(),base.appliedPlan().weightExercises().getFirst().sessionExerciseId(),ordinal,"60",8,Instant.parse(day+"T03:01:00Z"),new Context("INITIAL_APPROVED",null),null,null);}
@@ -1218,12 +1220,12 @@ class WorkoutSessionIntegrationTests {
         calendarAt("2026-11-09T00:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
         startOn("2026-11-09");var frozen=row().get("initial_plan_snapshot");calendarAt("2026-11-09T19:00:00Z");reviewDates();
         assertThat(daily("2026-11-09").get("state")).isEqualTo("PENDING_ACTIVE");assertThat(daily("2026-11-09").get("first_missed_at")).isNull();
-        calendarAt("2026-11-10T00:00:00Z");app.getBean(WorkoutSessionService.class).expireBatch();reviewDates();assertThat(daily("2026-11-09").get("state")).isEqualTo("MISSED");assertThat(row().get("initial_plan_snapshot")).isEqualTo(frozen);
+        calendarAt("2026-11-10T03:00:00Z");app.getBean(WorkoutSessionService.class).expireBatch();reviewDates();assertThat(daily("2026-11-09").get("state")).isEqualTo("MISSED");assertThat(row().get("initial_plan_snapshot")).isEqualTo(frozen);
     }
     @Test void concurrentExpiryWaitsForTheReviewOwnerLockAndWakesTheDateAfterCommit() throws Exception {
         calendarAt("2026-11-09T00:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
         var base=startOn("2026-11-09");node(save(1,state(base,List.of(calendarSet(base,"2026-11-09",1)),List.of(),List.of(),List.of(),List.of())));
-        calendarAt("2026-11-10T00:00:00Z");
+        calendarAt("2026-11-10T03:00:00Z");
         // Restrict this barrier to its own account in the disposable shared fixture DB.
         jdbc.update("UPDATE workout_calendar_control SET reviewed_through=greatest(reviewed_through,'2026-11-10'::date) WHERE user_id<>?",owner.id());
         jdbc.update("UPDATE daily_training_assessments SET needs_recheck=false WHERE user_id<>?",owner.id());
@@ -3828,7 +3830,7 @@ class WorkoutSessionIntegrationTests {
             assertThat(fresh).isNotEqualTo(owner.id().toString());
             var settings = node(browser.get(SETTINGS));
             assertThat(settings.get("dataGeneration").asString()).isEqualTo("0");
-            assertThat(settings.get("rest").findValues("seconds").stream().map(JsonNode::asInt)).containsExactly(210, 180, 120, 90);
+            assertThat(settings.get("rest").findValues("seconds").stream().map(JsonNode::asInt)).containsExactly(180, 150, 120, 90);
             assertThat(node(browser.get(BASE + "/active")).get("session").isNull()).isTrue();
             assertThat(node(browser.get("/api/v1/routines")).get("routines")).isEmpty();
             var newCsrf = browser.csrf();
