@@ -136,7 +136,8 @@ START의 모든 필드:
 startedAt은 실제 사용자 시작 시각이다. UTC `YYYY-MM-DDTHH:mm:ss[.SSS]Z`, 소수초 최대3자리, 연도0001..9999다.
 workoutDate는 실제 유효한 YYYY-MM-DD이며 시작 시각을 해당 IANA 시간대로 변환한 날짜와 일치해야 한다.
 잘못된 JSON/날짜 형식은400, 시간대·현지 날짜 문맥 불일치는422 CLOCK_CONTEXT_INVALID다.
-서버 업로드 시각으로 덮어쓰거나 서버와의 임의 허용 편차를 도입하지 않는다.
+START의 startedAt은 서버 시각보다 최대 2분 빠를 수 있고, 이를 넘으면 422 CLOCK_CONTEXT_INVALID로 거절한다. 저장할 수 없는 운동이 시작되는 것을 막기 위한 기준이다. 디로딩 START에도 적용한다.
+서버 업로드 시각으로 덮어쓰지 않는다.
 
 takeover의 모든 필드:
 

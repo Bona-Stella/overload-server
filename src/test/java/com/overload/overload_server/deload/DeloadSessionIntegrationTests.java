@@ -697,9 +697,10 @@ class DeloadSessionIntegrationTests {
                 SELECT count(*) FROM spring_session_attributes a JOIN spring_session s ON a.session_primary_id=s.primary_id
                 WHERE s.principal_name=? AND a.attribute_name=?
                 """, Integer.class, demo.id().toString(), com.overload.overload_server.security.EmailOwnershipProof.ATTRIBUTE)).isZero();
-        var protection = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class);
-        jdbc.update("UPDATE email_otp_rate_limits SET hits=20 WHERE purpose='LOGIN' AND bucket_key=?",
-                protection.digest("public-demo-verify-account", protection.lookup(PublicDemoAccount.EMAIL)));
+        // Only visitors of the same address share the limit.
+        var bucket = "UPDATE email_otp_rate_limits SET hits=? WHERE purpose='LOGIN' AND bucket_key=encode(sha256(convert_to('public-demo-verify-ip', 'UTF8') || '\\x00'::bytea || convert_to(?, 'UTF8')), 'hex')";
+        assertThat(jdbc.update(bucket, 20, "203.0.113.7")).isZero();
+        assertThat(jdbc.update(bucket, 20, "127.0.0.1")).isOne();
         try (var limited = new Browser()) {
             var rejected = limited.send("POST", DEMO_LOGIN, body, limited.csrf());
             assertThat(rejected.statusCode()).isEqualTo(429);

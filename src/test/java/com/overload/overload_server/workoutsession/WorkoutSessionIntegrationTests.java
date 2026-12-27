@@ -3145,7 +3145,7 @@ class WorkoutSessionIntegrationTests {
     @Test
     void weightTimingRejectsFutureIntervalsOutsideTheClockSkewLimit() throws Exception {
         var serverNow = SCENARIO_START.plusSeconds(30);
-        var intervalEnd = serverNow.plusMillis(5001);
+        var intervalEnd = serverNow.plusMillis(120_001);
         var value = measuredSetAt(serverNow, intervalEnd);
 
         error(save(1, value), 422, "CLOCK_CONTEXT_INVALID");
@@ -3155,6 +3155,23 @@ class WorkoutSessionIntegrationTests {
         assertThat(row().get("local_revision")).isEqualTo(0L);
         assertThat(row().get("status")).isEqualTo("ACTIVE");
         assertThat(count("performed_sets")).isZero();
+    }
+
+    @Test
+    void startAcceptsASmallClockDifferenceAndRefusesOneThatCouldNeverBeSaved() throws Exception {
+        setClock(SCENARIO_START);
+        var body = startBody();
+        body.put("workoutDate", "2026-11-08");
+        body.put("startedAt", SCENARIO_START.plusMillis(120_001).toString());
+        error(start(body), 422, "CLOCK_CONTEXT_INVALID");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=?", Integer.class, owner.id())).isZero();
+
+        var ahead = SCENARIO_START.plusSeconds(60);
+        body.put("startedAt", ahead.toString());
+        var started = start(body);
+        assertThat(started.statusCode()).isEqualTo(201);
+        var base = JSON.treeToValue(node(started).get("snapshot").get("state"), State.class);
+        assertThat(save(1, base).statusCode()).isEqualTo(200);
     }
 
     private State measuredSetAt(Instant serverNow, Instant intervalEnd) throws Exception {

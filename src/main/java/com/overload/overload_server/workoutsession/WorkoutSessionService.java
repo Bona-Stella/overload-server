@@ -47,6 +47,7 @@ public class WorkoutSessionService {
                 if(!old.deload()||!old.deloadPlanId.equals(request.planId())||!old.startedDeviceId.equals(input.editorDeviceId())||!old.startedAt.equals(input.startedAt())||!old.workoutDate.equals(input.workoutDate())||!old.startedTimeZone.equals(input.startedTimeZone())||!InitialPlan.read(old.initialPlan).routineVersion().equals(Long.toString(request.planVersion())))throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
                 sessions.expireIfDue(old, clock.instant());sessions.flush();return new WorkoutSessionResponses.Started(false,response(old));
             }
+            requireStartClock(input);
             if(sessions.occupied(input.id()))throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
             var active=sessions.activeId(owner,input.dataGeneration());
             if(active.isPresent()&&sessions.activeNotDue(owner,input.dataGeneration(),clock.instant()))throw new WorkoutSessionFailure(ACTIVE_SESSION_EXISTS);
@@ -76,7 +77,6 @@ public class WorkoutSessionService {
                 sessions.refresh(session);
                 return response(session);
             }
-            if(at.isBefore(session.startedAt))throw new WorkoutSessionFailure(CLOCK_CONTEXT_INVALID);
             session.markDeloadAbandoned(at);
             sessions.flush();
             return response(session);
@@ -93,6 +93,7 @@ public class WorkoutSessionService {
                 sessions.expireIfDue(previous, clock.instant()); sessions.flush();
                 return new WorkoutSessionResponses.Started(false, response(previous));
             }
+            requireStartClock(input);
             sessions.requireGeneralStart(owner,input);
             if (sessions.occupied(input.id())) throw new WorkoutSessionFailure(SESSION_ID_CONFLICT);
             var active=sessions.activeId(owner,input.dataGeneration());
@@ -114,6 +115,10 @@ public class WorkoutSessionService {
             snapshots.initialize(session);sessions.flush();
             return new WorkoutSessionResponses.Started(true, response(session));
         }, value -> value.created() ? "APPLIED" : "CONFIRMED_EXISTING");
+    }
+    /** A workout started in the future could never save a set, so refuse it before it opens. */
+    private void requireStartClock(WorkoutSessionRequests.Start input) {
+        if (input.startedAt().isAfter(clock.instant().plus(WorkoutTiming.CLOCK_SKEW))) throw new WorkoutSessionFailure(CLOCK_CONTEXT_INVALID);
     }
     WorkoutSessionResponses.Active active(UUID owner) {
         expireForRead(owner,null);

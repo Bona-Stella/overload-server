@@ -48,7 +48,8 @@ CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와
 ## 최초 이미지 검증 환경
 
 - [first-ci.env](first-ci.env)의 일반 인증 정책이 적용된다. 예약 developer 계정의 신규 세션·기존 세션은 운영 프로필에서 차단되고, 공개 DEMO는 당일 V86 기준 이력 준비와 독립 복원 원장 개방 이후 이용할 수 있다. 일반 Google OAuth와 이메일 OTP의 자격은 [인증 배포 계약](../../docs/engineering/auth-deployment.md)을 따른다.
-- 공개 Caddy 사이트에서 [이미지 라우팅 조각](Caddyfile.images)을 가져온다. `SPRING_UPSTREAM`, `PWA_UPSTREAM`은 전용 내부 주소를 사용하며 컨테이너 포트, DB 및 원장을 외부에 노출하지 않는다. `AUTH_TRUSTED_PROXY_IPS`는 실제 Spring에 연결하는 Caddy 피어를 사용한다.
+- 공개 Caddy 사이트에서 [이미지 라우팅 조각](Caddyfile.images)을 가져온다. `SPRING_UPSTREAM`, `PWA_UPSTREAM`은 전용 내부 주소를 사용하며 컨테이너 포트, DB 및 원장을 외부에 노출하지 않는다. `AUTH_TRUSTED_PROXY_IPS`는 실제 Spring에 연결하는 Caddy 피어를 사용한다. 이 값으로 구한 이용자 IP마다 공개 체험 로그인을 15분에 20회로 제한한다.
+- 운영 프로필은 DB 연결마다 `lock_timeout` 5초, `statement_timeout` 30초, `idle_in_transaction_session_timeout` 60초를 설정한다. 운영 프로필로 migration을 실행하면 같은 제한이 적용된다.
 - `OVERLOAD_PUBLIC_DEMO_DATABASE`, `SPRING_DATASOURCE_*`, `OTP_HMAC_KEY`, `EMAIL_AES_KEY`, `EMAIL_AES_KEY_VERSION`, `EMAIL_SEARCH_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`, `OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, Google HTTPS 콜백 및 PWA 복귀 주소는 기존 운영 비밀 설정에서 주입한다. 컨테이너 이미지는 비밀과 실제 DB를 포함하지 않는다. Backend 로그 디렉터리는 서비스 계정이 쓸 수 있는 별도 경로를 사용한다.
 - 독립 운영자 작업 `baselineTraining maintain-production-demo`는 Backend와 같은 소스 커밋, 별도 실행 권한 및 기존 전용 설정을 준비한다. [DEMO 일일 재생과 복구](PRIVACY-AND-RECOVERY.md#demo)
 - [production Compose](compose.yaml)는 기존 Caddy 업스트림 네트워크, 기존 DB 네트워크 및 기존 비밀·로그·이전 PWA 해시 파일 경로를 참조한다. [Compose 변수](compose.env.example)와 [서버 환경 변수](server.env.example)를 운영 설정에 맞춰 채운다. 비밀은 전용 디렉터리의 파일을 읽기 전용 마운트해 Spring configtree로 전달한다. DB 비밀번호 파일명은 `spring.datasource.password`를 사용한다. 실행 앱의 Flyway는 비활성화하고 전용 스키마 소유/마이그레이션 역할로 V86까지 검증한 DB만 연결한다. 기존 Caddy의 `SPRING_UPSTREAM=overload-server:8080`과 `PWA_UPSTREAM=overload-pwa:8080`은 외부 edge 네트워크의 별칭을 사용한다.

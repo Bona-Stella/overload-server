@@ -126,7 +126,7 @@ public class EmailOtpService {
 	long authorizePublicDemo(String inputEmail, String remoteIp, boolean fromTrustedProxy) {
 		if (!PublicDemoAccount.EMAIL.equals(normalizeEmail(inputEmail))) throw new OtpFailure(403, "ACCESS_DENIED");
 		if (!localLogin.supportsPublicDemo(remoteIp, fromTrustedProxy)) throw new OtpFailure(503, "PUBLIC_DEMO_UNAVAILABLE");
-		challenges.limitPublicDemoLogin(remoteIp, protection.lookup(PublicDemoAccount.EMAIL));
+		challenges.limitPublicDemoLogin(remoteIp);
 		long generation = accounts.loginGeneration();
 		try {
 			var demo = accounts.confirmExistingLogin(VerifiedIdentity.email(PublicDemoAccount.EMAIL), generation, PublicDemoAccount.ID);

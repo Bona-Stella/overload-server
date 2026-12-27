@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
+import java.util.function.LongSupplier;
+
 @Configuration(proxyBeanMethods=false)
 @EnableScheduling
 @ConditionalOnProperty(name="overload.workout.review.enabled",havingValue="true",matchIfMissing=true)
@@ -25,9 +27,13 @@ class DailyTrainingReviewJob {
     }
     @Scheduled(fixedDelayString="${overload.workout.review.delay-ms:60000}")
     void review(){
-        jobs.run("deload-expiry", lifecycle::completeDuePeriods);
-        jobs.run("routine-rotation", rotation::runBatch);
-        jobs.run("training-review", review::reviewBatch);
-        jobs.run("deload-weekly", weekly::runBatch);
+        run("deload-expiry", lifecycle::completeDuePeriods);
+        run("routine-rotation", rotation::runBatch);
+        run("training-review", review::reviewBatch);
+        run("deload-weekly", weekly::runBatch);
+    }
+    /** JobObservability has already recorded the failure. The next tick retries it without holding back the other jobs. */
+    private void run(String job, LongSupplier action) {
+        try { jobs.run(job, action); } catch (RuntimeException recorded) { }
     }
 }
