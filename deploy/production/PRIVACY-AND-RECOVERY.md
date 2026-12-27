@@ -44,8 +44,10 @@ HOMELAB은 기존 Caddy와 ACME, DNS·방화벽, CI/CD 및 실제 운영 배포�
 BACKEND 이미지와 동일한 커밋을 체크아웃한 별도 운영자 실행 환경에서 Java 25와 Gradle의 테스트 런타임 클래스패스로 워커를 시작한다. `OVERLOAD_PUBLIC_DEMO_DATABASE`에는 현재 운영 DB 이름을 설정한다. 명령의 `--db`, 환경 변수, 실제 연결 대상인 `current_database()`가 모두 일치해야 한다.
 
 ```sh
-./gradlew --no-daemon baselineTraining --args="maintain-production-demo --db=$OVERLOAD_PUBLIC_DEMO_DATABASE --owner=demo@overload.test --account-id=19ba717d-5187-4386-bdaa-89945b66be68"
+./gradlew --no-daemon --no-watch-fs baselineTraining --args="maintain-production-demo --db=$OVERLOAD_PUBLIC_DEMO_DATABASE --owner=demo@overload.test --account-id=19ba717d-5187-4386-bdaa-89945b66be68"
 ```
+
+`--no-watch-fs`를 유지한다. Gradle의 파일 감시는 `--project-cache-dir`을 외부로 지정해도 프로젝트 폴더에 `.gradle/file-system.probe`를 만든다. 1차 운영에서는 이 폴더가 시작 전 폴더 검사에 걸려 2026-12-25부터 워커가 다시 시작하지 못했다.
 
 운영자 환경에 DB 접속 설정, 로그 경로와 서버가 요구하는 비밀을 주입한다. V86·카탈로그 6판과 개방된 독립 복원 원장을 먼저 준비한다. 워커는 production 프로필의 비웹 JVM에서 동작하며 Flyway, 이메일, Google OAuth와 일반 운동 정리 작업을 비활성화한다. 공개 서비스 이미지에는 워커가 포함되지 않는다.
 
