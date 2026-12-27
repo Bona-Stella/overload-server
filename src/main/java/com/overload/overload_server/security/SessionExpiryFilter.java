@@ -36,13 +36,7 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 			if (!(authentication.getPrincipal() instanceof SessionPrincipal principal) || metadata.isEmpty()
 					|| !metadata.get().userId().equals(principal.userId())
 					|| !devices.authenticates(session.getId(), principal.userId())) {
-				if (session != null) {
-                    if (authentication.getPrincipal() instanceof SessionPrincipal demo && PublicDemoAccount.is(demo.userId())) {
-                        workouts.expireDemoDevice(devices.currentDevice(demo.userId(), session.getId()));
-                    }
-					session.invalidate();
-				}
-				SecurityContextHolder.clearContext();
+				endLogin(request);
 			} else if (!devices.matchesScope(session.getId(), com.overload.overload_server.admin.AdminScope.isAdmin(request))) {
                 SecurityContextHolder.clearContext();
                 SecurityConfiguration.writeError(response,401,"AUTHENTICATION_REQUIRED");
@@ -56,6 +50,19 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 			}
 		}
 		chain.doFilter(request, response);
+	}
+
+	void endLogin(HttpServletRequest request) {
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		var session = request.getSession(false);
+		if (session != null) {
+			if (authentication != null && authentication.getPrincipal() instanceof SessionPrincipal demo
+					&& PublicDemoAccount.is(demo.userId())) {
+				workouts.expireDemoDevice(devices.currentDevice(demo.userId(), session.getId()));
+			}
+			session.invalidate();
+		}
+		SecurityContextHolder.clearContext();
 	}
 
 }

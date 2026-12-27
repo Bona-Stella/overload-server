@@ -20,6 +20,8 @@
 
 공개 체험은 전용 환경 플래그와 예약 계정의 활성을 확인한다. 일반 주소는 `403 ACCESS_DENIED`, 비활성 환경과 확인할 수 없는 예약 계정은 `503 PUBLIC_DEMO_UNAVAILABLE`, 기존 로그인 상태는 `409 LOGOUT_REQUIRED`다. 전용 시도 예산 초과 시 기존 `429 OTP_RATE_LIMITED`와 `Retry-After`를 사용한다. 로그인 이메일 소유 증명은 발급하지 않는다.
 
+이용 중 공개 체험이 닫힌 것이 확인되면 해당 로그인을 종료하고 `401 PUBLIC_DEMO_UNAVAILABLE`로 응답한다. 상태를 읽지 못한 일시적 장애는 로그인을 유지하고 `503 SERVICE_UNAVAILABLE`로 응답한다. [처리 기준](../engineering/security-session.md#공개-체험이-닫혔을-때)
+
 | 메서드와 경로 | 요청 | 성공 |
 | --- | --- | --- |
 | `POST /api/v1/auth/email-otp/request` | `{email,signupDocuments}` | `202 {status:"ACCEPTED",challengeId}`. 지정 로컬 응답은 `localCode:true`를 추가할 수 있다. |

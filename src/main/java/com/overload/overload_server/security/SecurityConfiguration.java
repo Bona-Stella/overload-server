@@ -104,7 +104,7 @@ public class SecurityConfiguration {
 			Environment environment, LocalCatalogLogin demo, ObjectProvider<com.overload.overload_server.admin.AdminAccess> adminAccess,
             com.overload.overload_server.workoutsession.WorkoutSessionService workouts) throws Exception {
 		boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
-		boolean publicDemo = environment.getProperty("OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED", Boolean.class, false);
+		var expiry = new SessionExpiryFilter(policy, devices, workouts);
 		AccessDeniedHandler denied = (request, response, exception) -> {
 			var authentication = SecurityContextHolder.getContext().getAuthentication();
 			boolean anonymous = authentication == null || !authentication.isAuthenticated()
@@ -147,8 +147,8 @@ public class SecurityConfiguration {
 							}
 						})
 						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)))
-				.addFilterAfter(new SessionExpiryFilter(policy, devices, workouts), SecurityContextHolderFilter.class)
-			.addFilterAfter(new PublicDemoRestrictions(() -> !production || publicDemo && demo.demoReady()),
+				.addFilterAfter(expiry, SecurityContextHolderFilter.class)
+			.addFilterAfter(new PublicDemoRestrictions(() -> production ? demo.demoState() : LocalCatalogLogin.DemoState.READY, expiry::endLogin),
 					org.springframework.security.web.csrf.CsrfFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
         var admin = adminAccess.getIfAvailable();

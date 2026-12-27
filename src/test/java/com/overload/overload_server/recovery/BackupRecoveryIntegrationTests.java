@@ -104,7 +104,13 @@ class BackupRecoveryIntegrationTests {
                 assertThat(ordinaryBrowser.trusted("GET", ROUTINES, null, null).body())
                         .contains(ordinaryRoutine.toString()).doesNotContain(demoRoutine.toString());
                 jdbc(source).update("UPDATE public_demo_baseline SET baseline_date=baseline_date-1 WHERE user_id=?", PublicDemoAccount.ID);
-                assertThat(demo.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(503);
+                var closed = demo.trusted("GET", SESSION, null, null);
+                assertThat(closed.statusCode()).isEqualTo(401);
+                assertThat(JSON.readTree(closed.body()).get("code").asString()).isEqualTo("PUBLIC_DEMO_UNAVAILABLE");
+                // The ended login no longer blocks the anonymous requests needed to sign in again.
+                assertThat(JSON.readTree(demo.trusted("GET", SESSION, null, null).body()).get("code").asString())
+                        .isEqualTo("AUTHENTICATION_REQUIRED");
+                assertThat(demo.trusted("GET", "/api/v1/auth/csrf", null, null).statusCode()).isEqualTo(200);
                 assertThat(ordinaryBrowser.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(200);
             }
         }

@@ -1,6 +1,7 @@
 package com.overload.overload_server.security;
 
 import com.overload.overload_server.account.PublicDemoAccount;
+import com.overload.overload_server.auth.email.LocalCatalogLogin.DemoState;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,15 +11,20 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.regex.Pattern;
-import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 final class PublicDemoRestrictions extends OncePerRequestFilter {
-    private final BooleanSupplier available;
+    private final Supplier<DemoState> state;
+    private final Consumer<HttpServletRequest> endLogin;
     private static final String UUID_SEGMENT = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
     private static final Pattern DELOAD_ROUTINE = Pattern.compile("/api/v1/deload-periods/" + UUID_SEGMENT + "/routines(?:/" + UUID_SEGMENT + ")?");
     private static final Pattern WORKOUT_CANCEL = Pattern.compile("/api/v1/workout-sessions/" + UUID_SEGMENT + "/abandon");
 
-    PublicDemoRestrictions(BooleanSupplier available) { this.available = available; }
+    PublicDemoRestrictions(Supplier<DemoState> state, Consumer<HttpServletRequest> endLogin) {
+        this.state = state;
+        this.endLogin = endLogin;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -30,9 +36,20 @@ final class PublicDemoRestrictions extends OncePerRequestFilter {
                 SecurityConfiguration.writeError(response, 403, "ACCESS_DENIED");
                 return;
             }
-            if (!"/api/v1/auth/logout".equals(request.getServletPath()) && !available.getAsBoolean()) {
-                SecurityConfiguration.writeError(response, 503, "PUBLIC_DEMO_UNAVAILABLE");
-                return;
+            if (!"/api/v1/auth/logout".equals(request.getServletPath())) {
+                switch (state.get()) {
+                    case READY -> { }
+                    case UNKNOWN -> {
+                        SecurityConfiguration.writeError(response, 503, "SERVICE_UNAVAILABLE");
+                        return;
+                    }
+                    case CLOSED -> {
+                        // A kept login would answer every request with the same refusal and block signing in again.
+                        endLogin.accept(request);
+                        SecurityConfiguration.writeError(response, 401, "PUBLIC_DEMO_UNAVAILABLE");
+                        return;
+                    }
+                }
             }
         }
         chain.doFilter(request, response);
