@@ -44,6 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "spring.datasource.hikari.connection-timeout=4000", "GOOGLE_OIDC_ENABLED=false",
                 "GOOGLE_REAUTH_ENABLED=false", "OTP_EMAIL_ENABLED=false",
                 "overload.workout.expiry.enabled=false", "overload.workout.review.enabled=false",
+                // Leaves the readiness check as the only background reader, so waiting connections count its checks alone.
+                "overload.recovery.settlement-delay-ms=3600000",
                 "spring.session.jdbc.cleanup-cron=-", "overload.diagnostics.enabled=true",
                 "overload.diagnostics.origins=http://fixture.invalid"
         })
