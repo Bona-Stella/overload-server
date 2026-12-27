@@ -58,16 +58,23 @@ class V9MigrationCompatibilityTests {
 				.isEqualTo(exercises);
 		// V9 preserved both synthetic exercises. Remove the retired definitions before booting the current schema.
 		assertThat(jdbc.update("DELETE FROM exercise_definitions WHERE user_id=?", owner)).isEqualTo(2);
+		// V87 requires one verified email even for an older Google account. Keep the original identity intact.
+		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).target("86").load().migrate();
+		assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id")).isEqualTo(identities);
+		var keys = com.overload.overload_server.auth.email.HistoricalEmailKeys.initialize(jdbc);
+		com.overload.testfixture.EmailOtpFixtures.insertEmailIdentity(jdbc, keys, owner, "v8-owner@example.test");
+		var withEmail = jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id");
+		assertThat(withEmail).hasSize(2).containsAll(identities);
 		try (var app = new SpringApplicationBuilder(OverloadServerApplication.class).web(WebApplicationType.NONE)
 				.run("--spring.profiles.active=integration", "--spring.datasource.url=" + postgres.getJdbcUrl(),
 						"--spring.datasource.username=" + postgres.getUsername(), "--spring.datasource.password=" + postgres.getPassword(),
 						"--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false", "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
 			MixedPersistenceAssertions.verify(app);
 			var flyway = app.getBean(Flyway.class);
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("87");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("88");
 			assertThat(Arrays.stream(flyway.info().applied()).limit(8).map(value -> value.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(jdbc.queryForList("SELECT id,data_generation,nickname,created_at,updated_at FROM users ORDER BY id")).isEqualTo(users);
-			assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id")).isEqualTo(identities);
+			assertThat(jdbc.queryForList("SELECT id,user_id,provider,issuer,subject,created_at FROM auth_identities ORDER BY id")).isEqualTo(withEmail);
 			assertThat(jdbc.queryForList("SELECT user_id,data_generation,created_at,updated_at FROM user_workout_settings")).isEqualTo(settings);
 			assertThat(app.getBean(UserWorkoutSettingsRepository.class).findByUserIdAndDataGeneration(owner, generation).orElseThrow().getRest().getFirst().seconds()).isEqualTo(180);
 			var provisioning = app.getBean(AccountProvisioningService.class);

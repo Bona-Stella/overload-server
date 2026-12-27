@@ -42,6 +42,10 @@ V87은 EMAIL 하나에 검색 HMAC-SHA-256과 AES-256-GCM 암호문, 표시용 �
 
 [PLUS SQL 운영](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [디로딩 자격](../api/deload-periods.md#자격) · [서버 구현](../../src/main/java/com/overload/overload_server/account/AccountTiers.java)
 
+### 계정 가이드 상태
+
+[가이드 API](../api/guide-states.md)는 기존 세션 만료·기기 귀속·관리자 범위와 CSRF 검증을 사용한다. `PublicDemoRestrictions`가 CSRF 필터 뒤에서 예약 공개 DEMO만 차단한다. 내부 developer의 기존 로그인 환경 제한은 유지한다. 인증된 사용자만 소유자가 될 수 있다. PATCH는 사용자 키 공유 잠금 뒤 활성 기기 귀속을 다시 조회한다. 로그아웃·세션 교체·탈퇴가 먼저 잠근 경우 소유자나 세션이 없으면 401로 끝낸다. 운동 편집권이나 데이터 세대를 요구하지 않는다.
+
 ## 임시 인증 데이터 정리
 
 백엔드의 `TemporaryAuthCleanupJob`이 운영 프로필을 포함한 Servlet 실행에서 매일 서버 현지 시각

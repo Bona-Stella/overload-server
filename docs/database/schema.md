@@ -2,11 +2,11 @@
 
 ## 기준과 범위
 
-소스 기준 최신 스키마는 [Flyway V1~V87](../../src/main/resources/db/migration/)의 누적 결과다. WORK 03-B의 마지막 적용 기록은 공통 4175 PostgreSQL 18.7·V87이다. 개별 표의 미갱신 기초 데이터는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그이며 이후 migration 설명으로 변경 범위를 보완한다. 2026-12-23 V87의 읽기 전용 카탈로그 재대조 결과는 아래 현행 집계와 [V87 실제 테이블·컬럼·제약·인덱스](catalog-v87.md)를 사용한다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
+소스 기준 최신 스키마는 [Flyway V1~V88](../../src/main/resources/db/migration/)의 누적 결과다. WORK 03-B의 마지막 적용 기록은 공통 4175 PostgreSQL 18.7·V87이다. 개별 표의 미갱신 기초 데이터는 2026-12-02 공통 검수 4175의 PostgreSQL 18.6에서 읽기 전용으로 대조한 V55 카탈로그이며 이후 migration 설명으로 변경 범위를 보완한다. 2026-12-23 V87의 읽기 전용 카탈로그 재대조 결과는 아래 V87 집계와 [V87 실제 테이블·컬럼·제약·인덱스](catalog-v87.md)를 사용한다. 개인 개발·보존·공통 검수·운영 DB의 적용 상태는 별도로 확인한다. [검수 환경](../engineering/test-environment.md)
 
 [ERD](erd.md)는 관계를, 이 문서는 컬럼, 제약조건, 인덱스와 보존 경계를 설명한다. 적용 기준은 Flyway이며 [API 계약](../api/)은 요청·응답을 정의한다. DB 제약보다 좁은 쓰기 조건은 서버 코드와 함께 읽는다.
 
-| 항목 | 4175 V55 당시 카탈로그 | 4175 V87 현행 카탈로그(2026-12-23) |
+| 항목 | 4175 V55 당시 카탈로그 | 4175 V87 당시 카탈로그(2026-12-23) |
 | --- | ---: | ---: |
 | 기본 테이블 / 컬럼 | 47 / 469 | 64 / 576 |
 | PK / FK / UNIQUE / CHECK / NOT NULL | 47 / 70 / 27 / 232 / 331 | 64 / 82 / 29 / 273 / 411 |
@@ -14,6 +14,8 @@
 | 사용자 정의 함수 / 비내부 트리거 / 뷰 | 28 / 28 / 1 | 52 / 42 / 1 |
 
 컬럼의 `YES`/`NO`는 NULL 허용 여부다. `—`는 해당 표에서 별도 기본값, 키 또는 지원 제약조건이 없음을 뜻한다. 생성식은 기본값과 구분했다. 복합 키의 컬럼 조합과 순서는 제약조건 표를 따른다. FK는 PostgreSQL 기본 `MATCH SIMPLE`을 사용한다. `ON UPDATE`는 모두 `NO ACTION`이고, 삭제 동작은 각 FK에 표시했다. 인덱스 정의의 `public.`은 카탈로그에 출력된 스키마 한정 이름이다.
+
+[V88](../../src/main/resources/db/migration/V88__create_user_guide_states.sql)은 격리 PostgreSQL에서 검증한 소스 변경이다. V87 대비 기본 테이블 1개, 열 6개, PK·FK 각 1개, CHECK 4개, NOT NULL 6개, PK 인덱스 1개를 추가한다. 공통 검수 DB에 적용한 이력은 없다.
 
 ## 목차
 
@@ -28,6 +30,23 @@
 - [Flyway 변경 이력](#9-flyway-변경-이력)
 
 ## 1. 계정·인증·휴식 설정
+
+<a id="user_guide_states"></a>
+
+### V88 · user_guide_states
+
+[계정 가이드 API](../api/guide-states.md)의 사용자당 0..1행이다. 사용자와 운동 설정에는 열을 추가하지 않는다. 가입·조회 시 행 생성과 일괄 백필이 없다.
+
+| 열 | 자료형 | NULL 허용 | 기본값 | 제약 |
+|---|---|---|---|---|
+| user_id | UUID | NO | 없음 | PK, FK → users(id) ON DELETE CASCADE |
+| home_state | VARCHAR(16) | NO | UNSEEN | home_state_check |
+| routine_state | VARCHAR(16) | NO | UNSEEN | routine_state_check |
+| workout_state | VARCHAR(16) | NO | UNSEEN | workout_state_check |
+| records_state | VARCHAR(16) | NO | UNSEEN | records_state_check |
+| replay_hint_claimed | BOOLEAN | NO | FALSE | 계정 최초 자동 종료 안내 배정 |
+
+CHECK 이름은 표의 접미사 앞에 `user_guide_states_`가 붙는다. 네 열 모두 `UNSEEN`·`SKIPPED`·`COMPLETED`만 허용한다. FK는 `user_guide_states_user_id_fkey`다. 인덱스는 `user_guide_states_pkey` 하나로 `UNIQUE USING btree (user_id)`다. 사용자 삭제 외에 운동 초기화·세대 전환·기기·세션·등급 변경으로 초기화하지 않는다. 상태와 안내 플래그는 [한 트랜잭션에서 잠금 이후 병합](../plans/spotlight-guide-state.md#model)한다.
 
 사용자 소유권의 기준은 계정 ID다. 운동 도메인에는 현재 데이터 세대를 함께 저장하고 복합 FK로 보호한다. [V61 전체 초기화](#workout-reset-data)는 기존 운동 행을 삭제하고 계정의 세대를 증가시킨다.
 
@@ -1783,6 +1802,8 @@ Flyway가 실행 이력을 관리한다.
 [PlanningRepository](../../src/main/java/com/overload/overload_server/statistics/PlanningRepository.java) · [StatisticsRepository](../../src/main/java/com/overload/overload_server/statistics/StatisticsRepository.java) · [GrowthRepository](../../src/main/java/com/overload/overload_server/statistics/GrowthRepository.java) · [DeloadAnalysisRepository](../../src/main/java/com/overload/overload_server/deload/DeloadAnalysisRepository.java) · [DeloadWeeklyRepository](../../src/main/java/com/overload/overload_server/deload/DeloadWeeklyRepository.java) · [DeloadPeriodRepository](../../src/main/java/com/overload/overload_server/deload/DeloadPeriodRepository.java) · [DeloadPeriodLifecycle](../../src/main/java/com/overload/overload_server/deload/DeloadPeriodLifecycle.java) · [통계 API](../api/statistics.md) · [디로딩 분석 API](../api/deload-analysis.md) · [디로딩 기간 API](../api/deload-periods.md)
 
 ## 9. Flyway 변경 이력
+
+- [V88 계정별 가이드 상태](../../src/main/resources/db/migration/V88__create_user_guide_states.sql) · 2026-12-27. `user_guide_states`와 PK·FK·CHECK만 추가한다. V1~V87의 적용 체크섬을 유지했다. 검증 범위는 빈 일회용 DB와 V87에서 승격한 일회용 DB다.
 
 | 버전 | 누적 결과를 이해할 때 볼 변경 |
 | --- | --- |

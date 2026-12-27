@@ -139,7 +139,7 @@ public class AuthDeviceSessions {
         return window;
     }
 
-	boolean hasMembership(String sessionId, UUID userId) {
+	public boolean hasMembership(String sessionId, UUID userId) {
 		if (production && InternalTestAccount.is(userId)) return false;
 		if (PublicDemoAccount.is(userId)) return demoWindow(sessionId) != null;
 		return Boolean.TRUE.equals(jdbc.queryForObject("""

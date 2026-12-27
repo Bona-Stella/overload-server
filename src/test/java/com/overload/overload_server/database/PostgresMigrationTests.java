@@ -54,6 +54,73 @@ class PostgresMigrationTests {
 	}
 
 	@Test
+	void v88AddsOnlyLazyAccountGuideStates() {
+		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		var jdbc = new JdbcTemplate(source);
+		var previous = Flyway.configure().dataSource(source).target("87").load();
+		assertThat(previous.migrate().migrationsExecuted).isEqualTo(87);
+		var owner = UUID.randomUUID();
+		new org.springframework.transaction.support.TransactionTemplate(
+				new org.springframework.jdbc.datasource.DataSourceTransactionManager(source)).executeWithoutResult(status -> {
+			jdbc.update("INSERT INTO users(id,nickname,data_generation) VALUES (?,'fixture',7)", owner);
+			jdbc.update("""
+					INSERT INTO auth_identities(id,user_id,provider,issuer,subject,email_ciphertext)
+					VALUES (gen_random_uuid(),?,'email','overload:email',repeat('a',64),decode('00','hex'))
+					""", owner);
+			jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", owner);
+		});
+		var history = "SELECT version, checksum FROM flyway_schema_history WHERE version::int<=87 ORDER BY installed_rank";
+		var checksums = jdbc.queryForList(history);
+		var tables = "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'";
+		var original = jdbc.queryForList(tables, String.class);
+		var users = jdbc.queryForList("SELECT * FROM users");
+		var flyway = Flyway.configure().dataSource(source).load();
+		assertThat(flyway.migrate().migrationsExecuted).isOne();
+		flyway.validate();
+		assertThat(flyway.migrate().migrationsExecuted).isZero();
+		assertThat(jdbc.queryForList(history)).isEqualTo(checksums);
+		assertThat(jdbc.queryForList("SELECT * FROM users")).isEqualTo(users);
+		assertThat(jdbc.queryForObject("SELECT user_id FROM exercise_video_access", UUID.class)).isEqualTo(owner);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM user_guide_states", Integer.class)).isZero();
+		original.add("user_guide_states");
+		assertThat(jdbc.queryForList(tables, String.class)).containsExactlyInAnyOrderElementsOf(original);
+		var columns = jdbc.queryForList("""
+				SELECT column_name, data_type, character_maximum_length, is_nullable, column_default
+				FROM information_schema.columns WHERE table_schema='public' AND table_name='user_guide_states'
+				ORDER BY ordinal_position
+				""");
+		assertThat(columns).hasSize(6).allMatch(c -> c.get("is_nullable").equals("NO"));
+		var constraints = jdbc.queryForList("""
+				SELECT conname, contype::text AS kind, pg_get_constraintdef(oid) AS definition
+				FROM pg_constraint WHERE conrelid='user_guide_states'::regclass ORDER BY conname
+				""");
+		assertThat(constraints.stream().filter(c -> c.get("kind").equals("c")).count()).isEqualTo(4);
+		assertThat(constraints.toString()).contains("PRIMARY KEY (user_id)", "REFERENCES users(id) ON DELETE CASCADE");
+		var indexes = jdbc.queryForList("SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND tablename='user_guide_states'");
+		assertThat(indexes).hasSize(1);
+		jdbc.update("INSERT INTO user_guide_states(user_id) VALUES (?)", owner);
+		var row = jdbc.queryForMap("SELECT * FROM user_guide_states");
+		assertThat(row).containsEntry("replay_hint_claimed", false);
+		for (String column : List.of("home_state", "routine_state", "workout_state", "records_state")) {
+			assertThat(row).containsEntry(column, "UNSEEN");
+			assertThatThrownBy(() -> jdbc.update("UPDATE user_guide_states SET " + column + "='invalid'"))
+					.isInstanceOf(DataIntegrityViolationException.class);
+			assertThatThrownBy(() -> jdbc.update("UPDATE user_guide_states SET " + column + "=NULL"))
+					.isInstanceOf(DataIntegrityViolationException.class);
+		}
+		for (UUID id : List.of(owner, UUID.randomUUID())) {
+			assertThatThrownBy(() -> jdbc.update("INSERT INTO user_guide_states(user_id) VALUES (?)", id))
+					.isInstanceOf(DataIntegrityViolationException.class);
+		}
+		System.out.println("GUIDE_DB " + tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(
+				java.util.Map.of("server", jdbc.queryForObject("SHOW server_version", String.class),
+						"columns", columns, "constraints", constraints, "indexes", indexes, "tables", original.size(),
+						"history", jdbc.queryForList("SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank"),
+						"validate", true, "unchanged", checksums.size(), "backfill", 0)));
+	}
+
+	@Test
 	void v87RejectsAmbiguityAndPreservesMatchingProofAndOwner() {
 		var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
 				database.jdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -453,17 +520,17 @@ class PostgresMigrationTests {
 					"public_demo_baseline", "record_change_events", "recovery_binding", "recovery_receipts",
 					"routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises",
 					"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise",
-					"user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
+					"user_guide_states", "user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
 					"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
 					"workout_calendar_control", "workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("87");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("88");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(87);
+			assertThat(history).hasSize(88);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
@@ -489,7 +556,8 @@ class PostgresMigrationTests {
 			assertThat(history.get(71)).containsEntry("version", "72").containsEntry("script", "V72__protect_authentication_email_addresses.sql").containsEntry("success", true);
 			assertThat(history.get(72)).containsEntry("version", "73").containsEntry("script", "V73__preserve_delayed_deload_cancellation_protection.sql").containsEntry("success", true);
 			assertThat(history.get(74)).containsEntry("version", "75").containsEntry("script", "V75__preserve_started_deload_origins_during_swaps.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "87").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "88").containsEntry("script", "V88__create_user_guide_states.sql").containsEntry("success", true);
+			assertThat(history.get(86)).containsEntry("version", "87").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
 					.containsEntry("script", "V52__drop_unused_exercise_definitions.sql").containsEntry("success", true);
 			assertThat(history.get(33)).containsEntry("version", "34")
@@ -818,7 +886,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("87");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("88");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();

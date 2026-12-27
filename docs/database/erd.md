@@ -1,6 +1,6 @@
 # Overload ERD
 
-관계도 본체의 읽기 전용 대조는 2026-12-02 공통 4175의 PostgreSQL 18.6·Flyway V55에서 수행했다. 이후 V62 로그인 보호와 V87 단일 이메일 관계는 아래 추가 관계에 기록한다. 현행 소스의 Flyway V87이 기준이며 전체 그림은 과거 V55 카탈로그와 후속 관계를 함께 읽는다. 최신 컬럼·제약과 실제 적용 이력은 [V87 실제 카탈로그](catalog-v87.md)와 DB 설계서에서 확인한다. 컬럼·제약 이름·인덱스와 최신 변경 이력은 [DB 설계서](schema.md)를 사용한다. 과거 적용·복원 기록은 해당 시점을 기준으로 읽는다.
+관계도 본체의 읽기 전용 대조는 2026-12-02 공통 4175의 PostgreSQL 18.6·Flyway V55에서 수행했다. 이후 V62 로그인 보호와 V87 단일 이메일 관계는 아래 추가 관계에 기록한다. 현행 소스는 [V88 계정별 가이드](schema.md#user_guide_states)가 기준이며 전체 그림은 과거 V55 카탈로그와 후속 관계를 함께 읽는다. V87까지의 컬럼·제약과 실제 적용 이력은 [V87 실제 카탈로그](catalog-v87.md)와 DB 설계서에서 확인한다. 컬럼·제약 이름·인덱스와 최신 변경 이력은 [DB 설계서](schema.md)를 사용한다. 과거 적용·복원 기록은 해당 시점을 기준으로 읽는다.
 
 - 상세 관계도의 선은 PostgreSQL FK이며, 관계 이름은 자식의 FK 컬럼 순서다. 상위 개요는 이 중 대표 관계를 표시한다.
 - 부모 쪽 `||`는 자식 행의 참조가 필수이고 `|o`는 일부 FK 컬럼이 NULL일 수 있음을 뜻한다. 자식 쪽 `o|`는 FK가 자식의 PK 또는 UNIQUE 조합을 포함해 부모당 최대 한 행이라는 뜻이며, `o{`는 최대 여러 행을 뜻한다. 부분 인덱스나 특정 상태로 제한된 유일성은 [설계서](schema.md)에서 확인한다.
@@ -13,6 +13,7 @@
 erDiagram
     direction LR
     users ||..o{ auth_identities : "인증 식별자"
+    users ||--o| user_guide_states : "가이드 종료와 안내 권한"
     users ||..o| user_workout_settings : "휴식 설정"
     users ||--o| exercise_video_access : "PLUS 시연 영상 허용 (CASCADE)"
     users ||--o| exercise_video_usage : "일·월 호출 시도 (CASCADE)"
@@ -56,6 +57,8 @@ erDiagram
 
 ### 1. 계정·인증·휴식 설정
 
+V88은 계정당 선택적인 가이드 상태 한 행을 추가한다. 탈퇴로 사용자 행을 삭제하면 CASCADE로 삭제된다. 운동 세대와의 관계는 없다.
+
 V87은 users의 생성 열 required_provider와 지연 FK로 이메일 1개를 강제한다. Google은 최대 1개이며 가입 보류는 익명 세션에 종속된다.
 
 예약 developer·demo UUID는 TEST로 판정한다. 다른 계정에 `exercise_video_access` 행이 있으면 PLUS, 없으면 FREE다. V73은 디로딩 날짜 보호 함수만 변경한다.
@@ -83,6 +86,14 @@ erDiagram
     google_identity_change_versions {
         uuid user_id PK, FK
     }
+    user_guide_states {
+        uuid user_id PK, FK
+        varchar home_state
+        varchar routine_state
+        varchar workout_state
+        varchar records_state
+        boolean replay_hint_claimed
+    }
     user_workout_settings {
         uuid user_id PK, FK
         bigint data_generation FK
@@ -93,6 +104,7 @@ erDiagram
     users |o..o{ google_signup_attempts : "owner_id (CASCADE)"
     spring_session ||..o| google_signup_attempts : "session_primary_id (CASCADE)"
     users ||--o| google_identity_change_versions : "user_id"
+    users ||--o| user_guide_states : "user_id (CASCADE)"
     users ||..o| user_workout_settings : "user_id, data_generation"
 ```
 

@@ -57,6 +57,12 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-27 · WORK 03-C-09-02 · 계정별 가이드 상태 서버 구현.** 서버 `19a369e`과 이 단계 작업 트리, PWA `0678cfe` 기준이다. [V88 전용 행](../database/schema.md#user_guide_states), [GET/PATCH](../api/guide-states.md), [잠금과 최초 자동 종료 안내](../plans/spotlight-guide-state.md#model)를 구현했다. 권한은 계정당 한 번 배정하며 화면 표시 성공을 뜻하지 않는다. 가입·조회·운동 데이터 초기화에서 가이드 행을 생성하지 않는다. 탈퇴 시 사용자 FK로 삭제한다.
+
+격리 PostgreSQL 18.6과 루프백 Spring HTTP로 48개 전이, 독립 트랜잭션과 응답 유실·롤백, 탈퇴·운동 초기화의 경합을 확인했다. [신규 검사](../../src/test/java/com/overload/overload_server/guide/GuideStateIntegrationTests.java)와 [계정·운동 생명주기](../../src/test/java/com/overload/overload_server/workoutsession/WorkoutSessionIntegrationTests.java)를 함께 검증한다. 공통 검수·개인·보존·운영 DB에는 적용하지 않았다. 공지·기준 데이터·공개 체험 정비와 복원 도구는 현행 V88을 확인한다. 해당 도구로 이전 환경을 전환하지 않는다. PWA의 실제 API 호출·자동 노출·재전송·설정·안내 표시, 통합 시점과 실기기 검증은 후속 범위다.
+
+JDK 25와 격리 PostgreSQL에서 `build --continue --rerun-tasks --offline`으로 단위·MVC 474건, 통합 993건을 전부 통과했다. 변경 전 실패 7건은 MVC 의존성 대역 누락 5건, V87 대표 이메일 선행조건과 폐기된 신원 연결 경로 각 1건으로, 해당 시험 구성을 현행 계약에 맞췄다. 빈 DB와 V87에서 V88로 이행하고 기존 87개 체크섬을 대조했다. A~N 61회, HTTP 지연 표본 180건은 서버 검증 결과다. G16의 250ms는 후속 PWA 판단 기준으로 남긴다.
+
 **2026-12-27 · WORK 03-C-08-R01 · 설계 확정.** 서버 `619e966`·PWA `0221c5a`과 이번 문서 변경에서 [승인된 가이드 저장·동기화 설계](../plans/spotlight-guide-state.md)을 [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#work03-guide-decision)에 연결했다. 문서 diff·경로·링크와 기존 계정/운동 세대 경계를 점검했다. 현재 V87 소스에는 가이드 테이블·HTTP 계약이 없다. [03-C-09-02 서버 구현·격리 검증, 05~06 연동과 03-C-10 통합 검수](../../../overload-pwa/docs/product/spotlight-guides.md#delivery)가 남았다. 서버 실행·격리 DB 검증·실제 적용은 하지 않았다.
 
 2026-12-23 · WORK 03-B. PWA v0.15.73의 시작 화면과 실제 인증 연결은 기존 인증·세션·공개 DEMO 계약을 사용한다. 공통 PostgreSQL 18.7·Flyway V87의 데이터 및 서버 API 변경은 없다. 실제 Spring과 격리 V87에서 직접 DEMO 로그인, START·snapshot·FINISH 및 OTP 흐름을 검증한 이력이다. [프런트엔드 개발 현황](../../../overload-pwa/docs/engineering/frontend.md#87-v09-적용-범위와-구현-상태). WORK 03-C-01~02는 기존 루틴과 적용 일정 응답을 사용하는 [PWA 홈 안내](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#work03-home-setup-decision)다. 신규 회원 생성·기본값은 [계정 프로비저닝](account-provisioning.md)을 적용한다.

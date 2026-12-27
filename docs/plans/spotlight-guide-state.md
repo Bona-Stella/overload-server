@@ -1,6 +1,6 @@
 # WORK 03-C-08 · 스팟라이트 계정 저장과 기기 동기화
 
-2026-12-27 · **03-C-08-R01 기술 방향 승인 · 미구현**. 계정 단위 저장과 동시성, GET/PATCH, 안내 권한 및 운동과 분리된 재전송 설계를 승인했다. DTO 예시·오류 추가분·세부 구현은 03-C-09 검증 대상이다. [현행 HTTP 목록](../api/README.md)과 [현행 DB](../database/schema.md)에 구현된 기능으로 등록하지 않는다. 노출·종료·수동 실행의 기준은 [제품 정책과 전이표](../../../overload-pwa/docs/product/spotlight-guides.md#transitions)다.
+2026-12-27 · **03-C-09-02 서버 구현**. [V88 전용 테이블](../database/schema.md#user_guide_states)과 [GET/PATCH 계약](../api/guide-states.md)을 적용한다. [제품 정책과 전이표](../../../overload-pwa/docs/product/spotlight-guides.md#transitions)를 유지한다. PWA 실제 노출·설정·표시 안내·동기화는 후속 설계다.
 
 ## 1. 저장 경계 선택
 
@@ -30,7 +30,7 @@
 
 **쓰기 한 건의 트랜잭션**
 
-1. 현재 쿠키 세션과 CSRF, 대상 계정 자격, 요청 형식과 예상 계정을 검증한다. 기존 인증/탈퇴의 잠금 순서를 역전하지 않는다. 계정 부재·세션 교체는 거부한다.
+1. 현재 쿠키 세션과 CSRF, 대상 계정 자격, 요청 형식과 예상 계정을 검증한다. 계정 행을 `FOR KEY SHARE`로 보호한 다음 기기 세션 귀속과 유효성을 재검증한다. 다른 가이드 쓰기와 공유할 수 있지만 탈퇴·초기화가 먼저 `FOR UPDATE`를 취득하면 기다린다. 기존 인증/탈퇴의 잠금 순서를 역전하지 않는다. 계정 부재·세션 교체는 거부한다.
 2. 최초 쓰기는 기본 행을 `INSERT … ON CONFLICT (user_id) DO NOTHING`으로 준비하고 같은 트랜잭션에서 해당 가이드 상태 **행**을 `SELECT … FOR UPDATE`로 읽는다. 동시 최초 쓰기도 잠금 뒤 읽은 값으로 계산한다. GET 결과를 그대로 덮어쓰지 않는다.
 3. 서버의 고정 enum 분기로 대상 열에만 `max(저장값, 요청값)`을 적용한다. 명시 순위는 [전이표](../../../overload-pwa/docs/product/spotlight-guides.md#transitions)를 따른다. 다른 세 열은 보존한다. 안내 권한은 아래 규칙으로 같은 잠금 안에서 처리한다. 둘 다 변화가 없으면 UPDATE를 생략한다.
 4. 결과를 커밋한 뒤 성공을 반환한다. 실패 시 둘 다 롤백한다. 탈퇴와 경합하면 FK와 계정 삭제 트랜잭션을 따르고 삭제된 사용자에게 행을 재생성하지 않는다. 트랜잭션 안에서 외부 호출·전송 대기·운동 잠금 획득을 하지 않는다.
@@ -39,7 +39,7 @@
 
 <a id="http"></a>
 
-## 3. 승인된 HTTP 설계 · 미구현
+## 3. 구현된 HTTP 계약
 
 [백엔드 REST 규칙](../engineering/backend.md#9-rest-api-설계-규칙), [인증](../api/authentication.md), [기존 계정 권한](../engineering/security-session.md#계정-등급과-기능-권한)을 적용한다. 같은 출처의 `SESSION` 쿠키, JSON, 성공·오류 모두 `Cache-Control: no-store`다. 사용자 선택 URL·쿼리·다른 계정 조회가 없다. 아래 UUID는 설명 전용 합성값이다.
 
@@ -87,7 +87,7 @@
 }
 ```
 
-오류 본문 예시는 `{"code":"INVALID_REQUEST"}`다. `400 INVALID_REQUEST`, `401 AUTHENTICATION_REQUIRED`, `403 CSRF_INVALID` 또는 `ACCESS_DENIED`, `409 GUIDE_OWNER_MISMATCH`(신규 제안), 비지원 본문은 415, 일시 장애는 5xx로 구분한다. 더 낮은 상태 요청에도 우선순위를 적용한 결과를 200으로 반환한다. 프록시의 비JSON 오류도 실패로 처리한다. 계정·세션·토큰·요청 본문을 진단 로그에 남기지 않는다.
+오류 본문 예시는 `{"code":"INVALID_REQUEST"}`다. `400 INVALID_REQUEST`, `401 AUTHENTICATION_REQUIRED`, `403 CSRF_INVALID` 또는 `ACCESS_DENIED`, `409 GUIDE_OWNER_MISMATCH`, 비지원 본문은 415, 일시 장애는 5xx로 구분한다. 더 낮은 상태 요청에도 우선순위를 적용한 결과를 200으로 반환한다. 프록시의 비JSON 오류도 실패로 처리한다. 계정·세션·토큰·요청 본문을 진단 로그에 남기지 않는다.
 
 <a id="hint"></a>
 
@@ -147,4 +147,6 @@
 
 ## 8. 후속 변경 경계
 
-구현 승인이 나면 `src/main/java/com/overload/overload_server/` 아래 계정 가이드용 작은 Controller·Service와 기존 JDBC 방식의 조회/잠금 처리를 우선 검토한다. `notice/NoticeController.java`와 `NoticeService.java`는 인증 주체·예상 사용자 검증의 선례다. 실제 인증 거부·세션 교체 경계와 DTO 검증은 별도로 테스트한다. [Flyway 규칙](../engineering/backend.md#84-db-migration)에 따라 그 시점의 다음 신규 migration만 추가하고 기존 migration·운동 삭제 함수·가입 기본값을 변경하지 않는다. 실제 적용 전 격리 DB에서 첫 동시 삽입·역순·롤백·탈퇴 경합·초기화 보존과 [통합 시나리오 G01~G17](../../../overload-pwa/docs/product/spotlight-guides.md#scenarios)를 검증한다. 기존 API·운동 저장 형식 유지 전제에서 선택 업데이트와 로컬 초기화 불필요를 예상한다. 최종 호환성 판단은 구현·전환 검증 때 한다.
+[서버 구현](../../src/main/java/com/overload/overload_server/guide/)은 현재 계정 상태와 최초 안내 배정만 처리한다. 격리 PostgreSQL에서 [V87→V88](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java)과 [실제 HTTP·동시성](../../src/test/java/com/overload/overload_server/guide/GuideStateIntegrationTests.java)을 검증한다. 실제 DB 전환과 PWA 배포는 별개다.
+
+[통합 시나리오 G01~G17](../../../overload-pwa/docs/product/spotlight-guides.md#scenarios) 중 자동 실행·복귀·사용자 교체·오프라인 재전송·실기기 표시·운동 시작 지연은 후속 PWA 검증이다. G16의 250ms는 서버 API 합격선으로 사용하지 않는다. 기존 클라이언트의 API와 저장 형식은 유지되며 이 서버 추가만으로 필수 업데이트나 로컬 초기화가 필요하지 않다.
