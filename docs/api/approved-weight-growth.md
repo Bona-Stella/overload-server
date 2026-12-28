@@ -1,6 +1,6 @@
 # 공식 승인 중량 성장 API
 
-C-02/F-01부터 표준 운동 한 종목의 모든 공식 승인 사건을 조회한다. 2026-12-26부터 배치별 [첫 운동 기록](#첫-운동-기록)을 시작점으로 함께 반환한다. 공식 승인값은 루틴 배치별로 저장하며 제조사와 부하 방식이 바뀌어 새 배치를 만들 때에도 각 배치의 승인 이력을 보존한다. 성장 API는 `progress_change_events`를 배치 FK로 연결하여 종목 ID를 구한다. 현재 루틴 목록이나 배치의 활성 상태는 조회 조건에 들어가지 않는다.
+표준 운동 한 종목의 모든 공식 승인 사건과 배치별 [첫 운동 기록](#첫-운동-기록)을 함께 반환한다. 공식 승인값은 루틴 배치별로 저장하며 제조사와 부하 방식이 바뀌어 새 배치를 만들 때에도 각 배치의 승인 이력을 보존한다. 성장 API는 `progress_change_events`를 배치 FK로 연결하여 종목 ID를 구한다. 현재 루틴 목록이나 배치의 활성 상태는 조회 조건에 들어가지 않는다.
 
 ## 공통 계약
 
@@ -26,7 +26,7 @@ C-02/F-01부터 표준 운동 한 종목의 모든 공식 승인 사건을 조�
 
 한 사건은 `{id,placementId,routineName,previousWeightKg,approvedWeightKg,performedWeightKg,occurredAt,recordedAt,source,sessionId}`다. 루틴명은 승인 당시의 이름이며 중량은 정확한 십진 문자열이다. `source`는 `ROUTINE_EDITOR`, `WORKOUT` 또는 `FIRST_WORKOUT`이다. 승인 사건의 `performedWeightKg`는 null이다. 연결할 세션이 없거나 논리 삭제되었으면 `sessionId`는 null이다. 승인 사건 자체는 유효하게 남는다.
 
-현재 세대에 해당 종목의 승인 이력이나 첫 운동 기록이 있고 선택 기간 안에 없으면 빈 `points`를 반환한다. 둘 다 없으면 404 `GROWTH_EXERCISE_NOT_FOUND`다. 배치 목록과 배치별 상세 경로는 폐기되었다.
+현재 세대에 해당 종목의 승인 이력이나 첫 운동 기록이 있고 선택 기간 안에 없으면 빈 `points`를 반환한다. 둘 다 없으면 404 `GROWTH_EXERCISE_NOT_FOUND`다.
 
 ## 첫 운동 기록
 
@@ -38,6 +38,6 @@ C-02/F-01부터 표준 운동 한 종목의 모든 공식 승인 사건을 조�
 
 ## 공식 사건의 경계
 
-루틴 편집에서 공식 승인값을 바꾸거나, 운동의 명시적 승인·재승인·종료 검토가 성공하여 값이 바뀌었을 때 사건이 생성된다. 초기값 설정·현재 승인값·계획값·첫 운동 기록 이후의 일반 수행 중량·당일 한정 중량·미승인 권고·디로딩 수행은 성장점에 들어가지 않는다. 기존 [루틴 승인](routine-management.md)과 [운동 승인·종료 검토](workout-sessions.md#종료-후-중량-검토와-명시-승인--v36) 계약을 적용한다. [F-01 화면 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#c02-growth-decision)
+루틴 편집에서 공식 승인값을 바꾸거나, 운동의 명시적 승인·재승인·종료 검토가 성공하여 값이 바뀌었을 때 사건이 생성된다. 초기값 설정·현재 승인값·계획값·첫 운동 기록 이후의 일반 수행 중량·당일 한정 중량·미승인 권고·디로딩 수행은 성장점에 들어가지 않는다. 기존 [루틴 승인](routine-management.md)과 [운동 승인·종료 검토](workout-sessions.md#종료-후-중량-검토와-명시-승인) 계약을 적용한다. [F-01 화면 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#c02-growth-decision)
 
 두 조회는 workoutTransactionManager의 읽기 전용 일관된 스냅샷에서 처리한다. 사용자·세대가 바뀐 응답은 프론트가 폐기한다.

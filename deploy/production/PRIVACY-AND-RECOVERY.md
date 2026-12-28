@@ -12,7 +12,7 @@ HOMELAB은 기존 Caddy와 ACME, DNS·방화벽, CI/CD 및 실제 운영 배포�
 
 - 2026-12-17 외부 확인에서 `overload.comma.my`의 권한 DNS는 Cloudflare였다. 앱 셸과 Health API 모두 `server: cloudflare`, `CF-RAY`와 Caddy 경유 헤더를 반환했다. 외부에 제시된 Google Trust Services 인증서는 Cloudflare 경유 응답에서 관찰됐다. HOMELAB의 Caddy가 발급·갱신하는 원본 인증서의 발급기관은 운영에서 확인한다.
 - HOMELAB은 DNS-only 적용 시각, 실제 HTTP/API 중계 종료, 새 Edge 로그 생성·내보내기 중단, 기존 로그·수집 사본의 보유 및 파기 조건을 확인한다. Cloudflare 권한 DNS의 활성 데이터셋·로그·지역·계약·보유 기간을 대조한다. 기존 Caddy의 실제 ACME 발급기관과 예비 발급기관 사용 여부, 검증 방식, 도메인·운영 연결 정보·연락처 등 전달 항목, 처리 지역과 보유 기간을 확인한다. [Cloudflare DNS-only](https://developers.cloudflare.com/dns/proxy-status/) · [권한 DNS 통계](https://developers.cloudflare.com/dns/additional-options/analytics/) · [Caddy 인증서 관리](https://caddyserver.com/docs/automatic-https)
-- [개인정보 처리방침 v1.0](../../../overload-pwa/docs/product/legal/OVERLOAD-PRIVACY-v1.0.md) 제7·8조 검수본은 확인한 프록시 경로와 DNS-only 전환 이후의 처리 범위를 설명한다. 최초 공개 전에 실제 경로, 외부 공급자별 항목·국가·시기·방법·수신자·연락처·목적·보유 기간·근거·거부 효과를 확인해 반영한다. DNS·인증서 및 기존 공급자의 국외 처리 여부는 각각 판단한다. Cloudflare 프록시로 복귀하면 실제 처리와 고지를 다시 대조한다. [WORK 20 Phase C](../../../overload-pwa/docs/engineering/reports/WORK20-PHASE-C-LEGAL-CLOSEOUT.md#공급자별-처리와-국외-이전-판단) · [개인정보 보호법 제28조의8](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029332483)
+- [개인정보 처리방침 v1.0](../../../overload-pwa/docs/product/legal/OVERLOAD-PRIVACY-v1.0.md) 제7·8조 검수본은 확인한 프록시 경로와 DNS-only 전환 이후의 처리 범위를 설명한다. 최초 공개 전에 실제 경로, 외부 공급자별 항목·국가·시기·방법·수신자·연락처·목적·보유 기간·근거·거부 효과를 확인해 반영한다. DNS·인증서 및 기존 공급자의 국외 처리 여부는 각각 판단한다. Cloudflare 프록시로 복귀하면 실제 처리와 고지를 다시 대조한다. [WORK 20 Phase C](../../../overload-pwa/docs/product/legal/public-release-checklist.md) · [개인정보 보호법 제28조의8](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029332483)
 
 ## 보존·파기와 권리행사
 

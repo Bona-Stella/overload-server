@@ -21,9 +21,9 @@ DNS-only 전환 후에는 브라우저가 HOMELAB Caddy에 연결하고 Caddy가
 - 신뢰된 Caddy 연결 또는 단일 유효 IP 리터럴 조건이 충족되지 않으면 Spring은 `403 ACCESS_DENIED`를 반환한다. 일반 요청 180건/10초, 인증 경로 40건/10초, 동시 처리 48건, 본문 6,000,000바이트와 OTP 계정·IP 제한을 적용한다. 공개 Caddy의 기존 본문 6,000,000바이트, 헤더 읽기 10초, 본문 읽기 30초, 유휴 30초 기준도 운영 설정에서 대조한다. [운영 트래픽 필터](../../src/main/java/com/overload/overload_server/http/ProductionTrafficGuard.java) · [OTP 제한](email-otp.md)
 - Caddy는 같은 HTTPS 호스트에서 API와 OAuth 시작·콜백·오류 API를 Spring으로, 프론트 복귀 경로를 앱 셸로 전달한다. Google을 사용하면 `GOOGLE_REDIRECT_URI=https://<공개 호스트>/login/oauth2/code/google`과 Google Console 등록값을 일치시킨다. 기존 `AUTH_FRONTEND_RETURN_URI`, `AUTH_LINK_FRONTEND_RETURN_URI`는 같은 호스트의 고정 복귀 경로를 사용한다. Spring 운영 세션은 `Secure`, `HttpOnly`, `SameSite=Lax`를 적용한다. [Google OIDC](google-oidc.md) · [세션·CSRF](security-session.md)
 
-### WORK 21 비공개 검수 패키지
+### 비공개 검수 패키지
 
-HOMELAB 공통 Caddy에서 검수자의 Basic 인증, 검증한 이메일·내부 키 재기록, Spring 루프백, 일반 OTP·Google 경로 차단, 보호 응답 캐시 정책을 유지한다. `private-review`의 전용 인증은 `production`과 별도이고 WORK 20의 Spring IP별 필터는 `production` 및 `prod`에서 동작한다. 패키지 자체 Caddy는 독립 검수 환경에서 사용할 수 있다. [WORK 21 배포 확인](../../../overload-pwa/docs/engineering/reports/WORK21-PERFORMANCE-AND-LOAD.md#검증-및-산출물) · [비공개 검수 절차](../../deploy/private-review/README.md)
+HOMELAB 공통 Caddy에서 검수자의 Basic 인증, 검증한 이메일·내부 키 재기록, Spring 루프백, 일반 OTP·Google 경로 차단, 보호 응답 캐시 정책을 유지한다. `private-review`의 전용 인증은 `production`과 별도이고 Spring IP별 필터는 `production` 및 `prod`에서 동작한다. 패키지 자체 Caddy는 독립 검수 환경에서 사용할 수 있다. [비공개 검수 절차](../../deploy/private-review/README.md)
 
 ### HOMELAB 전환과 확인
 
@@ -91,12 +91,11 @@ secrets:
 
 ## 배포 확인
 
-WORK 02-F는 LOGIN·LINK 고정 콜백과 기존 CSP를 유지한다. CONTACT 복귀 설정이 필요 없다. V87 적용 전 EMAIL 누락·복수, 복수 Google, 분리 주소 불일치와 계정 간 중복을 확인한다. 충돌 시 자동 이관을 중단한다. 새 자산의 검증 이후 PWA 최소 지원 0.15.64을 적용한다. 운영 전환은 별도 승인 대상이다.
-
-WORK 02-F-03은 HOMELAB 공개 테스트베드에도 같은 공개 DEMO 30분/2시간 정책과 활동 API를 적용한다. 진행 운동 중에는 2시간 만료만 적용한다. 다음 공개 배포에는 검증된 v0.15.66 이상의 번들과 해당 서버 최신·최소 지원 버전을 같이 공개한다. 이전 PWA의 DEMO 활동 보고 경로는 유지하지 않는다. 새 DB migration이나 회원·운동 IndexedDB 초기화는 필요 없다. 이전 90일 공개 체험 로그인은 새 2시간 메타데이터 검증에 따라 재로그인이 필요하다. 일반·내부 TEST의 세션 수명과 기존 운영 프록시·쿠키 보호, 일일 DEMO 갱신 조건을 그대로 적용한다. [세션 계약](security-session.md#work-02-f-03-공개-demo-로그인-만료)
+- 앱과 서버의 버전, 서버가 공개하는 최신·최소 지원 버전을 함께 맞춘다. 다르면 [버전 검사](../../deploy/production/verify-app-version.sh)가 배포를 멈춘다.
+- 공개 DEMO의 30분·2시간 정책과 닫힘 상태는 [세션 계약](security-session.md#공개-demo-로그인-만료)을 따른다.
 
 - 운영에서 `local` 프로필과 두 고정 OTP 활성화 설정을 끈다. DB 계정과 백업의 읽기 권한을 제한하고
-  배포·복원에 사용하는 백업을 암호화한다. V72는 평문 인증 데이터가 있는 DB를 거절한다. V1 검수에서는
+  배포·복원에 사용하는 백업을 암호화한다. 평문 인증 데이터가 있는 DB는 migration이 거절한다. V1 검수에서는
   명시적으로 준비한 새 DB에서 마이그레이션·시드를 실행한다.
 - Caddy 업스트림 응답의 `Cache-Control: no-store`와 Service Worker의 보호 응답 캐시 제외를 확인한다. HSTS와 CSP는 공개 배포 빌드에서 확인한다. OAuth 양식, PWA worker, 화면 인라인 스타일 및 미디어의 CSP 동작을 검증한다.
 - 활성 운영 계층에서 원문 헤더·요청 및 응답 본문의 로깅을 끈다. OAuth 콜백 쿼리, 전달 IP, 이메일, OTP 및 SESSION/CSRF/Google 자격정보를 로그에 남기지 않는다. 진단은 요청 ID·상태·제한 건수로 수행하고 Caddy·Spring·수집기의 일반/오류 7일과 별도 진단 30일 기준을 적용한다. [보존과 파기](../../deploy/production/PRIVACY-AND-RECOVERY.md#보존파기와-권리행사)

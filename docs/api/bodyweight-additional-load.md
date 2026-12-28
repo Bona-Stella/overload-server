@@ -1,14 +1,12 @@
-# Bodyweight Additional Load — Phase 2E
+# 맨몸 운동의 추가 중량
 
-2026-11-03 (Asia/Seoul). [Statistics and Tracking v1.4](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md) ST-36·37의 구현 계약이다. 제품 정책과 기준서 버전을 변경하지 않는다. 기존 [세션 계약](workout-sessions.md), [통계 API](statistics.md), [2D 유산소 측정](cardio-actual-measurements.md)을 유지한다.
+[통계·추적 v1.4](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md) ST-36·37의 구현 계약이다. [세션](workout-sessions.md) · [통계](statistics.md)
 
 ## DB와 기록 근거
 
-`V22__add_bodyweight_additional_load.sql`은 `performed_sets.bodyweight_load JSONB NULL` 한 컬럼과 CHECK만 추가한다. UPDATE·기본값·백필·과거 weight 재해석은 없다. V1~V21은 수정하지 않는다. 기존 `weight`, 승인 중량/문맥, 완료 당시 장비, InitialPlan·AppliedPlan, 최초 평가와 hash는 보존한다.
+BODYWEIGHT 수행의 `bodyweight_load`는 `{"additionalWeightKg":"10.000001"}`처럼 0~1000 kg의 정규 십진 문자열을 가진 객체다. 명시적 `"0"`은 유효한 값이다. 다른 장비는 컬럼을 비워 둔다. [DB 설계서](../database/schema.md#performed_sets)
 
-현행 V38 이후 BODYWEIGHT 수행의 `bodyweight_load`는 `{"additionalWeightKg":"10.000001"}`처럼 0~1000 kg의 정규 십진 문자열을 가진 객체다. 명시적 `"0"`은 유효한 값이다. 다른 장비는 컬럼을 비워 둔다. [DB 설계서](../database/schema.md#performed_sets)
-
-## 기존 API의 선택 필드 확장
+## 요청 필드
 
 다음 세션 계약의 확정 BODYWEIGHT 세트에 `bodyweightLoad`를 사용한다.
 
@@ -57,5 +55,3 @@
 현행 BODYWEIGHT 입력은 완료할 때 확정한 중량을 별도의 `additionalWeightKg`로 기록한다. 0을 정상 허용한다. 세트 정정에서 중량이 바뀐 경우에만 명시 부하 객체를 보내고 반복만 정정할 때는 저장된 부하를 유지한다. [완료 입력](../../../overload-pwa/src/features/workout-local/completion-input.ts) · [기록 정정](../../../overload-pwa/src/features/workout-online/record-correction.ts)
 
 진행 문서는 IndexedDB 3·문서 2와 고정 snapshot/FINISH 원문, 계정·세대·편집권, ACK 확인 경계를 유지한다. [오프라인 계약](../../../overload-pwa/docs/engineering/frontend.md#12-진행-운동의-로컬-보호-및-복원)
-
-V22의 신규 컬럼과 개인 개발 적용은 당시 기록이다. 현행 공통 검수의 스키마와 실제 적용 경계는 [공통 검수 환경](../engineering/test-environment.md)을 따른다.

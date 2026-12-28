@@ -1,18 +1,13 @@
-# 보안·JDBC 세션 기반 (Task 007-1C-1)
+# 보안과 로그인 세션
 
-현행 빌드는 Spring Boot 4.1.3 BOM으로 Spring Security와 Spring Session JDBC 의존성을 관리한다. 이전 도입 단계의 7.1.2 / 4.1.1은 당시 확인 버전이다. 이메일 OTP는 [007-1C-2](email-otp.md), Google OIDC는 [007-1C-3A](google-oidc.md)로 추가했다.
-[007-1C-3B-1](email-reauthentication.md)에 인증 수단 조회와 이메일 재인증을 추가했다. `VerifiedIdentity` 생성은
-인증 성공이 아니다. 후속 검증 코드가 계정 프로비저닝을 완료한 뒤 검증된 계정 UUID만
-`AuthenticationSessionService.establishAfterVerification`에 전달해야 한다.
-Google/이메일 자동 병합 금지와 기존 seed 정책은 [계정 계약](account-provisioning.md)을 유지한다.
-EMAIL 수단 변경에는 [typed 이메일 소유 증명](email-identities.md)이 추가로 필요하다. 기존 reauthenticatedAt
-시각만으로는 허용하지 않는다. SessionMetadata 직렬화 형식은 유지하고 별도 세션 속성으로 실제 OTP 출처·
-사용자·세션·로그인 이메일·검증 시각을 저장한다. 세션 회전은 허용된 증명의 원래 검증 시각을 보존한다.
-Google 수단 변경도 같은 서버 소유 증명을 사용한다. [LINK/UNLINK](google-identities.md)는 기존 세션·proof 시각을
-갱신하지 않으며, 별도 일회 Pending과 해제 세대로 오래된 연결 완료를 차단한다.
-Google 최근 재인증은 [007-1C-3B-2](google-reauthentication.md)에서 검증된 auth_time을 요구하며
-같은 JDBC 교체/CSRF/최종 응답 검증을 사용하며 독립 `GOOGLE_REAUTH_ENABLED` 기본값은 false다.
-일반 회원의 [로그인 이메일 소유 증명](reauthentication-email.md)은 기존 세션 회전 경계를 사용한다. Google 로그인만으로 발급하지 않는다. 최초 로그인 기준 90일과 최근 10분 정책을 유지한다.
+Spring Boot BOM이 관리하는 Spring Security와 Spring Session JDBC를 쓴다. 로그인 수단은 [이메일 OTP](email-otp.md)와 선택 [Google](google-oidc.md)이다.
+
+- `VerifiedIdentity` 생성은 인증 성공이 아니다. 검증 코드가 계정을 확인한 뒤 검증된 계정 UUID만 `AuthenticationSessionService.establishAfterVerification`에 전달한다. [계정 생성](account-provisioning.md)
+- 주소가 같아도 Google과 이메일 계정을 자동으로 합치지 않는다.
+- 로그인 이메일과 Google 연결을 바꾸려면 최근 로그인 이메일 OTP의 [소유 증명](email-identities.md)이 필요하다. `reauthenticatedAt` 시각만으로는 허용하지 않는다. 증명은 OTP 출처·사용자·세션·로그인 이메일·검증 시각을 세션 속성에 저장하며, 세션을 교체해도 원래 검증 시각을 유지한다. Google 로그인만으로 발급하지 않는다. [재인증](reauthentication-email.md)
+- [Google 연결·해제](google-identities.md)는 세션과 증명 시각을 갱신하지 않는다. 한 번만 쓰는 Pending과 해제 세대로 오래된 연결 완료를 막는다.
+- [Google 최근 재인증](google-reauthentication.md)은 검증된 `auth_time`을 요구하며 `GOOGLE_REAUTH_ENABLED` 기본값은 false다.
+- 로그인은 최초 로그인부터 90일, 최근 재인증은 10분이다.
 
 ## 루틴 파일의 계정 증명과 삭제 정책
 
@@ -22,7 +17,7 @@ Google 최근 재인증은 [007-1C-3B-2](google-reauthentication.md)에서 검�
 
 계정 잠금은 운동 쓰기, 로그인 이메일 인증, 신원 변경, 로그인 세션 생성과 회전을 직렬화한다. 계정에 연결된 OTP는 사용자·현재 세션을 확인한 뒤 OTP 제한 행을 잠근다. LOGIN OTP 발급과 Google 익명 시작에서 세대를 기록한다. 검증된 신원이 현재 존재하면 사용자와 신원 행을 잠근 뒤 신원의 연결 세대가 시도 세대 이하인지 확인하므로 다른 계정의 탈퇴 후에도 기존 로그인은 이어진다. 신원이 없을 때는 새 계정을 만들기 전에 공용 세대를 공유 잠금으로 읽고 현재 소유권을 재조회한다. 공용 세대가 달라졌으면 새 가입 인증을 요구한다. 신규 및 재연결 신원은 연결 당시의 세대를 저장하므로 이전 요청으로 재가입 계정에 접근할 수 없다. 기존 인증 세션의 유효성은 계정과 기기 멤버십으로 확인한다. [DB 계약](../database/schema.md#account-withdrawal-data)
 
-N-05B는 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 로그인 화면을 전환한다. 같은 브라우저의 탭에는 계정 범위를 지정한 인증 이벤트를 보낸다. 401이나 일반 세션 만료의 다른 기기는 기존 복원·재인증 경계를 적용한다. [FRONT 인증](../../../overload-pwa/docs/engineering/authentication.md#회원-탈퇴--n-05b)
+앱은 탈퇴 DELETE의 실제 204를 확인한 뒤 브라우저의 해당 UUID와 로그인 화면을 전환한다. 같은 브라우저의 탭에는 계정 범위를 지정한 인증 이벤트를 보낸다. 401이나 일반 세션 만료의 다른 기기는 기존 복원·재인증 경계를 적용한다. [FRONT 인증](../../../overload-pwa/docs/engineering/authentication.md#회원-탈퇴)
 
 운영 로그는 최소화하고 백업은 장애 복구에 제한한다. 복구 시 삭제된 계정·데이터가 재유입되지 않는 원칙을 적용한다. 백업 보존 기간, 운영 복원 절차, 운영 지원 절차, 외부 서비스 처리와 법적 보존 범위는 배포 단계에서 결정한다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#n05a-account-withdrawal)
 
@@ -124,15 +119,15 @@ principal에는 같은 사용자 UUID만 두며 요청의 userId나 신원 DTO�
 Spring Session의 만료 행 정리는 저장 공간 정리이며 인증 만료 판정의 대체가 아니다.
 정리 전 남아 있는 행도 만료 필터를 통과하지 못한다.
 
-## WORK 02-F-03 공개 DEMO 로그인 만료
+## 공개 DEMO 로그인 만료
 
-예약 공개 체험 UUID에 대해서만 최초 로그인 후 2시간과 실제 사용자 활동 후 30분 중 먼저 도달하는 서버 Clock 시각부터 인증을 거절한다. 쿠키 및 JDBC MAX_INACTIVE_INTERVAL은 최초 2시간 절대 수명에 제한한다. JDBC 자동 접근 시각은 체험 활동 판정에 사용하지 않는다. 기존 V87의 로그인 기기 행에서 `login_started_at`과 `last_authenticated_at`을 사용한다. 전용 CSRF POST에 현재 서버 발급 기기 UUID가 일치하고 두 기한 전일 때만 활동 시각을 저장한다. 서버 최소 기록 간격은 10초다. 일반 조회·자동 동기화·재시도는 해당 시각을 갱신하지 않는다. 현재 기기가 ACTIVE 운동을 편집하는 동안에는 2시간 절대 만료만 적용하고, FINISH 최초 확정 시각을 활동 시각으로 기록한다. [2026-12-26 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#demo-active-workout-deadline) 공개 계정이 만료되어도 다른 체험 로그인 기기 행은 유효한 자신의 기한을 적용한다.
+예약 공개 체험 UUID에 대해서만 최초 로그인 후 2시간과 실제 사용자 활동 후 30분 중 먼저 도달하는 서버 Clock 시각부터 인증을 거절한다. 쿠키 및 JDBC MAX_INACTIVE_INTERVAL은 최초 2시간 절대 수명에 제한한다. JDBC 자동 접근 시각은 체험 활동 판정에 사용하지 않는다. 로그인 기기 행에서 `login_started_at`과 `last_authenticated_at`을 사용한다. 전용 CSRF POST에 현재 서버 발급 기기 UUID가 일치하고 두 기한 전일 때만 활동 시각을 저장한다. 서버 최소 기록 간격은 10초다. 일반 조회·자동 동기화·재시도는 해당 시각을 갱신하지 않는다. 현재 기기가 ACTIVE 운동을 편집하는 동안에는 2시간 절대 만료만 적용하고, FINISH 최초 확정 시각을 활동 시각으로 기록한다. [2026-12-26 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#demo-active-workout-deadline) 공개 계정이 만료되어도 다른 체험 로그인 기기 행은 유효한 자신의 기한을 적용한다.
 
 현재 편집 기기가 만료되면 일반·디로딩 공통 운동 AUTO_CLOSED 처리로 서버 확정 수행을 보존한다. 만료 발견 요청에서 해당 편집 기기만 검사하고, 요청이 없는 경우 기존 운동 만료 작업이 만료 또는 삭제된 로그인 행의 편집권을 정리한다. 공개 계정의 명시적 로그아웃도 자신의 편집권을 정리한다. 제3의 DEMO 로그인에는 쓰기 권한이 생기지 않는다. 재로그인에는 새로운 서버 발급 기기와 새 CSRF를 사용한다. 일일 기준 데이터 갱신과 계정·세대 보호는 기존 계약을 적용한다.
 
 ### 공개 체험이 닫혔을 때
 
-2026-12-27부터 공개 체험 로그인의 요청은 체험 상태를 세 가지로 구분한다. 로그아웃 요청은 상태와 관계없이 처리한다.
+공개 체험 로그인의 요청은 체험 상태를 세 가지로 구분한다. 로그아웃 요청은 상태와 관계없이 처리한다.
 
 | 상태 | 사유 | 응답 |
 | --- | --- | --- |
@@ -173,29 +168,15 @@ HttpSessionCsrfTokenRepository와 기본 XOR/BREACH 보호를 유지한다. 읽�
 
 응답은 no-store다. 토큰을 URL·로그에 넣지 않는다. 쿠키와 같은 origin 세션에 바인딩된 토큰이며,
 CSRF 필터를 `/api/**` 전체에서 제외하거나 프론트에서 세션 쿠키를 인증 증명으로 재구성하지 않는다.
-후속 실제 로그인 endpoint도 로그인 CSRF 방어와 신원 검증을 모두 유지해야 한다.
+새 로그인 endpoint도 로그인 CSRF 방어와 신원 검증을 모두 유지해야 한다.
 
 <a id="v3와-검증"></a>
 
-## V3 도입 이력과 검증
+## 세션 테이블과 검증
 
-V1/V2는 그대로 두고 V3에 채택 버전 JAR의 공식 PostgreSQL DDL을 반영했다:
+`SPRING_SESSION`과 `SPRING_SESSION_ATTRIBUTES`는 Spring Session의 공식 PostgreSQL DDL이며 Flyway만 스키마를 관리한다(`spring.session.jdbc.initialize-schema=never`).
 
-- SPRING_SESSION: primary/session ID, 생성/접근/만료 시각(BIGINT), 비활성 초(INT), principal 이름.
-- session_id UNIQUE, expiry_time 및 principal_name 인덱스.
-- SPRING_SESSION_ATTRIBUTES: 세션 PK/속성명 복합 PK와 BYTEA, 세션 삭제에 종속된 FK cascade.
-- `spring.session.jdbc.initialize-schema=never`: 스키마 관리자는 Flyway 하나다.
-
-통합 테스트는 실제 PostgreSQL·HTTP·HTTPS와 CookieManager를 사용하고 mock session으로 통과시키지 않는다.
-실제 TLS는 테스트 임시 키 저장소와 전용 신뢰 저장소를 사용하며 OS 인증서/신뢰 설정을 바꾸지 않는다.
-픽스처 로그인·보호/재인증 경로는 **src/test**에만 있고 명시적 테스트 구성에서만 활성화한다.
-테스트 구성이 좁게 익명 허용하는 로그인 경로에도 운영 CSRF·만료·세션 필터를 그대로 사용한다.
-운영 프로필의 mapping/인증 관리자 검사와 boot jar의 픽스처 비포함 검사를 수행했다.
-
-서버 재시작 후 DB 세션 재사용, 90일/10분 경계, 쿠키 속성·수명, CSRF 로그인/로그아웃 후 재발급,
-세션 고정·로그아웃 재사용 거부, 공식 스키마 일치, V1/V2 체크섬 보존 및 기존 계정 회귀를 검증한다.
-1C-1 자체 검증에는 iPhone/PWA·실서비스·운영 배포가 포함되지 않았다. 이후 이메일은
-1C-2-LIVE에서 실수신·로그인을 검증했고, Google의 현재 자동화/실브라우저 범위는 [OIDC 문서](google-oidc.md)를 따른다.
+통합 테스트는 실제 PostgreSQL·HTTP·HTTPS와 CookieManager를 쓰고 가짜 세션으로 통과시키지 않는다. 서버 재시작 뒤 세션 재사용, 90일·10분 경계, 쿠키 속성, CSRF 재발급, 세션 고정과 로그아웃 뒤 재사용 거부를 확인한다. 시험용 로그인 경로는 `src/test`에만 있고 boot jar에 들어가지 않는다.
 
 ## 공식 근거
 

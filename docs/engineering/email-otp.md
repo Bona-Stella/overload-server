@@ -1,15 +1,10 @@
-# 이메일 OTP 로그인·Resend (Task 007-1C-2)
+# 이메일 OTP 로그인과 발송
 
-이메일 OTP 발급·검증·계정 프로비저닝·JDBC 인증 세션 경로를 구현했다.
-실메일은 기본 비활성화다. 1C-2 자동화는 fake sender와 로컬 Resend HTTP 스텁을 사용했고,
-후속 1C-2-LIVE에서 별도 승인한 실발송·수신·PostgreSQL 로그인을 검증했다.
-Google OIDC 서버는 [1C-3A](google-oidc.md)로 추가했다. 인증된 사용자용 이메일 재인증은
-[1C-3B-1 별도 계약](email-reauthentication.md)을 따른다. 아래의 소비·프로비저닝 경계는 LOGIN 경로의 계약이다.
-로그인은 인증된 EMAIL 신원을 [재인증](reauthentication-email.md)에도 사용한다. 일반 LOGIN과 Google 가입용 OTP는 발송 제한을 공유하고 검증 바인딩은 분리한다.
+이메일 OTP의 발급·검증·계정 생성·JDBC 세션 경로다. 실제 메일 발송은 기본으로 꺼져 있다. 아래의 소비와 계정 생성 경계는 LOGIN 경로의 계약이며, 로그인한 사용자의 재인증은 [별도 계약](email-reauthentication.md)을 따른다. 로그인에 쓰는 EMAIL 신원을 [재인증](reauthentication-email.md)에도 사용한다. 일반 LOGIN과 Google 가입용 OTP는 발송 제한을 공유하고 검증 바인딩은 분리한다.
 
 지정 카탈로그 개발 계정의 현행 예외는 [공통 이메일 OTP](#지정-카탈로그-개발-계정의-공통-이메일-otp)를 적용한다.
 
-V62부터 LOGIN OTP는 발급 시점의 세대를 저장하며, 실제 OTP 소비 결과를 계정 확인에 전달한다. 발급 세대 또는 그 이전에 연결된 신원이 유지되면 다른 회원이 탈퇴해도 로그인할 수 있다. 신원 미귀속으로 신규 가입이 필요하고 그 사이 탈퇴가 커밋되었거나, 현재 신원이 발급보다 뒤 세대에 연결된 경우 기존 `401 OTP_INVALID`를 반환하고 새 OTP를 요구한다. 계정에 귀속된 챌린지와 claim은 탈퇴 트랜잭션에서 삭제하고 공용 주소·IP 제한은 보존한다. [회원 탈퇴와 DB 잠금](../database/schema.md#account-withdrawal-data)
+LOGIN OTP는 발급 시점의 세대를 저장하며, 실제 OTP 소비 결과를 계정 확인에 전달한다. 발급 세대 또는 그 이전에 연결된 신원이 유지되면 다른 회원이 탈퇴해도 로그인할 수 있다. 신원 미귀속으로 신규 가입이 필요하고 그 사이 탈퇴가 커밋되었거나, 현재 신원이 발급보다 뒤 세대에 연결된 경우 기존 `401 OTP_INVALID`를 반환하고 새 OTP를 요구한다. 계정에 귀속된 챌린지와 claim은 탈퇴 트랜잭션에서 삭제하고 공용 주소·IP 제한은 보존한다. [회원 탈퇴와 DB 잠금](../database/schema.md#account-withdrawal-data)
 
 ## HTTP 계약
 
@@ -25,7 +20,7 @@ EMAIL_LOGIN_ENABLED는 기본 true다. 명시적으로 false이면 LOGIN request
 | POST /api/v1/auth/email-otp/request | `{email, signupDocuments}` | 202 `{status:"ACCEPTED", challengeId}` |
 | POST /api/v1/auth/email-otp/verify | `{email, challengeId, code, deviceId}` | 204, 새 인증 세션 쿠키 |
 
-challengeId는 발급 UUID다. code는 선행 0을 유지하는 **6자리 문자열**이다. deviceId는 필수 브라우저 기기 UUID이며 V51 로그인 멤버십에 사용한다. 계정은 OTP 검증 결과에서 정한다. [기기 세션](security-session.md#로그인-기기와-원격-종료)
+challengeId는 발급 UUID다. code는 선행 0을 유지하는 **6자리 문자열**이다. deviceId는 필수 브라우저 기기 UUID이며 로그인 기기 목록에 사용한다. 계정은 OTP 검증 결과에서 정한다. [기기 세션](security-session.md#로그인-기기와-원격-종료)
 응답에는 OTP/이메일/계정 존재 여부를 넣지 않는다. 이메일은 도메인만 소문자화하고 로컬 부분의
 대소문자·점·플러스 태그를 보존한다. 공백 제거·Gmail 별칭 정리·Google 자동 병합은 하지 않는다.
 
@@ -72,9 +67,8 @@ SecureRandom의 `nextInt(1_000_000)`으로 균등 생성한다. 유효 **5분**,
 고정 창 제한은 PostgreSQL에 저장하므로 재시작으로 초기화되지 않는다. IP 예산이 먼저 소진된
 요청은 해당 IP 버킷 검사 뒤 429를 반환한다. 해제 시각 계산에는 활성 주소 제한과 가드를 읽기 전용으로 확인하며, 주소 예산 소비·가드 잠금·챌린지 생성은 생략한다.
 
-WORK 02-H 점검. 발급은 이미 발급된 코드의 검증 예산과 독립이다. 정상 발급 및 제공자 실패는 예약 이전의 발급 버킷 증가를 보존한다. 재발송 간격 안의 429도 IP·주소 버킷의 남은 예산을 소비하며, 이미 상한인 버킷은 더 증가하지 않는다. 형식·CSRF 거절이나 발송 준비 실패가 발급 트랜잭션에 진입하기 전이면 버킷을 소비하지 않는다. 일반 LOGIN과 Google 추가 가입 OTP는 LOGIN 발급·검증 범위를 공유하고 시도별 바인딩은 분리한다. REAUTH는 소유자·주소, CONTACT_CHANGE는 소유자와 새 수신 주소의 발급 버킷을 각각 사용하며 목적별 IP·검증 범위를 분리한다. CONTACT_CHANGE의 검증은 소유자 범위다. 공통 4175/4176은 Spring에 대한 루프백 프록시이며 신뢰 IP 헤더를 사용하도록 설정되지 않았으므로 실제 계정별 IP 발급 제한은 공통 루프백 버킷을 공유한다.
+발급은 이미 발급된 코드의 검증 예산과 독립이다. 정상 발급 및 제공자 실패는 예약 이전의 발급 버킷 증가를 보존한다. 재발송 간격 안의 429도 IP·주소 버킷의 남은 예산을 소비하며, 이미 상한인 버킷은 더 증가하지 않는다. 형식·CSRF 거절이나 발송 준비 실패가 발급 트랜잭션에 진입하기 전이면 버킷을 소비하지 않는다. 일반 LOGIN과 Google 추가 가입 OTP는 LOGIN 발급·검증 범위를 공유하고 시도별 바인딩은 분리한다. REAUTH는 소유자·주소, CONTACT_CHANGE는 소유자와 새 수신 주소의 발급 버킷을 각각 사용하며 목적별 IP·검증 범위를 분리한다. CONTACT_CHANGE의 검증은 소유자 범위다. 공통 4175/4176은 Spring에 대한 루프백 프록시이며 신뢰 IP 헤더를 사용하도록 설정되지 않았으므로 실제 계정별 IP 발급 제한은 공통 루프백 버킷을 공유한다.
 
-공통 로그에서 2026-12-22 17:07:13 KST의 제공자 422/앱 503, 17:07:23의 429, 17:08:35의 422/503, 17:22:51 및 17:30:22의 제공자 200/앱 202를 확인했다. 두 성공 발급 뒤 각각 검증 204도 확인됐다. 최초 요청부터 1시간의 종료는 18:07:13이며 마지막 발급에서 36분 51초 남는다. 이는 39초 경과 시 36분 12초 안내와 일치한다. 로그는 수신 주소나 제한 키를 남기지 않아 해당 다섯 요청이 하나의 이메일 버킷에 속했는지는 DB 조회로 추가 대조할 범위다. 제공자 수락 건수와 사용자가 수신한 메일 수는 각각 판단한다.
 로컬 직접 접속은 연결 IP를 사용한다. 운영은 `AUTH_TRUSTED_PROXY_IPS`에 등록된 Caddy 연결에서
 단일 검증 IP를 요구한다. 운영 필터는 이 조건을 충족하지 못한 요청을 OTP 처리 전에 403으로 거절한다.
 [배포 프록시 계약](auth-deployment.md#tls와-프록시)
@@ -146,7 +140,7 @@ IP·이메일 요청 및 검증 버킷은 해시 키만으로 요청/검증 용�
 
 ## 지정 카탈로그 개발 계정의 공통 이메일 OTP
 
-PHASE 1-06은 `developer@overload.test`의 로그인과 대표 테스트 이메일 재인증에 같은 서버 설정의 6자리 코드를 적용한다. 발급과 재발급 모두 메일 발송, 일반 발급 카운터 및 재발급 대기시간을 적용하지 않는다. 로그인과 재인증의 목적·세션 바인딩, 챌린지 만료·1회 소비, 오답 및 검증 시도 보호는 적용한다. 이 예외는 기본 비활성이며 [전용 로컬 환경과 기존 계정 UUID](local-postgresql.md#phase-1-05-local-account)에만 적용한다.
+`developer@overload.test`의 로그인과 재인증에는 같은 서버 설정의 6자리 코드를 적용한다. 발급과 재발급 모두 메일 발송, 일반 발급 카운터 및 재발급 대기시간을 적용하지 않는다. 로그인과 재인증의 목적·세션 바인딩, 챌린지 만료·1회 소비, 오답 및 검증 시도 보호는 적용한다. 이 예외는 기본 비활성이며 [전용 로컬 환경과 기존 계정 UUID](local-postgresql.md#phase-1-05-local-account)에만 적용한다.
 
 내부 계정은 로그인으로 기존 이메일 신원을 확인하고 같은 주소로 재인증한다. 별도 재인증 코드를 소비하여 현재 세션에 `LOCAL_TEST` 증명을 발급한다. 민감 작업은 기존 최근 재인증·소유권·CSRF·최종 확인 조건을 적용한다. `LOCAL_TEST`는 해당 테스트 이메일만 증명하며 Google OAuth와 실제 외부 이메일 확인은 기존 계약을 사용한다. [로그인 이메일 재인증](reauthentication-email.md)
 
@@ -156,14 +150,14 @@ PHASE 1-06은 `developer@overload.test`의 로그인과 대표 테스트 이메�
 
 ## Resend·HMAC 설정과 실발송 승인
 
-`OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `OTP_HMAC_KEY`가 필요하고 live 활성화는 `OTP_EMAIL_ENABLED=true`다. WORK 16 Phase E는 Google 실연동 검수(3000/8080)에 OVERLOAD 전용 키를 공급하고 발신을 `OVERLOAD <auth@notify.comma.my>`로 설정했다. WORK 02-G의 공통 실행기는 명시적 `--live-email`에서 기존 승인한 키와 발신을 사용하고, 초기화된 developer 전용 검수 DB에서만 실발송 경로를 연다. 다른 공통 실행에서는 모의 발송을 사용한다. 실제 수신은 검수자가 앱에서 직접 요청해 확인한다. [공통 실행](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#work-02-g-공통-실메일-검수)
+`OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `OTP_HMAC_KEY`가 필요하고 live 활성화는 `OTP_EMAIL_ENABLED=true`다. 발신은 `OVERLOAD <auth@notify.comma.my>`다. 공통 실행기는 명시적 `--live-email`에서 기존 승인한 키와 발신을 사용하고, 초기화된 developer 전용 검수 DB에서만 실발송 경로를 연다. 다른 공통 실행에서는 모의 발송을 사용한다. 실제 수신은 검수자가 앱에서 직접 요청해 확인한다. [공통 실행](../../../overload-pwa/scripts/review/COMMON-REVIEW.md)
 기본 false이며 누락 시 성공을 가장하지 않는다. HMAC 키는 다른 자격정보와 공유하지 않는
 **32바이트 이상 CSPRNG의 Base64**다. Git·채팅·로그에 출력하지 않는다.
 키 변경 후 재시작하면 기존 발급 코드가 무효가 되지만 rate 식별자는 키와 독립적이므로 예산은 유지된다.
-local은 기존 .env import를 사용한다. 발신 설정에는 따옴표·표시명 없는 주소를 넣고 키의 Base64 문자는 그대로 입력한다. WORK 02-G 실발송 후속에서 서버가 표시명을 추가한다는 계약을 공통 실행기에 적용했다. 실제 설정은 `auth@notify.comma.my`이며 발송 JSON의 from은 `OVERLOAD <auth@notify.comma.my>`다. 표시명이 이미 들어 있는 설정은 발송 준비 검사에서 거절한다.
+local은 기존 .env import를 사용한다. 발신 설정에는 따옴표·표시명 없는 주소를 넣고 키의 Base64 문자는 그대로 입력한다. 표시명 `OVERLOAD`는 서버가 붙인다. 표시명이 이미 들어 있는 설정은 발송 준비 검사에서 거절한다.
 
 실발송에는 Resend 계정·인증된 발신 도메인·발송 전용 최소 권한 키·승인된 수신자가 필요하다.
-**실제 발송과 수신 검증은 별도 사용자 승인 후 진행한다.** 현재 이 외부 준비가 완료됐다고 주장하지 않는다.
+**실제 발송과 수신 검증은 별도 사용자 승인 후 진행한다.**
 
 새 SDK 대신 기존 Java 25 HttpClient/Jackson 3으로 HTTPS POST `https://api.resend.com/emails`를 사용한다.
 connect 3초/request 5초, redirect·자동 재시도 없음. `Idempotency-Key: email-otp/<issuanceId>`를 보내며

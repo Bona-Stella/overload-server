@@ -1,4 +1,4 @@
-# Google OIDC 최근 재인증 — Task 007-1C-3B-2
+# Google 최근 재인증
 
 현재 인증된 Overload 사용자에 이미 연결된 Google identity만 재증명한다. 일반 Google LOGIN의
 신규 가입/프로비저닝과 별도 필터·등록 ID·state 속성·성공/실패 핸들러를 사용한다.

@@ -1,4 +1,4 @@
-# 계정 신원 조회·이메일 OTP 재인증 (Task 007-1C-3B-1)
+# 계정 신원 조회와 이메일 OTP 재인증
 
 [공통 로그인 이메일](reauthentication-email.md) 한 개로 재인증한다. Google 로그인만으로 최근 소유 증명을 발급하지 않는다.
 
@@ -15,7 +15,7 @@
 challengeId는 UUID, code는 선행 0을 보존하는 6자리 문자열이다.
 조회는 자기 계정의 identity UUID와 소문자 provider만 반환한다. 원문/가린 이메일, issuer, sub, OAuth 토큰은 반환하지 않는다.
 재인증 대상은 인증된 사용자에 대해 서버에서 확인한 현재 VERIFIED 로그인 이메일 하나로 고정한다.
-2026-11-03 승인으로 선택적 `identityId` 입력을 제거했다. 인증·CSRF 검사를 통과한 발급·검증 JSON에 해당 필드가 있으면 값이 null이어도 400 `INVALID_REQUEST`이며 발송·OTP 소비를 수행하지 않는다. 알 수 없는 필드는 기존 요청별 JSON 검증으로 거절한다.
+요청에 `identityId`를 넣으면 값이 null이어도 400 `INVALID_REQUEST`이며 발송과 OTP 소비를 하지 않는다. 알 수 없는 필드도 거절한다.
 POST /api/v1/auth/reauth/email/cancel은 challengeId를 받아 현재 세션과 해당 발급이 일치할 때만 폐기한다.
 
 모든 경로는 인증된 세션이 필요하다(익명 401). POST에는 같은 쿠키 세션으로
@@ -30,14 +30,9 @@ GET `/api/v1/auth/csrf`에서 받은 `X-CSRF-TOKEN`이 필요하다(인증 후 �
 
 ## 목적·제한·스키마
 
-V1~V4는 수정하지 않는다. V5는 기존 OTP 세 테이블의 purpose CHECK에 `REAUTH`를 추가하고
-challenge에 `reauth_user_id`, `reauth_identity_id`를 추가한다. LOGIN은 두 값이 NULL,
-V5 REAUTH의 두 값은 당시 필수였으며 `(user_id,id)` FK로 동일 소유자에 묶었다.
-V87부터 reauth_contact_id는 같은 계정의 EMAIL 신원 ID를 참조한다.
-
+OTP 테이블은 `purpose`로 LOGIN과 REAUTH를 구분한다. REAUTH는 `reauth_user_id`와 같은 계정의 EMAIL 신원 ID를 함께 저장하고, LOGIN은 두 값이 NULL이다. [스키마](../database/schema.md)
 
 공유 `OtpChallenges`는 목적별 HMAC·발급 상태·제한/락·소비만 담당한다. 프로비저닝은 LOGIN 호출자에만 남는다.
-LOGIN HMAC의 기존 길이 접두어 5개 필드 바이트 형식은 그대로 유지하므로 V4에서 발급한 LOGIN OTP가 깨지지 않는다.
 REAUTH는 목적과 이메일·발급 UUID·코드뿐 아니라 해시된 세션 바인딩도 HMAC에 포함한다.
 바인딩은 사용자 UUID, 이메일 증명 UUID, 현재 세션 ID와 세션 시각을 사용한다.
 원문 세션 ID는 OTP 테이블에 저장하지 않는다. 상수시간 비교와 소비 후 verifier 영점 덮어쓰기를 유지한다.

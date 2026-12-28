@@ -1,4 +1,4 @@
-# Google 연결과 해제 · WORK 02-F
+# Google 연결과 해제
 
 ## API·오류 계약
 
