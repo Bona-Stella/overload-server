@@ -173,6 +173,16 @@ class BackupRecoveryIntegrationTests {
                  var withdrawing = new Browser(application); var resetting = new Browser(application);
                  var stale = new Browser(application); var revoked = new Browser(application); var pendingLogin = new Browser(application)) {
                 var jdbc = jdbc(source);
+                for (int i = 0; i < 3; i++) assertThat(stale.get(HEALTH).statusCode()).isEqualTo(200);
+                var control = jdbc(guard);
+                assertThat(control.queryForList("""
+                        SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='overload_recovery_link'
+                        """)).isNotEmpty();
+                // Every pooled connection that kept a control connection replaces it without refusing a request.
+                for (int i = 0; i < 12; i++) assertThat(stale.get(HEALTH).statusCode()).isEqualTo(200);
+                control.update("UPDATE recovery_guard.state SET open=false");
+                assertThat(stale.get(HEALTH).statusCode()).isEqualTo(503);
+                control.update("UPDATE recovery_guard.state SET open=true");
                 assertThat(stale.get(HEALTH).statusCode()).isEqualTo(200);
                 withdrawn = addUser(application, "withdrawn@example.test");
                 reset = addUser(application, "reset@example.test");

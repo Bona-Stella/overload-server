@@ -12,6 +12,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,12 +21,32 @@ import org.springframework.core.env.Profiles;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.sql.Connection;
+import java.util.Map;
 
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 final class RecoveryBoundary extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(RecoveryBoundary.class);
+    private static final String FIRST = """
+            SELECT recovery_service_open(?) AS allowed, restored, token IS NOT NULL AS enrolled FROM recovery_binding
+            """;
+    // Without a named connection dblink signs in to the control database again for every request, so each pooled
+    // connection keeps one open for this question. Recording and settling events still use their own connection.
+    // A lost connection must not raise an error here: the pool would also throw away the application connection.
+    private static final String REPEATED = """
+            SELECT restored, CASE WHEN 'overload_recovery_gate' = ANY (recovery_link.dblink_get_connections())
+                THEN (SELECT permitted FROM recovery_link.dblink('overload_recovery_gate',
+                    format('SELECT recovery_guard.permits(%L::uuid)', token), false) AS gate(permitted boolean)) END AS allowed
+            FROM recovery_binding
+            """;
+    private static final String CONNECT = "SELECT recovery_link.dblink_connect('overload_recovery_gate', 'overload_recovery_control')";
+    private static final String DISCONNECT = """
+            SELECT recovery_link.dblink_disconnect('overload_recovery_gate')
+            WHERE 'overload_recovery_gate' = ANY (recovery_link.dblink_get_connections())
+            """;
     private final JdbcTemplate jdbc;
     private final boolean required;
+    private volatile boolean enrolled;
 
     RecoveryBoundary(JdbcTemplate jdbc, boolean required) {
         this.jdbc = jdbc;
@@ -52,7 +73,7 @@ final class RecoveryBoundary extends OncePerRequestFilter {
         boolean allowed;
         boolean restored = false;
         try {
-            var state = jdbc.queryForMap("SELECT recovery_service_open(?) AS allowed, restored FROM recovery_binding", required);
+            var state = jdbc.execute(this::state);
             allowed = Boolean.TRUE.equals(state.get("allowed"));
             restored = Boolean.TRUE.equals(state.get("restored"));
         } catch (DataAccessException unavailable) {
@@ -71,6 +92,27 @@ final class RecoveryBoundary extends OncePerRequestFilter {
             return;
         }
         next.doFilter(request, response);
+    }
+
+    /** Asks the control database on every request, so a closed or replaced copy stops at once. */
+    private Map<String, Object> state(Connection connection) {
+        var session = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+        session.setQueryTimeout(5);
+        if (!enrolled) {
+            var state = session.queryForMap(FIRST, required);
+            enrolled = Boolean.TRUE.equals(state.get("enrolled"));
+            return state;
+        }
+        try {
+            var state = session.queryForMap(REPEATED);
+            if (state.get("allowed") != null) return state;
+        } catch (DataAccessException lost) {
+            log.debug("event=recovery.connection.lost");
+        }
+        // No kept connection yet, or a restarted control database left it dead. Open a new one and ask again.
+        session.queryForList(DISCONNECT);
+        session.queryForList(CONNECT);
+        return session.queryForMap(REPEATED);
     }
 
     private static void reject(HttpServletResponse response, int status, String code) throws IOException {
