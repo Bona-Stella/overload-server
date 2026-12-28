@@ -185,6 +185,30 @@ class SecuritySessionIntegrationTests {
 	}
 
 	@Test
+	void repeatedReadsStoreTheLoginAtMostOncePerMinute() throws Exception {
+		login();
+		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		var stored = "SELECT s.xmin::text || ' ' || d.xmin::text FROM spring_session s JOIN auth_device_sessions d ON d.spring_session_primary_id = s.primary_id";
+		var expiry = "SELECT expiry_time FROM spring_session";
+		var before = jdbc.queryForObject(stored, String.class);
+		long deadline = jdbc.queryForObject(expiry, Long.class);
+		for (int i = 0; i < 3; i++) assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		CLOCK.advance(Duration.ofSeconds(30));
+		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		assertThat(jdbc.queryForObject(stored, String.class)).isEqualTo(before);
+
+		CLOCK.advance(Duration.ofSeconds(31));
+		jdbc.update("UPDATE spring_session SET last_access_time = last_access_time - 61000");
+		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		assertThat(jdbc.queryForObject("SELECT last_authenticated_at FROM auth_device_sessions", java.sql.Timestamp.class).toInstant())
+				.isEqualTo(CLOCK.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+		assertThat(jdbc.queryForObject("SELECT last_access_time FROM spring_session", Long.class))
+				.isGreaterThan(System.currentTimeMillis() - 60_000);
+		// Activity never moves the stored deadline later.
+		assertThat(jdbc.queryForObject(expiry, Long.class)).isBetween(deadline - 65_000, deadline);
+	}
+
+	@Test
 	void recentReauthenticationUsesTheTenMinuteBoundaryWithoutChangingLoginDeadline() throws Exception {
 		login();
 		CLOCK.advance(Duration.ofMinutes(10));

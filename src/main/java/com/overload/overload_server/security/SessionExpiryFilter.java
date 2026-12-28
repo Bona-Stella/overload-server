@@ -2,6 +2,7 @@ package com.overload.overload_server.security;
 
 import jakarta.servlet.FilterChain;
 import com.overload.overload_server.account.PublicDemoAccount;
+import com.overload.overload_server.admin.AdminScope;
 import com.overload.overload_server.workoutsession.WorkoutSessionService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,18 +34,19 @@ final class SessionExpiryFilter extends OncePerRequestFilter {
 				&& !(authentication instanceof AnonymousAuthenticationToken)) {
 			var session = request.getSession(false);
 			var metadata = policy.activeMetadata(session);
-			if (!(authentication.getPrincipal() instanceof SessionPrincipal principal) || metadata.isEmpty()
-					|| !metadata.get().userId().equals(principal.userId())
-					|| !devices.authenticates(session.getId(), principal.userId())) {
+			var access = authentication.getPrincipal() instanceof SessionPrincipal principal && metadata.isPresent()
+					&& metadata.get().userId().equals(principal.userId())
+					? devices.access(session.getId(), principal.userId(), AdminScope.isAdmin(request)) : AuthDeviceSessions.Access.DENIED;
+			if (access == AuthDeviceSessions.Access.DENIED) {
 				endLogin(request);
-			} else if (!devices.matchesScope(session.getId(), com.overload.overload_server.admin.AdminScope.isAdmin(request))) {
+			} else if (access == AuthDeviceSessions.Access.OTHER_SCOPE) {
                 SecurityContextHolder.clearContext();
                 SecurityConfiguration.writeError(response,401,"AUTHENTICATION_REQUIRED");
                 return;
             } else {
 				// Store cleanup TTL is bounded by the original deadline, never a new 90-day idle window.
 				int remaining = Math.max(1, policy.remainingSeconds(metadata.get()));
-				if (session.getMaxInactiveInterval() != remaining) {
+				if (Math.abs(session.getMaxInactiveInterval() - remaining) >= SessionStoreConfiguration.STORED_WITHIN_SECONDS) {
 					session.setMaxInactiveInterval(remaining);
 				}
 			}

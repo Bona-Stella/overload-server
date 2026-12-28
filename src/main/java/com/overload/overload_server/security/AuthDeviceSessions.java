@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -25,6 +26,7 @@ import java.util.UUID;
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AuthDeviceSessions {
+	private static final Duration ACTIVITY_INTERVAL = Duration.ofMinutes(1);
 	private final JdbcTemplate jdbc;
 	private final SessionPolicy policy;
 	private final TransactionTemplate transaction;
@@ -66,13 +68,6 @@ public class AuthDeviceSessions {
 		}
 	}
 
-	public boolean matchesScope(String sessionId, boolean adminScope) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM auth_device_sessions d JOIN spring_session s
-                    ON s.primary_id=d.spring_session_primary_id WHERE s.session_id=? AND d.admin_scope=?)
-                """, Boolean.class, sessionId, adminScope));
-    }
-
     public void validateLogin(UUID userId, boolean adminScope) {
         if (production && InternalTestAccount.is(userId)) throw new SessionReauthentication.SessionChanged();
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
@@ -81,22 +76,28 @@ public class AuthDeviceSessions {
             """, Boolean.class, userId, adminScope))) throw new SessionReauthentication.SessionChanged();
     }
 
-    public boolean authenticates(String sessionId, UUID userId) {
-		if (production && InternalTestAccount.is(userId)) return false;
-		if (PublicDemoAccount.is(userId)) return demoWindow(sessionId) != null;
-		var now = Timestamp.from(policy.now().truncatedTo(ChronoUnit.MICROS));
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
+    enum Access { DENIED, OTHER_SCOPE, ALLOWED }
+
+    /** Checks the login of every signed-in request. The activity time only needs minutes, so most requests write nothing. */
+    Access access(String sessionId, UUID userId, boolean adminScope) {
+		if (production && InternalTestAccount.is(userId)) return Access.DENIED;
+		if (PublicDemoAccount.is(userId)) {
+			return demoWindow(sessionId) == null ? Access.DENIED : adminScope ? Access.OTHER_SCOPE : Access.ALLOWED;
+		}
+		var now = policy.now().truncatedTo(ChronoUnit.MICROS);
+		return jdbc.queryForList("""
 				WITH current_membership AS (
-					SELECT d.id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
+					SELECT d.id, d.admin_scope FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
                     AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked)
 				), activity AS (
 					UPDATE auth_device_sessions SET last_authenticated_at = ?
-					WHERE id IN (SELECT id FROM current_membership) AND last_authenticated_at < ?
+					WHERE id IN (SELECT id FROM current_membership) AND last_authenticated_at <= ?
 				)
-				SELECT EXISTS (SELECT FROM current_membership)
+				SELECT admin_scope FROM current_membership
 				""", Boolean.class, sessionId, userId, userId.toString(), System.currentTimeMillis(),
-				now, now));
+				Timestamp.from(now), Timestamp.from(now.minus(ACTIVITY_INTERVAL))).stream().findFirst()
+				.map(scope -> scope == adminScope ? Access.ALLOWED : Access.OTHER_SCOPE).orElse(Access.DENIED);
 	}
 
     // A CSRF-protected, device-bound activity request or a confirmed workout finish advances the DEMO idle deadline.
