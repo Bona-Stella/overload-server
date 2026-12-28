@@ -64,7 +64,7 @@ V1 출시 전 설계 우선·호환성·단순화·리팩터링·테스트 기�
 | 통계·성장 | Overview, 분류별 근육 집계, 종목 추이, 승인 사건 기반 성장과 첫 운동 기록 | [통계](../api/statistics.md) · [성장](../api/approved-weight-growth.md) |
 | 디로딩 | 분석과 설정, 기간과 임시 루틴·일정, 디로딩 세션 | [분석](../api/deload-analysis.md) · [기간](../api/deload-periods.md) |
 | 카탈로그·시연 | 표준 운동과 제조사, 계정별 제조사 선택, 시연 영상 PoC와 사용 한도 | [카탈로그](../api/standard-exercise-catalog.md) · [운영 절차](standard-exercise-handoff.md) |
-| 사용 가이드 | 홈·루틴·운동·기록 가이드의 계정별 종료 상태와 다시 보기 안내 1회 배정 | [가이드 상태](../api/guide-states.md) · [저장과 동기화](../plans/spotlight-guide-state.md) |
+| 사용 가이드 | 홈·루틴·운동·기록 가이드의 계정별 종료 상태와 다시 보기 안내 1회 배정. 일반 앱에서는 꺼 두어 아직 호출하지 않는다 | [가이드 상태](../api/guide-states.md) |
 | 공지·앱 버전 | 게시 조건이 있는 공지와 읽음 기록, 최신·최소 지원 버전 | [공지](../api/notices.md) · [버전](../api/app-version.md) |
 | 초기화·탈퇴·복구 | 운동 세대 초기화, 회원 탈퇴, 독립 삭제 원장과 백업 복원 | [초기화](../api/workout-reset.md) · [탈퇴](../api/account-withdrawal.md) · [복구](database-recovery.md) |
 | 회원 문의 | 앱에서 보낸 문의 접수와 횟수 제한, 완료 30일 뒤 삭제 | [문의 접수](../api/support-inquiries.md) |

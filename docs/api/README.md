@@ -29,7 +29,7 @@
 | `POST` | `/api/v1/diagnostics/client` |
 | `GET` | `/api/v1/health` |
 
-### 스팟라이트 가이드 (2)
+### 사용 가이드 (2)
 
 [계정별 가이드 상태](guide-states.md). 로그인한 회원만 쓰며 공개 체험 계정은 두 요청 모두 거절한다.
 

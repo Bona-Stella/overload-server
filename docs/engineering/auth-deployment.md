@@ -37,7 +37,7 @@ HOMELAB 공통 Caddy에서 검수자의 Basic 인증, 검증한 이메일·내�
 
 HOMELAB의 Spring 실행 환경에 [first-ci.env](../../deploy/production/first-ci.env)의 정책 값을 적용한다. 일반 PWA 프로덕션 빌드(`npm run build`)와 [공개 HTTPS 라우팅](../../deploy/production/Caddyfile.app)을 사용한다. 기존 비공개 검수 사이트에서 전환하는 경우 Caddy의 검수자 Basic 인증, 검수 신원 헤더 및 일반 인증 경로 차단 설정을 해제한다. 예약 developer 계정은 운영 프로필에서 신규 로그인과 기존 세션 접근이 차단된다. 공개 DEMO와 일반 Google OAuth·이메일 OTP 가입 및 로그인을 허용한다.
 
-- `OVERLOAD_PUBLIC_DEMO_DATABASE`에는 배포 DB의 실제 이름을 지정한다. DB는 현행 Flyway V86과 표준 카탈로그 6판을 적용하고 독립 복원 원장을 연결한다. `baselineTraining`의 `maintain-production-demo --db=<DB 이름> --owner=demo@overload.test --account-id=19ba717d-5187-4386-bdaa-89945b66be68` 워커로 당일 기준 이력을 준비하고 자정 갱신을 운영한다. [DEMO 운영](../../deploy/production/PRIVACY-AND-RECOVERY.md#demo)
+- `OVERLOAD_PUBLIC_DEMO_DATABASE`에는 배포 DB의 실제 이름을 지정한다. DB는 배포할 이미지의 [스키마 버전](../../deploy/production/CI-HANDOFF.md#schema-label)과 표준 카탈로그 6판을 적용하고 독립 복원 원장을 연결한다. `baselineTraining`의 `maintain-production-demo --db=<DB 이름> --owner=demo@overload.test --account-id=19ba717d-5187-4386-bdaa-89945b66be68` 워커로 당일 기준 이력을 준비하고 자정 갱신을 운영한다. [DEMO 운영](../../deploy/production/PRIVACY-AND-RECOVERY.md#demo)
 - `AUTH_TRUSTED_PROXY_IPS`, `OTP_HMAC_KEY`, 이메일 암호화·검색 키, `OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 배포 환경에서 공급한다. `GOOGLE_REDIRECT_URI`와 `AUTH_FRONTEND_RETURN_URI`는 실제 HTTPS 앱 호스트의 `/login/oauth2/code/google`과 `/auth/complete`를 지정한다. 연락처·수단 연결 복귀 주소도 같은 호스트로 맞춘다.
 - 배포 후 developer OTP 요청은 `503 EMAIL_LOGIN_UNAVAILABLE`, 당일 준비된 DEMO 로그인은 `204`와 TEST 세션, Google 시작은 `302`, 일반 이메일 로그인은 인증코드 수신과 제출 이후 `204` 및 일반 세션을 확인한다.
 
@@ -103,4 +103,4 @@ secrets:
 
 ## 관리자 전용 호스트
 
-관리자 정적 앱과 /api/v1/admin만 전용 HTTPS 출처로 연결한다. OVERLOAD_ADMIN_ORIGIN을 정확한 외부 출처로 공급하고 Host 보존, 신뢰 프록시의 접속지 헤더, Origin 및 CSRF를 검증한다. 사용자 호스트의 관리자 경로는 게이트웨이에서 차단한다. 관리자 쿠키 OVERLOAD_ADMIN_SESSION은 경로와 서버 멤버십이 사용자 SESSION과 분리된다. Google 운영자 활성화에는 별도 등록 콜백과 OVERLOAD_ADMIN_GOOGLE_ENABLED가 필요하다. [관리자 API 및 비웹 준비](../api/admin.md)
+관리자 정적 앱과 `/api/v1/admin`만 전용 HTTPS 출처로 연결한다. `OVERLOAD_ADMIN_ORIGIN`을 정확한 외부 출처로 공급하고, 설정하지 않으면 서버가 관리자 요청을 모두 거절한다. Host 보존, 신뢰 프록시의 접속지 헤더, Origin 및 CSRF를 검증한다. 사용자 호스트의 관리자 경로는 게이트웨이에서 차단한다. 관리자 쿠키 OVERLOAD_ADMIN_SESSION은 경로와 서버 멤버십이 사용자 SESSION과 분리된다. Google 운영자 활성화에는 별도 등록 콜백과 OVERLOAD_ADMIN_GOOGLE_ENABLED가 필요하다. [관리자 API 및 비웹 준비](../api/admin.md)

@@ -41,6 +41,8 @@
 - 표준 운동·장비 조회, 루틴 관리·JSON 공유, 주간 프리셋과 순환
 - START·편집권 인계·스냅샷·FINISH, 종료 기록 검색·정정·삭제·승인
 - 운동량·달성·근육 계획·성장 조회, 디로딩 분석·기간·임시 계획과 세션 API
+- 공지와 계정별 읽음, 회원 문의 접수, 계정별 사용 가이드 상태
+- 관리자 앱을 위한 회원·문의·공지 관리와 활동 기록 API
 
 [Backend 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)에서 코드와 검증 범위를 확인합니다.
 
@@ -132,8 +134,10 @@ Base URL:
 | PUT | `/api/v1/weekly-schedule/active` | 프리셋 수동 활성화 |
 | PUT | `/api/v1/weekly-schedule/rotation` | 자동 순환과 전체 프리셋 순서·포함 설정 |
 | DELETE | `/api/v1/weekly-schedule/presets/{id}` | 비활성 프리셋 삭제 |
+| POST | `/api/v1/support/inquiries` | 회원 문의 접수 |
+| GET / PATCH | `/api/v1/guide-states` | 계정별 사용 가이드 상태 조회·종료 저장 |
 
-전체 목록과 요청·응답·인증·오류 조건은 [API 문서](docs/api/README.md)를 따릅니다.
+전체 목록과 요청·응답·인증·오류 조건은 [API 문서](docs/api/README.md)를 따릅니다. 관리자 경로는 [관리자 API](docs/api/admin.md)에 따로 있습니다.
 
 ---
 
