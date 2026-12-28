@@ -58,7 +58,7 @@ class DeloadSessionIntegrationTests {
             "--OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED=true",
             "--overload.workout.review.enabled=false","--overload.workout.expiry.enabled=false",
             "--server.address=127.0.0.1","--server.port=0","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
-            "--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
+            "--GOOGLE_OIDC_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
         jdbc=app.getBean(JdbcTemplate.class);
     }
     @AfterAll static void stop() {if(app!=null)app.close();}

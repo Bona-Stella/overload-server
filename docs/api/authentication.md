@@ -59,7 +59,6 @@
 | --- | --- | --- |
 | 로그인 | `GET /oauth2/authorization/google?deviceId={UUID}&termsVersion=1.0&privacyNoticeVersion=1.0` → 302 | `/login/oauth2/code/google` |
 | 연결 | 인증 세션·CSRF 헤더로 본문 없는 `POST /oauth2/link/google` → `200 {authorizationUrl}` | `/login/oauth2/code/google-link` |
-| 실험용 재인증 | 별도 플래그의 `POST /oauth2/reauth/google` | `/login/oauth2/code/google-reauth` |
 
 PWA는 LINK 응답의 HTTPS Google 인가 주소를 확인하고 최상위 탐색한다. 로그인 성공·실패는 설정된 /auth/complete 또는 /auth/failed, 연결 결과는 /account/link/complete 또는 /account/link/failed로 돌아간다. 인증 여부와 연결 결과는 서버에서 재조회한다. 익명 추가 인증은 /auth/complete?google=signup으로 구별한다. 고정 PWA 복귀 미설정 시 해당 상태 API로 복귀한다.
 

@@ -94,7 +94,7 @@ public final class CommonReviewEnvironment {
             }
             byte[] otpKey = new byte[32];
             new SecureRandom().nextBytes(otpKey);
-            var clock = new HomeReviewEnvironment.ReviewClock();
+            var clock = new ReviewClock();
             if (!pending.isEmpty()) clock.at(date.minusDays(15), 9);
             var application = liveEmailEnabled ? new SpringApplicationBuilder(OverloadServerApplication.class)
                     : new SpringApplicationBuilder(OverloadServerApplication.class, BrowserOtpFixture.class);
@@ -117,7 +117,7 @@ public final class CommonReviewEnvironment {
                                 Map.of("overload.workout.review.enabled", "true")));
                     }
                 }
-                ((GenericApplicationContext) context).registerBean(HomeReviewEnvironment.ReviewClock.class,
+                ((GenericApplicationContext) context).registerBean(ReviewClock.class,
                         () -> clock, definition -> definition.setPrimary(true));
                 var identity = new FilterRegistrationBean<Filter>((request, response, chain) -> {
                     var incoming = (HttpServletRequest) request;
@@ -154,7 +154,7 @@ public final class CommonReviewEnvironment {
                     "--management.server.port=" + managementPort,
                     "--overload.diagnostics.enabled=" + config.path("diagnosticsEnabled").asBoolean(false),
                     "--overload.diagnostics.origins=" + config.path("diagnosticsOrigins").asText(""),
-                    "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
+                    "--GOOGLE_OIDC_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                     "--logging.level.root=WARN", "--spring.main.banner-mode=off", "--spring.main.log-startup-info=false")) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(app.getEnvironment().matchesProfiles(PROFILE), "Development review profile required");

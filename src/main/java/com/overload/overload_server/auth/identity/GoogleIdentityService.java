@@ -68,7 +68,7 @@ public class GoogleIdentityService {
             var owned=jdbc.query("SELECT id,provider FROM auth_identities WHERE user_id=? ORDER BY id",(row,index)->new Credential(row.getObject(1,UUID.class),row.getString(2)),user);
             if(owned.stream().noneMatch(c->c.id().equals(identity)&&c.provider().equals("google"))){throw new IdentityChangeFailure(404,"IDENTITY_NOT_FOUND");}
             if(owned.stream().noneMatch(c->!c.id().equals(identity)&&availability.usable(c.provider()))){throw new IdentityChangeFailure(409,"LAST_LOGIN_IDENTITY");}
-            pending.retire(user,identity);
+            pending.retire(user);
             if(jdbc.update("DELETE FROM auth_identities WHERE user_id=? AND id=? AND provider='google'",user,identity)!=1){throw new SessionReauthentication.SessionChanged();}
             if(!jdbc.queryForList("SELECT id FROM auth_identities WHERE user_id=? AND id=?",UUID.class,user,identity).isEmpty()){throw new org.springframework.dao.DataAccessResourceFailureException("Identity removal could not be confirmed");}
             jdbc.update("INSERT INTO google_identity_change_versions(user_id,version) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET version=google_identity_change_versions.version+1",user);

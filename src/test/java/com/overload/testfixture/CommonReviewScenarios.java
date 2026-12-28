@@ -49,7 +49,7 @@ final class CommonReviewScenarios {
     private static final UUID BIKE_ACTIVITY = UUID.fromString("ca000000-0000-4000-8000-000000000007");
 
     private final JdbcTemplate jdbc;
-    private final HomeReviewEnvironment.ReviewClock clock;
+    private final ReviewClock clock;
     private final MockMvc mvc;
     private final LocalDate date;
     private final String generation;
@@ -67,7 +67,7 @@ final class CommonReviewScenarios {
         return selected.stream().filter(name -> !Files.exists(directory.resolve("seed-" + name))).toList();
     }
 
-    static void apply(JdbcTemplate jdbc, HomeReviewEnvironment.ReviewClock clock, EmailOtpService otp,
+    static void apply(JdbcTemplate jdbc, ReviewClock clock, EmailOtpService otp,
                       EmailOtpFixtures.FakeSender sender, WebApplicationContext app, Path directory,
                       LocalDate date, List<String> pending) throws Exception {
         if (pending.isEmpty()) return;
@@ -111,7 +111,7 @@ final class CommonReviewScenarios {
         } finally { SecurityContextHolder.clearContext(); }
     }
 
-    private static UUID sampleUser(JdbcTemplate jdbc, HomeReviewEnvironment.ReviewClock clock, EmailOtpService otp,
+    private static UUID sampleUser(JdbcTemplate jdbc, ReviewClock clock, EmailOtpService otp,
                                    EmailOtpFixtures.FakeSender sender, LocalDate date, String lookup) {
         var existing = jdbc.queryForList("SELECT user_id FROM auth_identities WHERE provider='email' AND issuer='overload:email' AND subject=?",
                 UUID.class, lookup);
@@ -130,7 +130,7 @@ final class CommonReviewScenarios {
         return otp.verify(EMAIL, challenge, message.code(), "127.0.0.1", nonce).id();
     }
 
-    private CommonReviewScenarios(JdbcTemplate jdbc, HomeReviewEnvironment.ReviewClock clock, WebApplicationContext app,
+    private CommonReviewScenarios(JdbcTemplate jdbc, ReviewClock clock, WebApplicationContext app,
                                   LocalDate date) throws Exception {
         this.jdbc = jdbc;
         this.clock = clock;

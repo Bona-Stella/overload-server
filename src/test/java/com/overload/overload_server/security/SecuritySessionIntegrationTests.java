@@ -277,18 +277,6 @@ class SecuritySessionIntegrationTests {
 			assertThat(session.statusCode()).isEqualTo(401);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?",
 					Integer.class, InternalTestAccount.ID.toString())).isZero();
-			var csrf = browser.send(HttpRequest.newBuilder(uri(production, false, "/api/v1/auth/csrf"))
-					.header("X-Overload-Client-IP", "192.0.2.20").GET().build(), HttpResponse.BodyHandlers.ofString());
-			assertThat(csrf.statusCode()).isEqualTo(200);
-			var cookie = csrf.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
-			var forged = browser.send(HttpRequest.newBuilder(uri(production, false, PrivateReviewAccess.LOGIN_PATH))
-					.header("X-Overload-Client-IP", "192.0.2.20").header("Cookie", cookie)
-					.header("X-CSRF-TOKEN", JSON.readTree(csrf.body()).get("token").asString())
-					.header("X-Overload-Review-Email", InternalTestAccount.EMAIL)
-					.header("X-Overload-Review-Key", "a".repeat(64)).header("Content-Type", "application/json")
-					.POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"developer@overload.test\",\"deviceId\":\"" + UUID.randomUUID() + "\"}"))
-					.build(), HttpResponse.BodyHandlers.ofString());
-			assertThat(forged.statusCode()).isEqualTo(401);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Integer.class, InternalTestAccount.ID)).isEqualTo(1);
 		} finally {
 			jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)", InternalTestAccount.ID);

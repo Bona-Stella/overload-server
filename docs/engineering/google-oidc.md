@@ -110,7 +110,7 @@ Google access/ID/refresh token·OidcUser·OAuth2AuthenticationToken은 장기 �
 소비된 state/code를 재활성화하거나 계정/세션/외부 Google 교환을 하나의 트랜잭션이라고 취급하지 않는다.
 
 기존 최초 로그인 +90일 절대 만료·10분 재인증·쿠키 HttpOnly/SameSite/Secure·로그아웃/CSRF 갱신을 유지한다.
-일반 Google 로그인은 인증 수단 연결이나 재인증 API가 아니다. [이메일 재인증](email-reauthentication.md)과 [Google 최근 재인증](google-reauthentication.md)은 별도 경로이며, Google 재인증은 `GOOGLE_REAUTH_ENABLED=false`로 기본 비활성이다.
+일반 Google 로그인은 인증 수단 연결이나 재인증 API가 아니다. 최근 본인 확인은 [이메일 재인증](email-reauthentication.md)만 사용한다. Google은 강제 재인증을 보장하지 않아 재인증 수단으로 두지 않는다.
 
 ## 가입과 기존 회원
 
@@ -141,7 +141,7 @@ PostgreSQL은 독립 Testcontainers 18.6이며 기존 Compose DB·실메일·개
 - userinfo·query·fragment·CRLF·다른 경로·상대/프로토콜 상대 URI·인코딩 경로 변형은 거절한다.
 - 요청 next/returnUrl·Host/forwarded header로 복귀 목적지를 만들지 않는다. 잘못된 설정 값 자체를 오류에 출력하지 않는다.
 - code/state/token은 복귀 URL에 포함하지 않는다. 기존 no-store/no-referrer 및 state/nonce/PKCE·JDBC 세션 검증은 유지한다.
-- LINK/조건부 REAUTH의 성공/실패 경로는 바꾸지 않는다. Google 강제 재인증은 계속 기본 비활성이다.
+- LINK의 성공/실패 경로는 바꾸지 않는다.
 
 PWA는 localhost:3000의 Vite 프록시로 시작하지만 기존 공식 LOGIN 콜백은 localhost:8080 그대로다.
 같은 localhost 호스트의 쿠키를 유지하며 localhost와 127.0.0.1/LAN IP를 섞지 않는다.

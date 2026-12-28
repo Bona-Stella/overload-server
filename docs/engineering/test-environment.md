@@ -11,7 +11,7 @@ UI를 만들고 승인받는 순서는 [Frontend 개발 절차](../../../overloa
 | 일회용 PostgreSQL 자동 테스트 | JDK 25와 로컬 Docker로 `integrationTest`를 실행한다. Testcontainers를 사용하며 공통 DB와 분리된다 |
 | 일회용 브라우저 검증 | 임시 DB에 실제 Spring, 테스트 인증 코드, Chrome, 프로덕션 앱을 연결한다. [실행 방법](#v62-자동-테스트와-일회용-브라우저-fixture) |
 | 기준 이력 재생 | 일정·기록·통계처럼 여러 날짜가 필요한 확인에 91일 이력을 재생한다. [기준 원본과 명령](local-postgresql.md#phase-1-09-b-기준-운동-이력-생성-및-격리-적용) |
-| 전용 실제 앱 검수 | `overload_catalog_dev`, PC 15184. 누적 데이터가 있는 내부 계정과 공개 체험 계정을 사용한다. [전용 환경](local-postgresql.md#phase-2-05-전용-검수-실행) |
+| 전용 실제 앱 검수 | `overload_catalog_dev`, PC 15184. 카탈로그 적재나 공개 체험 복원을 공통 검수와 분리해 확인할 때 새로 만든다. [전용 환경](local-postgresql.md#phase-2-05-전용-검수-실행) |
 | 관리자 검수 | PC 4180, Spring 15190, DB 15490, 컨테이너 `overload-admin-review`. 공통 검수와 분리한다. 실행 방법은 `overload-admin` 저장소의 README를 따른다 |
 | 일반 개발 | Compose는 loopback 5433, Spring은 8080, Vite는 3000을 사용한다. [로컬 PostgreSQL](local-postgresql.md) |
 
@@ -27,10 +27,6 @@ UI를 만들고 승인받는 순서는 [Frontend 개발 절차](../../../overloa
 4. 바꾸기 전후로 사용자, 루틴, 일정, 운동, 세트의 건수를 비교한다.
 
 V1 출시 전에는 개발 데이터의 호환을 유지하지 않는다. 데이터를 초기화하기로 정했으면 공통 검수의 `reset`을 사용한다.
-
-## 보존된 검토 서버 확인과 재개
-
-2026-11의 홈 검토 DB(V24)는 중지한 상태로 보존돼 있다. 이 DB는 V1~V24만 받는 전용 실행기로 열리며 현재 앱과는 맞지 않는다. 상태는 PWA 루트에서 `pwsh -NoProfile -File scripts/home-review-resume.ps1 -Action Status`로 확인한다. 이 명령은 DB를 시작하지 않는다. 2차 통합이 끝나면 실행기와 보존 자료를 함께 정리한다. [백업 근거](../../../overload-pwa/docs/tasks/ui-v09-t02a-closeout.md)
 
 <a id="v62-자동-테스트와-일회용-브라우저-fixture"></a>
 
@@ -85,7 +81,7 @@ node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
 
 공통 PC·LAN HTTPS의 자동 확인은 PWA의 `npm run review:common -- smoke`로 공개 상태와 정적 배포 산출물을 조회한다. 인증이 필요한 집중 검증은 새 V22 실행의 합성 계정과 일회용 DB에서 수행한다. PWA 루트에서 `node tests/fixtures/verify-work08-sessions.mjs <run-id> 3086 - dist`를 실행한다. Worker 교체까지 확인하려면 마지막 두 인자에 기존에 검증된 이전·현재 정적 산출물 디렉터리를 각각 지정한다. 별도의 프로덕션 빌드 없이 기존 산출물을 재사용할 수 있다.
 
-V22 드라이버는 해당 브라우저로 발급된 세션을 메모리에서만 추적한다. 종료 전에 현재 브라우저의 소유 세션을 앱의 정상 로그아웃으로 종료하고, 발급했던 세션들이 실제 인증에 사용할 수 없는지 확인한다. 미전송 운동·미확정 요청, 앱 종료, 연결 실패 등으로 확인할 수 없으면 현재 브라우저 프로세스는 닫되 프로필을 보존하고 정리 실패를 보고한다. 보존 홈 환경과 기존 사용자 계정을 자동 로그인·로그아웃 대상에 포함하지 않는다. 일회용 검증의 DB 종료는 테스트가 소유한 컨테이너에만 적용한다. [공통 검수 계정 사용](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#자동-검수와-로그인-세션)
+V22 드라이버는 해당 브라우저로 발급된 세션을 메모리에서만 추적한다. 종료 전에 현재 브라우저의 소유 세션을 앱의 정상 로그아웃으로 종료하고, 발급했던 세션들이 실제 인증에 사용할 수 없는지 확인한다. 미전송 운동·미확정 요청, 앱 종료, 연결 실패 등으로 확인할 수 없으면 현재 브라우저 프로세스는 닫되 프로필을 보존하고 정리 실패를 보고한다. 일회용 검증의 DB 종료는 테스트가 소유한 컨테이너에만 적용한다. [공통 검수 계정 사용](../../../overload-pwa/scripts/review/COMMON-REVIEW.md#자동-검수와-로그인-세션)
 
 ## DB와 테스트 데이터 준비
 
@@ -106,7 +102,6 @@ COMMIT;
 
 사용자 UI 검토 환경은 피드백과 최종 승인이 끝날 때까지 유지한다. 승인 후 범위에 필요한 검증을 마치면 아래의 환경별 절차로 안전하게 종료한다. 일회용 자동 검증 실행은 검증이 끝날 때 정리한다. [Frontend 마감 절차](../../../overload-pwa/docs/engineering/frontend.md#181-기본-ui-개발-절차)
 
-- **Mock 및 일회용 실행.** 소유한 Vite를 실행 터미널에서 `Ctrl+C`로 종료한다. 일회용 Backend도 해당 터미널에서 정상 종료한다. 홈 fixture는 해당 `build/verification-v22/<run-id>/stop` 파일의 내용이 자신의 run ID와 일치할 때 정상 종료할 수 있다. JVM의 종료 루틴과 Testcontainers가 자신이 만든 임시 PostgreSQL을 정리한다. 종료 후 해당 run의 PID·포트·컨테이너만 확인한다. 브라우저 저장소 정리는 전용 프로필에 한정한다.
+- **Mock 및 일회용 실행.** 소유한 Vite를 실행 터미널에서 `Ctrl+C`로 종료한다. 일회용 Backend도 해당 터미널에서 정상 종료한다. 해당 `build/verification-v22/<run-id>/stop` 파일의 내용이 자신의 run ID와 일치할 때 정상 종료할 수 있다. JVM의 종료 루틴과 Testcontainers가 자신이 만든 임시 PostgreSQL을 정리한다. 종료 후 해당 run의 PID·포트·컨테이너만 확인한다. 브라우저 저장소 정리는 전용 프로필에 한정한다.
 - **공통 4175.** 실행 ID와 소유권을 확인한 뒤 [공통 실행 안내](../../../overload-pwa/scripts/review/COMMON-REVIEW.md)의 종료 경로를 사용한다. 전용 DB 볼륨과 검수 표본을 보존한다.
-- **보존된 검토 실행.** 수동 재개한 동일 run을 확인하고 PWA 루트에서 `pwsh -NoProfile -File scripts/home-review-resume.ps1 -Action Stop`을 사용한다. 이 경로는 프런트와 Spring을 닫은 뒤 보존 DB를 정지한다. 다시 `-Action Status`로 컨테이너·볼륨·덤프가 남아 있는지 확인한다. 구형 `home-review.ps1 -Action Stop`, 기존 볼륨 삭제·prune·덮어쓰기 복원은 피한다. 추가 검토 데이터의 백업이 승인되면 새 파일로 보존한다. [보존 및 장애 복원 기록](../../../overload-pwa/docs/tasks/ui-v09-t02a-closeout.md)
 - **로컬 개발·개인·운영 환경.** 사용한 테스트 실행과 경계가 다른 컨테이너·볼륨·계정에는 정리 작업을 적용하지 않는다. 실제 데이터 삭제·초기화·migration은 [Backend AGENTS.md 15절](../../AGENTS.md#15-git-and-change-management)의 승인 절차를 따른다.

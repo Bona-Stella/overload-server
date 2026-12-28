@@ -64,7 +64,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(classes = OverloadServerApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = {
 				"spring.profiles.active=integration", "server.address=127.0.0.1",
-				"GOOGLE_OIDC_ENABLED=true", "GOOGLE_REAUTH_ENABLED=false", "OTP_EMAIL_ENABLED=false",
+				"GOOGLE_OIDC_ENABLED=true", "OTP_EMAIL_ENABLED=false",
 				"GOOGLE_CLIENT_ID=request-id.apps.googleusercontent.com", "GOOGLE_CLIENT_SECRET=synthetic",
 				"GOOGLE_REDIRECT_URI=https://example.invalid/login/oauth2/code/google",
 				"RESEND_API_KEY=", "RESEND_FROM_EMAIL=", "OTP_HMAC_KEY=",

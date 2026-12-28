@@ -40,7 +40,7 @@ class WorkoutAssessmentHistoryIntegrationTests {
                         "--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),
                         "--spring.datasource.password="+POSTGRES.getPassword(),"--server.address=127.0.0.1","--server.port=0",
                         "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
-                        "--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--spring.session.jdbc.cleanup-cron=-",
+                        "--GOOGLE_OIDC_ENABLED=false","--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=WARN","--spring.main.banner-mode=off");
     }
     @BeforeEach void prepare() {

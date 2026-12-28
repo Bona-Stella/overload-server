@@ -26,20 +26,6 @@ public class GoogleLoginController {
 				.body(Map.of("code", "GOOGLE_LOGIN_FAILED"));
 	}
 
-	@PostMapping("/oauth2/reauth/google")
-	ResponseEntity<Map<String, String>> reauthenticationUnavailable() {
-		return ResponseEntity.status(503).cacheControl(CacheControl.noStore()).header("Referrer-Policy", "no-referrer")
-				.body(Map.of("code", "GOOGLE_REAUTH_UNAVAILABLE"));
-	}
-
-	@GetMapping("/login/oauth2/code/google-reauth")
-	ResponseEntity<Map<String, String>> callbackUnavailable() { return reauthenticationUnavailable(); }
-
-	@GetMapping("/auth/google/reauth/failure")
-	ResponseEntity<Map<String, String>> reauthenticationFailure() {
-		return ResponseEntity.status(401).cacheControl(CacheControl.noStore()).header("Referrer-Policy", "no-referrer")
-				.body(Map.of("code", "GOOGLE_REAUTH_FAILED"));
-	}
 	@PostMapping("/oauth2/link/google")
 	ResponseEntity<Map<String,String>> linkUnavailable(){return ResponseEntity.status(503).cacheControl(CacheControl.noStore()).header("Referrer-Policy","no-referrer").body(Map.of("code","GOOGLE_LINK_UNAVAILABLE"));}
 	@GetMapping("/login/oauth2/code/google-link")

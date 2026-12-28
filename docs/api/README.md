@@ -40,7 +40,7 @@
 
 ### 인증·세션 및 OAuth (32)
 
-[인증·세션 HTTP 계약](authentication.md) · [PWA 인증 호출](../../../overload-pwa/src/features/auth/api.ts). Google 재인증의 실험 플래그 및 OAuth 콜백 조건은 개별 계약을 따른다.
+[인증·세션 HTTP 계약](authentication.md) · [PWA 인증 호출](../../../overload-pwa/src/features/auth/api.ts). OAuth 콜백 조건은 개별 계약을 따른다.
 
 | 메서드 | HTTP 경로 |
 | --- | --- |
@@ -69,13 +69,10 @@
 | `POST` | `/api/v1/auth/google/signup/cancel` |
 | `GET` | `/auth/google/failure` |
 | `GET` | `/auth/google/link/failure` |
-| `GET` | `/auth/google/reauth/failure` |
 | `GET` | `/login/oauth2/code/google` |
 | `GET` | `/login/oauth2/code/google-link` |
-| `GET` | `/login/oauth2/code/google-reauth` |
 | `GET` | `/oauth2/authorization/google` |
 | `POST` | `/oauth2/link/google` |
-| `POST` | `/oauth2/reauth/google` |
 
 ### 운동 세션·설정·활성 세션 조회 (24)
 

@@ -6,6 +6,7 @@ import com.overload.overload_server.observability.OperationalLog;
 import org.slf4j.event.Level;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.VerifiedIdentity;
+import com.overload.overload_server.security.SessionReauthentication;
 import com.overload.overload_server.security.VerifiedSessionLogin;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -50,6 +51,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -67,7 +69,6 @@ public class GoogleOidcSecurity {
 	private final AccountProvisioningService accounts;
 	private final VerifiedSessionLogin sessions;
 	private final HttpClient tokenHttpClient;
-	private final org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication;
 	private final com.overload.overload_server.auth.email.GoogleSignup signup;
 	private final GoogleLinkSecurity linking;
 	private final GoogleFrontendReturn frontend;
@@ -75,13 +76,12 @@ public class GoogleOidcSecurity {
 
 	public GoogleOidcSecurity(ClientRegistrationRepository clients, JdbcTemplate jdbc, PlatformTransactionManager manager,
 			SessionRepository<? extends Session> repository, AccountProvisioningService accounts, VerifiedSessionLogin sessions,
-			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication, com.overload.overload_server.auth.email.GoogleSignup signup,GoogleLinkSecurity linking, GoogleFrontendReturn frontend, @org.springframework.beans.factory.annotation.Value("${OVERLOAD_ADMIN_ORIGIN:}") String adminOrigin) {
+			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, com.overload.overload_server.auth.email.GoogleSignup signup,GoogleLinkSecurity linking, GoogleFrontendReturn frontend, @org.springframework.beans.factory.annotation.Value("${OVERLOAD_ADMIN_ORIGIN:}") String adminOrigin) {
 		this.clients = clients;
 		this.pending = new JdbcAuthorizationRequestRepository(jdbc, manager, repository);
 		this.accounts = accounts;
 		this.sessions = sessions;
 		this.tokenHttpClient = tokenHttpClient;
-		this.reauthentication = reauthentication;
 		this.signup=signup;
 		this.linking=linking;
 		this.frontend=frontend; this.adminOrigin=adminOrigin;
@@ -168,7 +168,7 @@ public class GoogleOidcSecurity {
 					}
 				})
 				.failureHandler((request, response, exception) -> {
-					GoogleBoundOidcSecurity.recordCallbackFailure(exception);
+					recordCallbackFailure(exception);
 					fail(request, response);
 				})
 				.withObjectPostProcessor(new ObjectPostProcessor<OAuth2LoginAuthenticationFilter>() {
@@ -191,8 +191,6 @@ public class GoogleOidcSecurity {
 					}
 				}));
 		http.addFilterBefore(new BrowserBoundary(), OAuth2AuthorizationRequestRedirectFilter.class);
-		var experimental=reauthentication.getIfAvailable();
-		if(experimental!=null){experimental.configure(http,tokenClient,users);}
 		linking.configure(http,tokenClient,users);
 	}
 
@@ -220,6 +218,14 @@ public class GoogleOidcSecurity {
 					if (presented != null) attributes.put(SignupDocuments.ATTEMPT_ATTRIBUTE, presented);
 					attributes.put(JdbcAuthorizationRequestRepository.LOGIN_GENERATION, accounts.loginGeneration());
 				}).build();
+	}
+
+	/** Expected user outcomes stay out of the operational log; everything else is recorded without details. */
+	static void recordCallbackFailure(RuntimeException failure) {
+		if (failure instanceof SessionReauthentication.SessionChanged) return;
+		if (failure instanceof OAuth2AuthorizationException oauth && Set.of("access_denied", "authorization_request_not_found",
+				"invalid_state_parameter", "invalid_grant", "google_exchange_failed").contains(oauth.getError().getErrorCode())) return;
+		OperationalLog.failure("auth-oidc", "auth.oidc.callback_failed", "CALLBACK_FAILED", failure, Level.WARN);
 	}
 
 	private static boolean exactGet(HttpServletRequest request, String path) {

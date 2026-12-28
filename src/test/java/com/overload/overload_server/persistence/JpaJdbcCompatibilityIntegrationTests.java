@@ -79,7 +79,7 @@ class JpaJdbcCompatibilityIntegrationTests {
 		var arguments = new ArrayList<>(List.of("--spring.profiles.active=local,integration",
 				"--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
 				"--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
-				"--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--OTP_EMAIL_ENABLED=false",
+				"--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false",
 				"--OTP_HMAC_KEY=" + HMAC, "--spring.session.jdbc.cleanup-cron=-", "--logging.level.root=WARN",
 				"--spring.main.banner-mode=off"));
 		arguments.addAll(List.of(extra));

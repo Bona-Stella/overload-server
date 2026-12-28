@@ -41,11 +41,9 @@ import java.util.List;
 public class SecurityConfiguration {
 
 	private final ObjectProvider<GoogleOidcSecurity> google;
-	private final ObjectProvider<PrivateReviewAccess> privateReview;
 
-	public SecurityConfiguration(ObjectProvider<GoogleOidcSecurity> google, ObjectProvider<PrivateReviewAccess> privateReview) {
+	public SecurityConfiguration(ObjectProvider<GoogleOidcSecurity> google) {
 		this.google = google;
-		this.privateReview = privateReview;
 	}
 
 	@Bean
@@ -119,18 +117,17 @@ public class SecurityConfiguration {
 						"POST".equals(request.getMethod())
 								&& (request.getContextPath() + "/api/v1/health").equals(request.getRequestURI())))
 				.authorizeHttpRequests(authorize -> authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-						.requestMatchers(request -> production && PrivateReviewAccess.LOGIN_PATH.equals(request.getServletPath())).denyAll()
 						.requestMatchers(request -> adminAccess.getIfAvailable()==null && com.overload.overload_server.admin.AdminScope.isAdmin(request)).denyAll()
                         .requestMatchers("/api/v1/health").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/app-version").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/csrf", "/api/v1/admin/auth/csrf", "/api/v1/admin/auth/options", "/api/v1/admin/auth/google/admin-google", "/api/v1/admin/auth/google/callback").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/admin/auth/email-otp/request", "/api/v1/admin/auth/email-otp/verify").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/oauth2/authorization/google",
-								"/login/oauth2/code/google", "/auth/google/failure", "/auth/google/reauth/failure", "/api/v1/auth/google/signup", "/auth/google/link/failure").permitAll()
+								"/login/oauth2/code/google", "/auth/google/failure", "/api/v1/auth/google/signup", "/auth/google/link/failure").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST,
 								"/api/v1/auth/google/signup/request", "/api/v1/auth/google/signup/verify", "/api/v1/auth/google/signup/cancel",
 								"/api/v1/auth/email-otp/request", "/api/v1/auth/email-otp/verify",
-								"/api/v1/auth/public-demo/login", PrivateReviewAccess.LOGIN_PATH).permitAll()
+								"/api/v1/auth/public-demo/login").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/exercises").denyAll()
 						.requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/exercises/*").denyAll()
 						.anyRequest().authenticated())
@@ -157,8 +154,6 @@ public class SecurityConfiguration {
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
         var admin = adminAccess.getIfAvailable();
         if(admin != null) http.addFilterAfter(admin.filter(), SessionExpiryFilter.class);
-		var review = privateReview.getIfAvailable();
-		if (review != null) http.addFilterAfter(review.filter(), SessionExpiryFilter.class);
 		var oidc = google.getIfAvailable();
 		if (oidc != null) {
 			oidc.configure(http);

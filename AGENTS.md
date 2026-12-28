@@ -134,13 +134,13 @@ DB 구조를 확인해야 하는 작업에서는 [ERD](../overload-server/docs/d
 
 로컬 공통 검수는 실제 PWA 앱과 Spring, 기존 전용 계정·표본을 사용합니다. 주소는 4175 HTTP와 신뢰 CA를 사용하는 4176 HTTPS입니다. 실행 중인 앱 버전과 Flyway 이력은 검수 직전에 확인합니다. Node 게이트웨이와 Spring은 호스트에서 실행하고, PostgreSQL은 기존 Docker 컨테이너와 전용 named volume을 사용합니다. 실행 전에 대상 호스트와 기존 실행 상태를 확인합니다. 공통 실행기에는 `--port 4175`를 명시하고 시작 후 `GET /api/v1/health`의 Spring 응답과 실제 DB의 Flyway 이력을 각각 확인합니다. 운동 시작 검증에는 승인된 검수 데이터로 실제 START를 확인합니다. 실행·접속·편집 잠금·종료는 [공통 실행 안내](../overload-pwa/scripts/review/COMMON-REVIEW.md), [공통 PWA 검수](../overload-pwa/docs/engineering/frontend.md#review-4175), [공식 환경과 적용 이력](../overload-server/docs/engineering/test-environment.md#공통-4175)을 따릅니다.
 
-일반 개발용 [Compose](../overload-server/compose.yaml), 합성 UI 미리보기, 일회용 테스트 DB·브라우저, 이전 복원·보존 환경은 [환경 선택 기준](../overload-server/docs/engineering/test-environment.md#환경-선택)에 따라 구분합니다.
+일반 개발용 [Compose](../overload-server/compose.yaml), 합성 UI 미리보기, 일회용 테스트 DB·브라우저는 [환경 선택 기준](../overload-server/docs/engineering/test-environment.md#환경-선택)에 따라 구분합니다.
 
 ### 기본 UI 개발과 검토
 
 승인된 시안과 Visual Theme·공통 컴포넌트로 React UI를 구현합니다. 기존 전체 페이지와 하단 내비게이션 안에서 PC·iPhone으로 시연하고 같은 검토 환경에서 피드백을 반영합니다. 명시적 최종 UI 승인 이후 필요한 API 연동·검증을 마치고 안전 종료와 로컬 커밋 순서로 마감합니다. 계약 조사는 먼저 할 수 있습니다. UI 구현·승인·API 연동·통합 검증을 각각 기록합니다. [Frontend 기본 UI 개발 절차](../overload-pwa/docs/engineering/frontend.md#181-기본-ui-개발-절차)
 
-승인 후에는 기존 격리 테스트 환경과 전용 테스트 데이터를 우선 확인합니다. 보존 홈 환경은 호환 리비전·API·스키마를 확인하고 사용자가 재개를 명시적으로 승인한 뒤 수동으로 시작합니다. 기존 UI 승인과 보존 환경 재개 승인을 구분합니다. 영구 백업·볼륨을 보존하고 재시드·초기화·구형 폐기 Stop을 피합니다. [보존된 검토 서버 확인과 재개](../overload-server/docs/engineering/test-environment.md#보존된-검토-서버-확인과-재개)
+승인 후에는 기존 격리 테스트 환경과 전용 테스트 데이터를 우선 확인합니다. [환경 선택 기준](../overload-server/docs/engineering/test-environment.md#환경-선택)
 
 ---
 

@@ -52,7 +52,7 @@ class WorkoutSessionIntegrationTests {
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
                         "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
-                        "--GOOGLE_REAUTH_ENABLED=false", "--overload.workout.review.enabled=false",
+                        "--overload.workout.review.enabled=false",
                         "--overload.workout.expiry.enabled=false", "--spring.session.jdbc.cleanup-cron=-", "--logging.level.root=WARN", "--spring.main.banner-mode=off");
         jdbc = app.getBean(JdbcTemplate.class); MixedPersistenceAssertions.verify(app);
         // Account creation anchors analysis history. Keep it before the scenario despite host/VM clock adjustments.
@@ -1333,7 +1333,7 @@ class WorkoutSessionIntegrationTests {
         var key=new byte[32];new java.security.SecureRandom().nextBytes(key);
         try(var restarted=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,WorkoutReadFixtures.class).web(WebApplicationType.NONE)
             .run("--spring.profiles.active=local,integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
-                "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--overload.workout.review.enabled=true","--overload.workout.review.delay-ms=25","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off")){
+                "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false","--overload.workout.review.enabled=true","--overload.workout.review.delay-ms=25","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off")){
             long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(System.nanoTime()<end&&jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND state='MISSED'",Integer.class,owner.id())==0)Thread.sleep(20);
             assertThat(daily("2026-11-09").get("state")).isEqualTo("MISSED");
         }
@@ -2120,7 +2120,7 @@ class WorkoutSessionIntegrationTests {
         var key=new byte[32];new java.security.SecureRandom().nextBytes(key);
         try(var restarted=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class).web(WebApplicationType.NONE)
                 .run("--spring.profiles.active=integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
-                        "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false",
+                        "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false",
                         "--overload.workout.expiry.enabled=true","--overload.workout.expiry.delay-ms=20","--logging.level.root=WARN","--spring.main.banner-mode=off")) {
             MixedPersistenceAssertions.verify(restarted);
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);

@@ -6,7 +6,6 @@ Spring Boot BOM이 관리하는 Spring Security와 Spring Session JDBC를 쓴다
 - 주소가 같아도 Google과 이메일 계정을 자동으로 합치지 않는다.
 - 로그인 이메일과 Google 연결을 바꾸려면 최근 로그인 이메일 OTP의 [소유 증명](email-identities.md)이 필요하다. `reauthenticatedAt` 시각만으로는 허용하지 않는다. 증명은 OTP 출처·사용자·세션·로그인 이메일·검증 시각을 세션 속성에 저장하며, 세션을 교체해도 원래 검증 시각을 유지한다. Google 로그인만으로 발급하지 않는다. [재인증](reauthentication-email.md)
 - [Google 연결·해제](google-identities.md)는 세션과 증명 시각을 갱신하지 않는다. 한 번만 쓰는 Pending과 해제 세대로 오래된 연결 완료를 막는다.
-- [Google 최근 재인증](google-reauthentication.md)은 검증된 `auth_time`을 요구하며 `GOOGLE_REAUTH_ENABLED` 기본값은 false다.
 - 로그인은 최초 로그인부터 90일, 최근 재인증은 10분이다.
 
 ## 루틴 파일의 계정 증명과 삭제 정책
@@ -48,7 +47,7 @@ V87은 EMAIL 하나에 검색 HMAC-SHA-256과 AES-256-GCM 암호문, 표시용 �
 설정한다. `-` 값은 예약 실행을 끈다. 서버 시간대와 실행 로그를 확인하며, 실행 시 서버가 내려가
 있었다면 다음 예약 실행에서 만료 자료를 정리한다.
 
-Google 가입 시도는 10분간 유효하다. LINK·재인증의 미완료 요청은 기존 5분 만료 이후 해당 JDBC 속성만 제거한다.
+Google 가입 시도는 10분간 유효하다. LINK의 미완료 요청은 기존 5분 만료 이후 해당 JDBC 속성만 제거한다.
 일반 Google 로그인 시작 상태와 익명 브라우저 바인딩은 기존 Spring Session의 세션 만료·정리에
 따른다. OTP 중복 로그인 claim은 원래 브라우저 바인딩이 사라질 때까지 유지하며, HTTP OTP 검증은
 소비 트랜잭션에서 원래 익명 세션이 남아 있는지 확인한다. 활성 세션, 인증된 사용자 속성,

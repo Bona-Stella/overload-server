@@ -42,7 +42,6 @@ public class SessionReauthentication {
 	public void lockAccount(UUID userId) { devices.lockAccount(userId); }
 	public void validate(Snapshot expected) { repository.validate(expected); }
 	public Rotation rotate(Snapshot expected) { return repository.rotate(expected); }
-	public Rotation rotate(Snapshot expected, java.time.Instant authenticatedAt) { return repository.rotate(expected, authenticatedAt); }
 	public Rotation rotateWithEmailProof(Snapshot expected, EmailOwnershipProof.Verification proof) {
 		return repository.withEmailProof(rotate(expected),proof);
 	}
@@ -52,15 +51,10 @@ public class SessionReauthentication {
 	public void validateRotation(Rotation rotation) { repository.validateRotation(rotation); }
 
 	public void complete(HttpServletRequest request, HttpServletResponse response, Rotation rotation) {
-		complete(request, response, rotation, () -> { });
-	}
-
-	public void complete(HttpServletRequest request, HttpServletResponse response, Rotation rotation, Runnable validateEvidence) {
 		try {
 			if (!capture(request, rotation.original().userId()).equals(rotation.original())) { throw new SessionChanged(); }
-			validateEvidence.run();
 			verifyStored(rotation);
-			request.setAttribute(COOKIE, new ReauthenticationCookie(rotation, this, validateEvidence));
+			request.setAttribute(COOKIE, new ReauthenticationCookie(rotation, this));
 			cookies.writeCookieValue(new CookieSerializer.CookieValue(request, response, rotation.sessionId()));
 		} catch (RuntimeException failure) {
 			discard(rotation);
@@ -110,8 +104,8 @@ public class SessionReauthentication {
 	public static class SessionChanged extends RuntimeException {
 		public SessionChanged() { super("Authentication session changed"); }
 	}
-	record ReauthenticationCookie(Rotation rotation, SessionReauthentication owner, Runnable validateEvidence) {
-		void verify() { validateEvidence.run(); owner.verifyStored(rotation); validateEvidence.run(); }
+	record ReauthenticationCookie(Rotation rotation, SessionReauthentication owner) {
+		void verify() { owner.verifyStored(rotation); }
 		@Override public String toString() { return "ReauthenticationCookie[redacted]"; }
 	}
 }

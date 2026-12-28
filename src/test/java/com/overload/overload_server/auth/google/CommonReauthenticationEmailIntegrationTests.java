@@ -6,7 +6,6 @@ import com.overload.overload_server.auth.email.OtpPurpose;
 import com.overload.overload_server.security.SessionMetadata;
 import com.overload.testfixture.EmailOtpFixtures;
 import com.overload.testfixture.GoogleOidcFixtures;
-import com.overload.testfixture.GoogleReauthenticationFixtures;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -52,10 +51,10 @@ class CommonReauthenticationEmailIntegrationTests {
 	@BeforeAll static void start() throws Exception {
 		provider=new GoogleOidcFixtures.MockProvider();GoogleOidcFixtures.provider=provider;CLOCK.reset();
 		byte[] bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
-		app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,GoogleOidcFixtures.class,GoogleReauthenticationFixtures.class)
+		app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,GoogleOidcFixtures.class)
 				.web(WebApplicationType.SERVLET).run("--spring.profiles.active=local,integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),
 						"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
-						"--GOOGLE_OIDC_ENABLED=true","--AUTH_FRONTEND_RETURN_URI=","--AUTH_LINK_FRONTEND_RETURN_URI=","--GOOGLE_REAUTH_ENABLED=false","--OTP_EMAIL_ENABLED=false","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(bytes),
+						"--GOOGLE_OIDC_ENABLED=true","--AUTH_FRONTEND_RETURN_URI=","--AUTH_LINK_FRONTEND_RETURN_URI=","--OTP_EMAIL_ENABLED=false","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(bytes),
 						"--GOOGLE_CLIENT_ID="+provider.clientId,"--GOOGLE_CLIENT_SECRET="+provider.clientSecret,"--server.address=127.0.0.1","--server.port=0",
 						"--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
 		jdbc=app.getBean(JdbcTemplate.class);sender=app.getBean(EmailOtpFixtures.FakeSender.class);
@@ -63,13 +62,13 @@ class CommonReauthenticationEmailIntegrationTests {
 		base="http://127.0.0.1:"+((WebServerApplicationContext)app).getWebServer().getPort();
 	}
 	@BeforeEach void isolate(){
-		CLOCK.reset();provider.reset();sender.reset();GoogleReauthenticationFixtures.reset();GoogleOidcFixtures.corruptMetadataRead=false;
+		CLOCK.reset();provider.reset();sender.reset();GoogleOidcFixtures.onSessionRead=null;GoogleOidcFixtures.corruptMetadataRead=false;
 		jdbc.execute("DROP TRIGGER IF EXISTS contact_fail ON spring_session_attributes");
 		jdbc.update("DELETE FROM spring_session");jdbc.update("DELETE FROM email_otp_login_claims");jdbc.update("UPDATE email_otp_limits SET active_challenge_id=NULL");
 		jdbc.execute("TRUNCATE " + String.join(",", List.of("email_otp_challenges","email_otp_limits","email_otp_rate_limits","deload_weekly_assessments", "deload_analysis_versions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) + " CASCADE");
 		browser=new Browser();
 	}
-	@AfterEach void close(){GoogleReauthenticationFixtures.reset();browser.close();}
+	@AfterEach void close(){GoogleOidcFixtures.onSessionRead=null;browser.close();}
 	@AfterAll static void stop(){if(app!=null)app.close();if(provider!=null)provider.close();}
 
 	@Test void emailLoginOwnershipProofRegistersContactWithoutDuplicateSendingAndCommonReauthPreservesDeadline() throws Exception {
@@ -86,9 +85,9 @@ class CommonReauthenticationEmailIntegrationTests {
 		assertThat(java.time.Instant.parse(proof.path("verifiedAt").asString())).isEqualTo(CLOCK.instant());
 		assertThat(post(browser,"/__otp_test__/mutate",Map.of(),csrf).statusCode()).isEqualTo(403);
 		assertThat(post(browser,"/__otp_test__/mutate",Map.of(),csrf(browser)).statusCode()).isEqualTo(204);
-		CLOCK.advance(Duration.ofMinutes(10));assertThat(get(browser,"/__google_reauth_test__/recent").statusCode()).isEqualTo(204);
+		CLOCK.advance(Duration.ofMinutes(10));
 		assertThat(status(browser).path("emailProof").path("valid").asBoolean()).isTrue();
-		CLOCK.advance(Duration.ofNanos(1));assertThat(get(browser,"/__google_reauth_test__/recent").statusCode()).isEqualTo(403);
+		CLOCK.advance(Duration.ofNanos(1));
 		var expired = status(browser).path("emailProof");
 		assertThat(expired.path("valid").asBoolean()).isFalse();
 		assertThat(expired.path("verifiedAt")).isEqualTo(proof.path("verifiedAt"));
