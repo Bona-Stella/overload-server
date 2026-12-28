@@ -11,8 +11,9 @@
 | 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V90만 다룬다 |
 | 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`은 FRONTEND 이미지의 버전과 같게 한다 | [버전 대조](#version-check) |
 | 5 | Public Caddy에 [보안 헤더](#script-src)와 허용 API 경로를 맞춘다 | 회원용 주소에서 관리자 경로는 404 |
-| 6 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
-| 7 | 게이트웨이를 열고 [배포 뒤 확인](#after-deploy)을 마친다 | 확인이 끝난 뒤 이용을 시작한다 |
+| 6 | HOMELAB의 `Caddyfile.frontend`를 PWA 저장소의 [`deploy/Caddyfile`](../../../overload-pwa/deploy/Caddyfile)과 같게 맞춘다 | [파일 압축](#static-compression) |
+| 7 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
+| 8 | 게이트웨이를 열고 [배포 뒤 확인](#after-deploy)을 마친다 | 확인이 끝난 뒤 이용을 시작한다 |
 
 사용 가이드는 일반 앱에서 꺼져 있어 준비할 것이 없다. 회원 문의도 별도 설정이 없으며 정리 작업 `inquiry-retention`의 지표를 감시에 더한다.
 
@@ -40,6 +41,7 @@ HOMELAB의 `OVERLOAD-SERVER-CONTRACT-FINAL.zip`에 포함된 `CI-BUILD.md`, Comp
 - FRONTEND는 Caddy 소스 `5e8b49ad6fd12e6509f48b92b66b8c1416917f09`를 Go 1.27.5로 빌드하고 SHA256 `3a86097a8d890e71f284a34446633664f899c5e17c7e1050aacf95b0e6417914`를 확인한다. `scratch` 실행층은 Caddy·CA·설정·PWA 자산만 포함한다. UID/GID는 `10891:10891`, 정적 루트는 `/srv/pwa`, 정적 검사와 운영의 내부 포트는 TCP 8081이다. HOMELAB이 마운트하는 `Caddyfile.frontend`는 Public Caddy 피어의 요청을 받고 허용된 API를 `backend:8080`으로 전달한다. 정식 최초 조합은 검수 자산 없이 구성한다.
 - 두 앱 컨테이너는 읽기 전용이다. FRONTEND만 `proxy_net`에 연결하고 BACKEND와는 `overload_ingress`를 공유한다. BACKEND와 PostgreSQL은 내부 `overload_db`를 사용하며 PostgreSQL은 독립 `overload_recovery`에도 연결한다.
 - <a id="script-src"></a>`Caddyfile.app`과 `Caddyfile.images`의 Content-Security-Policy에 `script-src`가 있다. HOMELAB의 실제 Public Caddy 설정에도 같은 값을 넣어야 운영에 적용된다. 해시는 PWA `index.html`의 인라인 스크립트에서 계산하므로 스크립트가 바뀐 PWA를 배포할 때 함께 갱신한다. PWA의 `tests/production-csp.test.mjs`가 저장소 설정과의 일치를 확인하며 HOMELAB 설정은 별도로 대조한다.
+- <a id="static-compression"></a>HOMELAB은 `Caddyfile.frontend`를 PWA 컨테이너의 `/etc/caddy/Caddyfile`에 마운트해 이미지 안의 설정을 덮어쓴다. 그래서 PWA의 `deploy/Caddyfile`을 고치면 이 파일에도 같은 내용을 넣어야 운영에 적용된다. HTML·JS·CSS는 `encode zstd gzip`으로 PWA 컨테이너가 압축하고 Public Caddy는 그대로 전달한다. 공개 주소는 DNS only라 다른 곳에서 압축하지 않는다.
 - <a id="schema-label"></a>BACKEND 이미지의 `com.overload.schema.version` 라벨과 게시 요약의 Schema는 이미지에 담긴 가장 높은 Flyway migration 번호다. HOMELAB 승인 계약이 버전을 고정값으로 비교한다면 새 이미지의 라벨에 맞춰 갱신해야 한다.
 - <a id="version-check"></a>컨테이너를 교체하기 전에 [verify-app-version.sh](verify-app-version.sh)를 실행한다. 실제로 실행할 Compose 설정의 `OVERLOAD_APP_LATEST_VERSION`과 FRONTEND 이미지의 `release.json` 버전을 비교하고, 다르거나 확인할 수 없으면 1로 종료한다. 두 값이 다르면 모든 클라이언트가 업데이트를 보류하기 때문이다. `docker compose`에 넘기는 옵션을 그대로 받으며 설정값은 출력하지 않는다. 예: `bash verify-app-version.sh --env-file compose.env -f compose.yaml`. 수동 CD는 승인 번호만 전달하므로 이 두 값을 볼 수 없다. HOMELAB Pair Worker와 수동 배포 절차에서 교체 직전에 호출하고 실패하면 배포를 중단해야 적용된다.
 - 최종 Compose와 Worker는 `SPRING_DATASOURCE_PASSWORD`를 `/run/secrets/spring.datasource.password`로, `ROUTINE_SHARE_HMAC_KEY`를 동일 이름의 읽기 전용 파일로 마운트한다. 루틴 메모 출처 서명 키는 표준 Base64로 인코딩한 최소 32바이트의 신규 키이며 BACKEND 파일은 `root:10891`, `0440`이다.
