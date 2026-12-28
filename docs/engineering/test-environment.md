@@ -53,7 +53,7 @@ printf 'Review UUID: %s\n' "$review_run"
 read -r review_run
 npm run build
 node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
-# 같은 형식으로 다른 전용 실행에서 boundaries, finish 또는 cardio를 선택한다.
+# 같은 형식으로 아래 표의 다른 모드를 선택한다.
 ```
 
 | 모드 | 검증 범위 |
@@ -62,8 +62,13 @@ node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
 | `sync` | 오프라인 자동 복원, 동일 snapshot 바이트·중복 ACK, 재연결·유산소 저장·통계·기록 정정 |
 | `boundaries` | 세션 만료 401, 계정·세대 보호, 동일 계정 복구, 기기 인계와 과거 편집권 409 |
 | `finish` | 오프라인 종료 의도 보존, 실제 FINISH 커밋 뒤 ACK 유실, 동일 요청·revision의 중복 ACK, 홈·기록 상세 반영 |
+| `restart` | 두 종목의 오프라인 세트와 종료를 남긴 채 Chrome 재시작, 재연결 뒤 한 번만 저장 |
+| `takeover` · `expiry` | 다른 기기로 넘어갔거나 서버에서 마감된 운동의 409, 기기 원본 보존 |
+| `resilience` | 느린 저장, 시간 초과, 1분 단절과 화면 정지 뒤 모든 세트 보존 |
 
-같은 일회용 실행에서 기능별 확인도 할 수 있다. `<run-id>`는 Backend가 출력한 UUID다.
+이 검사들은 가이드를 모두 본 회원으로 시작한다. 새 회원의 첫 가이드는 [가이드 확인](../../../overload-pwa/scripts/review/ONBOARDING-PREVIEW.md#guide-integration)에서 본다.
+
+같은 일회용 실행에서 기능별 확인도 할 수 있다. `<run-id>`는 Backend가 출력한 UUID다. 아래 표의 검사는 예전 화면을 기준으로 해 지금은 로그인 단계에서 멈춘다. 쓰려면 현재 화면에 맞춰 고쳐야 한다.
 
 | 명령 | 확인하는 것 |
 | --- | --- |
