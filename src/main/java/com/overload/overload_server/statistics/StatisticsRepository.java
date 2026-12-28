@@ -51,13 +51,18 @@ public class StatisticsRepository {
             EXISTS (SELECT 1 FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id AND m.is_active
                     WHERE em.standard_exercise_id=e.id)
             """;
+    // The performed name lives in the stored plan. Unpack the plan only when the name is searched or shown.
     private static final String WEIGHT_CANDIDATES = """
-            SELECT 'WEIGHT' kind, se.standard_exercise_id, %s AS name,
+            SELECT 'WEIGHT' kind, se.standard_exercise_id,
+                CASE WHEN b.term<>'' OR se.standard_exercise_id IS NULL THEN %s END AS name,
                 CASE WHEN b.combination THEN ps.manufacturer_id END AS manufacturer_id,
                 CASE WHEN b.combination THEN ps.load_type END AS load_type,
                 NULL::uuid AS activity_id, NULL::text AS cardio_kind, ps.completed_at AS performed_at
             FROM scoped ws JOIN session_exercises se ON %s
-            JOIN performed_sets ps ON %s AND %s
+            JOIN LATERAL (
+                SELECT ps.manufacturer_id, ps.load_type, max(ps.completed_at) AS completed_at
+                FROM performed_sets ps WHERE %s AND %s GROUP BY ps.manufacturer_id, ps.load_type
+            ) ps ON true
             CROSS JOIN bounds b
             """.formatted(PerformedFacts.WEIGHT_LABEL, PerformedFacts.EXERCISE_SESSION, PerformedFacts.WEIGHT_EXERCISE, PerformedFacts.WEIGHT);
     private static final String CARDIO_CANDIDATES = """

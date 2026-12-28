@@ -13,8 +13,20 @@ class GrowthRepository {
     /**
      * Every point of one owner and generation: official approvals plus, for each placement, the first closed general
      * workout that performed it. That start keeps the weight actually lifted, which approvals never contain.
+     * A stored plan is unpacked once per workout, before the placements join, and its name only for the first workouts.
      */
     private static final String POINTS = """
+            performed AS MATERIALIZED (
+              SELECT ws.id AS session_id,ws.user_id,ws.data_generation,ws.closed_at,ws.initial_plan_snapshot AS plan,
+                item."exerciseName" AS exercise_name,item."sourcePlacementId" AS placement_id,se.id,se.standard_exercise_id
+              FROM owner o JOIN workout_sessions ws ON (ws.user_id,ws.data_generation)=(o.id,o.generation)
+              CROSS JOIN LATERAL jsonb_to_recordset(ws.initial_plan_snapshot->'weightExercises') AS item(
+                "sessionExerciseId" uuid,"sourcePlacementId" uuid,"exerciseName" text)
+              JOIN session_exercises se ON se.id=item."sessionExerciseId" AND
+            """ + PerformedFacts.EXERCISE_SESSION + """
+              WHERE ws.deload_period_id IS NULL AND (o.standard IS NULL OR se.standard_exercise_id=o.standard) AND
+            """ + PerformedFacts.CLOSED + """
+            ),
             points AS (
               SELECT a.id,p.standard_exercise_id,a.placement_id,a.routine_name,a.exercise_name,a.previous_weight,
                 a.next_weight AS approved_weight,NULL::numeric AS performed_weight,a.occurred_at,a.recorded_at,a.source,a.session_id
@@ -23,15 +35,12 @@ class GrowthRepository {
                 =(a.user_id,a.data_generation,a.routine_id,a.placement_id)
               WHERE a.source IN ('ROUTINE_EDITOR','WORKOUT')
               UNION ALL
-              (SELECT DISTINCT ON (p.id) se.id,p.standard_exercise_id,p.id,ws.initial_plan_snapshot->>'routineName',
-                item."exerciseName",NULL::numeric,NULL::numeric,sets.weight,sets.started_at,ws.closed_at,'FIRST_WORKOUT',ws.id
-              FROM owner o JOIN workout_sessions ws ON (ws.user_id,ws.data_generation)=(o.id,o.generation)
-              CROSS JOIN LATERAL jsonb_to_recordset(ws.initial_plan_snapshot->'weightExercises') AS item(
-                "sessionExerciseId" uuid,"sourcePlacementId" uuid,"exerciseName" text)
-              JOIN session_exercises se ON se.id=item."sessionExerciseId" AND
-            """ + PerformedFacts.EXERCISE_SESSION + """
-              JOIN routine_weight_placements p ON (p.user_id,p.data_generation,p.id,p.standard_exercise_id)
-                =(ws.user_id,ws.data_generation,item."sourcePlacementId",se.standard_exercise_id)
+              SELECT first.id,first.standard_exercise_id,first.placement_id,first.plan->>'routineName',first.exercise_name,
+                NULL::numeric,NULL::numeric,first.weight,first.started_at,first.closed_at,'FIRST_WORKOUT',first.session_id
+              FROM (SELECT DISTINCT ON (p.id) f.id,p.standard_exercise_id,f.placement_id,f.plan,f.exercise_name,
+                sets.weight,sets.started_at,f.closed_at,f.session_id
+              FROM performed f JOIN routine_weight_placements p ON (p.user_id,p.data_generation,p.id,p.standard_exercise_id)
+                =(f.user_id,f.data_generation,f.placement_id,f.standard_exercise_id)
               JOIN standard_exercise e ON e.id=p.standard_exercise_id
               CROSS JOIN LATERAL (
                 SELECT min(ps.completed_at) AS started_at,
@@ -40,12 +49,11 @@ class GrowthRepository {
                   THEN (ps.bodyweight_load->>'additionalWeightKg')::numeric ELSE ps.weight END AS kg) load
                 WHERE load.kg IS NOT NULL AND (p.load_type IS NULL OR ps.load_type=p.load_type)
                   AND (p.manufacturer_id IS NULL OR ps.manufacturer_id=p.manufacturer_id)
-                  AND
-            """ + PerformedFacts.WEIGHT_EXERCISE + " AND " + PerformedFacts.WEIGHT + """
+                  AND ps.session_id=f.session_id AND ps.session_exercise_id=f.id AND
+            """ + PerformedFacts.WEIGHT + """
               ) sets
-              WHERE sets.started_at IS NOT NULL AND ws.deload_period_id IS NULL AND
-            """ + PerformedFacts.CLOSED + """
-              ORDER BY p.id,sets.started_at,se.id)
+              WHERE sets.started_at IS NOT NULL
+              ORDER BY p.id,sets.started_at,f.id) first
             )
             """;
     private static final String PERIOD = """
@@ -60,7 +68,7 @@ class GrowthRepository {
     List<GrowthResponse.Exercise> search(UUID owner, long generation, GrowthQuery query, GrowthQuery.Range range) {
         return jdbc.query("""
             WITH filter AS (SELECT normalize_workout_record_name(?) term, ?::text region),
-            owner AS (SELECT ?::uuid AS id, ?::bigint AS generation),
+            owner AS (SELECT ?::uuid AS id, ?::bigint AS generation, NULL::uuid AS standard),
             """ + POINTS + """
             , grouped AS (
               SELECT a.standard_exercise_id,max(a.occurred_at) last_point_at,
@@ -83,19 +91,19 @@ class GrowthRepository {
     }
 
     boolean hasPoint(UUID owner, long generation, UUID standard) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("WITH owner AS (SELECT ?::uuid AS id, ?::bigint AS generation)," + POINTS
-                + "SELECT EXISTS(SELECT 1 FROM points a WHERE a.standard_exercise_id=?)", Boolean.class, owner, generation, standard));
+        return Boolean.TRUE.equals(jdbc.queryForObject("WITH owner AS (SELECT ?::uuid AS id, ?::bigint AS generation, ?::uuid AS standard)," + POINTS
+                + "SELECT EXISTS(SELECT 1 FROM points a WHERE a.standard_exercise_id=?)", Boolean.class, owner, generation, standard, standard));
     }
 
     List<GrowthResponse.Point> points(UUID owner, long generation, UUID standard, GrowthQuery.Range range,
                                       GrowthQuery.Position cursor) {
-        var args = new ArrayList<>(Arrays.asList(owner, generation, range.until(), range.since(), range.since(), standard));
+        var args = new ArrayList<>(Arrays.asList(owner, generation, standard, range.until(), range.since(), range.since(), standard));
         if (cursor != null) {
             args.add(Timestamp.from(cursor.at()));
             args.add(cursor.id());
         }
         return jdbc.query("""
-            WITH owner AS (SELECT ?::uuid AS id, ?::bigint AS generation),
+            WITH owner AS (SELECT ?::uuid AS id, ?::bigint AS generation, ?::uuid AS standard),
             """ + POINTS + """
             SELECT a.id,a.placement_id,a.routine_name,a.previous_weight,a.approved_weight,a.occurred_at,a.recorded_at,a.source,
                 ws.id,a.performed_weight

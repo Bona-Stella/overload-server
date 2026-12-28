@@ -39,7 +39,11 @@ public class StandardExercise {
     @Column(name = "representative_gif_key", columnDefinition = "text") private String representativeGifKey;
     @Column(name = "muscle_targets_reviewed", nullable = false) private boolean muscleTargetsReviewed;
     @Column(name = "splits_reviewed", nullable = false) private boolean splitsReviewed;
-    @org.hibernate.annotations.Formula("catalog_has_first_primary(id)") private boolean firstPrimaryReviewed;
+    // Same rule as catalog_has_first_primary, written out because the function call is slow for a whole catalog.
+    @org.hibernate.annotations.Formula("""
+            coalesce((select m.is_active from exercise_muscle em join muscle m on m.id=em.muscle_id
+                where em.standard_exercise_id=id and em.role='PRIMARY' order by em.primary_order fetch first 1 rows only), false)
+            """) private boolean firstPrimaryReviewed;
     @Column(name = "is_active", nullable = false) private boolean active;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;

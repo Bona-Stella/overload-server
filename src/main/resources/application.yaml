@@ -20,6 +20,12 @@ spring:
       flush-mode: immediate
 server:
   forward-headers-strategy: none
+  compression:
+    # The catalog and the statistics answer with up to 100 KB of text. The size limit only applies to answers that
+    # state their length, so most short JSON answers are compressed as well.
+    enabled: true
+    mime-types: application/json
+    min-response-size: 2KB
 management:
   server:
     port: -1
