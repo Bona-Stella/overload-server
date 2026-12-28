@@ -34,7 +34,7 @@
 
 ### 새 채팅에서 시작하기
 
-현재 WORK 03-B(v0.15.73) 앱 진입은 기존 V87 인증 계약을 사용하는 프런트엔드 통합이다. 신규 일반 회원의 온보딩은 WORK 03-C의 미확정 예정 작업이다. [PWA 인증](../overload-pwa/docs/engineering/authentication.md) · [서버 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)
+WORK 03의 온보딩 및 사용 가이드 개발과 소유자 PWA 검수를 마쳤다. [계정별 가이드 상태](docs/api/guide-states.md)는 V88에서 구현했고 격리 환경에서 검증했다. 일반 제품 공개와 운영 배포는 별도다. [PWA 인증](../overload-pwa/docs/engineering/authentication.md) · [서버 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)
 
 서버 작업은 [Backend AGENTS.md](AGENTS.md#3-required-engineering-documents)와 [Backend 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)에서 시작합니다. UI·PWA를 맡는 `overload-pwa`와 연동할 때는 양쪽 진입점과 해당 API·테스트 환경을 확인합니다. 새 ChatGPT 채팅에 제공할 최소 자료는 [Frontend README의 공통 시작 안내](../overload-pwa/README.md#새-채팅에서-시작하기)에 있습니다.
 

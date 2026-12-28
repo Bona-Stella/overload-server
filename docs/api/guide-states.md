@@ -1,6 +1,6 @@
 # 계정별 스팟라이트 가이드 상태
 
-WORK 03-C-09-02 · [제품 노출·종료 정책](../../../overload-pwa/docs/product/spotlight-guides.md) · [트랜잭션과 후속 PWA 동기화 계획](../plans/spotlight-guide-state.md) · [V88 저장 구조](../database/schema.md#user_guide_states)
+WORK 03-C-09-02 · [제품 노출·종료 정책](../../../overload-pwa/docs/product/spotlight-guides.md) · [트랜잭션과 PWA 동기화](../plans/spotlight-guide-state.md) · [V88 저장 구조](../database/schema.md#user_guide_states)
 
 두 요청 모두 [현재 SESSION 쿠키](authentication.md)를 사용한다. FREE·PLUS·예약 내부 developer가 대상이다. 공개 DEMO는 조회와 쓰기를 모두 거부한다. TEST 등급 자체로 판정하지 않는다. 내부 계정 로그인에 대한 기존 환경 제한도 유지된다. 다른 소유자를 선택하는 경로나 쿼리가 없다. 성공과 오류 모두 `Cache-Control: no-store`를 적용한다.
 
@@ -65,7 +65,7 @@ WORK 03-C-09-02 · [제품 노출·종료 정책](../../../overload-pwa/docs/pro
 
 - 첫 유효한 종료에만 행을 만든다. 동일·하위 요청도 이 트랜잭션이 확정한 전체 상태를 200으로 반환한다. 동시에 처리된 다른 응답의 도착 순서를 최신 상태의 기준으로 사용하지 않는다.
 - MANUAL은 상태만 반영하고 항상 false를 반환한다. 계정 최초 AUTO는 수동 완료 뒤 상태 승격이 없어도 권한을 배정한다. 다른 가이드 또는 다른 기기와 경합해도 한 트랜잭션에서만 true다. 롤백 시 상태와 권한 모두 복원된다. 응답 유실 뒤 재전송하면 false다.
-- 비정상 종료·지연·유예·장애를 저장하지 않는다. 초기화·재지급·표시 확인 API는 없다. 실제 안내 표시와 미전송 복구는 후속 PWA 범위다.
+- 비정상 종료·지연·유예·장애를 저장하지 않는다. 초기화·재지급·표시 확인 API는 없다. 실제 안내 표시와 미전송 복구는 [PWA에서 처리한다](../../../overload-pwa/docs/product/spotlight-guides.md#guide-recovery).
 
 ## 거부와 실패
 

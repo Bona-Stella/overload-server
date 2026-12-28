@@ -57,6 +57,8 @@ Task 006의 나머지 운동·인증 정책과 Task 008의 휴식 설정 조회 
 
 ### 1.1 현재 개발 현황
 
+**2026-12-28 · WORK 03-C-10-03 · 사용 가이드 개발 마감.** 서버 `8914337`의 [계정별 가이드 상태 API](../api/guide-states.md)와 PWA `91bb00f`의 연동을 격리 환경에서 검증했고 소유자가 설치형 PWA를 직접 검수해 최종 승인했다. [PWA 검증 범위와 미확인 항목](../../../overload-pwa/docs/engineering/frontend.md#work03-guide-status)을 참고한다. 서버 구현과 V88 마이그레이션은 기존 커밋을 유지한다. 마감 과정에서 공통·운영 DB를 변경하거나 제품을 공개·배포하지 않았다. 공개 전 대상 환경의 Flyway 이력과 계약을 확인한다. 계정의 완료 상태와 최초 안내 권한은 운동 초기화나 재설치로 초기화하지 않는다.
+
 **2026-12-27 · WORK 03-C-09-02 · 계정별 가이드 상태 서버 구현.** 서버 `19a369e`과 이 단계 작업 트리, PWA `0678cfe` 기준이다. [V88 전용 행](../database/schema.md#user_guide_states), [GET/PATCH](../api/guide-states.md), [잠금과 최초 자동 종료 안내](../plans/spotlight-guide-state.md#model)를 구현했다. 권한은 계정당 한 번 배정하며 화면 표시 성공을 뜻하지 않는다. 가입·조회·운동 데이터 초기화에서 가이드 행을 생성하지 않는다. 탈퇴 시 사용자 FK로 삭제한다.
 
 격리 PostgreSQL 18.6과 루프백 Spring HTTP로 48개 전이, 독립 트랜잭션과 응답 유실·롤백, 탈퇴·운동 초기화의 경합을 확인했다. [신규 검사](../../src/test/java/com/overload/overload_server/guide/GuideStateIntegrationTests.java)와 [계정·운동 생명주기](../../src/test/java/com/overload/overload_server/workoutsession/WorkoutSessionIntegrationTests.java)를 함께 검증한다. 공통 검수·개인·보존·운영 DB에는 적용하지 않았다. 공지·기준 데이터·공개 체험 정비와 복원 도구는 현행 V88을 확인한다. 해당 도구로 이전 환경을 전환하지 않는다. PWA의 실제 API 호출·자동 노출·재전송·설정·안내 표시, 통합 시점과 실기기 검증은 후속 범위다.

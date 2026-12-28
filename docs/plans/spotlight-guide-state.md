@@ -1,6 +1,6 @@
 # WORK 03-C-08 · 스팟라이트 계정 저장과 기기 동기화
 
-2026-12-27 · **03-C-09-02 서버 구현**. [V88 전용 테이블](../database/schema.md#user_guide_states)과 [GET/PATCH 계약](../api/guide-states.md)을 적용한다. [제품 정책과 전이표](../../../overload-pwa/docs/product/spotlight-guides.md#transitions)를 유지한다. PWA 실제 노출·설정·표시 안내·동기화는 후속 설계다.
+2026-12-27 · **03-C-09-02 서버 구현**. [V88 전용 테이블](../database/schema.md#user_guide_states)과 [GET/PATCH 계약](../api/guide-states.md)을 적용한다. [제품 정책과 전이표](../../../overload-pwa/docs/product/spotlight-guides.md#transitions)를 유지한다. 2026-12-28에 [PWA 연동과 소유자 검수](../../../overload-pwa/docs/engineering/frontend.md#work03-guide-status)를 마쳤다.
 
 ## 1. 저장 경계 선택
 
@@ -149,4 +149,4 @@
 
 [서버 구현](../../src/main/java/com/overload/overload_server/guide/)은 현재 계정 상태와 최초 안내 배정만 처리한다. 격리 PostgreSQL에서 [V87→V88](../../src/test/java/com/overload/overload_server/database/PostgresMigrationTests.java)과 [실제 HTTP·동시성](../../src/test/java/com/overload/overload_server/guide/GuideStateIntegrationTests.java)을 검증한다. 실제 DB 전환과 PWA 배포는 별개다.
 
-[통합 시나리오 G01~G17](../../../overload-pwa/docs/product/spotlight-guides.md#scenarios) 중 자동 실행·복귀·사용자 교체·오프라인 재전송·실기기 표시·운동 시작 지연은 후속 PWA 검증이다. G16의 250ms는 서버 API 합격선으로 사용하지 않는다. 기존 클라이언트의 API와 저장 형식은 유지되며 이 서버 추가만으로 필수 업데이트나 로컬 초기화가 필요하지 않다.
+[통합 시나리오 G01~G17](../../../overload-pwa/docs/product/spotlight-guides.md#scenarios)의 자동 검사와 소유자 PWA 승인은 별도로 기록했다. 일부 기기·장애 조합에는 개별 확인이 남아 있다. G16의 250ms는 서버 API 합격선으로 사용하지 않는다. 기존 클라이언트의 API와 저장 형식은 유지되며 이 서버 추가만으로 필수 업데이트나 로컬 초기화가 필요하지 않다.
