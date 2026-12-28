@@ -34,7 +34,7 @@ DNS-only 전환 후에는 브라우저가 HOMELAB Caddy에 연결하고 Caddy가
 HOMELAB의 Spring 실행 환경에 [first-ci.env](../../deploy/production/first-ci.env)의 정책 값을 적용한다. 일반 PWA 프로덕션 빌드(`npm run build`)와 [공개 HTTPS 라우팅](../../deploy/production/Caddyfile.app)을 사용한다. 예약 developer 계정은 운영 프로필에서 신규 로그인과 기존 세션 접근이 차단된다. 공개 DEMO와 일반 Google OAuth·이메일 OTP 가입 및 로그인을 허용한다.
 
 - `OVERLOAD_PUBLIC_DEMO_DATABASE`에는 배포 DB의 실제 이름을 지정한다. DB는 배포할 이미지의 [스키마 버전](../../deploy/production/CI-HANDOFF.md#schema-label)과 표준 카탈로그 6판을 적용하고 독립 복원 원장을 연결한다. `baselineTraining`의 `maintain-production-demo --db=<DB 이름> --owner=demo@overload.test --account-id=19ba717d-5187-4386-bdaa-89945b66be68` 워커로 당일 기준 이력을 준비하고 자정 갱신을 운영한다. [DEMO 운영](../../deploy/production/PRIVACY-AND-RECOVERY.md#demo)
-- `AUTH_TRUSTED_PROXY_IPS`, `OTP_HMAC_KEY`, 이메일 암호화·검색 키, `OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 배포 환경에서 공급한다. `GOOGLE_REDIRECT_URI`와 `AUTH_FRONTEND_RETURN_URI`는 실제 HTTPS 앱 호스트의 `/login/oauth2/code/google`과 `/auth/complete`를 지정한다. 연락처·수단 연결 복귀 주소도 같은 호스트로 맞춘다.
+- `AUTH_TRUSTED_PROXY_IPS`, `OTP_HMAC_KEY`, 이메일 암호화·검색 키, `OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 배포 환경에서 공급한다. `GOOGLE_REDIRECT_URI`와 `AUTH_FRONTEND_RETURN_URI`는 실제 HTTPS 앱 호스트의 `/login/oauth2/code/google`과 `/auth/complete`를 지정한다. 로그인 수단 연결의 복귀 주소 `AUTH_LINK_FRONTEND_RETURN_URI`도 같은 호스트로 맞춘다.
 - 배포 후 developer OTP 요청은 `503 EMAIL_LOGIN_UNAVAILABLE`, 당일 준비된 DEMO 로그인은 `204`와 TEST 세션, Google 시작은 `302`, 일반 이메일 로그인은 인증코드 수신과 제출 이후 `204` 및 일반 세션을 확인한다.
 
 ## 비밀·백업·회전

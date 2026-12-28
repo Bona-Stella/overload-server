@@ -9,7 +9,7 @@
 | 1 | 빈 PostgreSQL 18.7 앱 DB와 별도의 빈 복원 제어 DB를 만든다 | [최초 등록](../../docs/engineering/database-recovery.md#최초-등록) |
 | 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V90)까지 적용하고 표준 카탈로그 6판을 넣는다 | 실행 앱의 Flyway는 꺼 둔다 |
 | 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V90만 다룬다 |
-| 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`은 FRONTEND 이미지의 버전과 같게 한다 | [버전 대조](#version-check) |
+| 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`과 `OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION`은 둘 다 FRONTEND 이미지의 버전과 같게 한다 | [버전 대조](#version-check). 이미 설치된 앱은 새 서버의 응답을 읽지 못하므로 필수 업데이트로 연다 |
 | 5 | Public Caddy에 [보안 헤더](#script-src)와 허용 API 경로를 맞춘다 | 회원용 주소에서 관리자 경로는 404 |
 | 6 | HOMELAB의 `Caddyfile.frontend`를 PWA 저장소의 [`deploy/Caddyfile`](../../../overload-pwa/deploy/Caddyfile)과 같게 맞춘다 | [파일 압축](#static-compression) |
 | 7 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
@@ -74,5 +74,21 @@ CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL �
 - 이메일 OTP와 Google 로그인, developer 차단, 공개 DEMO 세션과 일반 회원 데이터의 격리
 - 회원 문의 접수, 회원용 주소의 관리자·관리 경로 404
 - 관리자 앱을 열었다면 관리자 로그인, 문의 처리, 활동 기록
+- HTML·JS·CSS의 `Content-Encoding`과 `script-src`가 있는 보안 헤더
+- 이전 앱을 쓰던 PC Chrome, iPhone Safari, iPhone 홈 화면 앱이 새 버전으로 바뀌는지. 저장소가 서로 달라 각각 본다
+- PC에서 시작한 운동을 iPhone에서 이어받고, 끝낸 기록이 양쪽에 같게 보이는지
 
 [PWA 배포 순서](../../../overload-pwa/docs/engineering/pwa-updates.md#배포-순서)
+
+<a id="recovery-after-deploy"></a>
+
+## 문제가 생겼을 때
+
+게이트웨이를 닫아 이용을 멈추고 어디의 문제인지 먼저 나눈다. 1차 배포로는 되돌리지 않는다.
+
+| 문제가 생긴 곳 | 할 일 |
+| --- | --- |
+| 게이트웨이를 열기 전 | 닫아 둔 채 고치고 해당 순서부터 다시 한다. 이용 기록이 없으므로 DB를 새로 만들어도 된다 |
+| 앱 화면 | 고친 앱을 더 높은 PATCH 버전으로 배포한다. 새 버전을 한 번 연 기기는 서버의 버전을 낮춰도 이전 앱으로 돌아가지 않는다 |
+| 서버 | 스키마와 앱 버전이 같은 직전 2차 이미지가 있으면 그 이미지로 바꾼다. 없으면 고친 이미지를 배포한다 |
+| DB | V90 백업을 새 DB에 [복원](../../docs/engineering/database-recovery.md#복원)한다. 백업 뒤에 남긴 일반 기록은 사라질 수 있다 |
