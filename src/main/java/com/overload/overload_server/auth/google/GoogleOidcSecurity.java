@@ -160,6 +160,8 @@ public class GoogleOidcSecurity {
 						OperationalLog.event(Level.INFO, "auth", "auth-oidc", "auth.oidc.session_established", "SUCCESS")
 								.log("Google login session established");
 						redirect(request,response,exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/":frontend.success());
+					} catch (AccountProvisioningService.AccountSuspended suspended) {
+						fail(request, response, exactGet(request,ADMIN_CALLBACK) ? failure(request) : frontend.suspended(suspended.reason()));
 					} catch (RuntimeException exception) {
 						OperationalLog.failure("auth-oidc", "auth.oidc.session_failed", "SESSION_ESTABLISHMENT", exception, Level.WARN);
 						fail(request, response);
@@ -231,7 +233,13 @@ public class GoogleOidcSecurity {
 		response.setHeader("Location", path.startsWith("/") ? request.getContextPath() + path : path);
 	}
 
-	private void fail(HttpServletRequest request, HttpServletResponse response) {
+	private String failure(HttpServletRequest request) {
+		return exactGet(request,ADMIN_START)||exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/?login=failed":frontend.failure();
+	}
+
+	private void fail(HttpServletRequest request, HttpServletResponse response) { fail(request, response, failure(request)); }
+
+	private void fail(HttpServletRequest request, HttpServletResponse response, String destination) {
 		SecurityContextHolder.clearContext();
 		try {
 			if (request.getSession(false) != null) {
@@ -240,7 +248,7 @@ public class GoogleOidcSecurity {
 		} catch (RuntimeException cleanupFailure) {
 			// Store failure must not turn into a success redirect or leak provider/request details.
 		}
-		redirect(request,response,exactGet(request,ADMIN_START)||exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/?login=failed":frontend.failure());
+		redirect(request,response,destination);
 	}
 
 	private final class BrowserBoundary extends OncePerRequestFilter {

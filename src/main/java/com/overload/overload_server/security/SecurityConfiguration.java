@@ -144,6 +144,10 @@ public class SecurityConfiguration {
                                         ? devices.currentDevice(principal.userId(), session.getId()) : null;
                                 devices.revokeCurrent(principal.userId(), session.getId());
                                 if (device != null) workouts.expireDemoDevice(device);
+								var operators = adminAccess.getIfAvailable();
+								if (operators != null && com.overload.overload_server.admin.AdminScope.isAdmin(request)) {
+									operators.recordLogout(request, principal.userId());
+								}
 							}
 						})
 						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)))

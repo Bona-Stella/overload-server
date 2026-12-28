@@ -158,6 +158,8 @@ public class GoogleSignup {
                 accounts.requireCurrentGoogleLogin(account.id(),google,attempt.generation());
                 accounts.requireCurrentEmailLogin(account.id(),protection.lookup(email.subject()),attempt.generation());
             });
+        } catch (AccountProvisioningService.AccountSuspended suspended) {
+            throw new OtpFailure(suspended);
         } catch (AccountProvisioningService.LoginAttemptSuperseded changed) {
             throw invalid();
         }

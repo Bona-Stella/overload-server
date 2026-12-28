@@ -78,7 +78,8 @@ public class AuthDeviceSessions {
 
     enum Access { DENIED, OTHER_SCOPE, ALLOWED }
 
-    /** Checks the login of every signed-in request. The activity time only needs minutes, so most requests write nothing. */
+    /** Checks the login of every signed-in request. A member's activity time only needs minutes, so most
+     * requests write nothing. An administrator login ends 30 minutes after its last request, so each one is stored. */
     Access access(String sessionId, UUID userId, boolean adminScope) {
 		if (production && InternalTestAccount.is(userId)) return Access.DENIED;
 		if (PublicDemoAccount.is(userId)) {
@@ -89,13 +90,15 @@ public class AuthDeviceSessions {
 				WITH current_membership AS (
 					SELECT d.id, d.admin_scope FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+					AND (NOT d.admin_scope OR d.login_started_at > ? AND d.last_authenticated_at > ?)
                     AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked)
 				), activity AS (
 					UPDATE auth_device_sessions SET last_authenticated_at = ?
-					WHERE id IN (SELECT id FROM current_membership) AND last_authenticated_at <= ?
+					WHERE id IN (SELECT id FROM current_membership) AND (admin_scope OR last_authenticated_at <= ?)
 				)
 				SELECT admin_scope FROM current_membership
 				""", Boolean.class, sessionId, userId, userId.toString(), System.currentTimeMillis(),
+				Timestamp.from(now.minus(SessionPolicy.ADMIN_LIFETIME)), Timestamp.from(now.minus(SessionPolicy.ADMIN_IDLE_TIMEOUT)),
 				Timestamp.from(now), Timestamp.from(now.minus(ACTIVITY_INTERVAL))).stream().findFirst()
 				.map(scope -> scope == adminScope ? Access.ALLOWED : Access.OTHER_SCOPE).orElse(Access.DENIED);
 	}

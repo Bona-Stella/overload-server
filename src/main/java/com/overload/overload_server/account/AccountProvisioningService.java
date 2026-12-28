@@ -130,9 +130,19 @@ public class AccountProvisioningService {
 
 	public static final class SignupDocumentsRequired extends RuntimeException {}
 
-	public static final class LoginAttemptSuperseded extends RuntimeException {
+	public static class LoginAttemptSuperseded extends RuntimeException {
 		public LoginAttemptSuperseded() {
 			super("Login attempt needs a fresh start");
 		}
+	}
+
+	/** Raised only after the credential was proved. A caller that does not explain suspensions treats it as an ordinary refusal. */
+	public static final class AccountSuspended extends LoginAttemptSuperseded {
+		private final String reason;
+
+		AccountSuspended(String reason) { this.reason = reason; }
+
+		/** POLICY_VIOLATION, USER_REQUEST or OPERATIONS. */
+		public String reason() { return reason; }
 	}
 }

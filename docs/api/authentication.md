@@ -41,6 +41,18 @@
 
 일반 회원에게 필수 EMAIL 1개와 선택 Google 최대 1개를 제공한다. 별도 이메일 등록, EMAIL 연결·해제·교체, Google CONTACT는 삭제했다. 변경·연결·해제에는 현재 계정·세션·이메일에 유효한 10분 소유 증명이 필요하다. 변경은 기존 주소 증명과 새 주소 OTP를 모두 확인하고 이전 주소로 알린다. `409 EMAIL_UNCHANGED`, `409 EMAIL_UNAVAILABLE`, `403 EMAIL_OWNERSHIP_PROOF_REQUIRED`를 구분한다. OTP는 숫자 6자리 문자열, ID는 UUID다. 일반 발급의 requestWait은 retryAt과 checkedAt으로 계산한다. `401 OTP_INVALID`는 세션 만료와 다르다. `429 OTP_RATE_LIMITED`는 Retry-After를 따른다.
 
+### 이용 정지 안내
+
+정지된 회원이 인증을 마치면 로그인 대신 사유를 받는다. 인증하기 전에는 정지 여부를 알리지 않는다. 인증번호 요청은 다른 주소와 같은 `202`이고, 틀린 번호는 `401 OTP_INVALID`다.
+
+| 로그인 방법 | 응답 |
+| --- | --- |
+| 이메일 인증번호 | `403 {code:"ACCOUNT_SUSPENDED",reason}` |
+| Google | 로그인 실패 주소에 `?google=suspended&reason={reason}`을 붙여 이동 |
+| Google 추가 이메일 인증 | `POST /api/v1/auth/google/signup/verify`에서 `403 {code:"ACCOUNT_SUSPENDED",reason}` |
+
+`reason`은 `POLICY_VIOLATION`, `USER_REQUEST`, `OPERATIONS` 중 하나다. 관리자가 마지막 정지에서 고른 사유가 앞의 두 값이 아니거나 기록이 없으면 `OPERATIONS`다. 관리자 로그인에서는 정지를 구분하지 않고 일반 실패로 응답한다.
+
 ## Google 브라우저 플로우
 
 | 목적 | 시작 | 고정 콜백 |

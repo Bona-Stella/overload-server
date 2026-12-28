@@ -78,35 +78,4 @@ class AdminRoleConcurrencyIntegrationTests {
             }
         }
     }
-
-    private static final class OperatorClient implements AutoCloseable {
-        private final HttpClient client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
-        private final String origin;
-        private String token,header;
-        OperatorClient(String origin){this.origin=origin;}
-        void login(String email,EmailOtpFixtures.FakeSender mail) throws Exception {
-            csrf();
-            var challenge=send("/auth/email-otp/request","POST",Map.of("email",email));
-            assertThat(challenge.statusCode()).isEqualTo(202);
-            UUID id=UUID.fromString(JSON.readTree(challenge.body()).path("challengeId").asString());
-            assertThat(send("/auth/email-otp/verify","POST",Map.of("email",email,"challengeId",id,"code",mail.messages.get(id).code(),"deviceId",UUID.randomUUID())).statusCode()).isEqualTo(204);
-            csrf();
-        }
-        void csrf() throws Exception {
-            var res=send("/auth/csrf","GET",null);
-            assertThat(res.statusCode()).isEqualTo(200);
-            var json=JSON.readTree(res.body());token=json.path("token").asString();header=json.path("headerName").asString();
-        }
-        HttpResponse<String> change(UUID id,String field,String value,String expected) throws Exception {
-            return send("/users/"+id+"/"+field,"PUT",Map.of("value",value,"expected",expected,"expectedVersion",0,"reason","OPERATIONS"));
-        }
-        HttpResponse<String> send(String path,String method,Object payload) throws Exception {
-            var request=HttpRequest.newBuilder(URI.create(origin+AdminScope.PREFIX+path));
-            if(payload==null)request.GET();
-            else request.header("Origin",origin).header(header,token).header("Content-Type","application/json")
-                .method(method,HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(payload)));
-            return client.send(request.build(),HttpResponse.BodyHandlers.ofString());
-        }
-        @Override public void close(){client.close();}
-    }
 }

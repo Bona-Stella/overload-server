@@ -18,10 +18,11 @@ public class AdminController {
     private final AdminNotices notices;
     private final AdminOperations operations;
     private final AdminInvitations invitations;
+    private final AdminInquiries inquiries;
     private final org.springframework.core.env.Environment environment;
 
-    AdminController(AdminAccess access,AdminUsers users,AdminNotices notices,AdminOperations operations,AdminInvitations invitations, org.springframework.core.env.Environment environment) {
-        this.access=access; this.users=users; this.notices=notices; this.operations=operations; this.invitations=invitations; this.environment=environment;
+    AdminController(AdminAccess access,AdminUsers users,AdminNotices notices,AdminOperations operations,AdminInvitations invitations,AdminInquiries inquiries, org.springframework.core.env.Environment environment) {
+        this.access=access; this.users=users; this.notices=notices; this.operations=operations; this.invitations=invitations; this.inquiries=inquiries; this.environment=environment;
     }
 
     @GetMapping("/auth/options")
@@ -93,6 +94,27 @@ public class AdminController {
     @DeleteMapping("/notices/{id}")
     Object deleteNotice(HttpServletRequest r,@PathVariable UUID id,@RequestBody AdminNotices.Publication body) {
         return checked(r,id,"NOTICE_DELETE",()->{ notices.delete(r,id,body); return ResponseEntity.noContent().build(); });
+    }
+    @GetMapping("/inquiries")
+    Object inquiries(HttpServletRequest r,@RequestParam(required=false) String kind,@RequestParam(required=false) String status,
+        @RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size) {
+        return checked(r,null,"INQUIRY_LIST",()->inquiries.list(r,kind,status,page,size));
+    }
+    @GetMapping("/inquiries/{id}")
+    Object inquiry(HttpServletRequest r,@PathVariable UUID id) { return checked(r,null,"INQUIRY_READ",()->inquiries.detail(r,id)); }
+    @GetMapping("/inquiries/{id}/contact")
+    Object inquiryContact(HttpServletRequest r,@PathVariable UUID id) { return checked(r,null,"INQUIRY_CONTACT_READ",()->inquiries.contact(r,id)); }
+    @PutMapping("/inquiries/status")
+    Object inquiryStatuses(HttpServletRequest r,@RequestBody AdminInquiries.Selection body) {
+        return checked(r,null,"INQUIRY_STATUS",()->inquiries.statuses(r,body));
+    }
+    @DeleteMapping("/inquiries")
+    Object inquiryDelete(HttpServletRequest r,@RequestBody AdminInquiries.Selection body) {
+        return checked(r,null,"INQUIRY_DELETE",()->inquiries.delete(r,body));
+    }
+    @PutMapping("/inquiries/{id}/status")
+    Object inquiryStatus(HttpServletRequest r,@PathVariable UUID id,@RequestBody AdminInquiries.Change body) {
+        return checked(r,null,"INQUIRY_STATUS",()->inquiries.status(r,id,body));
     }
     @GetMapping("/operations")
     Object operations(HttpServletRequest r) { return checked(r,null,"OPERATIONS_READ",()->operations.operations(r)); }

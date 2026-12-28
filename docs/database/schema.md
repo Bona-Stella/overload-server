@@ -1,8 +1,8 @@
 # Overload DB 설계서
 
-이 문서는 Flyway V1~V88을 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했고, V88의 `user_guide_states`는 SQL과 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
+이 문서는 Flyway V1~V89를 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했고, V88의 `user_guide_states`와 V89의 `support_inquiries`는 SQL과 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
 
-기본 테이블 65개, 컬럼 582개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
+기본 테이블 66개, 컬럼 592개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
 
 읽는 법:
 
@@ -18,7 +18,7 @@
 - [4. 주간 프리셋·일정·일별 판단](#4-주간-프리셋일정일별-판단)
 - [5. 운동 세션·수행·정정·성장](#5-운동-세션수행정정성장)
 - [6. 디로딩 분석·기간·임시 계획](#6-디로딩-분석기간임시-계획)
-- [7. 공지·공개 체험·관리자·복구](#7-공지공개-체험관리자복구)
+- [7. 공지·문의·공개 체험·관리자·복구](#7-공지문의공개-체험관리자복구)
 - [8. 뷰와 데이터 보존](#8-뷰와-데이터-보존)
 - [9. 전체 운동 데이터 초기화](#9-전체-운동-데이터-초기화)
 - [10. 회원 탈퇴의 물리 삭제와 로그인 세대](#10-회원-탈퇴의-물리-삭제와-로그인-세대)
@@ -1624,7 +1624,7 @@ epoch별 주간 분석 입력, 기여도 분수와 재검토 상태를 저장한
 | `deload_routines_created_at_check` | `CHECK (isfinite(created_at))` |
 | `deload_routines_version_check` | `CHECK ((version >= 0))` |
 
-## 7. 공지·공개 체험·관리자·복구
+## 7. 공지·문의·공개 체험·관리자·복구
 
 ### `notices`
 
@@ -1683,6 +1683,41 @@ epoch별 주간 분석 입력, 기여도 분수와 재검토 상태를 저장한
 | `account_notice_reads_notice_id_fkey` | `FOREIGN KEY (notice_id) REFERENCES notices(id) ON DELETE CASCADE` |
 | `account_notice_reads_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
 | `account_notice_reads_read_revision_check` | `CHECK ((read_revision > 0))` |
+
+### `support_inquiries`
+
+회원이 앱에서 보낸 문의입니다. 운동 세대와 관계없어 초기화 뒤에도 유지되고, 탈퇴하면 함께 삭제됩니다. 완료한 문의는 30일 뒤 정리 작업이 지웁니다. 접수 횟수 제한은 이 표의 시각과 상태로 계산합니다. [문의 접수 API](../api/support-inquiries.md) · [관리자 문의 관리](../api/admin.md#문의-관리)
+
+| 컬럼 | 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | NO | — | PK | 클라이언트가 만든 요청 ID. 다시 보내도 중복 행을 만들지 않는다. |
+| `user_id` | `uuid` | NO | — | FK | 보낸 계정. |
+| `kind` | `text` | NO | — | — | BUG·FEATURE·GENERAL. |
+| `body` | `text` | NO | — | — | 문의 본문. |
+| `app_version` | `text` | YES | — | — | 보낸 앱의 버전. |
+| `execution` | `text` | YES | — | — | browser·standalone. |
+| `error_detail` | `jsonb` | YES | — | — | 버그 신고에 첨부한 오류 상세. |
+| `status` | `text` | NO | `'RECEIVED'::text` | — | RECEIVED·IN_PROGRESS·DONE. |
+| `created_at` | `timestamptz` | NO | — | — | 접수 시각. |
+| `completed_at` | `timestamptz` | YES | — | — | 완료 시각. DONE일 때만 있다. |
+
+| 제약조건 | 정의 |
+| --- | --- |
+| `support_inquiries_pkey` | `PRIMARY KEY (id)` |
+| `support_inquiries_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
+| `support_inquiries_app_version_check` | `CHECK ((char_length(app_version) <= 32))` |
+| `support_inquiries_body_check` | `CHECK (((char_length(btrim(body)) > 0) AND (char_length(body) <= 2000)))` |
+| `support_inquiries_check` | `CHECK (((error_detail IS NULL) OR ((kind = 'BUG'::text) AND (jsonb_typeof(error_detail) = 'object'::text))))` |
+| `support_inquiries_check1` | `CHECK (((status = 'DONE'::text) = (completed_at IS NOT NULL)))` |
+| `support_inquiries_execution_check` | `CHECK ((execution = ANY (ARRAY['browser'::text, 'standalone'::text])))` |
+| `support_inquiries_kind_check` | `CHECK ((kind = ANY (ARRAY['BUG'::text, 'FEATURE'::text, 'GENERAL'::text])))` |
+| `support_inquiries_status_check` | `CHECK ((status = ANY (ARRAY['RECEIVED'::text, 'IN_PROGRESS'::text, 'DONE'::text])))` |
+
+| 별도 인덱스 | 정의 |
+| --- | --- |
+| `support_inquiries_owner` | `CREATE INDEX support_inquiries_owner ON support_inquiries USING btree (user_id, created_at DESC)` |
+| `support_inquiries_listing` | `CREATE INDEX support_inquiries_listing ON support_inquiries USING btree (kind, created_at DESC, id DESC)` |
+| `support_inquiries_completed` | `CREATE INDEX support_inquiries_completed ON support_inquiries USING btree (completed_at) WHERE (status = 'DONE'::text)` |
 
 ### `public_demo_baseline`
 
@@ -1924,7 +1959,7 @@ epoch별 주간 분석 입력, 기여도 분수와 재검토 상태를 저장한
 2. `email_otp_challenges`에서 `reauth_user_id`가 일치하는 챌린지와 현재 계정의 고유 EMAIL 로그인 신원에 해당하는 LOGIN 챌린지를 찾는다. 연결된 `email_otp_limits.active_challenge_id`를 비우고 `email_otp_login_claims`와 챌린지를 차례로 삭제한다. UUID 기반 REAUTH·CONTACT_ENROLL·CONTACT_CHANGE 제한과 요청·검증 주소 버킷도 삭제한다. 공용 주소·IP 기반 버킷은 기존 제한 기간을 적용한다. 다른 계정의 대표 이메일이 같은 경우 대표 이메일 문자열만으로 그 계정의 챌린지를 선택하지 않는다.
 3. google_identity_change_versions와 auth_identities를 같은 탈퇴 거래에서 제거한다. 사용자 및 세션에 연결된 google_signup_attempts는 연쇄 삭제된다.
 4. `spring_session.principal_name`이 사용자 UUID이거나 그 사용자의 기기 멤버십에 연결된 JDBC 세션을 삭제한다. `spring_session_attributes`와 `auth_device_sessions`가 FK로 연쇄 삭제된다.
-5. `users` 삭제로 `exercise_video_access`, `exercise_video_usage`와 남아 있는 해당 사용자 멤버십이 FK로 연쇄 삭제된다. 공용 카탈로그와 다른 계정 행은 유지된다. 계정의 운동 세대 증가 및 초기 운동 생성은 전체 초기화 경로에서 수행한다.
+5. `users` 삭제로 `exercise_video_access`, `exercise_video_usage`, `support_inquiries`와 남아 있는 해당 사용자 멤버십이 FK로 연쇄 삭제된다. 공용 카탈로그와 다른 계정 행은 유지된다. 계정의 운동 세대 증가 및 초기 운동 생성은 전체 초기화 경로에서 수행한다.
 
 V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `singleton=TRUE`와 음이 아닌 BIGINT `generation`으로 구성되며 초기값은 0이다. 사용자 UUID, 신원 및 탈퇴 시각을 저장하는 열은 없다. `email_otp_challenges.login_generation`과 `auth_identities.login_generation`은 기본값 0의 non-null BIGINT다. V61에서 이어지는 신원은 세대 0에 속한다. Google 익명 시작은 같은 세대를 기존 JDBC Pending에 저장한다.
 
@@ -1948,5 +1983,6 @@ V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `sin
 | V82~V83 | 삭제한 운동의 값과 그 값에서 나온 평가·권고 참조를 함께 지운다 |
 | V87 | 연락처 이메일을 로그인 이메일 하나로 합쳤다 |
 | V88 | 계정별 가이드 상태 테이블을 더했다 |
+| V89 | 회원 문의 테이블을 더했다 |
 
 JPA는 `ddl-auto=validate`이며 Spring Session의 자체 초기화는 끕니다. 복합 FK, 부분 인덱스, 트리거, 함수는 Flyway SQL이 정의합니다. 봉인된 계획·평가·기록은 트리거로 바꿀 수 없게 막습니다.

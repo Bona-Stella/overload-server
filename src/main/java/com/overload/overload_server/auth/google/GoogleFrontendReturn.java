@@ -50,6 +50,8 @@ final class GoogleFrontendReturn {
     }
     String success() { return success; }
     String failure() { return failure; }
+    /** The reason is one of the fixed member-facing categories, never provider or request data. */
+    String suspended(String reason) { return failure + "?google=suspended&reason=" + reason; }
     String pending() { return success.startsWith("/") ? "/api/v1/auth/google/signup" : success + "?google=signup"; }
     String linkSuccess() { return linkSuccess; }
     String linkFailure() { return linkFailure; }

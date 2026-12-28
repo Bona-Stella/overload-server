@@ -2,6 +2,8 @@ package com.overload.overload_server.auth.email;
 
 import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.account.SignupDocuments;
+import com.overload.overload_server.admin.AdminAccess;
+import com.overload.overload_server.admin.AdminScope;
 import com.overload.overload_server.security.VerifiedSessionLogin;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,11 +29,13 @@ public class EmailOtpController {
 	private final VerifiedSessionLogin sessions;
 	private final OtpClientAddress clientAddress;
 	private final com.overload.overload_server.auth.identity.LoginAvailability availability;
+	private final AdminAccess admins;
 
-	EmailOtpController(EmailOtpService otp, VerifiedSessionLogin sessions,
+	EmailOtpController(EmailOtpService otp, VerifiedSessionLogin sessions, AdminAccess admins,
 			com.overload.overload_server.auth.identity.LoginAvailability availability, OtpClientAddress clientAddress) {
 		this.otp = otp;
 		this.sessions = sessions;
+		this.admins = admins;
 		this.availability=availability;
 		this.clientAddress=clientAddress;
 	}
@@ -40,14 +44,15 @@ public class EmailOtpController {
 	ResponseEntity<Map<String, Object>> request(@RequestBody Request body, HttpServletRequest request) {
 		requireEnabled();
 		requireAnonymous();
-		var admin = com.overload.overload_server.admin.AdminScope.isAdmin(request);
-        if (admin) otp.requireAdminLogin(body.email());
+		var admin = AdminScope.isAdmin(request);
         var documents = body.signupDocuments();
         if (admin && documents != null) throw new OtpFailure(400, "INVALID_REQUEST");
 		if (documents != null && !documents.current()) throw new OtpFailure(409, "SIGNUP_DOCUMENTS_REQUIRED");
 		var presented = documents == null ? null : documents.presentedNow();
 		var browser = request.getSession();
-		var challenge = otp.requestLogin(body.email(), AuthEmailRequest.from(request, clientAddress.resolve(request)), browserNonce(browser));
+		var origin = AuthEmailRequest.from(request, clientAddress.resolve(request));
+		var challenge = admin ? otp.requestAdminLogin(body.email(), origin, browserNonce(browser))
+				: otp.requestLogin(body.email(), origin, browserNonce(browser));
 		if (presented != null) browser.setAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE + ":" + challenge.challengeId(), presented);
 		return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
 				.body(challenge.response());
@@ -61,10 +66,9 @@ public class EmailOtpController {
 		var browser = request.getSession();
 		var presented = browser.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE + ":" + body.challengeId());
 		var documents = presented instanceof SignupDocuments.Presented attempt ? attempt : null;
-		var admin = com.overload.overload_server.admin.AdminScope.isAdmin(request);
-        if (admin) otp.requireAdminLogin(body.email());
-        var verified = otp.verifyLogin(body.email(), body.challengeId(), body.code(), clientAddress.resolve(request),
-				browserNonce(browser), browser.getId(), documents);
+		var verified = AdminScope.isAdmin(request) ? verifyAdmin(body, request)
+				: otp.verifyLogin(body.email(), body.challengeId(), body.code(), clientAddress.resolve(request),
+						browserNonce(browser), browser.getId(), documents);
 		try {
 			var owner = verified.account().id();
 			sessions.establish(request, response, owner, body.deviceId(),
@@ -77,6 +81,22 @@ public class EmailOtpController {
 		}
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
+
+	private EmailOtpService.VerifiedLogin verifyAdmin(Verification body, HttpServletRequest request) {
+		var browser = request.getSession();
+		var ip = clientAddress.resolve(request);
+		var operator = otp.activeOperator(body.email());
+		if (operator.isEmpty()) {
+			throw otp.rejectAdminLogin(body.email(), body.challengeId(), body.code(), ip, browserNonce(browser), browser.getId());
+		}
+		try {
+			return otp.verifyLogin(body.email(), body.challengeId(), body.code(), ip, browserNonce(browser), browser.getId(), null);
+		} catch (OtpFailure failure) {
+			if (failure.status == 401) admins.recordLoginFailure(request, operator.get());
+			throw failure;
+		}
+	}
+
 	@PostMapping("/api/v1/auth/public-demo/login")
 	ResponseEntity<Void> publicDemo(@RequestBody Request body, HttpServletRequest request, HttpServletResponse response) {
 		requireAnonymous();

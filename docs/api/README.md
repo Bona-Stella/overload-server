@@ -11,6 +11,14 @@
 
 ## 제품 경로
 
+### 회원 문의 (1)
+
+[문의 접수](support-inquiries.md) · [관리자 문의 관리](admin.md#문의-관리). 로그인한 회원만 쓰며 공개 체험 계정은 거절한다.
+
+| 메서드 | HTTP 경로 |
+| --- | --- |
+| `POST` | `/api/v1/support/inquiries` |
+
 ### 상태·버전·진단 (3)
 
 공개 Health는 익명 요청에 `200 {"status":"UP"}`를 반환한다. DB 또는 전용 관리 readiness는 별도 확인 경로를 사용한다. [앱 버전](app-version.md) · [브라우저 진단](client-diagnostics.md) · [PWA 버전 검사](../../../overload-pwa/src/pwa/registration.ts) · [PWA 진단 호출](../../../overload-pwa/src/diagnostics/client.ts)

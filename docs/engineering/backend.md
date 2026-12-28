@@ -53,11 +53,11 @@ V1 출시 전 설계 우선·호환성·단순화·리팩터링·테스트 기�
 
 ### 1.1 현재 개발 현황
 
-2026-12-28 기준입니다. 스키마는 Flyway V88, 표준 카탈로그는 6판(운동 136종 중 새로 선택 가능 134종, 제조사 41개)입니다. PWA와 같은 버전으로 함께 배포하며 이전 클라이언트용 호환 경로는 없습니다. 지난 변경 과정은 Git 이력에서 확인합니다.
+2026-12-28 기준입니다. 스키마는 Flyway V89, 표준 카탈로그는 6판(운동 136종 중 새로 선택 가능 134종, 제조사 41개)입니다. PWA와 같은 버전으로 함께 배포하며 이전 클라이언트용 호환 경로는 없습니다. 지난 변경 과정은 Git 이력에서 확인합니다.
 
 | 영역 | 현재 제공하는 기능 | 계약 |
 |---|---|---|
-| 인증·계정 | 이메일 OTP, Google 로그인, 가입 문서 확인, 최근 본인 확인, JDBC 세션과 CSRF, 기기 목록과 원격 종료, 계정 등급(TEST·FREE·PLUS) | [인증 API](../api/authentication.md) · [세션 보안](security-session.md) · [이메일 OTP](email-otp.md) |
+| 인증·계정 | 이메일 OTP, Google 로그인, 가입 문서 확인, 이용 정지 안내, 최근 본인 확인, JDBC 세션과 CSRF, 기기 목록과 원격 종료, 계정 등급(TEST·FREE·PLUS) | [인증 API](../api/authentication.md) · [세션 보안](security-session.md) · [이메일 OTP](email-otp.md) |
 | 공개 체험 | 예약 계정 하나, 30분 비활동·2시간 절대 만료, 운동 중에는 비활동 만료 제외, 매일 기준 이력으로 복원 | [공개 체험 처리](security-session.md#공개-체험이-닫혔을-때) · [운영](local-postgresql.md#phase-1-09-c-공개-체험-계정) |
 | 루틴·일정 | 루틴과 조합, 파일 내보내기·가져오기, 일괄 삭제, 다중 주간 프리셋과 자동 순환 | [루틴](../api/routine-management.md) · [주간 일정](../api/weekly-schedule.md) |
 | 운동 세션 | 시작, 인계, 전체 스냅샷, 종료, 취소, 자동 종료, 종료 후 정정과 중량 승인 | [세션](../api/workout-sessions.md) |
@@ -67,7 +67,8 @@ V1 출시 전 설계 우선·호환성·단순화·리팩터링·테스트 기�
 | 사용 가이드 | 홈·루틴·운동·기록 가이드의 계정별 종료 상태와 다시 보기 안내 1회 배정 | [가이드 상태](../api/guide-states.md) · [저장과 동기화](../plans/spotlight-guide-state.md) |
 | 공지·앱 버전 | 게시 조건이 있는 공지와 읽음 기록, 최신·최소 지원 버전 | [공지](../api/notices.md) · [버전](../api/app-version.md) |
 | 초기화·탈퇴·복구 | 운동 세대 초기화, 회원 탈퇴, 독립 삭제 원장과 백업 복원 | [초기화](../api/workout-reset.md) · [탈퇴](../api/account-withdrawal.md) · [복구](database-recovery.md) |
-| 관리자 | 관리자 로그인과 권한, 회원·공지·운영 상태 API. 화면은 별도 관리자 저장소에 있다 | [관리자 API](../api/admin.md) · [보안 규칙](security-session.md#관리자-인증과-권한--v84v85) |
+| 회원 문의 | 앱에서 보낸 문의 접수와 횟수 제한, 완료 30일 뒤 삭제 | [문의 접수](../api/support-inquiries.md) |
+| 관리자 | 관리자 로그인과 세션 기한, 활동 기록, 회원·공지·문의·운영 상태 API, 이용 정지와 사유 안내. 화면은 별도 관리자 저장소에 있다 | [관리자 API](../api/admin.md) · [보안 규칙](security-session.md#관리자-인증과-권한--v84v85) |
 | 관측·진단 | 요청 ID, 구조화 로그, Actuator 지표, PWA 진단 수신 | [관측성](../../../overload-pwa/docs/engineering/observability.md) · [진단 API](../api/client-diagnostics.md) |
 
 운영 서버에는 아직 정식 배포하지 않았습니다. 운영 배포, 실제 메일과 Google 연결, 실기기 확인은 [배포 인수인계](../../deploy/production/CI-HANDOFF.md)에서 따로 확인합니다. 지난 장애와 성능 측정값은 [장애와 측정 기록](../../../overload-pwa/docs/engineering/records.md)에 있습니다.

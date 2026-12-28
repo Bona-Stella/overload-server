@@ -103,7 +103,7 @@ class AccountProvisioningIntegrationTests {
 				"google_identity_change_versions", "google_signup_attempts", "manufacturer", "muscle", "notices", "performed_sets", "progress_change_events",
 				"public_demo_baseline", "record_change_events", "recovery_binding", "recovery_receipts",
 				"routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises",
-				"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise",
+				"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise", "support_inquiries",
 				"user_guide_states", "user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
 				"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
 				"workout_calendar_control", "workout_sessions");

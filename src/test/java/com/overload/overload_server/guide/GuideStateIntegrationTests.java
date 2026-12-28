@@ -68,10 +68,10 @@ class GuideStateIntegrationTests {
         base = "http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort();
         Flyway flyway = app.getBean(Flyway.class);
         flyway.validate();
-        assertThat(flyway.info().applied()).hasSize(88);
+        assertThat(flyway.info().applied()).hasSize(89);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         jdbc.execute("CREATE EXTENSION pg_stat_statements");
-        log("empty", Map.of("migrations", 88, "validate", true, "repeat", 0));
+        log("empty", Map.of("migrations", 89, "validate", true, "repeat", 0));
     }
 
     @AfterAll

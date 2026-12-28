@@ -37,6 +37,16 @@ class SessionPolicyTests {
     }
 
 	@Test
+	void administratorSessionsUseTwelveHoursAndTheDemoCannot() {
+		var expires = START.plus(Duration.ofHours(12));
+		var session = session(new SessionMetadata(USER, START, expires, START));
+		assertThat(at(expires.minusNanos(1)).activeMetadata(session)).isPresent();
+		assertThat(at(expires).activeMetadata(session)).isEmpty();
+		var demo = com.overload.overload_server.account.PublicDemoAccount.ID;
+		assertThat(at(START).activeMetadata(session(new SessionMetadata(demo, START, expires, START)))).isEmpty();
+	}
+
+	@Test
 	void rejectsMissingMalformedFutureAndArtificiallyExtendedMetadata() {
 		var policy = at(START);
 		assertThat(policy.activeMetadata(null)).isEmpty();
