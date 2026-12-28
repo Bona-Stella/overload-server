@@ -1,6 +1,6 @@
 # 계정별 스팟라이트 가이드 상태
 
-홈·루틴·운동·기록 가이드를 회원이 끝냈는지 계정별로 저장한다. 일반 앱에서는 가이드를 꺼 두어 아직 호출하지 않는다. [노출·종료 정책](../../../overload-pwa/docs/product/spotlight-guides.md) · [앱의 동기화](../../../overload-pwa/docs/product/spotlight-guides.md#guide-recovery) · [저장 구조](../database/schema.md#user_guide_states)
+홈·루틴·운동·기록 가이드를 회원이 끝냈는지 계정별로 저장한다. [노출·종료 정책](../../../overload-pwa/docs/product/spotlight-guides.md) · [앱의 동기화](../../../overload-pwa/docs/product/spotlight-guides.md#guide-recovery) · [저장 구조](../database/schema.md#user_guide_states)
 
 두 요청 모두 [현재 SESSION 쿠키](authentication.md)를 사용한다. FREE·PLUS·예약 내부 developer가 대상이다. 공개 DEMO는 조회와 쓰기를 모두 거부한다. TEST 등급 자체로 판정하지 않는다. 내부 계정 로그인에 대한 기존 환경 제한도 유지된다. 다른 소유자를 선택하는 경로나 쿼리가 없다. 성공과 오류 모두 `Cache-Control: no-store`를 적용한다.
 
