@@ -68,15 +68,14 @@ node tests/fixtures/verify-v22-pwa.mjs "$review_run" sync 3000
 
 이 검사들은 가이드를 모두 본 회원으로 시작한다. 새 회원의 첫 가이드는 [가이드 확인](../../../overload-pwa/scripts/review/ONBOARDING-PREVIEW.md#guide-integration)에서 본다.
 
-같은 일회용 실행에서 기능별 확인도 할 수 있다. `<run-id>`는 Backend가 출력한 UUID다. 아래 표의 검사는 예전 화면을 기준으로 해 지금은 로그인 단계에서 멈춘다. 쓰려면 현재 화면에 맞춰 고쳐야 한다.
+같은 일회용 실행에서 기능별 확인도 할 수 있다. `<run-id>`는 Backend가 출력한 UUID다. 아래 검사는 인자로 준 포트와 그다음 포트를 함께 쓴다. 두 검사를 동시에 돌리려면 포트를 2 이상 띄운다.
 
 | 명령 | 확인하는 것 |
 | --- | --- |
-| `node tests/fixtures/verify-c02-growth.mjs <run-id> 3000` | 성장 추적의 승인 이력과 모바일 그래프 |
-| `node tests/fixtures/verify-c03-record-search.mjs <run-id> 3000` | 전체 운동 이력 검색 |
 | `node tests/fixtures/verify-l02-rest.mjs <run-id> 3012` | 반복 수에 따른 휴식 구간 |
-| `node tests/fixtures/verify-m02-account-devices.mjs <run-id> 3094` | 두 브라우저의 기기 정보와 운동 인계 |
-| `verify-n03-routine-files.mjs` · `verify-n04-workout-reset.mjs` · `verify-n05-account-withdrawal.mjs` | 루틴 파일, 운동 초기화, 회원 탈퇴. 인자는 각 파일의 첫 부분에서 확인한다 |
+| `node tests/fixtures/verify-n03-routine-files.mjs <run-id> 3096` | 루틴 파일 내보내기와 가져오기 |
+| `node tests/fixtures/verify-n04-workout-reset.mjs <run-id> 3098` | 운동 초기화와 응답이 끊긴 뒤의 결과 확인 |
+| `node tests/fixtures/verify-n05-account-withdrawal.mjs <run-id> 3100` | 회원 탈퇴와 응답이 끊긴 뒤의 결과 확인 |
 
 실행기는 실행 소유권을 확인하고 격리 DB의 적용 이력을 서버 체크아웃의 마이그레이션 목록과 순서까지 비교한다. Chrome 프로필과 프록시는 종료할 때 정리된다. Backend는 실행 터미널에서 Ctrl+C를 누르거나 `build/verification-v22/<run-id>/stop`에 같은 UUID를 넣어 종료하고, 포트와 컨테이너가 정리됐는지 확인한다. [격리 Spring](../../src/test/java/com/overload/testfixture/V22BrowserEnvironment.java) · [테스트 클래스패스](../../scripts/home-review.gradle) · [브라우저 실행기](../../../overload-pwa/tests/fixtures/verify-v22-pwa.mjs)
 
