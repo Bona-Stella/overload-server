@@ -61,9 +61,19 @@ DEMO 수동 요청은 `requestId, expectedGeneration, reason`과 최근 소유 �
 
 검증 완료된 기존 일반 회원의 UUID와 대상 DB를 비웹 명령에 명시한다. 이미 최고 관리자가 있거나 대상에 검증된 대표 연락처가 없으면 부여를 거부한다. DB 운영자는 `ADMIN_BOOTSTRAP_JDBC_URL`, `ADMIN_BOOTSTRAP_DB_USER`, `ADMIN_BOOTSTRAP_DB_PASSWORD`를 별도로 설정한다.
 
+소스에서는 Gradle로 실행한다.
+
 ```text
 gradlew bootstrapAdmin --args="DATABASE ACCOUNT_UUID"
 ```
+
+운영 이미지에는 Gradle이 없다. 이미지는 기본으로 서버를 시작하므로 실행 명령(entrypoint)을 `java`로 바꾸고, 위 환경 변수 세 개를 넘겨 다음을 실행한다.
+
+```text
+java -Dloader.main=com.overload.overload_server.admin.BootstrapAdmin -cp /srv/overload-server.jar org.springframework.boot.loader.launch.PropertiesLauncher DATABASE ACCOUNT_UUID
+```
+
+`DATABASE`는 접속한 DB의 실제 이름과 같아야 한다. 성공하면 `SUPER_ADMIN bootstrap committed`를 출력하고, 거부하거나 실패하면 이유를 출력하며 아무것도 바꾸지 않는다.
 
 이관은 새 최고 관리자를 먼저 지정하여 정상 접근을 확인한 후 기존 최고 관리자 역할을 회수한다. 기존 본인 탈퇴 권리는 유지되므로 마지막 최고 관리자가 PWA에서 탈퇴한 경우 독립 증명과 DB 계보를 확인한 후 비웹 부여 명령으로 복구한다. 권한 및 이용 상태 변경은 복원 인증 버전을 갱신하여 오래된 백업에서 접근권이 되살아나는 것을 차단한다. 복원 이후 잠금 해제를 위해서는 최신 접근권·정지 여부와 자격을 독립적으로 대조해야 한다.
 

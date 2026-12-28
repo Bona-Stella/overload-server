@@ -20,7 +20,7 @@
 
 관리자 앱은 2차 배포에 함께 열며 VPN에서만 접속하는 주소를 쓴다(2026-12-26 소유자 결정). 주소는 아직 정하지 않았다. `OVERLOAD_ADMIN_ORIGIN`을 비워 두면 서버가 관리자 요청을 모두 거절하므로 회원용 배포에는 영향이 없다.
 
-| 환경 변수 | 뜻 | 비워 두면 |
+| 환경 변수 | 뜻 | 설정하지 않으면 |
 | --- | --- | --- |
 | `OVERLOAD_ADMIN_ORIGIN` | 관리자 앱의 정확한 HTTPS 주소 | 관리자 요청을 모두 거절 |
 | `OVERLOAD_ADMIN_SIGNUP_URL` | 회원 초대 메일에 넣을 가입 주소 | 회원 초대를 보낼 수 없음 |
@@ -28,7 +28,9 @@
 | `OVERLOAD_ADMIN_DEMO_RESET_ENABLED` | 관리자 앱에서 공개 체험 초기화 요청 | 요청을 받지 않음 |
 | `OVERLOAD_ADMIN_RETENTION_ENABLED` | 관리 기록의 자체 정리 작업 | 기록을 지우지 않음 |
 
-최초 관리자는 [비웹 명령](../../docs/api/admin.md#최초-관리자와-이관)으로 지정한다. [관리자 전용 호스트](../../docs/engineering/auth-deployment.md#관리자-전용-호스트)
+켜고 끄는 세 값은 빈칸 대신 `true`나 `false`로 적는다. [예시](server.env.example)
+
+최초 관리자는 [이미지 안에서 실행하는 명령](../../docs/api/admin.md#최초-관리자와-이관)으로 지정한다. [관리자 전용 호스트](../../docs/engineering/auth-deployment.md#관리자-전용-호스트)
 
 ## 이미지와 실행 계약
 
