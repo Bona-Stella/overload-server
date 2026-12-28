@@ -7,8 +7,8 @@
 | 순서 | 할 일 | 기준 |
 | --- | --- | --- |
 | 1 | 빈 PostgreSQL 18.7 앱 DB와 별도의 빈 복원 제어 DB를 만든다 | [최초 등록](../../docs/engineering/database-recovery.md#최초-등록) |
-| 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V89)까지 적용하고 표준 카탈로그 6판을 넣는다 | 실행 앱의 Flyway는 꺼 둔다 |
-| 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V89만 다룬다 |
+| 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V90)까지 적용하고 표준 카탈로그 6판을 넣는다 | 실행 앱의 Flyway는 꺼 둔다 |
+| 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V90만 다룬다 |
 | 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`은 FRONTEND 이미지의 버전과 같게 한다 | [버전 대조](#version-check) |
 | 5 | Public Caddy에 [보안 헤더](#script-src)와 허용 API 경로를 맞춘다 | 회원용 주소에서 관리자 경로는 404 |
 | 6 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |

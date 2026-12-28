@@ -86,7 +86,7 @@ final class PublicDemoMaintenance {
                     .web(WebApplicationType.NONE)
                     .run("--spring.profiles.active=production", "--spring.profiles.include=", "--spring.flyway.enabled=false",
                          "--overload.workout.review.enabled=false", "--overload.workout.expiry.enabled=false",
-                         "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false")) {
+                         "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false")) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(database.equals(app.getEnvironment().getProperty("OVERLOAD_PUBLIC_DEMO_DATABASE"))
                         && database.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Production demo database mismatch");
@@ -175,7 +175,7 @@ final class PublicDemoMaintenance {
                 }
             }
             var result=BaselineCatalogDevApply.replace(app,source,plan,localUrl,demo,
-                    localUrl==null?List.of("89"):List.of("89"));
+                    List.of("90"));
             if (requested) {
                 jdbc.update("UPDATE admin_demo_reset SET result='SUCCESS',completed_at=clock_timestamp(),applied_generation=? WHERE request_id=?",
                     result.get("generation"),pendingId);

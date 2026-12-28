@@ -69,7 +69,7 @@ class V9MigrationCompatibilityTests {
 						"--GOOGLE_OIDC_ENABLED=false", "--OTP_EMAIL_ENABLED=false", "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
 			MixedPersistenceAssertions.verify(app);
 			var flyway = app.getBean(Flyway.class);
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("89");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("90");
 			assertThat(Arrays.stream(flyway.info().applied()).limit(8).map(value -> value.getChecksum()).toList()).isEqualTo(checksums);
 			assertThat(jdbc.queryForList("SELECT id,data_generation,nickname,created_at,updated_at FROM users ORDER BY id")).isEqualTo(users);
 			assertThat(jdbc.queryForList(googleIdentities)).isEqualTo(identities);

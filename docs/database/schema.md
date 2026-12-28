@@ -1,8 +1,8 @@
 # Overload DB 설계서
 
-이 문서는 Flyway V1~V89를 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했고, V88의 `user_guide_states`와 V89의 `support_inquiries`는 SQL과 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
+이 문서는 Flyway V1~V90을 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했고, V88의 `user_guide_states`와 V89의 `support_inquiries`, V90의 컬럼 삭제는 SQL과 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
 
-기본 테이블 66개, 컬럼 592개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
+기본 테이블 66개, 컬럼 590개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
 
 읽는 법:
 
@@ -511,8 +511,6 @@ ExerciseDB V1의 비공개 원본, 검수 근거와 편집 초안이다. 원본�
 | `group_code` | `text` | NO | — | — | 근육 그룹 코드. |
 | `name` | `text` | NO | — | — | 표시 이름. |
 | `is_active` | `boolean` | NO | `true` | — | 카탈로그 활성 여부. |
-| `default_ppl_split` | `text` | YES | — | — | 근육의 기본 PPL 분류. |
-| `default_front_back_split` | `text` | YES | — | — | 근육의 기본 전면·후면 분류. |
 | `baseline_min` | `smallint` | YES | — | — | 기본 권장 범위 하한. |
 | `baseline_max` | `smallint` | YES | — | — | 기본 권장 범위 상한. |
 | `focus_min` | `smallint` | YES | — | — | 집중 권장 범위 하한. |
@@ -526,8 +524,6 @@ ExerciseDB V1의 비공개 원본, 검수 근거와 편집 초안이다. 원본�
 | --- | --- |
 | `muscle_pkey` | `PRIMARY KEY (id)` |
 | `muscle_display_order_key` | `UNIQUE (display_order)` |
-| `muscle_default_front_back_split_check` | `CHECK ((default_front_back_split = ANY (ARRAY['FRONT'::text, 'BACK'::text])))` |
-| `muscle_default_ppl_split_check` | `CHECK ((default_ppl_split = ANY (ARRAY['PUSH'::text, 'PULL'::text, 'LEGS'::text])))` |
 | `muscle_display_order_check` | `CHECK ((display_order > 0))` |
 | `muscle_group_code_check` | `CHECK ((group_code = ANY (ARRAY['CHEST'::text, 'BACK'::text, 'SHOULDERS'::text, 'ARMS'::text, 'LEGS'::text, 'CORE'::text])))` |
 | `muscle_name_check` | `CHECK ((name !~ '^[[:space:]]*$'::text))` |
@@ -1984,5 +1980,6 @@ V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `sin
 | V87 | 연락처 이메일을 로그인 이메일 하나로 합쳤다 |
 | V88 | 계정별 가이드 상태 테이블을 더했다 |
 | V89 | 회원 문의 테이블을 더했다 |
+| V90 | 근육의 기본 분류 컬럼 두 개를 지웠다. 분류는 운동마다 저장한다 |
 
 JPA는 `ddl-auto=validate`이며 Spring Session의 자체 초기화는 끕니다. 복합 FK, 부분 인덱스, 트리거, 함수는 Flyway SQL이 정의합니다. 봉인된 계획·평가·기록은 트리거로 바꿀 수 없게 막습니다.

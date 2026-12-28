@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "management.server.port=0",
                 "spring.datasource.hikari.maximum-pool-size=3", "spring.datasource.hikari.minimum-idle=0",
                 "spring.datasource.hikari.connection-timeout=4000", "GOOGLE_OIDC_ENABLED=false",
-                "GOOGLE_REAUTH_ENABLED=false", "OTP_EMAIL_ENABLED=false",
+                "OTP_EMAIL_ENABLED=false",
                 "overload.workout.expiry.enabled=false", "overload.workout.review.enabled=false",
                 // Leaves the readiness check as the only background reader, so waiting connections count its checks alone.
                 "overload.recovery.settlement-delay-ms=3600000",
@@ -99,7 +99,7 @@ class ManagementIntegrationTests {
             assertThat(waitReadiness(http, 200)).isLessThan(Duration.ofSeconds(15));
             assertThat(ops(http, "/health/liveness").body()).isEqualTo("{\"status\":\"UP\"}");
             assertThat(jdbc.queryForObject("SELECT max(installed_rank) FROM flyway_schema_history WHERE success", Integer.class))
-                    .isEqualTo(89);
+                    .isEqualTo(90);
 
             for (int i = 0; i < 12; i++) {
                 var response = authenticated(http, product, "/api/v1/health/fixture/" + UUID.randomUUID(), session);

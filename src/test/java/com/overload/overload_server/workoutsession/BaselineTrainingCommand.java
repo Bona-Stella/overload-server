@@ -98,7 +98,7 @@ public final class BaselineTrainingCommand {
             try (var app = start(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword(), true)) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(DATABASE.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Wrong fixture database");
-                require("89".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
+                require("90".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
                         String.class)), "Wrong schema version");
                 var accountCreated = plan.days().getFirst().date().atStartOfDay(source.zone).toInstant();
                 jdbc.execute("""
@@ -163,7 +163,7 @@ public final class BaselineTrainingCommand {
                         "--server.address=127.0.0.1", "--server.port=0", "--overload.exercise-demo.enabled=false",
                         "--overload.workout.review.enabled=false", "--overload.workout.expiry.enabled=false", "--overload.auth.cleanup.cron=-",
                         "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false",
-                        "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
+                        "--GOOGLE_OIDC_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
         return new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class)
                 .web(migrate ? WebApplicationType.SERVLET : WebApplicationType.NONE)

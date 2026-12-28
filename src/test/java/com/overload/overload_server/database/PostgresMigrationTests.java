@@ -524,13 +524,13 @@ class PostgresMigrationTests {
 					"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
 					"workout_calendar_control", "workout_sessions");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
-			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("89");
+			assertThat(flyway.info().current().getVersion().toString()).isEqualTo("90");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_video_access", Integer.class)).isZero();
 			assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
 			assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
 			flyway.validate();
 			history = jdbc.queryForList("SELECT * FROM flyway_schema_history ORDER BY installed_rank");
-			assertThat(history).hasSize(89);
+			assertThat(history).hasSize(90);
 			assertThat(history.get(57)).containsEntry("version", "58")
 					.containsEntry("script", "V58__store_variable_rest_intervals.sql").containsEntry("success", true);
 			assertThat(history.get(58)).containsEntry("version", "59")
@@ -556,7 +556,8 @@ class PostgresMigrationTests {
 			assertThat(history.get(71)).containsEntry("version", "72").containsEntry("script", "V72__protect_authentication_email_addresses.sql").containsEntry("success", true);
 			assertThat(history.get(72)).containsEntry("version", "73").containsEntry("script", "V73__preserve_delayed_deload_cancellation_protection.sql").containsEntry("success", true);
 			assertThat(history.get(74)).containsEntry("version", "75").containsEntry("script", "V75__preserve_started_deload_origins_during_swaps.sql").containsEntry("success", true);
-			assertThat(history.getLast()).containsEntry("version", "89").containsEntry("script", "V89__add_support_inquiries.sql").containsEntry("success", true);
+			assertThat(history.getLast()).containsEntry("version", "90").containsEntry("script", "V90__drop_unused_muscle_split_defaults.sql").containsEntry("success", true);
+			assertThat(history.get(88)).containsEntry("version", "89").containsEntry("script", "V89__add_support_inquiries.sql").containsEntry("success", true);
 			assertThat(history.get(87)).containsEntry("version", "88").containsEntry("script", "V88__create_user_guide_states.sql").containsEntry("success", true);
 			assertThat(history.get(86)).containsEntry("version", "87").containsEntry("success", true);
 			assertThat(history.get(51)).containsEntry("version", "52")
@@ -887,7 +888,7 @@ class PostgresMigrationTests {
 		var checksums = java.util.Arrays.stream(v2.info().applied()).map(info -> info.getChecksum()).toList();
 		try (var context = startApplication(WebApplicationType.NONE)) {
 			var latest = context.getBean(Flyway.class);
-			assertThat(latest.info().current().getVersion().toString()).isEqualTo("89");
+			assertThat(latest.info().current().getVersion().toString()).isEqualTo("90");
 			assertThat(java.util.Arrays.stream(latest.info().applied()).limit(2).map(info -> info.getChecksum()).toList())
 					.isEqualTo(checksums);
 			assertThat(latest.migrate().migrationsExecuted).isZero();
@@ -984,12 +985,6 @@ class PostgresMigrationTests {
 			var expectedId = UUID.fromString("d3200000-0000-4000-8000-%012d".formatted(index + 1));
 			assertThat(seedRows.get(index)).containsEntry("id", expectedId);
 		}
-		assertThat(jdbc.queryForMap("SELECT default_ppl_split,default_front_back_split FROM muscle WHERE name='대흉근 상부'"))
-				.containsEntry("default_ppl_split", "PUSH").containsEntry("default_front_back_split", "FRONT");
-		assertThat(jdbc.queryForMap("SELECT default_ppl_split,default_front_back_split FROM muscle WHERE name='고관절 굴곡근군(장요근 중심)'"))
-				.containsEntry("default_ppl_split", "LEGS").containsEntry("default_front_back_split", null);
-		assertThat(jdbc.queryForMap("SELECT default_ppl_split,default_front_back_split FROM muscle WHERE name='극하근'"))
-				.containsEntry("default_ppl_split", null).containsEntry("default_front_back_split", null);
 	}
 
 	@Test

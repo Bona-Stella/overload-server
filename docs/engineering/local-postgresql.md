@@ -5,7 +5,7 @@
 | 환경 | DB | 용도 |
 |---|---|---|
 | 일반 개발 | `overload_dev`, 루프백 5433 | 아래 [준비](#준비-및-충돌-확인)부터 [중지](#중지-및-재시작)까지 |
-| 전용 카탈로그 환경 | `overload_catalog_dev`, 루프백 16484 | 카탈로그 적재, 내부 개발 계정, 공개 체험 계정 |
+| 전용 카탈로그 환경 | `overload_catalog_dev`, 루프백 16484 | 카탈로그 적재, 내부 개발 계정, 공개 체험 계정. 평소에는 없으며 필요할 때 [새로 만든다](#전용-환경-재현-windows와-macos) |
 | 일회용 | Testcontainers가 만든 빈 DB | 통합 테스트와 기준 이력 재생 |
 
 ## 준비 및 충돌 확인
@@ -101,7 +101,7 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-일반 개발용 [Compose](../../compose.yaml)는 PostgreSQL 18과 전용 named volume을 사용한다. 현재 소스는 [Flyway V89](../database/schema.md)이며 공통 검수 4175는 별도의 컨테이너와 볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
+일반 개발용 [Compose](../../compose.yaml)는 PostgreSQL 18과 전용 named volume을 사용한다. 현재 소스는 [Flyway V90](../database/schema.md)이며 공통 검수 4175는 별도의 컨테이너와 볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
 - Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
 - 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.
@@ -161,7 +161,7 @@ PostgreSQL 18 공식 이미지의 데이터는 `/var/lib/postgresql`에 마운�
 
 ## 전용 환경 재현 Windows와 macOS
 
-이 환경은 공통 4175와 DB, 포트, 비밀값이 모두 다릅니다. 컨테이너는 `overload-catalog-dev-postgres-1`, 볼륨은 `overload-catalog-dev_postgres_data`입니다. PostgreSQL은 `127.0.0.1:16484`, Spring은 `127.0.0.1:18184`, PWA는 `http://127.0.0.1:15184`를 사용합니다.
+이 환경은 평소에 두지 않으며, 필요할 때 아래 순서로 빈 DB부터 새로 만듭니다. 공통 4175와 DB, 포트, 비밀값이 모두 다릅니다. 컨테이너는 `overload-catalog-dev-postgres-1`, 볼륨은 `overload-catalog-dev_postgres_data`입니다. PostgreSQL은 `127.0.0.1:16484`, Spring은 `127.0.0.1:18184`, PWA는 `http://127.0.0.1:15184`를 사용합니다.
 
 1. 같은 상위 폴더에 두 저장소를 두고 같은 버전의 소스를 준비합니다. JDK 25, Docker, 잠금 파일에 맞는 Node가 필요합니다.
 2. 서버 루트에서 `.env.example`을 참고해 Git에서 제외된 `.env.catalog-dev`를 만듭니다. `POSTGRES_DB`와 `POSTGRES_USER`는 `overload_catalog_dev`, `POSTGRES_PORT`는 `16484`입니다. `POSTGRES_PASSWORD`, `OTP_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`와 [이메일 보호 키](auth-deployment.md)는 이 파일에만 둡니다. 기존 볼륨을 이어 쓰면 그 환경의 값을 그대로 사용합니다.
@@ -238,7 +238,7 @@ iPhone은 [TLS 릴레이](../../../overload-pwa/scripts/catalog-review-tls.mjs)�
 
 ### 내부 개발 계정과 시연 영상
 
-내부 계정은 `developer@overload.test`(`3c395d21-a451-47af-88fe-6951aaa4c5d7`)입니다. 실제 운동을 계속 쌓는 계정이므로 자동으로 복원하지 않습니다. `.env.catalog-dev`에 다음 값을 설정하고 Spring을 다시 시작합니다.
+내부 계정은 `developer@overload.test`(`3c395d21-a451-47af-88fe-6951aaa4c5d7`)입니다. 실제 기록은 공통 검수 DB의 같은 계정에 쌓으며 자동으로 복원하지 않습니다. 새로 만든 전용 DB에는 이 계정이 [없습니다](#phase-1-09-b-02-내부-계정-기준-이력-적용). `.env.catalog-dev`에 다음 값을 설정하고 Spring을 다시 시작합니다.
 
 | 키 | 설정 |
 |---|---|
@@ -294,7 +294,7 @@ Get-Content -Raw deploy/local/exercise-video-access.sql | docker exec -i overloa
 
 ### 내부 계정에 적용
 
-내부 계정에는 이미 한 번 적용했습니다. 이후 실제 기록을 쌓고 있으므로 다시 실행하지 않습니다. 새 환경에서 필요하면 `baselineTraining`의 `apply-catalog-dev`를 사용하며, 대상 DB, 계정 UUID, 현재 운동 세대(`--expect-generation`)가 모두 맞아야 합니다. 지정 UUID의 이메일 신원이 이미 있어야 하며, 빈 DB에서 이 계정을 만드는 공식 명령은 없습니다.
+공통 검수의 내부 계정에는 실제 기록을 쌓고 있으므로 실행하지 않습니다. 새 전용 환경에서 필요하면 `baselineTraining`의 `apply-catalog-dev`를 사용하며, 대상 DB, 계정 UUID, 현재 운동 세대(`--expect-generation`)가 모두 맞아야 합니다. 지정 UUID의 이메일 신원이 이미 있어야 하며, 빈 DB에서 이 계정을 만드는 공식 명령은 없습니다.
 
 <a id="phase-1-09-c-공개-체험-계정"></a>
 

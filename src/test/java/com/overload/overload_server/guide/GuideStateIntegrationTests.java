@@ -61,17 +61,17 @@ class GuideStateIntegrationTests {
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
                         "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false",
-                        "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--overload.workout.review.enabled=false",
+                        "--GOOGLE_OIDC_ENABLED=false", "--overload.workout.review.enabled=false",
                         "--overload.workout.expiry.enabled=false", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=WARN", "--spring.main.banner-mode=off");
         jdbc = app.getBean(JdbcTemplate.class);
         base = "http://127.0.0.1:" + ((WebServerApplicationContext) app).getWebServer().getPort();
         Flyway flyway = app.getBean(Flyway.class);
         flyway.validate();
-        assertThat(flyway.info().applied()).hasSize(89);
+        assertThat(flyway.info().applied()).hasSize(90);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         jdbc.execute("CREATE EXTENSION pg_stat_statements");
-        log("empty", Map.of("migrations", 89, "validate", true, "repeat", 0));
+        log("empty", Map.of("migrations", 90, "validate", true, "repeat", 0));
     }
 
     @AfterAll

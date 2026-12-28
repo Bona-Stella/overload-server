@@ -141,7 +141,7 @@ class BackupRecoveryIntegrationTests {
             }
             assertThat(sourceJdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE version::int > 83 ORDER BY installed_rank", String.class))
-                    .containsExactly("84", "85", "86", "87", "88", "89");
+                    .containsExactly("84", "85", "86", "87", "88", "89", "90");
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
@@ -316,7 +316,7 @@ class BackupRecoveryIntegrationTests {
                     "SELECT version, checksum FROM flyway_schema_history WHERE version::int <= 83 ORDER BY installed_rank"))
                     .isEqualTo(originalMigrations);
             assertThat(firstDb.queryForObject(
-                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(89);
+                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(90);
             assertThat(firstDb.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, legacyOwner)).isEqualTo("V83 member");
             assertThat(firstDb.queryForObject("SELECT user_id FROM routines WHERE id=?", UUID.class, legacyRoutine)).isEqualTo(legacyOwner);
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();
@@ -475,7 +475,7 @@ class BackupRecoveryIntegrationTests {
                         "--spring.datasource.username=" + database.getUsername(), "--spring.datasource.password=" + database.getPassword(),
                         "--server.address=127.0.0.1", "--server.port=0", "--OTP_HMAC_KEY=" + otpKey,
                         "--ROUTINE_SHARE_HMAC_KEY=" + routineKey, "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
-                        "--GOOGLE_REAUTH_ENABLED=false", "--OVERLOAD_RECOVERY_REQUIRED=true",
+                        "--OVERLOAD_RECOVERY_REQUIRED=true",
                         "--overload.recovery.settlement-delay-ms=60000", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
         if (overrides.length == 0) settings.add("--spring.profiles.active=local,integration");
