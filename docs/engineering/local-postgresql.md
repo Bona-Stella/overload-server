@@ -101,7 +101,7 @@ SELECT count(*) FROM users;
 
 ## 스키마 정책
 
-일반 개발용 [Compose](../../compose.yaml)는 PostgreSQL 18과 전용 named volume을 사용한다. 현재 소스는 [Flyway V87](../database/schema.md)이며 공통 검수 4175는 별도의 컨테이너와 볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
+일반 개발용 [Compose](../../compose.yaml)는 PostgreSQL 18과 전용 named volume을 사용한다. 현재 소스는 [Flyway V88](../database/schema.md)이며 공통 검수 4175는 별도의 컨테이너와 볼륨을 사용한다. [공통 검수](test-environment.md#공통-4175)
 
 - Spring Boot가 시작할 때 Flyway가 `classpath:db/migration`의 버전 SQL을 적용·검증한다. Flyway clean과 자동 baseline은 비활성이다. Spring Session 스키마 자동 초기화는 끄고 JPA는 `ddl-auto=validate`를 사용한다.
 - 실제 적용 전에 대상·이력·백업·복원 가능성·승인 범위를 확인한다. 적용한 SQL은 유지하고 후속 DDL에 새 버전을 사용한다. 비어 있지 않은 미관리 DB를 자동 baseline이나 초기화로 우회하지 않는다.

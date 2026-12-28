@@ -104,9 +104,10 @@ class AccountProvisioningIntegrationTests {
 				"public_demo_baseline", "record_change_events", "recovery_binding", "recovery_receipts",
 				"routine_cardio_placements", "routine_plan_history", "routine_weight_placements", "routines", "session_exercises",
 				"session_weight_approval_requests", "spring_session", "spring_session_attributes", "standard_exercise",
-				"user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
+				"user_guide_states", "user_manufacturer_preferences", "user_selected_manufacturers", "user_workout_settings",
 				"users", "weekly_schedule_presets", "weekly_schedule_state", "weekly_schedule_versions", "workout_assessment_benchmarks",
 				"workout_calendar_control", "workout_sessions");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM user_guide_states", Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM weekly_schedule_versions",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM routine_plan_history",Integer.class)).isZero();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_calendar_control", Integer.class)).isZero();

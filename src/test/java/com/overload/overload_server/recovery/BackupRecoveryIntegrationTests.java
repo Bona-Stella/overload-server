@@ -141,7 +141,7 @@ class BackupRecoveryIntegrationTests {
             }
             assertThat(sourceJdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE version::int > 83 ORDER BY installed_rank", String.class))
-                    .containsExactly("84", "85", "86", "87");
+                    .containsExactly("84", "85", "86", "87", "88");
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
@@ -316,7 +316,7 @@ class BackupRecoveryIntegrationTests {
                     "SELECT version, checksum FROM flyway_schema_history WHERE version::int <= 83 ORDER BY installed_rank"))
                     .isEqualTo(originalMigrations);
             assertThat(firstDb.queryForObject(
-                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(87);
+                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(88);
             assertThat(firstDb.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, legacyOwner)).isEqualTo("V83 member");
             assertThat(firstDb.queryForObject("SELECT user_id FROM routines WHERE id=?", UUID.class, legacyRoutine)).isEqualTo(legacyOwner);
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();

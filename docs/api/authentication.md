@@ -2,6 +2,8 @@
 
 업무 요청은 현재 `SESSION` 쿠키의 principal로 계정과 권한을 확인한다. 쓰기는 같은 세션에서 발급받은 CSRF 토큰을 보낸다. OTP 요청과 검증도 익명 CSRF 세션이 필요하다. 보호 요청에 익명이면 `401 AUTHENTICATION_REQUIRED`, 인증된 요청의 토큰 불일치는 `403 CSRF_INVALID`, 정책상 금지는 `403 ACCESS_DENIED`다. 세션 회전 뒤에는 CSRF를 다시 읽는다. 요청 ID와 일반 오류 계약은 [API 인덱스](README.md#공통-http-계약)를 따른다.
 
+[가이드 상태](guide-states.md)는 기존 세션을 사용한다. 로그인 응답에 상태를 넣거나 가입 시 상태 행을 생성하지 않는다. PATCH의 예상 사용자와 principal이 다르면 `409 GUIDE_OWNER_MISMATCH`다.
+
 ## 세션·기기
 
 | 메서드와 경로 | 요청 | 성공 |

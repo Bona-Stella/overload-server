@@ -1,8 +1,8 @@
 # Overload DB 설계서
 
-이 문서는 Flyway V1~V87을 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
+이 문서는 Flyway V1~V88을 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했고, V88의 `user_guide_states`는 SQL과 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
 
-기본 테이블 64개, 컬럼 576개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
+기본 테이블 65개, 컬럼 582개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
 
 읽는 법:
 
@@ -206,6 +206,28 @@ Google 식별자 연결 변경 버전을 사용자별로 관리한다.
 | `user_workout_settings_version_check` | `CHECK ((version >= 0))` |
 | `user_workout_settings_visual_check` | `CHECK ((visual = ANY (ARRAY['OFF'::text, 'DIM'::text, 'FLASH'::text])))` |
 | `user_workout_settings_volume_check` | `CHECK (((volume >= 0) AND (volume <= 100)))` |
+
+### `user_guide_states`
+
+계정별 스팟라이트 가이드의 종료 상태를 계정당 한 행에 저장합니다. 가입이나 조회로는 행을 만들지 않고 첫 종료 때 만듭니다. 운동 세대와 관계없어 초기화 뒤에도 유지되고, 탈퇴하면 함께 삭제됩니다. [가이드 API](../api/guide-states.md)
+
+| 컬럼 | 자료형 | NULL | 기본값 / 생성식 | 키 | 역할 |
+| --- | --- | --- | --- | --- | --- |
+| `user_id` | `uuid` | NO | — | FK, PK | 소유 계정 ID. |
+| `home_state` | `varchar(16)` | NO | `'UNSEEN'::character varying` | — | 홈 가이드의 상태. |
+| `routine_state` | `varchar(16)` | NO | `'UNSEEN'::character varying` | — | 루틴 가이드의 상태. |
+| `workout_state` | `varchar(16)` | NO | `'UNSEEN'::character varying` | — | 운동 가이드의 상태. |
+| `records_state` | `varchar(16)` | NO | `'UNSEEN'::character varying` | — | 기록 가이드의 상태. |
+| `replay_hint_claimed` | `boolean` | NO | `false` | — | 다시 보기 안내를 이미 배정했는지 여부. |
+
+| 제약조건 | 정의 |
+| --- | --- |
+| `user_guide_states_pkey` | `PRIMARY KEY (user_id)` |
+| `user_guide_states_user_id_fkey` | `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE` |
+| `user_guide_states_home_state_check` | `home_state`는 `UNSEEN`, `SKIPPED`, `COMPLETED`만 허용 |
+| `user_guide_states_routine_state_check` | `routine_state`는 `UNSEEN`, `SKIPPED`, `COMPLETED`만 허용 |
+| `user_guide_states_workout_state_check` | `workout_state`는 `UNSEEN`, `SKIPPED`, `COMPLETED`만 허용 |
+| `user_guide_states_records_state_check` | `records_state`는 `UNSEEN`, `SKIPPED`, `COMPLETED`만 허용 |
 
 ## 2. OTP·로그인 세션
 
@@ -1925,5 +1947,6 @@ V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `sin
 | V79, V81 | 평균 심박수 값을 지우고 목표 심박수를 껐다 |
 | V82~V83 | 삭제한 운동의 값과 그 값에서 나온 평가·권고 참조를 함께 지운다 |
 | V87 | 연락처 이메일을 로그인 이메일 하나로 합쳤다 |
+| V88 | 계정별 가이드 상태 테이블을 더했다 |
 
 JPA는 `ddl-auto=validate`이며 Spring Session의 자체 초기화는 끕니다. 복합 FK, 부분 인덱스, 트리거, 함수는 Flyway SQL이 정의합니다. 봉인된 계획·평가·기록은 트리거로 바꿀 수 없게 막습니다.

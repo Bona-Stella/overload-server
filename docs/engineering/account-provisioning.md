@@ -2,7 +2,7 @@
 
 회원은 검증된 이메일 OTP의 `AccountProvisioningService.provisionForLogin` 또는 검증된 Google·이메일의 `joinGoogle`에서만 만들어진다. `provision(VerifiedIdentity, nickname)`은 서버 내부 경로다. 공개 계정 생성 API, 테스트용 우회 경로, 앱 시작 때의 임의 계정 생성은 없다.
 
-새 회원에게는 UUID와 세대 0, 선택 닉네임(null 가능), 가입 문서 확인 기록, 기본 휴식·알림, 디로딩 분석 ON과 0주, 빈 활성 주간 프리셋 1개(자동 순환 OFF)를 만든다. 루틴과 운동 기록은 비어 있고, 제조사 선택 행이 없으면 전체 사용이다. [인증 API](../api/authentication.md) · [스키마](../database/schema.md)
+새 회원에게는 UUID와 세대 0, 선택 닉네임(null 가능), 가입 문서 확인 기록, 기본 휴식·알림, 디로딩 분석 ON과 0주, 빈 활성 주간 프리셋 1개(자동 순환 OFF)를 만든다. 루틴과 운동 기록은 비어 있고, 제조사 선택 행이 없으면 전체 사용이다. [가이드 상태](../api/guide-states.md)는 가입 때 만들지 않고 첫 종료 때 만든다. [인증 API](../api/authentication.md) · [스키마](../database/schema.md)
 
 인증 단계는 [이메일 OTP](email-otp.md), [Google 로그인](google-oidc.md), [보안과 세션](security-session.md), 화면 쪽은 [PWA 인증](../../../overload-pwa/docs/engineering/authentication.md)을 따른다.
 

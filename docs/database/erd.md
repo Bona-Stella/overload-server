@@ -1,6 +1,6 @@
 # Overload ERD
 
-Flyway V87 기준의 테이블 관계입니다. 컬럼, 제약조건, 인덱스는 [DB 설계서](schema.md)에서 확인합니다.
+Flyway V88 기준의 테이블 관계입니다. 컬럼, 제약조건, 인덱스는 [DB 설계서](schema.md)에서 확인합니다.
 
 - 상세 관계도의 선은 PostgreSQL FK이며, 관계 이름은 자식의 FK 컬럼 순서다. 상위 개요는 이 중 대표 관계를 표시한다.
 - 부모 쪽 `||`는 자식 행의 참조가 필수이고 `|o`는 일부 FK 컬럼이 NULL일 수 있음을 뜻한다. 자식 쪽 `o|`는 FK가 자식의 PK 또는 UNIQUE 조합을 포함해 부모당 최대 한 행이라는 뜻이며, `o{`는 최대 여러 행을 뜻한다. 부분 인덱스나 특정 상태로 제한된 유일성은 [설계서](schema.md)에서 확인한다.
@@ -14,6 +14,7 @@ erDiagram
     direction LR
     users ||..o{ auth_identities : "인증 식별자"
     users ||..o| user_workout_settings : "휴식 설정"
+    users ||--o| user_guide_states : "가이드 상태 (CASCADE)"
     users ||--o| exercise_video_access : "PLUS 시연 영상 허용 (CASCADE)"
     users ||--o| exercise_video_usage : "일·월 호출 시도 (CASCADE)"
     users ||..o{ auth_device_sessions : "로그인 기기 (CASCADE)"
@@ -86,6 +87,14 @@ erDiagram
         jsonb rest_intervals
         bigint version
     }
+    user_guide_states {
+        uuid user_id PK, FK
+        varchar home_state
+        varchar routine_state
+        varchar workout_state
+        varchar records_state
+        boolean replay_hint_claimed
+    }
     users ||..|{ auth_identities : "user_id"
     auth_identities ||..o| users : "id, required_provider"
     users ||--o| account_signup_documents : "user_id (CASCADE)"
@@ -93,6 +102,7 @@ erDiagram
     spring_session ||..o| google_signup_attempts : "session_primary_id (CASCADE)"
     users ||--o| google_identity_change_versions : "user_id"
     users ||..o| user_workout_settings : "user_id, data_generation"
+    users ||--o| user_guide_states : "user_id (CASCADE)"
 ```
 
 ### 2. OTP·로그인 세션

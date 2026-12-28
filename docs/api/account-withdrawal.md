@@ -1,5 +1,7 @@
 # 회원 탈퇴 API · N-05A
 
+[가이드 상태와 최초 안내 권한](guide-states.md)은 `users` 삭제 시 FK로 연쇄 삭제된다. 동일한 로그인 정보를 사용해도 새 UUID는 과거 가이드 상태를 승계하지 않는다.
+
 ## DELETE /api/v1/account
 
 V72에서 LOGIN 챌린지는 계정의 EMAIL 검색 HMAC으로 찾아 삭제한다. 계정에 귀속된 재인증·등록 OTP는

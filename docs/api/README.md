@@ -21,6 +21,15 @@
 | `POST` | `/api/v1/diagnostics/client` |
 | `GET` | `/api/v1/health` |
 
+### 스팟라이트 가이드 (2)
+
+[계정별 가이드 상태](guide-states.md). 로그인한 회원만 쓰며 공개 체험 계정은 두 요청 모두 거절한다.
+
+| 메서드 | HTTP 경로 |
+| --- | --- |
+| `GET` | `/api/v1/guide-states` |
+| `PATCH` | `/api/v1/guide-states` |
+
 ### 인증·세션 및 OAuth (32)
 
 [인증·세션 HTTP 계약](authentication.md) · [PWA 인증 호출](../../../overload-pwa/src/features/auth/api.ts). Google 재인증의 실험 플래그 및 OAuth 콜백 조건은 개별 계약을 따른다.

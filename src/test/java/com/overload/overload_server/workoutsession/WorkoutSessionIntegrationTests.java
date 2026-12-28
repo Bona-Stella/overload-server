@@ -303,6 +303,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void closedListIsOwnerGenerationBoundedStableAndReadOnly() throws Exception {
+        var guideBefore = saveGuide();
         String allPath = BASE + "/closed?view=ALL";
         assertThat(node(browser.get(allPath)).get("sessions").size()).isZero();
         var state = initialState();
@@ -336,6 +337,7 @@ class WorkoutSessionIntegrationTests {
         error(browser.get(BASE + "/closed"), 400, "INVALID_REQUEST");
         error(browser.send("GET", allPath, "{}", null), 400, "INVALID_REQUEST");
         node(browser.send("DELETE", path(), json(Map.of("dataGeneration", "0", "expectedVersion", row().get("version").toString())), csrf));
+        assertThat(guideRow()).isEqualTo(guideBefore);
         assertThat(node(browser.get(allPath)).at("/sessions/0/id").asString()).isEqualTo(first.toString());
         session = first;
         assertThat(row()).isEqualTo(before);
@@ -582,6 +584,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void routineRenameApprovalAndDeletionNeverRewriteStartedPlanOrPreventStartRetry() throws Exception {
+        var guideBefore = saveGuide();
         var original = node(start(startBody())).get("initialPlan");
         var update = updateRoutine(); update.put("name", "changed");
         update.put("weightApprovals", List.of(Map.of("placementId", placement, "nextApprovedWeightKg", "65", "occurredAt", "2026-10-31T10:00:00Z")));
@@ -590,6 +593,7 @@ class WorkoutSessionIntegrationTests {
         error(browser.send("DELETE",routinePath(),json(Map.of("dataGeneration","0","expectedVersion","1")),csrf),409,"ACTIVE_SESSION_EXISTS");
         node(finish(1,initialState()));
         assertThat(browser.send("DELETE", routinePath(), json(Map.of("dataGeneration", "0", "expectedVersion", "1")), csrf).statusCode()).isEqualTo(204);
+        assertThat(guideRow()).isEqualTo(guideBefore);
         assertThat(node(browser.get(path())).get("initialPlan")).isEqualTo(original);
         assertThat(node(start(startBody())).get("initialPlan")).isEqualTo(original);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM progress_change_events WHERE routine_id=?", Integer.class, routine)).isEqualTo(1);
@@ -901,6 +905,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void activeSourceAndScheduleNoopsKeepVersionsAndStaleVersionsStillFail() throws Exception {
+        var guideBefore = saveGuide();
         var assigned=List.of(Map.of("dayOfWeek",1,"routineId",routine));
         node(browser.send("PUT",schedulePath(),json(scheduleBody("0",assigned)),csrf));
         initialState();var original=row();var input=updateRoutine();input.put("name","session source");
@@ -913,6 +918,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(row()).isEqualTo(original);
         node(finish(1,initialState()));
         assertThat(node(browser.send("PUT",schedulePath(),json(scheduleBody("1",List.of())),csrf)).get("presets").get(0).get("assignments").isEmpty()).isTrue();
+        assertThat(guideRow()).isEqualTo(guideBefore);
     }
 
     @Test void activeSourceDoesNotBlockManagingAnUnrelatedRoutine() throws Exception {
@@ -1487,6 +1493,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void snapshotMissingFactsIsRejectedAndExplicitDeletionCannotResurrect() throws Exception {
+        var guideBefore = saveGuide();
         var base = initialState(); var set = set(base, UUID.randomUUID(), 1, "60", 8, new Context("INITIAL_APPROVED", null));
         var cardioResult = completedCardio(base, UUID.randomUUID());
         var full = state(base, List.of(set), List.of(cardioResult), List.of(), List.of(), List.of()); node(save(1, full));
@@ -1496,6 +1503,7 @@ class WorkoutSessionIntegrationTests {
         error(save(2, stillPerformed), 422, "PERFORMED_EXERCISE_IN_USE");
         var deleted = new State(base.sessionExercises(), removedPlan, List.of(), List.of(), List.of(set.id()), List.of(cardioResult.id()), List.of());
         node(save(2, deleted)); assertThat(count("record_change_events")).isEqualTo(2);
+        assertThat(guideRow()).isEqualTo(guideBefore);
         var tombstones = node(browser.get(path())).get("snapshot").get("state");
         assertThat(tombstones.get("deletedPerformedSetIds").get(0).asString()).isEqualTo(set.id().toString());
         error(save(3, full), 422, "RECORD_DELETED");
@@ -3437,7 +3445,19 @@ class WorkoutSessionIntegrationTests {
     private static final String MEMOS = "/api/v1/exercise-combination-memos/";
     private static final String IMPORT = "/api/v1/routines/import";
 
+    private Map<String, Object> guideRow() {
+        return jdbc.queryForMap("SELECT *,xmin::text AS revision FROM user_guide_states WHERE user_id=?", owner.id());
+    }
+
+    private Map<String, Object> saveGuide() throws Exception {
+        var guide = node(browser.send("PATCH", "/api/v1/guide-states", json(Map.of("expectedUserId", owner.id(),
+                "guide", "workout", "state", "COMPLETED", "source", "AUTO")), csrf));
+        assertThat(guide.get("showReplayHint").asBoolean()).isTrue();
+        return guideRow();
+    }
+
     @Test void workoutResetDeletesPhysicalHistoryAndKeepsTheAccountAndBothSessions() throws Exception {
+        var guideBefore = saveGuide();
         String manufacturerSettings = SETTINGS + "/manufacturers";
         UUID preferredMaker = CatalogFixtures.manufacturer(jdbc);
         var preference = node(browser.send("PUT", manufacturerSettings,
@@ -3559,6 +3579,8 @@ class WorkoutSessionIntegrationTests {
             assertThat(resetSettings.get("alerts")).isEqualTo(otherSettings.get("alerts"));
             assertThat(resetSettings.get("version").asString()).isEqualTo("0");
             assertThat(node(browser.get("/api/v1/routines")).get("routines")).isEmpty();
+            assertThat(guideRow()).isEqualTo(guideBefore);
+            assertThat(node(browser.get("/api/v1/guide-states")).at("/states/workout").asString()).isEqualTo("COMPLETED");
             assertThat(node(browser.get(BASE + "/active")).get("session").isNull()).isTrue();
             var schedule = node(browser.get("/api/v1/weekly-schedule"));
             assertThat(schedule.get("presets")).hasSize(1);
