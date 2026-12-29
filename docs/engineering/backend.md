@@ -53,7 +53,7 @@ V1 출시 전 설계 우선·호환성·단순화·리팩터링·테스트 기�
 
 ### 1.1 현재 개발 현황
 
-2026-12-28 기준입니다. 스키마는 Flyway V90, 표준 카탈로그는 6판(운동 136종 중 새로 선택 가능 134종, 제조사 41개)입니다. PWA와 같은 버전으로 함께 배포하며 이전 클라이언트용 호환 경로는 없습니다. 지난 변경 과정은 Git 이력에서 확인합니다.
+2026-12-29 기준입니다. 스키마는 Flyway V90, 표준 카탈로그는 6판(운동 136종 중 새로 선택 가능 134종, 제조사 41개)입니다. PWA와 같은 버전으로 함께 배포하며 이전 클라이언트용 호환 경로는 없습니다. 지난 변경 과정은 Git 이력에서 확인합니다.
 
 | 영역 | 현재 제공하는 기능 | 계약 |
 |---|---|---|
@@ -71,7 +71,7 @@ V1 출시 전 설계 우선·호환성·단순화·리팩터링·테스트 기�
 | 관리자 | 관리자 로그인과 세션 기한, 활동 기록, 회원·공지·문의·운영 상태 API, 이용 정지와 사유 안내. 화면은 별도 관리자 저장소에 있다 | [관리자 API](../api/admin.md) · [보안 규칙](security-session.md#관리자-인증과-권한--v84v85) |
 | 관측·진단 | 요청 ID, 구조화 로그, Actuator 지표, PWA 진단 수신 | [관측성](../../../overload-pwa/docs/engineering/observability.md) · [진단 API](../api/client-diagnostics.md) |
 
-운영 서버에는 아직 정식 배포하지 않았습니다. 운영 배포, 실제 메일과 Google 연결, 실기기 확인은 [배포 인수인계](../../deploy/production/CI-HANDOFF.md)에서 따로 확인합니다. 지난 장애와 성능 측정값은 [장애와 측정 기록](../../../overload-pwa/docs/engineering/records.md)에 있습니다.
+운영 서버에는 아직 정식 배포하지 않았습니다. 운영 배포 순서와 배포 뒤 확인은 [배포 인수인계](../../deploy/production/CI-HANDOFF.md), 남은 확인과 보류한 이유는 [Frontend 개발 현황](../../../overload-pwa/docs/engineering/frontend.md#release2-open-items)에 있습니다. 지난 장애, 고친 결함과 성능 측정값은 [장애와 측정 기록](../../../overload-pwa/docs/engineering/records.md)에 있습니다.
 
 성능에 관한 현재 기준:
 

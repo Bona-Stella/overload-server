@@ -31,7 +31,7 @@
 
 ### 작업 시작하기
 
-개발은 [AGENTS.md](AGENTS.md#3-required-engineering-documents)와 [현재 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)에서 시작합니다. 화면과 함께 바꾸면 [앱 저장소](../overload-pwa/README.md)도 같이 확인합니다. 아직 V1 출시 전이라 이전 데이터와 API의 호환을 유지하지 않습니다.
+개발은 [AGENTS.md](AGENTS.md#3-required-engineering-documents)와 [현재 개발 현황](docs/engineering/backend.md#11-현재-개발-현황)에서 시작합니다. 화면과 함께 바꾸면 [앱 저장소](../overload-pwa/README.md)도 같이 확인합니다. 관리자 화면은 `overload-admin` 저장소에 있으며 이 서버의 [관리자 API](docs/api/admin.md)만 씁니다. 아직 V1 출시 전이라 이전 데이터와 API의 호환을 유지하지 않습니다.
 
 ---
 
