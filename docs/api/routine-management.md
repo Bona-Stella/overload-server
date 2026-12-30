@@ -45,7 +45,7 @@ JSON 중복 키·미지원 필드·필수 필드 누락·부적절한 타입·nu
 }
 ```
 
-`routineIds`는 하나 이상의 서로 다른 UUID다. 요청 순서대로 내보낸다. `includeEquipmentMemos`는 선택 boolean이며 기본값은 `false`다. 서버는 인증 계정의 현재 세대와 일치하는 활성 루틴을 하나의 PostgreSQL 읽기 스냅샷에서 읽는다. 루틴·배치·메모에 쓰기가 발생하지 않는다. 요청에 소유하지 않은 루틴, 삭제된 루틴 또는 존재하지 않는 루틴이 하나라도 있으면 404 `ROUTINE_NOT_FOUND`다.
+`routineIds`는 하나 이상의 서로 다른 UUID다. 요청 순서대로 내보낸다. `includeEquipmentMemos`는 선택 boolean이며 기본값은 `false`다. 공개 체험 계정이 `true`로 요청하면 `403 ACCESS_DENIED`다. 서버는 인증 계정의 현재 세대와 일치하는 활성 루틴을 하나의 PostgreSQL 읽기 스냅샷에서 읽는다. 루틴·배치·메모에 쓰기가 발생하지 않는다. 요청에 소유하지 않은 루틴, 삭제된 루틴 또는 존재하지 않는 루틴이 하나라도 있으면 404 `ROUTINE_NOT_FOUND`다.
 
 성공은 `200 OK`, `Content-Type: application/json`, `Content-Disposition: attachment; filename="overload-routines.json"`이며 본문 자체가 파일이다. 아래 예시는 검증 문자열을 설명용으로 표시한다.
 

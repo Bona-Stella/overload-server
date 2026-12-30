@@ -128,15 +128,6 @@ public class WorkoutSessionRepository {
         return !now.isBefore(session.lastWorkoutSyncedAt.plus(PublicDemoAccount.idleTimeout(session.userId)));
     }
 
-    /** A finish may be confirmed long after the last reported touch. Keep the DEMO login for its summary. */
-    void recordDemoFinish(WorkoutSession session) {
-        if (!PublicDemoAccount.is(session.userId)) return;
-        jdbc.update("""
-                UPDATE auth_device_sessions SET last_authenticated_at=greatest(last_authenticated_at,?)
-                WHERE user_id=? AND device_id=? AND NOT admin_scope
-                """, java.sql.Timestamp.from(session.closedAt), session.userId, session.editorDeviceId);
-    }
-
     boolean expireIfDue(WorkoutSession session, Instant now) {
         return expireIfDue(session, now, false);
     }

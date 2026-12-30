@@ -40,20 +40,8 @@ public class AuthSessionController {
 		if (window == null) throw new SessionReauthentication.SessionChanged();
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
 				.body(Map.of("userId", user, "tier", tier, "publicDemo", true, "deviceId", window.deviceId(),
-                        "checkedAt", window.checkedAt(), "idleExpiresAt", window.idleExpiresAt(), "absoluteExpiresAt", window.absoluteExpiresAt()));
+                        "checkedAt", window.checkedAt(), "expiresAt", window.expiresAt()));
 	}
-
-    record DemoActivity(UUID deviceId) { }
-
-    @PostMapping("/api/v1/auth/public-demo/activity")
-    ResponseEntity<AuthDeviceSessions.DemoWindow> demoActivity(@AuthenticationPrincipal SessionPrincipal principal,
-            HttpServletRequest request, @RequestBody DemoActivity activity) {
-        if (!PublicDemoAccount.is(principal.userId()) || activity.deviceId() == null) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(devices.demoActivity(request.getSession(false).getId(), activity.deviceId()));
-    }
 
 	@GetMapping("/api/v1/auth/devices")
 	ResponseEntity<AuthDeviceSessions.DeviceList> devices(@AuthenticationPrincipal SessionPrincipal principal,

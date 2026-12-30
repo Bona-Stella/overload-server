@@ -58,7 +58,7 @@ V1 출시 전 설계 우선·호환성·단순화·리팩터링·테스트 기�
 | 영역 | 현재 제공하는 기능 | 계약 |
 |---|---|---|
 | 인증·계정 | 이메일 OTP, Google 로그인, 가입 문서 확인, 이용 정지 안내, 최근 본인 확인, JDBC 세션과 CSRF, 기기 목록과 원격 종료, 계정 등급(TEST·FREE·PLUS) | [인증 API](../api/authentication.md) · [세션 보안](security-session.md) · [이메일 OTP](email-otp.md) |
-| 공개 체험 | 예약 계정 하나, 30분 비활동·2시간 절대 만료, 운동 중에는 비활동 만료 제외, 매일 기준 이력으로 복원 | [공개 체험 처리](security-session.md#공개-체험이-닫혔을-때) · [운영](local-postgresql.md#phase-1-09-c-공개-체험-계정) |
+| 공개 체험 | 예약 계정 하나, 로그인부터 2시간 이용, 조회 전용, 매일 기준 이력으로 복원 | [공개 체험 처리](security-session.md#공개-demo-로그인-만료) · [운영](local-postgresql.md#phase-1-09-c-공개-체험-계정) |
 | 루틴·일정 | 루틴과 조합, 파일 내보내기·가져오기, 일괄 삭제, 다중 주간 프리셋과 자동 순환 | [루틴](../api/routine-management.md) · [주간 일정](../api/weekly-schedule.md) |
 | 운동 세션 | 시작, 인계, 전체 스냅샷, 종료, 취소, 자동 종료, 종료 후 정정과 중량 승인 | [세션](../api/workout-sessions.md) |
 | 통계·성장 | Overview, 분류별 근육 집계, 종목 추이, 승인 사건 기반 성장과 첫 운동 기록 | [통계](../api/statistics.md) · [성장](../api/approved-weight-growth.md) |

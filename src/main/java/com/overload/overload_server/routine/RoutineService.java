@@ -1,11 +1,13 @@
 package com.overload.overload_server.routine;
 
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.persistence.TransactionExecution;
 import com.overload.overload_server.catalog.StandardExercise;
 import com.overload.overload_server.workout.CombinationMemoService;
 import com.overload.overload_server.workout.CombinationMemoService.Combination;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -74,6 +76,8 @@ public class RoutineService {
 	}
 
 	byte[] exportFile(UUID user, RoutineFile.Export request) {
+		// The demo file carries the sample routines only. Its equipment memos stay in the app.
+		if (request.includeEquipmentMemos() && PublicDemoAccount.is(user)) throw new AccessDeniedException("ACCESS_DENIED");
 		var file = TransactionExecution.execute(reads, () -> {
 			long generation = repository.generation(user, false);
 			if (generation != request.generation()) throw new RoutineFailure(DATA_GENERATION_MISMATCH);

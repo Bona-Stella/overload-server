@@ -98,7 +98,7 @@ G3는 기간 날짜에 새 MISS를 만들거나 기존 최초 MISS를 수정하�
 
 ### 공개 체험 계정의 기간 관리
 
-[DL-91](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#106-공개-체험-계정)에 따라 같은 계정·세대의 기간과 루틴 관리 경로를 공유한다. 공개 DELETE의 디로딩 예외는 `DELETE /api/v1/deload-periods/{period}/routines/{routine}`과 같은 삭제 범위의 일괄 경로 `DELETE /api/v1/deload-periods/{period}/routines`다. 세션 편집권, 타 로그인 강제 종료 금지와 일반 삭제 차단은 [공개 체험 세션 계약](workout-sessions.md#공개-체험-계정의-운동-세션)을 적용한다.
+[DL-91](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#106-공개-체험-계정)에 따라 조회와 두 미리보기 POST만 허용한다. 기간 시작·변경·완료·취소·복귀, 디로딩 루틴과 일정 쓰기는 `403 ACCESS_DENIED`다. [허용하는 요청](../engineering/security-session.md#demo-read-only)
 
 ## 디로딩 루틴과 일정 관리 — G5-2
 

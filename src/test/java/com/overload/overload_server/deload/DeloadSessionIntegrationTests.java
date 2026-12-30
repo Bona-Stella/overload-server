@@ -709,165 +709,110 @@ class DeloadSessionIntegrationTests {
         }
     }
 
-    @Test void publicDemoActivityOnlyRenewsItsOwnIdleWindowAndNeverAbsoluteDeadline() throws Exception {
+    @Test void publicDemoLoginLastsTwoHoursWhateverTheVisitorDoes() throws Exception {
         var tx = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
         tx.executeWithoutResult(status -> BaselineAccountFixture.lockPublicDemo(app, 0));
-        try (var first = new Browser(); var other = new Browser()) {
-            var firstDevice = first.loginAsPublicDemo();
-            var otherDevice = other.loginAsPublicDemo();
-            var activity = "/api/v1/auth/public-demo/activity";
-            var body = JSON.writeValueAsString(Map.of("deviceId", firstDevice));
-            assertThat(first.send("POST", activity, body, null).statusCode()).isEqualTo(403);
+        try (var quiet = new Browser(); var busy = new Browser()) {
+            var quietDevice = quiet.loginAsPublicDemo();
+            busy.loginAsPublicDemo();
             var started = EmailOtpFixtures.CLOCK.instant();
-            var session = ok(first.get("/api/v1/auth/session"));
-            assertThat(Instant.parse(session.get("absoluteExpiresAt").asString())).isEqualTo(started.plus(Duration.ofHours(2)));
-            assertThat(Instant.parse(session.get("idleExpiresAt").asString())).isEqualTo(started.plus(Duration.ofMinutes(30)));
-            clock(started.plusSeconds(1799).toString());
-            assertThat(ok(first.get("/api/v1/auth/session")).get("idleExpiresAt")).isEqualTo(session.get("idleExpiresAt"));
-            assertThat(ok(first.send("POST", activity, body, first.csrf())).get("idleExpiresAt").asString())
-                    .isEqualTo(started.plusSeconds(3599).toString());
-            clock(started.plusSeconds(1800).toString());
-            assertThat(other.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
-            assertThat(first.get("/api/v1/auth/session").statusCode()).isEqualTo(200);
-            assertThat(first.send("POST", activity, JSON.writeValueAsString(Map.of("deviceId", otherDevice)), first.csrf()).statusCode()).isEqualTo(401);
-            for (long offset : List.of(3500L, 5200L, 6900L)) {
+            var session = ok(quiet.get("/api/v1/auth/session"));
+            assertThat(session.get("expiresAt").asString()).isEqualTo(started.plus(Duration.ofHours(2)).toString());
+            for (long offset : List.of(1800L, 3600L, 5400L)) {
                 clock(started.plusSeconds(offset).toString());
-                assertThat(first.send("POST", activity, body, first.csrf()).statusCode()).isEqualTo(200);
+                assertThat(ok(busy.get("/api/v1/auth/session")).get("expiresAt")).isEqualTo(session.get("expiresAt"));
             }
             clock(started.plusSeconds(7199).toString());
-            assertThat(first.get("/api/v1/auth/session").statusCode()).isEqualTo(200);
+            // Neither two silent hours nor constant use changes the end of the login.
+            assertThat(quiet.get("/api/v1/auth/session").statusCode()).isEqualTo(200);
+            assertThat(busy.get("/api/v1/auth/session").statusCode()).isEqualTo(200);
             clock(started.plusSeconds(7200).toString());
-            assertThat(first.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
-            assertThat(first.loginAsPublicDemo()).isNotEqualTo(firstDevice);
+            assertThat(quiet.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
+            assertThat(busy.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
+            assertThat(quiet.loginAsPublicDemo()).isNotEqualTo(quietDevice);
             assertThat(browser.get("/api/v1/auth/session").statusCode()).isEqualTo(200);
         }
     }
 
-    @Test void publicSessionsCanManageDeloadWithoutOtherLoginControlAndRestoreRejectsOldWrites() throws Exception {
+    @Test void publicDemoReadsItsSampleAndNoWriteReachesIt() throws Exception {
+        var settings = "/api/v1/deload-analysis/settings";
+        var member = ok(browser.get("/api/v1/deload-analysis"));
+        assertThat(ok(browser.send("PUT", settings, JSON.writeValueAsString(Map.of("dataGeneration", "0",
+                "expectedVersion", member.get("version").asString(), "enabled", false, "timeZone", "Asia/Seoul")), browser.csrf()))
+                .get("enabled").asBoolean()).isFalse();
         var transaction = new TransactionTemplate(app.getBean("workoutTransactionManager", PlatformTransactionManager.class));
         owner = transaction.execute(tx -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
         assertThat(owner).isEqualTo(PublicDemoAccount.ID);
         DeloadScenarioClock.bindNewAccount(app.getBean(DeloadAnalysisRepository.class), owner);
-        try (var writer = new Browser(); var other = new Browser()) {
-            var otherDevice = other.loginAsPublicDemo();
-            clock("2026-11-08T03:00:10Z");
-            var device = writer.loginAsPublicDemo();
-            assertThat(otherDevice).isNotEqualTo(device);
-            var deniedVideo = writer.get("/api/v1/standard-exercises/" + UUID.randomUUID() + "/demo-video");
+        try (var demo = new Browser()) {
+            var device = demo.loginAsPublicDemo();
+            var deniedVideo = demo.get("/api/v1/standard-exercises/" + UUID.randomUUID() + "/demo-video");
             assertThat(deniedVideo.statusCode()).isEqualTo(403);
             assertThat(JSON.readTree(deniedVideo.body()).path("code").asString()).isEqualTo("EXERCISE_VIDEO_PLUS_REQUIRED");
-            var fresh = ok(writer.get(PATH + "/eligibility")).get("eligibility");
-            assertThat(fresh.get("recentActual").asBoolean()).isFalse();
-            assertThat(fresh.get("eligible").asBoolean()).isTrue();
-            var analysis = ok(writer.get("/api/v1/deload-analysis"));
-            var toggle = Map.of("dataGeneration","0","expectedVersion",analysis.get("version").asString(),"enabled",false,"timeZone","Asia/Seoul");
-            assertThat(ok(writer.send("PUT", "/api/v1/deload-analysis/settings", JSON.writeValueAsString(toggle), writer.csrf()))
-                    .get("enabled").asBoolean()).isFalse();
-            var period = begin(7, 1);
-            var today = todayPlan();
-            var tomorrow = period.plans().stream().filter(p -> !p.id().equals(today.id())).findFirst().orElseThrow();
-            var remove = JSON.writeValueAsString(command());
-            var planPath = PATH + "/" + period.id() + "/routines/" + tomorrow.routineId();
-            var removed = ok(other.send("DELETE", planPath, remove, other.csrf()));
-            assertThat(removed.at("/period/plans").size()).isEqualTo(1);
-            assertThat(ok(other.send("DELETE", planPath, remove, other.csrf()))).isEqualTo(removed);
 
-            var start = startBody(today, UUID.randomUUID(), device);
-            var started = writer.send("POST", "/api/v1/workout-sessions/deload", JSON.writeValueAsString(start), writer.csrf());
-            assertThat(started.statusCode()).as(started.body()).isEqualTo(201);
-            var session = JSON.readTree(started.body());
-            var sessionPath = "/api/v1/workout-sessions/" + session.get("id").asString();
-            var abandon = JSON.writeValueAsString(Map.of("dataGeneration", "0", "expectedVersion", session.get("version").asString(),
-                    "editorDeviceId", device, "writerEpoch", "0", "localRevision", "0", "confirm", true));
-            assertThat(other.send("DELETE", sessionPath, "{}", other.csrf()).statusCode()).isEqualTo(403);
-            assertThat(other.send("POST", sessionPath + "/takeover", "{}", other.csrf()).statusCode()).isEqualTo(403);
-            assertThat(writer.send("POST", "/api/v1/account/workout-reset", "{}", writer.csrf()).statusCode()).isEqualTo(403);
-            assertThat(writer.send("DELETE", "/api/v1/account", "{}", writer.csrf()).statusCode()).isEqualTo(403);
-            rejected(other.send("POST", sessionPath + "/abandon", abandon, other.csrf()), "EDITOR_OWNERSHIP_LOST");
-            var cancelPath = PATH + "/" + period.id() + "/cancel";
-            var cancel = JSON.writeValueAsString(command());
-            rejected(other.send("POST", cancelPath, cancel, other.csrf()), "ACTIVE_SESSION_EXISTS");
-            assertThat(ok(writer.send("POST", sessionPath + "/abandon", abandon, writer.csrf())).get("status").asString()).isEqualTo("AUTO_CLOSED");
+            weight(2, 1, 1);
+            var routine = planRoutine();
+            schedule(routine, 7, 1);
+            var keep = Map.of("dataGeneration", "0", "method", "KEEP", "split", "ORIGINAL", "dates", List.of());
+            assertThat(ok(demo.send("POST", PATH + "/preview", JSON.writeValueAsString(keep), demo.csrf())).get("previewToken").asString()).isNotBlank();
+            var period = start(new Choice(Method.KEEP, Split.ORIGINAL, List.of())).period();
+            var periodPath = PATH + "/" + period.id();
+            assertThat(ok(demo.get(PATH + "/current")).at("/period/id").asString()).isEqualTo(period.id().toString());
+            assertThat(ok(demo.get("/api/v1/deload-analysis")).get("enabled").asBoolean()).isTrue();
+            var change = new LinkedHashMap<String, Object>(Map.of("expectedVersion", period.version()));
+            change.putAll(keep);
+            ok(demo.send("POST", periodPath + "/method/preview", JSON.writeValueAsString(change), demo.csrf()));
+            var export = new LinkedHashMap<String, Object>(Map.of("dataGeneration", "0", "routineIds", List.of(routine)));
+            assertThat(ok(demo.send("POST", "/api/v1/routines/export", JSON.writeValueAsString(export), demo.csrf())).get("routines").size()).isOne();
+            export.put("includeEquipmentMemos", true);
+            refused(demo, "POST", "/api/v1/routines/export", export);
 
-            var again = startBody(today, UUID.randomUUID(), device);
-            var second = writer.send("POST", "/api/v1/workout-sessions/deload", JSON.writeValueAsString(again), writer.csrf());
-            assertThat(second.statusCode()).as(second.body()).isEqualTo(201);
-            clock("2026-11-08T03:29:59Z");
-            rejected(other.send("POST", cancelPath, cancel, other.csrf()), "ACTIVE_SESSION_EXISTS");
-            clock("2026-11-08T03:30:00Z");
-            assertThat(other.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
-            var expiredPath = "/api/v1/workout-sessions/" + again.get("id");
-            // The expired observer must not close the current writer's exercise.
-            assertThat(ok(writer.get(expiredPath)).get("status").asString()).isEqualTo("ACTIVE");
-            assertThat(other.loginAsPublicDemo()).isNotEqualTo(otherDevice);
-            // The editor stays signed in past the idle limit while its workout is ACTIVE.
-            clock("2026-11-08T03:45:00Z");
-            var working = ok(writer.get("/api/v1/auth/session"));
-            assertThat(working.get("idleExpiresAt").asString()).isEqualTo("2026-11-08T05:00:10Z");
-            assertThat(working.get("absoluteExpiresAt")).isEqualTo(working.get("idleExpiresAt"));
-            var activity = JSON.writeValueAsString(Map.of("deviceId", device));
-            assertThat(writer.send("POST", "/api/v1/auth/public-demo/activity", activity, writer.csrf()).statusCode()).isEqualTo(200);
-            assertThat(ok(writer.get(expiredPath)).get("status").asString()).isEqualTo("ACTIVE");
-            rejected(other.send("POST", cancelPath, cancel, other.csrf()), "ACTIVE_SESSION_EXISTS");
-            clock("2026-11-08T05:00:09Z");
-            assertThat(ok(writer.get(expiredPath)).get("status").asString()).isEqualTo("ACTIVE");
-            clock("2026-11-08T05:00:10Z");
-            assertThat(writer.get("/api/v1/auth/session").statusCode()).isEqualTo(401);
-            other.loginAsPublicDemo();
-            assertThat(ok(other.get(expiredPath)).get("status").asString()).isEqualTo("AUTO_CLOSED");
-            assertThat(ok(other.send("POST", cancelPath, cancel, other.csrf())).at("/period/status").asString()).isEqualTo("CANCELLED");
-            assertThat(ok(other.get(expiredPath)).get("deletedAt").isNull()).isFalse();
+            var sample = originals();
+            var id = UUID.randomUUID();
+            var workout = "/api/v1/workout-sessions";
+            // The bodies are the ones a member could send, so only the account decides.
+            refused(demo, "POST", workout, Map.of("id", id, "dataGeneration", "0", "routineId", routine, "editorDeviceId", device,
+                    "startedAt", EmailOtpFixtures.CLOCK.instant().toString(), "workoutDate", "2026-11-08", "startedTimeZone", "Asia/Seoul"));
+            refused(demo, "POST", workout + "/deload", startBody(todayPlan(), id, device));
+            refused(demo, "PUT", settings, Map.of("dataGeneration", "0", "expectedVersion", "0", "enabled", false, "timeZone", "Asia/Seoul"));
+            refused(demo, "POST", periodPath + "/cancel", command());
+            refused(demo, "POST", periodPath + "/complete", command());
+            refused(demo, "POST", periodPath + "/completion-notice", Map.of("dataGeneration", "0"));
+            refused(demo, "DELETE", periodPath + "/routines/" + todayPlan().routineId(), command());
+            refused(demo, "DELETE", "/api/v1/routines/" + routine, Map.of("dataGeneration", "0", "expectedVersion", "0"));
+            refused(demo, "PATCH", "/api/v1/workout-settings", Map.of("dataGeneration", "0"));
+            refused(demo, "PUT", "/api/v1/weekly-schedule/active", Map.of("dataGeneration", "0"));
+            refused(demo, "PUT", "/api/v1/exercise-combination-memos/" + id, Map.of("dataGeneration", "0", "text", "memo"));
+            refused(demo, "POST", "/api/v1/account/workout-reset", Map.of());
+            refused(demo, "DELETE", "/api/v1/account", Map.of());
+            assertThat(originals()).isEqualTo(sample);
+            assertThat(current().version()).isEqualTo(period.version());
+            assertThat(current().status()).isEqualTo("ACTIVE");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=? AND status='ACTIVE'", Integer.class, owner)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM exercise_combination_memos WHERE user_id=?", Integer.class, owner)).isZero();
 
-            var newDevice = writer.loginAsPublicDemo();
-            assertThat(newDevice).isNotEqualTo(device);
-            var keep = new LinkedHashMap<String,Object>(Map.of("dataGeneration","0","method","KEEP","split","ORIGINAL","dates",List.of()));
-            var preview = ok(writer.send("POST",PATH+"/preview",JSON.writeValueAsString(keep),writer.csrf()));
-            keep.put("previewToken",preview.get("previewToken").asString());
-            keep.put("requestId",UUID.randomUUID());
-            var nextPeriod = ok(writer.send("POST",PATH,JSON.writeValueAsString(keep),writer.csrf())).at("/period/id").asString();
-            var exerciseResponse = writer.send("POST","/api/v1/workout-sessions/deload",
-                    JSON.writeValueAsString(startBody(todayPlan(),UUID.randomUUID(),newDevice)),writer.csrf());
-            assertThat(exerciseResponse.statusCode()).as(exerciseResponse.body()).isEqualTo(201);
-            var performedSession = JSON.readTree(exerciseResponse.body());
-            // Finishing after a long quiet exercise leaves a full idle window for its summary.
-            clock("2026-11-08T05:36:00Z");
-            other.loginAsPublicDemo();
-            var actual = saveBody(performedSession,1,withSets(performedSession,1));
-            actual.put("endedAt",EmailOtpFixtures.CLOCK.instant());
-            var finished = ok(writer.send("POST","/api/v1/workout-sessions/"+performedSession.get("id").asString()+"/finish",
-                    JSON.writeValueAsString(actual),writer.csrf()));
-            assertThat(finished.get("approvalResults").size()).isZero();
-            assertThat(ok(writer.get("/api/v1/auth/session")).get("idleExpiresAt").asString()).isEqualTo("2026-11-08T06:06:00Z");
-            var completed = ok(writer.send("POST",PATH+"/"+nextPeriod+"/complete",JSON.writeValueAsString(command()),writer.csrf()));
-            assertThat(completed.at("/period/status").asString()).isEqualTo("COMPLETED");
-            var priorVersion = completed.at("/period/version").asString();
-            var returnPath = PATH + "/" + nextPeriod + "/return-to-general";
-            var returnBody = "{\"dataGeneration\":\"0\"}";
-            assertThat(ok(other.send("PUT", returnPath, returnBody, other.csrf())).at("/period/returnedToGeneral").asBoolean()).isTrue();
-            assertThat(ok(writer.get(PATH + "/current")).at("/period/returnedToGeneral").asBoolean()).isTrue();
-            assertThat(other.send("DELETE", sessionPath, "{}", other.csrf()).statusCode()).isEqualTo(403);
-            var restored = transaction.execute(tx -> BaselineAccountFixture.reset(app, BaselineAccountFixture.lockPublicDemo(app, 0)));
-            assertThat(restored.dataGeneration()).isEqualTo(1);
+            // The daily restore replaces the sample under a login that is still open.
+            assertThat(transaction.execute(tx -> BaselineAccountFixture.reset(app, BaselineAccountFixture.lockPublicDemo(app, 0))).dataGeneration()).isEqualTo(1);
             for (String table : List.of("deload_periods", "deload_temporary_plans", "workout_sessions", "deload_analysis_versions")) {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=? AND data_generation=0",
                         Integer.class, owner)).as(table).isZero();
             }
-            assertThat(ok(writer.get(PATH + "/current")).get("period").isNull()).isTrue();
-            var resetAnalysis = ok(writer.get("/api/v1/deload-analysis"));
-            assertThat(resetAnalysis.get("enabled").asBoolean()).isTrue();
-            assertThat(resetAnalysis.get("dataGeneration").asString()).isEqualTo("1");
-            assertThat(resetAnalysis.get("epoch").asString()).isEqualTo("0");
-            assertThat(resetAnalysis.at("/displayWeeks/numerator").asString()).isEqualTo("6");
-            assertThat(resetAnalysis.at("/displayWeeks/denominator").asString()).isEqualTo("1");
-            assertThat(resetAnalysis.get("confirmedWeeks").isNull()).isTrue();
-            assertThat(resetAnalysis.get("recommendationReady").asBoolean()).isFalse();
-            rejected(writer.send("POST", sessionPath + "/abandon", abandon, writer.csrf()), "EDITOR_OWNERSHIP_LOST");
-            var retiredGeneration = abandon.replace(device.toString(), newDevice.toString());
-            rejected(writer.send("POST", sessionPath + "/abandon", retiredGeneration, writer.csrf()), "DATA_GENERATION_MISMATCH");
-            var stale = JSON.writeValueAsString(Map.of("dataGeneration","0","expectedVersion",priorVersion,"requestId",UUID.randomUUID()));
-            rejected(other.send("POST", PATH + "/" + nextPeriod + "/complete", stale, other.csrf()), "DATA_GENERATION_MISMATCH");
-            rejected(other.send("PUT", returnPath, returnBody, other.csrf()), "DATA_GENERATION_MISMATCH");
+            assertThat(ok(demo.get(PATH + "/current")).get("period").isNull()).isTrue();
+            var restored = ok(demo.get("/api/v1/deload-analysis"));
+            assertThat(restored.get("enabled").asBoolean()).isTrue();
+            assertThat(restored.get("dataGeneration").asString()).isEqualTo("1");
+            assertThat(restored.get("epoch").asString()).isEqualTo("0");
+            assertThat(restored.at("/displayWeeks/numerator").asString()).isEqualTo("6");
+            assertThat(restored.at("/displayWeeks/denominator").asString()).isEqualTo("1");
+            assertThat(restored.get("confirmedWeeks").isNull()).isTrue();
+            assertThat(restored.get("recommendationReady").asBoolean()).isFalse();
         }
+    }
+
+    private void refused(Browser demo, String method, String path, Map<String, ?> body) throws Exception {
+        var response = demo.send(method, path, JSON.writeValueAsString(body), demo.csrf());
+        assertThat(response.statusCode()).as(method + " " + path + " " + response.body()).isEqualTo(403);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).as(method + " " + path).isEqualTo("ACCESS_DENIED");
     }
 
     @Test void cancellationRejectsWeightEvenAfterLogicalDeletionAndCompletionRetainsSealedOrigin() throws Exception {

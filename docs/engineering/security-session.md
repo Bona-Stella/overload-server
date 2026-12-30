@@ -60,7 +60,7 @@ Google 가입 시도는 10분간 유효하다. LINK의 미완료 요청은 기�
 | GET /api/v1/health | 기존 200 / 정확히 `{"status":"UP"}` |
 | POST /api/v1/health | 기존 405; 이 정확한 경로·메서드만 CSRF 검사 제외, 상태 변경 없음 |
 | GET /api/v1/auth/csrf | 익명/인증 사용자 모두 200, no-store JSON `{headerName, token}` |
-| GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId,tier}`, 공유 공개 계정은 `{userId,tier:"TEST",publicDemo:true,deviceId,checkedAt,idleExpiresAt,absoluteExpiresAt}`. 익명 401 |
+| GET /api/v1/auth/session | 인증 사용자만 200, 일반·내부 계정은 no-store JSON `{userId,tier}`, 공유 공개 계정은 `{userId,tier:"TEST",publicDemo:true,deviceId,checkedAt,expiresAt}`. 익명 401 |
 | DELETE /api/v1/account | 계정·세대 및 최근 로그인 이메일 소유 증명 확인, 삭제 커밋 후 204. [계약](../api/account-withdrawal.md) |
 | POST /api/v1/auth/logout | 유효한 CSRF 필요, 세션 무효화 후 204 |
 | POST /api/v1/auth/email-otp/request, /api/v1/auth/email-otp/verify | CSRF를 유지한 익명 로그인 경로, 상세는 이메일 OTP 계약 |
@@ -125,9 +125,26 @@ Spring Session의 만료 행 정리는 저장 공간 정리이며 인증 만료 
 
 ## 공개 DEMO 로그인 만료
 
-예약 공개 체험 UUID에 대해서만 최초 로그인 후 2시간과 실제 사용자 활동 후 30분 중 먼저 도달하는 서버 Clock 시각부터 인증을 거절한다. 쿠키 및 JDBC MAX_INACTIVE_INTERVAL은 최초 2시간 절대 수명에 제한한다. JDBC 자동 접근 시각은 체험 활동 판정에 사용하지 않는다. 로그인 기기 행에서 `login_started_at`과 `last_authenticated_at`을 사용한다. 전용 CSRF POST에 현재 서버 발급 기기 UUID가 일치하고 두 기한 전일 때만 활동 시각을 저장한다. 서버 최소 기록 간격은 10초다. 일반 조회·자동 동기화·재시도는 해당 시각을 갱신하지 않는다. 현재 기기가 ACTIVE 운동을 편집하는 동안에는 2시간 절대 만료만 적용하고, FINISH 최초 확정 시각을 활동 시각으로 기록한다. [2026-12-26 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#demo-active-workout-deadline) 공개 계정이 만료되어도 다른 체험 로그인 기기 행은 유효한 자신의 기한을 적용한다.
+예약 공개 체험 UUID의 로그인은 최초 로그인 2시간 뒤 서버 Clock 시각부터 거절한다. 이용 여부와 운동 여부는 기한을 바꾸지 않으며, 30분 비활동 만료와 활동 보고 API는 없앴다. [2026-12-29 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#demo-local-workout-decision) 쿠키 및 JDBC MAX_INACTIVE_INTERVAL도 같은 2시간으로 제한한다. 기한은 로그인 기기 행의 `login_started_at`으로 계산하고, 같은 계정의 다른 로그인에는 영향을 주지 않는다. 재로그인에는 새로운 서버 발급 기기와 새 CSRF를 사용한다.
 
-현재 편집 기기가 만료되면 일반·디로딩 공통 운동 AUTO_CLOSED 처리로 서버 확정 수행을 보존한다. 만료 발견 요청에서 해당 편집 기기만 검사하고, 요청이 없는 경우 기존 운동 만료 작업이 만료 또는 삭제된 로그인 행의 편집권을 정리한다. 공개 계정의 명시적 로그아웃도 자신의 편집권을 정리한다. 제3의 DEMO 로그인에는 쓰기 권한이 생기지 않는다. 재로그인에는 새로운 서버 발급 기기와 새 CSRF를 사용한다. 일일 기준 데이터 갱신과 계정·세대 보호는 기존 계약을 적용한다.
+<a id="demo-read-only"></a>
+
+### 공개 체험의 조회 전용
+
+`PublicDemoRestrictions`가 예약 공개 체험 UUID의 요청을 CSRF 필터 뒤에서 확인한다. 쓰기는 아래 목록에 있는 것만 통과시키고 나머지는 `403 ACCESS_DENIED`로 거절한다. 새 쓰기 주소를 추가하면 목록에 넣기 전까지 막힌다.
+
+| 요청 | 처리 |
+| --- | --- |
+| GET·HEAD | 허용. Google 로그인 연결, 로그인 기기, 신원·재인증 상태와 `/api/v1/guide-states`는 거절 |
+| POST 조회 | `deload-periods/preview`, `deload-periods/{id}/method/preview`, `routines/export`, `workout-sessions/recent-performance/lookup`, `workout-sessions/recent-cardio/lookup`, `health` |
+| POST 인증 | 로그아웃과 로그인 경로. 로그인된 상태의 로그인 요청은 각 API가 `409 LOGOUT_REQUIRED`로 답한다 |
+| 그 밖의 POST, 모든 PUT·PATCH·DELETE | 거절 |
+
+`routines/export`는 `includeEquipmentMemos: true`를 거절한다. 운동 시작과 저장도 거절하므로 공개 체험의 진행 세션은 새로 생기지 않는다. 체험 운동은 방문자의 브라우저에서만 진행한다. 이 제한은 계정 등급이 아니라 예약 UUID로 판정하며 developer와 일반 회원에는 적용하지 않는다.
+
+예시 데이터의 매일 복원은 HTTP를 거치지 않는 별도 프로세스라 영향을 받지 않는다. 배포할 때는 이 제한을 먼저 적용한 뒤 복원을 한 번 실행한다. 그러면 이전 체험자가 남긴 루틴·메모·기록과 진행 운동이 이전 세대와 함께 지워진다.
+
+공개 체험의 진행 운동을 마감하던 코드(`PublicDemoAccount.IDLE_TIMEOUT`, `WorkoutSessionRepository`의 공개 체험 만료 분기)는 기준 이력 재생이 함께 쓰므로 남아 있다. 배포 뒤 복원까지 확인하고 따로 정리한다.
 
 ### 공개 체험이 닫혔을 때
 
@@ -143,7 +160,7 @@ Spring Session의 만료 행 정리는 저장 공간 정리이며 인증 만료 
 
 사유가 바뀔 때만 `public_demo.availability` 운영 로그를 남긴다. 닫힘과 확인 불가는 WARN, 복구는 INFO이며 `reason`에 위 값을 기록한다.
 
-`GET session`과 활동 POST의 응답 시각은 서버 UTC Instant이며 PWA의 표시 및 재확인 예약에 사용한다. 시각 경계의 최종 판단은 서버에서 수행한다. [인증 API](../api/authentication.md#세션기기) · [운동 세션](../api/workout-sessions.md#공개-체험-계정의-운동-세션)
+`GET session`의 응답 시각은 서버 UTC Instant이며 PWA의 표시 및 재확인 예약에 사용한다. 시각 경계의 최종 판단은 서버에서 수행한다. [인증 API](../api/authentication.md#세션기기) · [운동 세션](../api/workout-sessions.md#공개-체험-계정의-운동-세션)
 
 ## 쿠키와 프로필
 

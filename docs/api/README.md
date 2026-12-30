@@ -51,7 +51,6 @@
 | `POST` | `/api/v1/auth/devices/logout` |
 | `POST` | `/api/v1/auth/logout` |
 | `POST` | `/api/v1/auth/public-demo/login` |
-| `POST` | `/api/v1/auth/public-demo/activity` |
 | `POST` | `/api/v1/auth/email-otp/request` |
 | `POST` | `/api/v1/auth/email-otp/verify` |
 | `GET` | `/api/v1/auth/identities` |

@@ -88,7 +88,7 @@ secrets:
 ## 배포 확인
 
 - 앱과 서버의 버전, 서버가 공개하는 최신·최소 지원 버전을 함께 맞춘다. 다르면 [버전 검사](../../deploy/production/verify-app-version.sh)가 배포를 멈춘다.
-- 공개 DEMO의 30분·2시간 정책과 닫힘 상태는 [세션 계약](security-session.md#공개-demo-로그인-만료)을 따른다.
+- 공개 DEMO의 2시간 이용, 조회 전용과 닫힘 상태는 [세션 계약](security-session.md#공개-demo-로그인-만료)을 따른다.
 
 - 운영에서 `local` 프로필과 두 고정 OTP 활성화 설정을 끈다. DB 계정과 백업의 읽기 권한을 제한하고
   배포·복원에 사용하는 백업을 암호화한다. 평문 인증 데이터가 있는 DB는 migration이 거절한다. V1 검수에서는

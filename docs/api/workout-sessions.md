@@ -487,9 +487,9 @@ snapshot/finish/takeover/승인 해결에서 만료 전환은 트랜잭션 결�
 
 ### 공개 체험 계정의 운동 세션
 
-공개 체험 계정의 일반·디로딩 ACTIVE는 현재 편집 로그인 기기의 최초 로그인 이후 2시간 경계에서 자동 종료된다. 유산소처럼 새 수행을 보내지 않는 측정 중에도 30분 비활동으로 종료하지 않는다. 어떤 요청도 2시간 경계를 연장하지 않는다. FINISH 최초 확정은 해당 로그인의 활동 시각을 종료 확정 시각으로 갱신해 요약 조회를 보호한다. 중복 FINISH는 갱신하지 않는다. 만료 발견 요청 및 기존 예약 작업은 해당 편집 기기의 서버 확정 수행만 보존하여 AUTO_CLOSED로 변경한다. 로그인 행이 사라진 편집 기기는 예약 작업에서 정리한다. 일반 계정의 `lastWorkoutSyncedAt` 기준은 유지한다. 역사적 기준 이력의 내부 재생은 운동 저장 시각 기준 30분을 쓴다. 공개 계정의 시작, 저장, 종료, 진행 중 승인 해결에 쓰는 `editorDeviceId`는 인증된 로그인 세션의 서버 발급 기기 ID와 일치해야 한다. 별도 브라우저 세션에서 발급된 ID로는 다른 기기의 운동을 수정하거나 끝낼 수 없다. 인계는 403 `ACCESS_DENIED`, 다른 기기의 유효한 진행 세션이 있을 때 신규 START는 409 `ACTIVE_SESSION_EXISTS`다. 일반·내부 계정은 기존 24시간과 기기 인계를 사용한다. [공개 체험 운영](../engineering/local-postgresql.md#phase-1-09-c-공개-체험-계정)
+공개 체험 계정은 서버에 운동 세션을 만들지 않는다. 일반·디로딩 START, snapshot, FINISH, abandon, 인계, 승인 해결과 기록 정정·삭제는 모두 `403 ACCESS_DENIED`다. 기록 조회와 최근 수행 조회는 일반 계정과 같다. 체험 운동은 방문자의 브라우저에서만 진행하고 버린다. [허용하는 요청](../engineering/security-session.md#demo-read-only) · [결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#demo-local-workout-decision)
 
-공개 계정의 디로딩 START·snapshot·FINISH·abandon도 서버가 발급한 현재 로그인 기기와 요청 기기를 대조한다. 다른 로그인 세션이 요청 기기 ID를 입력하더라도 `EDITOR_OWNERSHIP_LOST`로 거절한다. abandon은 디로딩 무수행 세션에만 적용되며 기존 편집권·버전·실제 수행 표식 검증을 거친다. [공통 무수행 정리](#무수행-세션-정리)
+역사적 기준 이력의 내부 재생은 HTTP를 거치지 않으며 운동 저장 시각 기준 30분을 쓴다.
 
 ## 종료 후 정정·삭제
 
@@ -591,7 +591,7 @@ FINISHED/AUTO_CLOSED가 확정된 무수행 세션은 [기간 취소 트랜잭�
 
 ### 진행 중 운동 취소
 
-`POST /api/v1/workout-sessions/{id}/abandon`은 일반 운동의 [운동 취소](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-cancel)에도 사용한다. 요청 필드와 편집 기기·epoch·revision·version 확인은 위 디로딩 정리와 같다. 공개 체험 계정도 현재 로그인 기기에서 사용할 수 있다.
+`POST /api/v1/workout-sessions/{id}/abandon`은 일반 운동의 [운동 취소](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#workout-cancel)에도 사용한다. 요청 필드와 편집 기기·epoch·revision·version 확인은 위 디로딩 정리와 같다.
 
 - ACTIVE 일반 세션을 한 트랜잭션에서 같은 시각의 `closedAt`·`deletedAt`을 가진 AUTO_CLOSED로 바꾸고 version을 1 올린다. 두 시각이 같은 AUTO_CLOSED가 취소의 표식이다. 기존 삭제 트리거가 계획과 수행값을 파기하며 `abandonedAt`은 설정하지 않는다.
 - 취소한 세션은 ACTIVE·종료 목록·통계와 그날의 최초 시작 근거에서 제외한다. 이미 루틴에 반영한 승인 중량은 기록 삭제와 같이 유지한다.
