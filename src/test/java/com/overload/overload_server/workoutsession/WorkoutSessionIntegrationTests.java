@@ -2196,6 +2196,43 @@ class WorkoutSessionIntegrationTests {
         assertThat(node(browser.get(path())).get("snapshot").get("state").get("performedSets").size()).isEqualTo(2);
     }
 
+    @Test void correctedMarkCountsOnlyValuesThatDifferFromTheEndedWorkout() throws Exception {
+        var base = initialState();
+        var context = new Context("INITIAL_APPROVED", null);
+        var kept = set(base, UUID.randomUUID(), 1, "60", 8, context);
+        var undone = set(base, UUID.randomUUID(), 2, "60", 8, context);
+        var cardio = completedCardio(base, UUID.randomUUID());
+        node(save(1, state(base, List.of(kept, undone), List.of(cardio), List.of(), List.of(), List.of())));
+        var adjusted = new Cardio(cardio.id(), cardio.sessionActivityId(), cardio.status(), cardio.startedAt(), cardio.occurredAt(),
+                new CardioValue(60000L, 55000L, true, null, null));
+        node(finish(2, state(base, List.of(kept), List.of(adjusted), List.of(undone.id()), List.of(), List.of())));
+        assertThat(count("record_change_events")).isEqualTo(2);
+        assertCorrected(false);
+
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(kept.id(), "62.5", 8)), List.of(), List.of(), List.of()));
+        assertCorrected(true);
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(kept.id(), "60", 8)), List.of(), List.of(), List.of()));
+        assertCorrected(false);
+
+        var changed = new LinkedHashMap<String, Object>(Map.of("id", cardio.id(), "activeMs", 60000, "corrected", false));
+        changed.put("distanceKm", null);
+        changed.put("averageBpm", null);
+        node(patchRecords(List.of(), List.of(changed), List.of(), List.of()));
+        assertCorrected(true);
+        changed.put("activeMs", 55000);
+        changed.put("corrected", true);
+        node(patchRecords(List.of(), List.of(changed), List.of(), List.of()));
+        assertCorrected(false);
+
+        node(patchRecords(List.of(), List.of(), List.of(), List.of(cardio.id())));
+        assertCorrected(true);
+    }
+
+    private void assertCorrected(boolean expected) throws Exception {
+        assertThat(node(browser.get(path())).get("recordCorrected").asBoolean()).isEqualTo(expected);
+        assertThat(node(browser.get(BASE + "/closed?view=ALL&limit=1")).at("/sessions/0/recordCorrected").asBoolean()).isEqualTo(expected);
+    }
+
     @Test void correctionsKeepOriginalOfficialAssessmentAndReview() throws Exception {
         var base=initialState();var value=confirmed(base,new int[]{10,10,10},new Context("INITIAL_APPROVED",null));node(finish(1,value));
         var first=node(browser.get(path())).get("completionAssessment");UUID key=value.performedSets().getFirst().id();

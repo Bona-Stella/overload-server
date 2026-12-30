@@ -63,14 +63,33 @@ public class WorkoutSessionRepository {
     boolean exists(UUID owner,long generation,UUID id) {
         return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM workout_sessions WHERE user_id=? AND data_generation=? AND id=?)",Boolean.class,owner,generation,id);
     }
+    /**
+     * Sessions whose records differ from what the workout ended with. Only edits made after the end carry a session version;
+     * an undone set or an adjusted time during the workout is part of recording it. A value put back no longer counts.
+     */
     Set<UUID> correctedSessions(UUID owner, long generation, List<UUID> sessions) {
         if (sessions.isEmpty()) return Set.of();
         return new HashSet<>(jdbc.query("""
                 SELECT s.id FROM workout_sessions s
                 WHERE s.user_id=? AND s.data_generation=? AND s.id=ANY(?)
-                    AND EXISTS (SELECT 1 FROM record_change_events e WHERE e.session_id=s.id
-                        AND e.record_kind IN ('SET','CARDIO'))
-                """, (row,index) -> row.getObject(1,UUID.class), owner,generation,sessions.toArray(UUID[]::new)));
+                    AND EXISTS (SELECT 1 FROM (
+                        SELECT bool_or(e.change_kind='DELETED') AS deleted,
+                            (array_agg(e.before_value ORDER BY v.version))[1] AS ended,
+                            (array_agg(e.after_value ORDER BY v.version DESC))[1] AS latest
+                        FROM record_change_events e
+                        CROSS JOIN LATERAL (SELECT (e.change_context->>'sessionVersion')::bigint AS version) v
+                        WHERE e.session_id=s.id AND e.record_kind IN ('SET','CARDIO') AND v.version IS NOT NULL
+                        GROUP BY e.record_kind, e.record_id) r
+                        WHERE r.deleted OR %s IS DISTINCT FROM %s)
+                """.formatted(recordedValues("r.ended"), recordedValues("r.latest")), (row,index) -> row.getObject(1,UUID.class), owner,generation,sessions.toArray(UUID[]::new)));
+    }
+
+    private static String recordedValues(String json) {
+        return """
+                ARRAY[%1$s->>'weightKg', %1$s#>>'{bodyweightLoad,additionalWeightKg}', %1$s->>'reps',
+                    %1$s#>>'{result,activeMs}', %1$s#>>'{result,distanceKm}', %1$s#>>'{result,averageBpm}',
+                    %1$s#>>'{result,measurement,actualSpeedKmh}', %1$s#>>'{result,measurement,actualInclinePercent}']::numeric[]
+                """.formatted(json);
     }
 
     Map<UUID, Long> cardioActiveBySession(UUID owner, long generation, List<UUID> sessions) {

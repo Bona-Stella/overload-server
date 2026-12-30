@@ -533,6 +533,8 @@ POST closed-approval-resolutions body는 `{dataGeneration,expectedVersion,sessio
 
 `GET /api/v1/workout-sessions/{id}/record-change-events`는 `{userId,dataGeneration,sessionId,version,events}`를 반환한다. 각 사건은 `id,recordKind,recordId,changeKind,before,after,changeContext,recordedAt`을 담는다. 이력은 시각과 ID 순이며 계정 전체 변경 feed가 아니다. 정정·삭제는 같은 세션 버전의 감사로 연결한다.
 
+종료 후의 정정·삭제만 `changeContext.sessionVersion`을 가진다. 운동 중 스냅샷에서 생긴 변경은 이 값이 없으며 PWA의 변경 이력에 표시하지 않는다. 목록과 상세의 `recordCorrected`는 종료 후 삭제가 있거나, 종료 후 첫 정정의 이전 값과 마지막 정정의 이후 값이 다를 때 참이다. 중량, 추가 중량, 횟수, 활동 시간, 거리, 속도, 경사도, 심박수를 비교하며 원래 값으로 되돌리면 거짓이 된다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#corrected-mark-decision)
+
 현재 달성은 세션 상세의 `achievement`·`achievementDetails`와 정정 응답의 `achievement`로 읽는다. 최초 완료 평가·권고와 승인 사실은 detail·weight-review에서 보존한 값을 사용한다. 정정한 뒤 공식 중량 평가를 다시 계산하지 않는다.
 
 ### 동시성·롤백·응답 유실
