@@ -118,7 +118,7 @@ class WorkoutReadIntegrationTests {
 		var settingsResponse = browser.get(SETTINGS);
 		reporter.publishEntry("actualSettingsResponse", settingsResponse.body());
 		var settings = success(settingsResponse);
-		assertThat(settings.size()).isEqualTo(5);
+		assertThat(settings.size()).isEqualTo(7);
 		assertThat(settings.get("userId").asString()).isEqualTo(owner.id().toString());
 		assertThat(settings.get("dataGeneration").asString()).isEqualTo("0");
 		assertThat(settings.get("rest").get(0).get("seconds").asInt()).isEqualTo(17);

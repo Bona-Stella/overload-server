@@ -22,6 +22,9 @@ public class UserWorkoutSettings {
 
 	public enum Visual { OFF, DIM, FLASH }
 
+	/** Which stored rest time the timer uses. The other one is kept. */
+	public enum RestMode { UNIFORM, INTERVALS }
+
 	public record RestInterval(int minReps, Integer maxReps, int seconds) { }
 
 	@Embeddable
@@ -46,6 +49,13 @@ public class UserWorkoutSettings {
 	@Column(name = "rest_intervals", nullable = false, columnDefinition = "jsonb")
 	private List<RestInterval> rest;
 
+	@Enumerated(EnumType.STRING)
+	@Column(name = "rest_mode", nullable = false)
+	private RestMode restMode;
+
+	@Column(name = "uniform_rest_seconds", nullable = false)
+	private int uniformRestSeconds;
+
 	@Embedded
 	private Alerts alerts;
 
@@ -61,9 +71,12 @@ public class UserWorkoutSettings {
 
 	protected UserWorkoutSettings() { }
 
-	public void change(List<RestInterval> nextRest, Alerts nextAlerts, Instant now) {
-		if (rest.equals(nextRest) && alerts.equals(nextAlerts)) return;
+	public void change(List<RestInterval> nextRest, RestMode nextMode, int nextUniformSeconds, Alerts nextAlerts, Instant now) {
+		if (rest.equals(nextRest) && restMode == nextMode && uniformRestSeconds == nextUniformSeconds
+				&& alerts.equals(nextAlerts)) return;
 		rest = nextRest;
+		restMode = nextMode;
+		uniformRestSeconds = nextUniformSeconds;
 		alerts = nextAlerts;
 		updatedAt = now;
 	}
@@ -71,6 +84,8 @@ public class UserWorkoutSettings {
 	public UUID getUserId() { return userId; }
 	public long getDataGeneration() { return dataGeneration; }
 	public List<RestInterval> getRest() { return List.copyOf(rest); }
+	public RestMode getRestMode() { return restMode; }
+	public int getUniformRestSeconds() { return uniformRestSeconds; }
 	public Alerts getAlerts() { return alerts; }
 	public Instant getCreatedAt() { return createdAt; }
 	public Instant getUpdatedAt() { return updatedAt; }

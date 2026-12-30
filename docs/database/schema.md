@@ -1,8 +1,8 @@
 # Overload DB 설계서
 
-이 문서는 Flyway V1~V90을 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했고, V88의 `user_guide_states`와 V89의 `support_inquiries`, V90의 컬럼 삭제는 SQL과 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
+이 문서는 Flyway V1~V91을 모두 적용한 스키마입니다. 표, 컬럼, 제약조건, 인덱스는 PostgreSQL 18.7에서 V87을 적용한 DB의 카탈로그와 대조했고, V88의 `user_guide_states`와 V89의 `support_inquiries`, V90의 컬럼 삭제, V91의 컬럼 추가는 SQL과 대조했습니다. 테이블 관계는 [ERD](erd.md), 요청과 응답은 [API 계약](../api/README.md), 변경 원본은 [Flyway SQL](../../src/main/resources/db/migration/)에서 확인합니다.
 
-기본 테이블 66개, 컬럼 590개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
+기본 테이블 66개, 컬럼 592개, 뷰 1개입니다. 스키마가 바뀌면 해당 테이블의 표를 직접 고칩니다. 버전별 변경 이야기를 덧붙이지 않습니다. DB 제약보다 좁은 쓰기 조건은 서버 코드가 검사합니다.
 
 읽는 법:
 
@@ -194,11 +194,15 @@ Google 식별자 연결 변경 버전을 사용자별로 관리한다.
 | `middle_at_seconds` | `integer` | NO | `30` | — | 중간음 기준 남은 초. |
 | `volume` | `integer` | NO | `70` | — | 0~100 음량. |
 | `rest_intervals` | `jsonb` | NO | `'[{"maxReps": 5, "minReps": 1, "seconds": 210}, {"maxReps": 10, "minReps": 6, "seconds": 180}, {"maxReps": 15, "minReps": 11, "seconds": 120}, {"maxReps": null, "minReps": 16, "seconds": 90}]'::jsonb` | — | 순서가 있는 `{minReps,maxReps,seconds}` 배열. 마지막 `maxReps`는 JSON null. |
+| `rest_mode` | `text` | NO | `'INTERVALS'::text` | — | 사용할 휴식 방식. `UNIFORM`은 한 시간, `INTERVALS`는 구간별. |
+| `uniform_rest_seconds` | `integer` | NO | `120` | — | 모든 운동에 똑같이 쓰는 휴식 초. |
 
 | 제약조건 | 정의 |
 | --- | --- |
 | `user_workout_settings_pkey` | `PRIMARY KEY (user_id)` |
 | `user_workout_settings_owner_generation_fk` | `FOREIGN KEY (user_id, data_generation) REFERENCES users(id, data_generation)` |
+| `user_workout_settings_rest_mode_check` | `CHECK ((rest_mode = ANY (ARRAY['UNIFORM'::text, 'INTERVALS'::text])))` |
+| `user_workout_settings_uniform_rest_seconds_check` | `CHECK (((uniform_rest_seconds >= 0) AND (uniform_rest_seconds <= 3600)))` |
 | `user_workout_settings_data_generation_check` | `CHECK ((data_generation >= 0))` |
 | `user_workout_settings_middle_at_seconds_check` | `CHECK ((middle_at_seconds = ANY (ARRAY[20, 30, 60])))` |
 | `user_workout_settings_rest_intervals_check` | `CHECK (((jsonb_typeof(rest_intervals) = 'array'::text) AND (rest_intervals <> '[]'::jsonb) AND (NOT jsonb_path_exists(rest_intervals, 'strict $[*]?(@.type() != "object")'::jsonpath, '{}'::jsonb, true)) AND (NOT jsonb_path_exists(rest_intervals, '$[*]?((((!(exists (@."seconds")) \|\| @."seconds".type() != "number") \|\| @."seconds" < 0) \|\| @."seconds" > 3600) \|\| @."seconds".floor() != @."seconds")'::jsonpath))))` |
@@ -1981,5 +1985,6 @@ V62는 V61의 적용 이력을 보존한다. `account_login_boundary`는 PK `sin
 | V88 | 계정별 가이드 상태 테이블을 더했다 |
 | V89 | 회원 문의 테이블을 더했다 |
 | V90 | 근육의 기본 분류 컬럼 두 개를 지웠다. 분류는 운동마다 저장한다 |
+| V91 | 모든 운동에 똑같이 쓰는 휴식 시간과 사용할 휴식 방식을 휴식 설정에 추가했다 |
 
 JPA는 `ddl-auto=validate`이며 Spring Session의 자체 초기화는 끕니다. 복합 FK, 부분 인덱스, 트리거, 함수는 Flyway SQL이 정의합니다. 봉인된 계획·평가·기록은 트리거로 바꿀 수 없게 막습니다.

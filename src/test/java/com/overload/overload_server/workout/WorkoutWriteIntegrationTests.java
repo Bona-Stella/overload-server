@@ -219,7 +219,7 @@ class WorkoutWriteIntegrationTests {
 		var response = browser.send("PATCH", SETTINGS, body, csrf);
 		assertThat(response.statusCode()).isEqualTo(200); headers(response);
 		var saved = JSON.readTree(response.body());
-		assertThat(saved.size()).isEqualTo(5);
+		assertThat(saved.size()).isEqualTo(7);
 		assertThat(saved.get("version").asString()).isEqualTo("1");
 		assertThat(saved.get("rest")).isEqualTo(JSON.valueToTree(List.of(
 				new RestInterval(1, 2, 0), new RestInterval(3, null, 3600))));
@@ -241,6 +241,37 @@ class WorkoutWriteIntegrationTests {
 				""", csrf);
 		assertThat(alertsOnly.statusCode()).isEqualTo(200);
 		assertThat(JSON.readTree(alertsOnly.body()).get("rest")).isEqualTo(saved.get("rest"));
+	}
+
+	@Test void keepsBothRestTimesWhileTheModeChoosesTheOneInUse() throws Exception {
+		var defaults = JSON.readTree(browser.get(SETTINGS).body());
+		assertThat(defaults.get("restMode").asString()).isEqualTo("INTERVALS");
+		assertThat(defaults.get("uniformRestSeconds").asInt()).isEqualTo(120);
+
+		var uniform = JSON.readTree(browser.send("PATCH", SETTINGS, """
+				{"dataGeneration":"0","expectedVersion":"0","restMode":"UNIFORM","uniformRestSeconds":0}
+				""", csrf).body());
+		assertThat(uniform.get("version").asString()).isEqualTo("1");
+		assertThat(uniform.get("restMode").asString()).isEqualTo("UNIFORM");
+		assertThat(uniform.get("uniformRestSeconds").asInt()).isZero();
+		assertThat(uniform.get("rest")).isEqualTo(defaults.get("rest"));
+		assertThat(uniform.get("alerts")).isEqualTo(defaults.get("alerts"));
+
+		var intervals = JSON.readTree(browser.send("PATCH", SETTINGS, """
+				{"dataGeneration":"0","expectedVersion":"1","restMode":"INTERVALS"}
+				""", csrf).body());
+		assertThat(intervals.get("restMode").asString()).isEqualTo("INTERVALS");
+		assertThat(intervals.get("uniformRestSeconds").asInt()).isZero();
+		var repeated = browser.send("PATCH", SETTINGS, """
+				{"dataGeneration":"0","expectedVersion":"2","restMode":"INTERVALS","uniformRestSeconds":0}
+				""", csrf);
+		assertThat(JSON.readTree(repeated.body())).isEqualTo(intervals);
+		assertThat(JSON.readTree(browser.get(SETTINGS).body())).isEqualTo(intervals);
+
+		assertThatThrownBy(() -> jdbc.update("UPDATE user_workout_settings SET uniform_rest_seconds=3601 WHERE user_id=?", owner.id()))
+				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> jdbc.update("UPDATE user_workout_settings SET rest_mode='OFF' WHERE user_id=?", owner.id()))
+				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
 	}
 
 	@Test void savesWholeListsAfterSplittingEditingAndRemovingEachKindOfInterval() throws Exception {

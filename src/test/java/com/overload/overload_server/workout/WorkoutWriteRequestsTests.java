@@ -30,6 +30,8 @@ class WorkoutWriteRequestsTests {
 
 	@Test void rejectsNullCoercionAndChangesWithoutAnyFields() {
 		for (String fields : new String[] {
+				",\"restMode\":null", ",\"restMode\":\"uniform\"", ",\"restMode\":1", ",\"uniformRestSeconds\":null",
+				",\"uniformRestSeconds\":-1", ",\"uniformRestSeconds\":3601", ",\"uniformRestSeconds\":30.5",
 				"", ",\"rest\":{}", ",\"rest\":null", ",\"alerts\":{\"endSound\":\"false\"}",
 				",\"alerts\":{\"top\":null}", ",\"alerts\":{\"unknown\":true}", ",\"alerts\":{\"volume\":70.0}",
 				",\"rest\":[{\"minReps\":1,\"maxReps\":null,\"seconds\":-1}]" }) {
