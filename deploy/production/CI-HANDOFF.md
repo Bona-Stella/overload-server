@@ -95,7 +95,7 @@ CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL �
 
 ## 시연 영상
 
-이번 배포에서는 켠다(2026-12-31 소유자 결정). 서버의 기본값은 꺼짐이며, 끈 채로 배포해도 다른 기능은 그대로 쓴다. 최고 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
+이번 배포에서는 켜되 PLUS는 우선 소유자 본인 계정에만 준다(2026-12-31 소유자 결정). 영상을 재생하면 이용자의 IP가 제공사로 바로 전달되는데 처리 국가와 보관 기간을 확인하지 못했고, 앱에 재생 전 동의 화면이 없다. 제공사의 답을 받거나 동의 화면을 넣은 뒤에 다른 회원에게 준다. 서버의 기본값은 꺼짐이며, 끈 채로 배포해도 다른 기능은 그대로 쓴다. 최고 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
 
 켜기 전에 아래를 확인한다.
 
