@@ -54,6 +54,9 @@ management:
     db:
       enabled: false
 overload:
+  observability:
+    # Server failures are also sent to GlitchTip. Empty or malformed means off.
+    glitchtip-dsn: ${OVERLOAD_GLITCHTIP_DSN:}
   exercise-demo:
     enabled: ${OVERLOAD_EXERCISE_DEMO_ENABLED:false}
     # Set only after verifying the subscription's usage rights and non-billable limits.

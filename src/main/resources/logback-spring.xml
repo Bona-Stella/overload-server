@@ -6,6 +6,11 @@
     <springProperty scope="context" name="buildId" source="overload.observability.build-id"/>
     <springProperty scope="context" name="releaseId" source="overload.observability.release-id"/>
     <springProperty scope="context" name="instanceId" source="overload.observability.instance-id"/>
+    <springProperty name="GLITCHTIP_DSN" source="overload.observability.glitchtip-dsn" defaultValue=""/>
+    <!-- Sends server failures only. It has its own queue and thread, and overload.diagnostics never reaches it. -->
+    <appender name="GLITCHTIP" class="com.overload.overload_server.observability.GlitchTipAppender">
+        <dsn>${GLITCHTIP_DSN}</dsn>
+    </appender>
     <springProfile name="common-review | ops-file | production | prod">
         <springProperty name="OPS_LOG_DIR" source="overload.observability.log-directory" defaultValue="logs/observability"/>
         <appender name="OPERATIONS_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
@@ -63,9 +68,11 @@
     </springProfile>
     <logger name="com.overload.overload_server.http.RequestIdFilter" level="INFO" additivity="false">
         <appender-ref ref="OPERATIONS"/>
+        <appender-ref ref="GLITCHTIP"/>
     </logger>
     <logger name="overload.operations" level="INFO" additivity="false">
         <appender-ref ref="OPERATIONS"/>
+        <appender-ref ref="GLITCHTIP"/>
     </logger>
     <appender name="FRAMEWORK" class="ch.qos.logback.core.ConsoleAppender">
         <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
@@ -74,9 +81,9 @@
         </encoder>
     </appender>
     <springProfile name="production | prod">
-        <root level="WARN"><appender-ref ref="OPERATIONS"/></root>
+        <root level="WARN"><appender-ref ref="OPERATIONS"/><appender-ref ref="GLITCHTIP"/></root>
     </springProfile>
     <springProfile name="!production &amp; !prod">
-        <root level="WARN"><appender-ref ref="FRAMEWORK"/></root>
+        <root level="WARN"><appender-ref ref="FRAMEWORK"/><appender-ref ref="GLITCHTIP"/></root>
     </springProfile>
 </configuration>

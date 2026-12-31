@@ -122,6 +122,23 @@ CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL �
 
 켠 뒤에는 PLUS 계정에서 영상이 보이는지, FREE 계정에는 시연 카드가 없는지, 등급을 회수하면 다음 요청이 막히는지 확인한다.
 
+<a id="glitchtip"></a>
+
+## 서버 오류를 GlitchTip으로 보내기
+
+비밀 디렉터리에 `OVERLOAD_GLITCHTIP_DSN` 파일을 두고 서버를 다시 시작하면 켜진다. 파일이 없으면 꺼진 채 시작하고, 형식이 틀리면 `glitchtip.configuration.invalid` 경고 한 줄만 남긴다. 회원 앱의 진단 기록은 보내지 않으며 로그 파일은 그대로 남는다.
+
+- DSN 형식은 `https://<키>@<호스트>[:포트]/<프로젝트 번호>`다. 서버 컨테이너에서 이 주소로 나갈 수 있어야 하고, HTTPS 인증서는 이미지의 Java가 신뢰하는 기관이 발급한 것이어야 한다.
+- 이슈에 배포 버전을 붙이려면 서버 환경 파일에 `OVERLOAD_OBSERVABILITY_RELEASEID`를 적는다.
+
+수집은 실행 중인 서버 컨테이너 안에서 시험 오류 한 건을 보내 확인한다. DB는 열지 않는다.
+
+```text
+java -Dloader.main=com.overload.overload_server.observability.GlitchTipTestError -cp /srv/overload-server.jar org.springframework.boot.loader.launch.PropertiesLauncher
+```
+
+`SENT`는 GlitchTip이 받은 것, `NOT CONFIGURED`는 파일이 없거나 형식이 틀린 것, `FAILED`는 연결하지 못했거나 거절된 것이다. 받은 오류의 제목은 `glitchtip.test_error · TEST_ONLY`다.
+
 <a id="after-deploy"></a>
 
 ## 배포 뒤 확인
