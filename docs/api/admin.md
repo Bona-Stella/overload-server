@@ -19,9 +19,9 @@
 | POST | /users/search, /users/invitations | ADMIN 이상 |
 | GET | /users/{id} | ADMIN 이상 |
 | PATCH | /users/{id} | ADMIN 이상 |
-| PUT | /users/{id}/tier, /users/{id}/status | ADMIN 이상 |
+| PUT | /users/{id}/status | ADMIN 이상 |
 | POST | /users/{id}/revoke-sessions | ADMIN 이상 |
-| PUT | /users/{id}/role | SUPER_ADMIN |
+| PUT | /users/{id}/tier, /users/{id}/role | SUPER_ADMIN |
 | DELETE | /users/{id} | SUPER_ADMIN |
 | GET/POST | /notices | ADMIN 이상 |
 | GET/PATCH/DELETE | /notices/{id} | ADMIN 이상 |

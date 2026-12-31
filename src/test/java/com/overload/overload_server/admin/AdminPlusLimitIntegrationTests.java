@@ -25,7 +25,7 @@ class AdminPlusLimitIntegrationTests {
         .withDatabaseName("overload_plus_limit").withUsername("overload_fixture").withPassword(UUID.randomUUID().toString());
 
     @Test
-    void administratorsGrantPlusToAtMostThreeMembersAndRevocationFreesAPlace() throws Exception {
+    void onlySuperAdministratorsGrantPlusToAtMostThreeMembersAndRevocationFreesAPlace() throws Exception {
         try(var app=OperatorClient.serve(db)) {
             String origin=app.getEnvironment().getProperty("OVERLOAD_ADMIN_ORIGIN");
             var jdbc=app.getBean(JdbcTemplate.class);
@@ -33,17 +33,22 @@ class AdminPlusLimitIntegrationTests {
             var mail=app.getBean(EmailOtpFixtures.FakeSender.class);
             var owner=accounts.provision(VerifiedIdentity.email("owner@fixture.invalid"),null).id();
             jdbc.update("UPDATE users SET admin_role='SUPER_ADMIN' WHERE id=?",owner);
+            var staffId=accounts.provision(VerifiedIdentity.email("staff@fixture.invalid"),null).id();
+            jdbc.update("UPDATE users SET admin_role='ADMIN' WHERE id=?",staffId);
             var members=new ArrayList<UUID>();
             for(int i=1;i<=4;i++) members.add(accounts.provision(VerifiedIdentity.email("member"+i+"@fixture.invalid"),null).id());
             UUID first=members.getFirst(),fourth=members.getLast();
-            try(var admin=new OperatorClient(origin);var one=new OperatorClient(origin,"/api/v1");var four=new OperatorClient(origin,"/api/v1")) {
+            try(var admin=new OperatorClient(origin);var staff=new OperatorClient(origin);var one=new OperatorClient(origin,"/api/v1");var four=new OperatorClient(origin,"/api/v1")) {
                 admin.login("owner@fixture.invalid",mail);
+                staff.login("staff@fixture.invalid",mail);
                 one.login("member1@fixture.invalid",mail);
                 four.login("member4@fixture.invalid",mail);
                 assertAccess(one,"FREE",403);
+                assertStaffRefused(jdbc,staff,first,"PLUS","FREE",0);
 
                 for(var member:members.subList(0,3)) assertThat(admin.change(member,"tier","PLUS","FREE").statusCode()).isEqualTo(200);
                 assertAccess(one,"PLUS",204);
+                assertStaffRefused(jdbc,staff,first,"FREE","PLUS",1);
 
                 // Only the refusal is fixed here. Its status and code may change with the administrator wording.
                 assertThat(admin.change(fourth,"tier","PLUS","FREE").statusCode()).isGreaterThanOrEqualTo(400);
@@ -61,6 +66,16 @@ class AdminPlusLimitIntegrationTests {
         }
     }
 
+    /** An ordinary administrator sends the current tier and version, so only the role can refuse the change. */
+    private static void assertStaffRefused(JdbcTemplate jdbc,OperatorClient staff,UUID member,String value,String expected,long version) throws Exception {
+        var before=granted(jdbc);
+        var refused=staff.send("/users/"+member+"/tier","PUT",Map.of("value",value,"expected",expected,
+            "expectedVersion",version,"reason","OPERATIONS"));
+        assertThat(refused.statusCode()).isEqualTo(403);
+        assertThat(OperatorClient.json(refused).findValue("code").asString()).isEqualTo("ACCESS_DENIED");
+        assertThat(granted(jdbc)).containsExactlyInAnyOrderElementsOf(before);
+        assertThat(jdbc.queryForObject("SELECT admin_version FROM users WHERE id=?",Long.class,member)).isEqualTo(version);
+    }
     private static List<UUID> granted(JdbcTemplate jdbc) {
         return jdbc.queryForList("SELECT user_id FROM exercise_video_access",UUID.class);
     }

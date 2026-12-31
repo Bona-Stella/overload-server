@@ -108,7 +108,7 @@ public class AdminUsers {
         boolean roleChange=field.equals("role");
         Long loginFence=roleChange || field.equals("status") && "SUSPENDED".equals(change.value())
             ? accounts.advanceLoginGeneration() : null;
-        UUID actor=access.lockActor(request,roleChange);
+        UUID actor=access.lockActor(request,roleChange || field.equals("tier"));
         lockTarget(target);
         var user=find(target);
         boolean isOperator=!"USER".equals(user.get("role"));

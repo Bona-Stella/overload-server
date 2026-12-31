@@ -68,7 +68,7 @@ CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL �
 
 ## 시연 영상
 
-기본값은 꺼짐이다. 끈 채로 배포해도 다른 기능은 그대로 쓴다. 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
+기본값은 꺼짐이다. 끈 채로 배포해도 다른 기능은 그대로 쓴다. 최고 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
 
 켜기 전에 아래를 확인한다. 이 배포를 위해 확인을 마친 항목은 아직 없다.
 
