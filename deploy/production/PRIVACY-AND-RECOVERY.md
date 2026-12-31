@@ -10,7 +10,7 @@ HOMELAB은 기존 Caddy와 ACME, DNS·방화벽, CI/CD 및 실제 운영 배포�
 
 ## DNS-only 전환과 외부 공급자 고지
 
-- `overload.comma.my`는 DNS only다. 2026-12-29 외부 확인에서 응답에 `server: cloudflare`와 `CF-RAY`가 없고 Caddy 경유 헤더만 있었다. Cloudflare는 권한 DNS만 맡는다. HOMELAB의 Caddy가 발급·갱신하는 인증서의 발급기관은 운영에서 확인한다.
+- 앱과 API를 제공하는 `app.overload.comma.my`는 DNS only이며 Cloudflare는 권한 DNS만 맡는다. 소개 웹 `overload.comma.my`는 Cloudflare 프록시를 거치므로 접속 IP와 요청 정보가 Cloudflare에서도 처리된다. 처리방침에는 이 차이를 공개 전에 반영한다. [주소](CI-HANDOFF.md#addresses) HOMELAB의 Caddy가 발급·갱신하는 인증서의 발급기관은 운영에서 확인한다.
 - HOMELAB은 DNS-only 적용 시각, 실제 HTTP/API 중계 종료, 새 Edge 로그 생성·내보내기 중단, 기존 로그·수집 사본의 보유 및 파기 조건을 확인한다. Cloudflare 권한 DNS의 활성 데이터셋·로그·지역·계약·보유 기간을 대조한다. 기존 Caddy의 실제 ACME 발급기관과 예비 발급기관 사용 여부, 검증 방식, 도메인·운영 연결 정보·연락처 등 전달 항목, 처리 지역과 보유 기간을 확인한다. [Cloudflare DNS-only](https://developers.cloudflare.com/dns/proxy-status/) · [권한 DNS 통계](https://developers.cloudflare.com/dns/additional-options/analytics/) · [Caddy 인증서 관리](https://caddyserver.com/docs/automatic-https)
 - [개인정보 처리방침 v1.0](../../../overload-pwa/docs/product/legal/OVERLOAD-PRIVACY-v1.0.md) 제7·8조는 DNS only 경로를 기준으로 처리 범위를 설명한다. 최초 공개 전에 실제 경로, 외부 공급자별 항목·국가·시기·방법·수신자·연락처·목적·보유 기간·근거·거부 효과를 확인해 반영한다. DNS·인증서 및 기존 공급자의 국외 처리 여부는 각각 판단한다. Cloudflare 프록시로 복귀하면 실제 처리와 고지를 다시 대조한다. [WORK 20 Phase C](../../../overload-pwa/docs/product/legal/public-release-checklist.md) · [개인정보 보호법 제28조의8](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029332483)
 

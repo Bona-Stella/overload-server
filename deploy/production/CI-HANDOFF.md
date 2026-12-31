@@ -2,6 +2,28 @@
 
 2차 배포는 1차를 이어받지 않고 **새로 배포한다**(2026-12-28 소유자 결정). 1차의 DB, 백업, 복원 원장, 앱 데이터는 쓰지 않으며 1차로 되돌리는 절차도 두지 않는다. 정식 V1 출시가 아니라 테스트 배포다. 앱 2차 개발은 v0.17.0으로 [마감했고](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision) 아래 순서는 아직 시작하지 않았다. 배포 실행과 HOMELAB의 기존 데이터를 지우는 작업은 각각 [사전 승인](../../AGENTS.md#15-git-and-change-management)을 받는다.
 
+<a id="addresses"></a>
+
+## 주소
+
+2026-12-31 소유자 결정이다. 1차에서 앱이 쓰던 `overload.comma.my`는 소개 웹의 주소가 된다.
+
+| 용도 | 주소 | 접속 |
+| --- | --- | --- |
+| 회원용 앱과 API | `https://app.overload.comma.my` | Cloudflare DNS only |
+| 소개 웹 | `https://overload.comma.my` | Cloudflare 프록시. API와 로그인은 제공하지 않는다 |
+| 관리자 앱 | `https://overload.vpn.comma.my` | VPN 전용 |
+
+| 서버 환경 변수 | 값 |
+| --- | --- |
+| `GOOGLE_REDIRECT_URI` | `https://app.overload.comma.my/login/oauth2/code/google` |
+| `AUTH_FRONTEND_RETURN_URI` | `https://app.overload.comma.my/auth/complete` |
+| `AUTH_LINK_FRONTEND_RETURN_URI` | `https://app.overload.comma.my/account/link/complete` |
+| `OVERLOAD_ADMIN_ORIGIN` | `https://overload.vpn.comma.my` |
+| `OVERLOAD_ADMIN_SIGNUP_URL` | `https://app.overload.comma.my/` |
+
+`GOOGLE_REDIRECT_URI`는 Google Console에도 같은 값으로 등록한다. 앱의 주소가 바뀌었으므로 1차에서 설치한 앱은 새 앱으로 이어지지 않는다. 1차 이용자가 없어 이동 안내는 두지 않으며, 1차 앱을 열어 본 기기에서는 설치한 앱과 `overload.comma.my`의 사이트 데이터를 지운다.
+
 ## 새 배포의 순서
 
 | 순서 | 할 일 | 기준 |
@@ -9,17 +31,18 @@
 | 1 | 빈 PostgreSQL 18.7 앱 DB와 별도의 빈 복원 제어 DB를 만든다 | [최초 등록](../../docs/engineering/database-recovery.md#최초-등록) |
 | 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V91)까지 적용하고 표준 카탈로그 6판을 넣는다 | 실행 앱의 Flyway는 꺼 둔다 |
 | 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V91만 다룬다 |
-| 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`과 `OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION`은 둘 다 FRONTEND 이미지의 버전과 같게 한다 | [버전 대조](#version-check). 이미 설치된 앱은 새 서버의 응답을 읽지 못하므로 필수 업데이트로 연다 |
+| 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`과 `OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION`은 둘 다 FRONTEND 이미지의 버전과 같게 한다 | [주소](#addresses) · [버전 대조](#version-check) |
 | 5 | Public Caddy에 [보안 헤더](#script-src)와 허용 API 경로를 맞춘다 | 회원용 주소에서 관리자 경로는 404 |
 | 6 | HOMELAB의 `Caddyfile.frontend`를 PWA 저장소의 [`deploy/Caddyfile`](../../../overload-pwa/deploy/Caddyfile)과 같게 맞춘다 | [파일 압축](#static-compression) |
 | 7 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
 | 8 | 게이트웨이를 열고 [배포 뒤 확인](#after-deploy)을 마친다 | 확인이 끝난 뒤 이용을 시작한다 |
+| 9 | `overload.comma.my`에 소개 웹을 연다 | 웹의 “앱 열기”가 앱 주소로 연결되므로 앱을 먼저 연다. [WEB 배포 안내](../../../overload-web/docs/deployment.md) |
 
 사용 가이드는 로그인한 회원에게 열리며 V88의 `user_guide_states`를 쓴다. 위 순서대로 DB와 서버를 먼저 올리면 따로 설정할 것은 없다. 회원 문의도 별도 설정이 없으며 정리 작업 `inquiry-retention`의 지표를 감시에 더한다.
 
 ## 관리자 앱
 
-관리자 앱은 2차 배포에 함께 열며 VPN에서만 접속하는 주소를 쓴다(2026-12-26 소유자 결정). 주소는 아직 정하지 않았다. `OVERLOAD_ADMIN_ORIGIN`을 비워 두면 서버가 관리자 요청을 모두 거절하므로 회원용 배포에는 영향이 없다.
+관리자 앱은 2차 배포에 함께 열며 VPN에서만 접속하는 주소를 쓴다(2026-12-26 소유자 결정). 주소는 [위 표](#addresses)와 같고, 이미지와 프록시 설정은 [관리자 앱 배포 안내](../../../overload-admin/docs/deployment.md)를 따른다. `OVERLOAD_ADMIN_ORIGIN`을 비워 두면 서버가 관리자 요청을 모두 거절하므로 회원용 배포에는 영향이 없다.
 
 | 환경 변수 | 뜻 | 설정하지 않으면 |
 | --- | --- | --- |
@@ -100,7 +123,7 @@ CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL �
 - 회원 문의 접수, 회원용 주소의 관리자·관리 경로 404
 - 관리자 앱을 열었다면 관리자 로그인, 문의 처리, 활동 기록
 - HTML·JS·CSS의 `Content-Encoding`과 `script-src`가 있는 보안 헤더
-- 이전 앱을 쓰던 PC Chrome, iPhone Safari, iPhone 홈 화면 앱이 새 버전으로 바뀌는지. 저장소가 서로 달라 각각 본다
+- PC Chrome, iPhone Safari, iPhone 홈 화면 앱에서 새 주소의 앱이 열리고 설치되는지. 저장소가 서로 달라 각각 본다
 - PC에서 시작한 운동을 iPhone에서 이어받고, 끝낸 기록이 양쪽에 같게 보이는지
 
 [PWA 배포 순서](../../../overload-pwa/docs/engineering/pwa-updates.md#배포-순서)
