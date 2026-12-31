@@ -29,4 +29,4 @@ node scripts/notices.mjs seed CONTAINER DATABASE scripts/notice-data/APPROVED-IN
 - `create`는 `key, title, body, type`이 필요하다. 선택값은 `importance`(NORMAL 또는 IMPORTANT), `effectiveOn`(YYYY-MM-DD), `termsVersion, privacyVersion`이다. 유형은 GENERAL, UPDATE, POLICY, GUIDE를 사용한다.
 - `edit`에는 `key, expectedUpdatedAt, revisionChange`와 수정할 필드를 지정한다. `expectedUpdatedAt`은 목록의 `updatedAt` 값을 그대로 사용한다. 오탈자는 KEEP, 의미가 바뀌는 수정은 INCREASE를 사용한다.
 - `publish`는 초안의 `key, expectedUpdatedAt, publishedAt`을 받는다. 게시 시각은 시간대가 포함된 ISO 8601 형식으로 명시한다.
-- [승인 초기 등록 파일](../../scripts/notice-data/APPROVED-INITIAL-NOTICES.json)은 공지 4종의 전체 본문과 게시 시각을 담고 있다. 키는 `public-testbed`, `public-v1`, `legal-v1`, `about-and-guide`다. 초기 게시 시각은 2026-12-20 00:00 KST이며 정책 공지에 두 문서 버전 `1.0`을 명시했다. 기존 키는 그대로 두므로 재실행이 중복 등록이나 본문 덮어쓰기를 일으키지 않는다.
+- [승인 초기 등록 파일](../../scripts/notice-data/APPROVED-INITIAL-NOTICES.json)은 공지 4종의 전체 본문과 게시 시각을 담고 있다. 키는 `public-testbed`, `public-v1`, `legal-v1`, `about-and-guide`다. 초기 게시 시각은 2027-01-02 00:00 KST이며 그 전에는 회원에게 보이지 않는다. 정책 공지에 두 문서 버전 `1.0`을 명시했다. 기존 키는 그대로 두므로 재실행이 중복 등록이나 본문 덮어쓰기를 일으키지 않는다.

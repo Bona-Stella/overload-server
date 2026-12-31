@@ -85,23 +85,20 @@ class WorkoutSessionIntegrationTests {
     @Test void noticeOperatorSeedsIdempotentlyAndUpdatesRevisionOnlyWhenRequested(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
         var input = directory.resolve("notice.json");
-        var keys = List.of("public-testbed", "public-v1", "legal-v1", "about-and-guide");
-        var titles = List.of("OVERLOAD 공개 테스트베드 운영 안내", "OVERLOAD v1.0 공개 안내",
-                "이용약관 및 개인정보 처리방침 안내", "OVERLOAD 소개 및 사용법 안내");
-        var types = List.of("GENERAL", "UPDATE", "POLICY", "GUIDE");
-        var batch = new ArrayList<Map<String, Object>>();
-        for (int i = 0; i < keys.size(); i++) {
-            var row = new HashMap<String, Object>(Map.of("key", keys.get(i), "title", titles.get(i), "type", types.get(i),
-                    "publishedAt", "2026-12-20T00:00:00+09:00", "body", "Synthetic isolated notice fixture"));
-            if (i == 2) { row.put("termsVersion", "1.0"); row.put("privacyVersion", "1.0"); }
-            batch.add(row);
-        }
+        var approved = java.nio.file.Path.of("scripts/notice-data/APPROVED-INITIAL-NOTICES.json");
         try {
-            java.nio.file.Files.writeString(input, json(batch));
-            var first = noticeCommand("seed", input);
+            var first = noticeCommand("seed", approved);
             assertThat(first.lines().count()).isEqualTo(4);
-            assertThat(noticeCommand("seed", input)).isEqualTo(first);
+            assertThat(noticeCommand("seed", approved)).isEqualTo(first);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM notices", Long.class)).isEqualTo(4);
+            for (var notice : JSON.readTree(java.nio.file.Files.readString(approved))) {
+                assertThat(jdbc.queryForObject("""
+                        SELECT count(*) FROM notices WHERE notice_key = ? AND title = ? AND body = ? AND type = ? AND importance = ?
+                          AND status = 'PUBLISHED' AND published_at = ?::timestamptz AND effective_on IS NOT DISTINCT FROM ?::date
+                        """, Long.class, notice.path("key").asString(), notice.path("title").asString(), notice.path("body").asString(),
+                        notice.path("type").asString(), notice.path("importance").asString(), notice.path("publishedAt").asString(),
+                        notice.path("effectiveOn").asString(null))).isEqualTo(1);
+            }
 
             java.nio.file.Files.writeString(input, json(Map.of("key", "operator-draft", "title", "Draft",
                     "body", "Fixture", "type", "GENERAL")));
