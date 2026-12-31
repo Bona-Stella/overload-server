@@ -9,7 +9,6 @@ import com.overload.overload_server.auth.email.EmailProtection;
 import com.overload.overload_server.catalog.BaselineCatalogFixture;
 import com.overload.overload_server.workoutsession.BaselineTrainingCommand;
 import com.overload.testfixture.EmailOtpFixtures;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -128,20 +127,11 @@ class BackupRecoveryIntegrationTests {
             first.start();
             second.start();
             var sourceJdbc = jdbc(source);
-            Flyway.configure().dataSource(sourceJdbc.getDataSource()).target("83").load().migrate();
-            var originalMigrations = sourceJdbc.queryForList(
-                    "SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
-            UUID legacyOwner = UUID.randomUUID();
-            sourceJdbc.update("INSERT INTO users(id,nickname) VALUES (?, 'V83 member')", legacyOwner);
-            EmailOtpFixtures.insertEmailIdentity(sourceJdbc, com.overload.overload_server.auth.email.HistoricalEmailKeys.initialize(sourceJdbc),
-                    legacyOwner, "legacy@example.test");
-            UUID legacyRoutine = routine(sourceJdbc, legacyOwner);
             try (var application = app(source); var browser = new Browser(application)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(503);
             }
-            assertThat(sourceJdbc.queryForList(
-                    "SELECT version FROM flyway_schema_history WHERE version::int > 83 ORDER BY installed_rank", String.class))
-                    .containsExactly("84", "85", "86", "87", "88", "89", "90", "91");
+            String migrations = "SELECT version, checksum, success FROM flyway_schema_history ORDER BY installed_rank";
+            var originalMigrations = sourceJdbc.queryForList(migrations);
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
@@ -312,13 +302,7 @@ class BackupRecoveryIntegrationTests {
             }
             command(true, "resume", guard, first.getContainerId(), job);
             var firstDb = jdbc(first);
-            assertThat(firstDb.queryForList(
-                    "SELECT version, checksum FROM flyway_schema_history WHERE version::int <= 83 ORDER BY installed_rank"))
-                    .isEqualTo(originalMigrations);
-            assertThat(firstDb.queryForObject(
-                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(91);
-            assertThat(firstDb.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, legacyOwner)).isEqualTo("V83 member");
-            assertThat(firstDb.queryForObject("SELECT user_id FROM routines WHERE id=?", UUID.class, legacyRoutine)).isEqualTo(legacyOwner);
+            assertThat(firstDb.queryForList(migrations)).isEqualTo(originalMigrations);
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,suspendedAfterBackup)).isTrue();
             assertThat(firstDb.queryForObject("SELECT result FROM admin_demo_reset WHERE request_id=?",String.class,demoRequest)).isEqualTo("STALE");

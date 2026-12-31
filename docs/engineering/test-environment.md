@@ -34,7 +34,7 @@ V1 출시 전에는 개발 데이터의 호환을 유지하지 않는다. 데이
 
 Backend 루트의 `sh gradlew test`는 비-`postgres` FAST 전체, `sh gradlew integrationTest`는 격리 PostgreSQL·Spring 전체입니다. PATCH에는 `--tests '*StatisticsIntegrationTests'`처럼 관련 도메인과 Migration을 지정합니다. 주요 변경과 WORK 마감에서는 관련 의존성과 도메인 간 검증으로 범위를 넓힙니다. V1 출시 전 또는 영향으로 승격하여 전체 검증이 필요하면 `sh gradlew test integrationTest`를 실행합니다. 패키징까지 포함하는 `sh gradlew build`는 `check`와 두 Test 태스크를 실행합니다. Windows에서는 `.\gradlew.bat`를 사용합니다. [검증 등급](../../AGENTS.md#13-testing-and-verification) · [서버 명령](backend.md#141-gradle-wrapper)
 
-`PostgresMigrationTests`와 `AccountProvisioningIntegrationTests`는 클래스마다 자체 Testcontainers 인스턴스를 하나 사용하고 사례마다 새 DB를 생성합니다. Migration 검사는 빈 DB에서 각 이력을 적용하고 가입 검사는 클래스에서 Flyway를 적용한 템플릿을 복사해 개별 Spring 컨텍스트, 실제 커밋·잠금 및 스키마 변경을 유지합니다. V22 런처는 테스트 리소스 표식과 로컬 설정이 같은 리소스 루트에 있는 경우에만 시작합니다. 테스트 출력 경로를 옮겨도 난수 자격증명, 전용 loopback DB, 가짜 발송 대역과 정리 계약은 유지합니다.
+`PostgresMigrationTests`와 `AccountProvisioningIntegrationTests`는 클래스마다 자체 Testcontainers 인스턴스를 하나 사용하고 사례마다 새 DB를 생성합니다. Migration 검사는 빈 DB에 전체 이력을 적용하고 다시 시작해도 회원과 이력이 그대로인지 확인합니다. DB가 직접 지키는 규칙은 최신 스키마에서 `DatabaseRuleIntegrationTests`로 확인합니다. 정식 출시 전에는 지난 버전의 DB에서 올라오는 경로를 검사하지 않습니다([호환성 원칙](../../AGENTS.md#42-v1-출시-전-설계와-호환성)). 가입 검사는 클래스에서 Flyway를 적용한 템플릿을 복사해 개별 Spring 컨텍스트, 실제 커밋·잠금 및 스키마 변경을 유지합니다. V22 런처는 테스트 리소스 표식과 로컬 설정이 같은 리소스 루트에 있는 경우에만 시작합니다. 테스트 출력 경로를 옮겨도 난수 자격증명, 전용 loopback DB, 가짜 발송 대역과 정리 계약은 유지합니다.
 
 Chrome 브라우저 검증은 공통 4175와 다른 전용 실행이다. 아래는 macOS/Linux의 예시이며 Backend·PWA 작업 디렉터리를 구분한다. Windows의 `.\gradlew.bat`, PowerShell의 `[guid]::NewGuid()` 및 설치 JDK의 `bin/java.exe`도 같은 인자를 사용한다.
 
