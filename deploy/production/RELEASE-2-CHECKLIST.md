@@ -27,12 +27,12 @@
 
 | 확인할 것 | 기준 | 결과 |
 | --- | --- | --- |
-| 관리자 기록 정리 | `OVERLOAD_ADMIN_RETENTION_ENABLED=true`. [예시 파일](server.env.example)의 기본값은 `false` | |
 | 일반 운영·오류 로그 | Spring, Caddy, DB, 컨테이너 stdout과 사본까지 7일 뒤 삭제 | |
 | 장애 진단 로그 | 30일 뒤 삭제 | |
 | 백업과 복제본 | 하루 한 번 암호화 백업, 30일 안에 파일과 복제본 자동 삭제 | |
-| 관리자 접속기록 | 운영 DB와 분리해 보관하고 파기 일정이 있음 | |
-| 인증서 | 실제 발급기관과 검증 방식이 처리방침과 같음 | |
+| 관리자 접속기록 | 운영 DB와 분리한 사본이 있고, 아무나 고치거나 지울 수 없으며 파기 일정이 있음 | |
+| 관리자 기록 정리 | 위 사본을 확인한 뒤 `OVERLOAD_ADMIN_RETENTION_ENABLED=true`로 켠다. [예시 파일](server.env.example)의 값은 `false`다 | |
+| 인증서 | 앱 주소의 발급기관을 Let's Encrypt로 지정함. Caddy의 기본값은 실패할 때 ZeroSSL도 쓰므로 예비 발급을 끈다. 다른 기관을 쓰려면 처리방침을 먼저 고친다 | |
 | Cloudflare | 앱 주소는 DNS only, 소개 웹만 프록시. 1차 때의 접속 기록을 따로 내보낸 곳이 없음 | |
 
 보존 기준의 상세는 [보존·파기](PRIVACY-AND-RECOVERY.md#보존파기와-권리행사)에 있다.
