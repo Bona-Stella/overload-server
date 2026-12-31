@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -89,6 +90,10 @@ class GlitchTipTests {
         if (app != null) app.close();
         receiver.stop(0);
     }
+
+    /** Another test may have left an open context, and then the first start here would keep its logging without a DSN. */
+    @BeforeAll
+    static void releaseLogging() throws Exception { start("").close(); }
 
     @AfterAll
     static void restoreLoggingWithoutDsn() throws Exception { start("").close(); }
