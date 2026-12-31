@@ -7,6 +7,7 @@ import org.slf4j.event.Level;
 import org.slf4j.spi.LoggingEventBuilder;
 
 import javax.net.ssl.SSLHandshakeException;
+import java.lang.ref.WeakReference;
 import java.net.ConnectException;
 import java.net.http.HttpTimeoutException;
 import java.sql.SQLException;
@@ -25,6 +26,9 @@ public final class OperationalLog {
     private static final Pattern TOKEN = Pattern.compile("[a-zA-Z0-9_.-]{1,100}");
     private static final Set<String> SQL_STATES = Set.of("23502", "23503", "23505", "23514", "40001", "40P01",
             "55P03", "57014", "57P01", "57P02", "57P03", "53300");
+
+    /** Root cause this thread recorded last. Tomcat and the Spring scheduler log the same failure again afterwards. */
+    private static final ThreadLocal<WeakReference<Throwable>> RECORDED = new ThreadLocal<>();
 
     private OperationalLog() { }
 
@@ -58,6 +62,7 @@ public final class OperationalLog {
 
     public static void safeFailure(LoggingEventBuilder builder, Throwable failure) {
         if (failure == null) return;
+        remember(failure);
         var types = new ArrayList<String>();
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         var todo = new ArrayDeque<Throwable>();
@@ -111,6 +116,18 @@ public final class OperationalLog {
             frames.add(frame.getClassName() + "." + frame.getMethodName() + ":" + frame.getLineNumber());
         }
         if (!frames.isEmpty()) builder.addKeyValue("frames", frames);
+    }
+
+    static void remember(Throwable failure) { RECORDED.set(new WeakReference<>(root(failure))); }
+
+    static boolean recorded(Throwable failure) {
+        var last = RECORDED.get();
+        return last != null && last.get() == root(failure);
+    }
+
+    private static Throwable root(Throwable failure) {
+        for (int depth = 0; depth < 16 && failure.getCause() != null; depth++) failure = failure.getCause();
+        return failure;
     }
 
     public static String runId() { return UUID.randomUUID().toString(); }

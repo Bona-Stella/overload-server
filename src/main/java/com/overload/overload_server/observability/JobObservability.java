@@ -71,6 +71,7 @@ public final class JobObservability {
             } else {
                 failed.record(nanos, TimeUnit.NANOSECONDS);
                 consecutive++;
+                OperationalLog.remember(failure);
                 long now = System.currentTimeMillis();
                 if (consecutive == 1 || now - lastFailureLogged >= REPEAT_MS) {
                     lastFailureLogged = now;

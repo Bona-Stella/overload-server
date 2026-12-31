@@ -7,6 +7,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -29,34 +30,7 @@ public final class OperationalJson implements StructuredLogFormatter<ILoggingEve
     @Override
     public String format(ILoggingEvent log) {
         try {
-            var fields = new LinkedHashMap<String, Object>();
-            fields.put("schemaVersion", 1);
-            fields.put("timestamp", UTC.format(log.getInstant()));
-            fields.put("level", log.getLevel().toString());
-            fields.put("service", "overload-server");
-            var properties = log.getLoggerContextVO().getPropertyMap();
-            for (String name : CONTEXT) {
-                String value = properties.get(name);
-                if (OperationalLog.token(value)) fields.put(name, value);
-            }
-            if (log.getKeyValuePairs() != null) {
-                log.getKeyValuePairs().forEach(pair -> {
-                    if (pair.value != null) {
-                        if (FIELDS.contains(pair.key)) fields.put(pair.key, pair.value);
-                        else FILTERED_FIELDS.increment();
-                    }
-                });
-            }
-            if (!fields.containsKey("event")) {
-                fields.put("event", "framework.warning");
-                fields.put("category", "infrastructure");
-                fields.put("component", "framework");
-                if (OperationalLog.token(log.getLoggerName())) fields.put("logger", log.getLoggerName());
-                var error = log.getThrowableProxy();
-                if (error != null && OperationalLog.token(error.getClassName())) fields.put("exceptionType", error.getClassName());
-                String id = log.getMDCPropertyMap().get("requestId");
-                if (OperationalLog.id(id)) fields.put("requestId", id);
-            }
+            var fields = fields(log, FILTERED_FIELDS);
             String line = JSON.writeValueAsString(fields);
             if (line.length() <= MAX_LINE) return line + "\n";
             OVERSIZE.increment();
@@ -65,5 +39,38 @@ public final class OperationalJson implements StructuredLogFormatter<ILoggingEve
             ENCODING_FAILURE.increment();
         }
         return "";
+    }
+
+    /** The only content that may leave the server process: no message, no exception text, no unlisted field. */
+    static Map<String, Object> fields(ILoggingEvent log, LongAdder filtered) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("schemaVersion", 1);
+        fields.put("timestamp", UTC.format(log.getInstant()));
+        fields.put("level", log.getLevel().toString());
+        fields.put("service", "overload-server");
+        var properties = log.getLoggerContextVO().getPropertyMap();
+        for (String name : CONTEXT) {
+            String value = properties.get(name);
+            if (OperationalLog.token(value)) fields.put(name, value);
+        }
+        if (log.getKeyValuePairs() != null) {
+            log.getKeyValuePairs().forEach(pair -> {
+                if (pair.value != null) {
+                    if (FIELDS.contains(pair.key)) fields.put(pair.key, pair.value);
+                    else filtered.increment();
+                }
+            });
+        }
+        if (!fields.containsKey("event")) {
+            fields.put("event", "framework.warning");
+            fields.put("category", "infrastructure");
+            fields.put("component", "framework");
+            if (OperationalLog.token(log.getLoggerName())) fields.put("logger", log.getLoggerName());
+            var error = log.getThrowableProxy();
+            if (error != null && OperationalLog.token(error.getClassName())) fields.put("exceptionType", error.getClassName());
+            String id = log.getMDCPropertyMap().get("requestId");
+            if (OperationalLog.id(id)) fields.put("requestId", id);
+        }
+        return fields;
     }
 }

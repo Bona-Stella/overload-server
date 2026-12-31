@@ -78,7 +78,9 @@ public final class RequestIdFilter extends OncePerRequestFilter {
 		} catch (ServletException | IOException | RuntimeException failure) {
 			if (request.getAttribute(UNHANDLED) == null && !clientDisconnected(failure)) {
 				request.setAttribute(UNHANDLED, Boolean.TRUE);
-				OperationalLog.failure("http", "http.request.unhandled", "UNHANDLED", failure);
+				// Spring wraps every controller failure in the same ServletException. Record the actual one.
+				OperationalLog.failure("http", "http.request.unhandled", "UNHANDLED",
+						failure instanceof ServletException && failure.getCause() != null ? failure.getCause() : failure);
 			}
 			throw failure;
 		} finally {
