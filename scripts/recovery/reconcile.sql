@@ -67,8 +67,9 @@ BEGIN
         SELECT FROM recovery_facts f WHERE f.owner = u.id AND f.auth_version = u.recovery_auth_version
     );
 
-    -- Resolve the deferred V87 email FK after withdrawal and before ALTER TABLE.
-    SET CONSTRAINTS users_login_email IMMEDIATE;
+    -- Resolve every deferred check left by withdrawal and reset, such as the V24 schedule
+    -- and V87 email FKs. ALTER TABLE refuses a table with pending trigger events.
+    SET CONSTRAINTS ALL IMMEDIATE;
 
     -- Rekey the existing relational model. Defer FK checks, then enforce them
     -- before commit. Do not run derived-data and immutability triggers on rekey.

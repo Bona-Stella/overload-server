@@ -10,8 +10,15 @@ header {
     -Server
 }
 
-@private path /actuator /actuator/* /_ops /_ops/* /api/v1/admin /api/v1/admin/* /.* /*/.*
+@private path /actuator /actuator/* /_ops /_ops/* /api/v1/admin /api/v1/admin/*
 handle @private {
+    header Cache-Control "no-store"
+    respond 404
+}
+
+# A segment starting with a dot at any depth, /.well-known included: no app or API path uses one.
+@hidden path_regexp /\.
+handle @hidden {
     header Cache-Control "no-store"
     respond 404
 }

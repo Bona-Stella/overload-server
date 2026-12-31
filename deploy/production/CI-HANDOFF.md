@@ -22,7 +22,12 @@
 | `OVERLOAD_ADMIN_ORIGIN` | `https://overload.vpn.comma.my` |
 | `OVERLOAD_ADMIN_SIGNUP_URL` | `https://app.overload.comma.my/` |
 
-`GOOGLE_REDIRECT_URI`는 Google Console에도 같은 값으로 등록한다. 앱의 주소가 바뀌었으므로 1차에서 설치한 앱은 새 앱으로 이어지지 않는다. 1차 이용자가 없어 이동 안내는 두지 않으며, 1차 앱을 열어 본 기기에서는 설치한 앱과 `overload.comma.my`의 사이트 데이터를 지운다.
+Google Console의 승인된 리디렉션 URI에는 아래 두 주소를 모두 등록한다. 두 번째 주소는 서버가 `GOOGLE_REDIRECT_URI`에서 만들므로 환경 변수가 따로 없다. 빠뜨리면 로그인은 되지만 설정의 Google 계정 연결이 실패한다.
+
+- 로그인: `https://app.overload.comma.my/login/oauth2/code/google`
+- 계정 연결: `https://app.overload.comma.my/login/oauth2/code/google-link`
+
+앱의 주소가 바뀌었으므로 1차에서 설치한 앱은 새 앱으로 이어지지 않는다. 1차 이용자가 없어 이동 안내는 두지 않으며, 1차 앱을 열어 본 기기에서는 설치한 앱과 `overload.comma.my`의 사이트 데이터를 지운다.
 
 ## 새 배포의 순서
 
@@ -34,9 +39,9 @@
 | 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V91)까지 적용하고 표준 카탈로그 6판과 초기 공지를 넣는다 | 실행 앱의 Flyway는 꺼 둔다. [초기 데이터](RELEASE-2-CHECKLIST.md#빈-db의-초기-데이터) |
 | 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V91만 다룬다 |
 | 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`과 `OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION`은 둘 다 FRONTEND 이미지의 버전과 같게 한다 | [주소](#addresses) · [버전 대조](#version-check) |
-| 5 | Public Caddy에 [보안 헤더](#script-src)와 허용 API 경로를 맞춘다 | 회원용 주소에서 관리자 경로는 404 |
-| 6 | HOMELAB의 `Caddyfile.frontend`를 PWA 저장소의 [`deploy/Caddyfile`](../../../overload-pwa/deploy/Caddyfile)과 같게 맞춘다 | [파일 압축](#static-compression) |
-| 7 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
+| 5 | Public Caddy에 [보안 헤더](#script-src), 허용 API 경로와 차단 규칙을 맞춘다 | 회원용 주소에서 관리자 경로와 점으로 시작하는 [숨김 경로](#hidden-paths)는 404 |
+| 6 | HOMELAB의 `Caddyfile.frontend`에 PWA의 압축·정적 파일·캐시·차단 규칙을 옮긴다. API를 `backend:8080`으로 넘기는 부분은 그대로 둔다 | [옮길 규칙](#static-compression). 파일을 통째로 바꾸면 로그인과 API가 끊긴다 |
+| 7 | 게이트웨이를 닫은 채 서버를 먼저 켜고 Health를 확인한다. 그다음 공개 체험 워커로 당일 기준 이력을 만든다 | 워커를 먼저 켜면 서버가 시작하지 못한다. [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
 | 8 | [열기 전 필수 확인](RELEASE-2-CHECKLIST.md#앱을-열기-전-필수-확인)을 마치고 게이트웨이를 연다 | 하나라도 확인하지 못하면 열지 않는다 |
 | 9 | 운영자가 가입해 [최고 관리자](RELEASE-2-CHECKLIST.md#관리자-계정)를 지정한다 | 최고 관리자는 두 계정을 둔다 |
 | 10 | [배포 뒤 확인](#after-deploy)과 [통합 검수](RELEASE-2-CHECKLIST.md#통합-검수)를 마친다 | 소개 웹 관련 항목은 다음 순서 뒤에 본다 |
@@ -68,7 +73,8 @@ HOMELAB의 `OVERLOAD-SERVER-CONTRACT-FINAL.zip`에 포함된 `CI-BUILD.md`, Comp
 - FRONTEND는 Caddy 소스 `5e8b49ad6fd12e6509f48b92b66b8c1416917f09`를 Go 1.27.5로 빌드하고 SHA256 `3a86097a8d890e71f284a34446633664f899c5e17c7e1050aacf95b0e6417914`를 확인한다. `scratch` 실행층은 Caddy·CA·설정·PWA 자산만 포함한다. UID/GID는 `10891:10891`, 정적 루트는 `/srv/pwa`, 정적 검사와 운영의 내부 포트는 TCP 8081이다. HOMELAB이 마운트하는 `Caddyfile.frontend`는 Public Caddy 피어의 요청을 받고 허용된 API를 `backend:8080`으로 전달한다. 정식 최초 조합은 검수 자산 없이 구성한다.
 - 두 앱 컨테이너는 읽기 전용이다. FRONTEND만 `proxy_net`에 연결하고 BACKEND와는 `overload_ingress`를 공유한다. BACKEND와 PostgreSQL은 내부 `overload_db`를 사용하며 PostgreSQL은 독립 `overload_recovery`에도 연결한다.
 - <a id="script-src"></a>`Caddyfile.app`과 `Caddyfile.images`의 Content-Security-Policy에 `script-src`가 있다. HOMELAB의 실제 Public Caddy 설정에도 같은 값을 넣어야 운영에 적용된다. 해시는 PWA `index.html`의 인라인 스크립트에서 계산하므로 스크립트가 바뀐 PWA를 배포할 때 함께 갱신한다. PWA의 `tests/production-csp.test.mjs`가 저장소 설정과의 일치를 확인하며 HOMELAB 설정은 별도로 대조한다.
-- <a id="static-compression"></a>HOMELAB은 `Caddyfile.frontend`를 PWA 컨테이너의 `/etc/caddy/Caddyfile`에 마운트해 이미지 안의 설정을 덮어쓴다. 그래서 PWA의 `deploy/Caddyfile`을 고치면 이 파일에도 같은 내용을 넣어야 운영에 적용된다. HTML·JS·CSS는 `encode zstd gzip`으로 PWA 컨테이너가 압축하고 Public Caddy는 그대로 전달한다. 공개 주소는 DNS only라 다른 곳에서 압축하지 않는다.
+- <a id="hidden-paths"></a>`Caddyfile.app`과 `Caddyfile.images`는 점으로 시작하는 이름이 어느 깊이에 있든 404로 막는다. Caddy의 `path /*/.*`는 두 단계까지만 맞아 `/a/b/.env`나 `/a/.git/config`에 앱 화면이 200으로 나갔다. 앱과 API는 `/.well-known`을 쓰지 않으므로 함께 막는다. 인증서 발급에 쓰는 `/.well-known/acme-challenge`는 Caddy가 이 규칙보다 먼저 처리한다. HOMELAB의 실제 설정에도 같은 규칙을 넣는다.
+- <a id="static-compression"></a>HOMELAB은 `Caddyfile.frontend`를 PWA 컨테이너의 `/etc/caddy/Caddyfile`에 마운트해 이미지 안의 설정을 덮어쓴다. 두 파일은 같지 않다. `Caddyfile.frontend`는 `/api`, `/oauth2`, `/login/oauth2`, `/auth/google`을 `backend:8080`으로 넘기지만, PWA의 [`deploy/Caddyfile`](../../../overload-pwa/deploy/Caddyfile)은 이 경로에 404를 반환한다. 그래서 통째로 복사하지 않고, PWA 설정이 바뀌면 압축(`encode`), 정적 파일(`@assets`, `@static`, 앱 화면), 캐시 헤더, 차단 규칙만 옮긴다. 차단 규칙(`@internal`)에서는 위 네 경로를 뺀다. 고친 뒤 `/api/v1/health`가 서버의 응답을 주는지 확인한다. HTML·JS·CSS는 `encode zstd gzip`으로 PWA 컨테이너가 압축하고 Public Caddy는 그대로 전달한다. 공개 주소는 DNS only라 다른 곳에서 압축하지 않는다.
 - <a id="schema-label"></a>BACKEND 이미지의 `com.overload.schema.version` 라벨과 게시 요약의 Schema는 이미지에 담긴 가장 높은 Flyway migration 번호다. HOMELAB 승인 계약이 버전을 고정값으로 비교한다면 새 이미지의 라벨에 맞춰 갱신해야 한다.
 - <a id="version-check"></a>컨테이너를 교체하기 전에 [verify-app-version.sh](verify-app-version.sh)를 실행한다. 실제로 실행할 Compose 설정의 `OVERLOAD_APP_LATEST_VERSION`과 FRONTEND 이미지의 `release.json` 버전을 비교하고, 다르거나 확인할 수 없으면 1로 종료한다. 두 값이 다르면 모든 클라이언트가 업데이트를 보류하기 때문이다. `docker compose`에 넘기는 옵션을 그대로 받으며 설정값은 출력하지 않는다. 예: `bash verify-app-version.sh --env-file compose.env -f compose.yaml`. 수동 CD는 승인 번호만 전달하므로 이 두 값을 볼 수 없다. HOMELAB Pair Worker와 수동 배포 절차에서 교체 직전에 호출하고 실패하면 배포를 중단해야 적용된다.
 - 최종 Compose와 Worker는 `SPRING_DATASOURCE_PASSWORD`를 `/run/secrets/spring.datasource.password`로, `ROUTINE_SHARE_HMAC_KEY`를 동일 이름의 읽기 전용 파일로 마운트한다. 루틴 메모 출처 서명 키는 표준 Base64로 인코딩한 최소 32바이트의 신규 키이며 BACKEND 파일은 `root:10891`, `0440`이다.
