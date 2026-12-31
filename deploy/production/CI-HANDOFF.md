@@ -64,6 +64,31 @@ CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL �
 - `OVERLOAD_PUBLIC_DEMO_DATABASE`, `SPRING_DATASOURCE_*`, `OTP_HMAC_KEY`, `EMAIL_AES_KEY`, `EMAIL_AES_KEY_VERSION`, `EMAIL_SEARCH_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`, `OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, Google HTTPS 콜백 및 PWA 복귀 주소는 기존 운영 비밀 설정에서 주입한다. 컨테이너 이미지는 비밀과 실제 DB를 포함하지 않는다. Backend 로그 디렉터리는 서비스 계정이 쓸 수 있는 별도 경로를 사용한다.
 - 비밀은 전용 디렉터리의 파일을 읽기 전용으로 마운트해 Spring configtree로 전달한다. DB 비밀번호 파일명은 `spring.datasource.password`다.
 
+<a id="demo-video"></a>
+
+## 시연 영상
+
+기본값은 꺼짐이다. 끈 채로 배포해도 다른 기능은 그대로 쓴다. 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
+
+켜기 전에 아래를 확인한다. 이 배포를 위해 확인을 마친 항목은 아직 없다.
+
+- ExerciseDB V2(AscendAPI, RapidAPI)의 조건이 테스트 이용자에게 영상을 보여 주는 것을 허용하는지
+- 지금 구독의 호출 한도와 초과 요금. 한 달 내내 같은 세 계정이 PLUS일 때 앱의 요청은 3명 × 월 200회로 600회까지이고, 검색으로 찾는 영상은 요청마다 공급자를 두 번 부르므로 공급자 호출은 1,200회까지로 추정한다
+  - 이 숫자는 서버가 보장하는 상한이 아니다. 동시에 PLUS일 수 있는 계정은 세 개로 막지만 사용량은 계정마다 따로 세고, 서버 전체 합계를 막는 한도는 없다
+  - 같은 달에 한 계정의 PLUS를 회수하고 다른 계정에 주면 새 계정은 자기 몫 200회를 새로 쓴다. PLUS를 받은 계정이 하나 늘 때마다 추정치는 요청 200회, 공급자 호출 400회까지 커진다. 공급자 쪽 한도와 요금 알림을 함께 정한다
+- 처리방침에 적은 공급자와 전달 항목이 실제 계약과 같은지. [공개 전 점검](../../../overload-pwa/docs/product/legal/public-release-checklist.md)
+
+| 값 | 두는 곳 | 뜻 |
+| --- | --- | --- |
+| `OVERLOAD_EXERCISE_DEMO_ENABLED=true` | 서버 환경 파일 | 기능을 켠다 |
+| `OVERLOAD_EXERCISE_DEMO_CONFIRMED_FREE_PLAN=true` | 서버 환경 파일 | 위 조건을 확인했다는 표시. 둘 중 하나라도 `false`면 공급자를 부르지 않는다 |
+| `OVERLOAD_EXERCISE_DEMO_REPRESENTATIVES` | 서버 환경 파일 | [대표 영상 연결](../../docs/engineering/standard-exercise-handoff.md#대표-영상-매핑)의 한 줄 JSON. 형식이 틀리면 서버가 시작하지 않는다 |
+| `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY` | 비밀 디렉터리의 같은 이름 파일 | 공급자 키. 환경 파일에 적지 않는다 |
+
+서버에서 `edb-with-videos-and-images-by-ascendapi.p.rapidapi.com`으로 나가는 HTTPS가 열려 있어야 한다. 브라우저는 `cdn.exercisedb.dev`에서 재생하며 보안 헤더의 `media-src`에 이미 들어 있다. 하루 20회·월 200회는 기본값이라 따로 적지 않는다.
+
+켠 뒤에는 PLUS 계정에서 영상이 보이는지, FREE 계정에는 시연 카드가 없는지, 등급을 회수하면 다음 요청이 막히는지 확인한다.
+
 <a id="after-deploy"></a>
 
 ## 배포 뒤 확인

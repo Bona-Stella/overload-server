@@ -32,9 +32,9 @@ V87은 EMAIL 하나에 검색 HMAC-SHA-256과 AES-256-GCM 암호문, 표시용 �
 | FREE | 그 외의 계정에 영상 허용 행 없음. 신규 일반 계정의 기본값 | 일반 서비스 |
 | PLUS | 그 외의 계정에 `exercise_video_access` 행 존재 | 일반 서비스와 동작 시연 |
 
-`AccountTiers`는 예약 UUID를 먼저 확인한다. `GET /api/v1/auth/session`과 영상 API는 요청마다 현재 등급을 읽는다. 등급은 세션에 저장하지 않으며 V84부터 관리자 등급 변경 HTTP API를 적용한다. PWA는 확인된 세션 값으로 설정의 계정 요약과 영상 접근 UI를 표시한다. OTP, Google 로그인, 재인증, 기기 세션과 공개 체험의 나머지 접근 제한은 각각 기존 정책을 적용한다.
+`AccountTiers`는 예약 UUID를 먼저 확인한다. `GET /api/v1/auth/session`과 영상 API는 요청마다 현재 등급을 읽는다. 등급은 세션에 저장하지 않으며 V84부터 관리자 등급 변경 HTTP API를 적용한다. PLUS는 관리자가 지정할 때만 생기고 자동 승급이나 직접 신청 경로는 없다. DB 트리거가 PLUS를 최대 3명으로 제한한다. PWA는 확인된 세션 값으로 설정의 계정 요약과 영상 접근 UI를 표시한다. OTP, Google 로그인, 재인증, 기기 세션과 공개 체험의 나머지 접근 제한은 각각 기존 정책을 적용한다.
 
-[PLUS SQL 운영](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [디로딩 자격](../api/deload-periods.md#자격) · [서버 구현](../../src/main/java/com/overload/overload_server/account/AccountTiers.java)
+[제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision) · [PLUS 지정과 해제](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [디로딩 자격](../api/deload-periods.md#자격) · [서버 구현](../../src/main/java/com/overload/overload_server/account/AccountTiers.java)
 
 ### 계정 가이드 상태
 

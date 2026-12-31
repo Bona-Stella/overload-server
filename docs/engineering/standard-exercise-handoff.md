@@ -165,7 +165,7 @@
 
 서버 기본값은 꺼짐입니다. 영상 API는 PLUS 계정만 사용할 수 있고, 예약 계정(TEST)은 사용할 수 없습니다. [등급 지정과 회수](../api/standard-exercise-catalog.md#plus-수동-지정-및-해제) · [전용 환경 설정](local-postgresql.md#phase-1-05-local-account)
 
-사용 방법과 근육 정보는 영상 사용량과 관계없이 보입니다. 실제 서비스에서 쓸 영상 권리, 요금제, 공급자 사용 범위는 배포 전에 별도로 정합니다.
+사용 방법과 근육 정보는 영상 사용량과 관계없이 보입니다. 2차 테스트 배포에서는 관리자가 지정한 PLUS 계정에 시험용으로 제공합니다. [제품 결정](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision) · [배포 선행 조건](../../deploy/production/CI-HANDOFF.md#demo-video) 정식 출시에서 쓸 영상 권리와 요금제는 그때 따로 정합니다.
 
 ## 제조사 구분과 근거
 

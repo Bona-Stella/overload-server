@@ -182,6 +182,10 @@ ExerciseDB V2의 고정 대상 하나를 읽는 확인용 경로다. 서버의 �
 
 ### PLUS 수동 지정 및 해제
 
+평소에는 관리자 앱이 쓰는 [`PUT /users/{id}/tier`](admin.md)로 지정하고 회수한다. 현재 등급과 버전을 확인하고 이유를 활동 기록에 남긴다. 네 번째 PLUS는 DB가 거절하며, 이때 관리자 API는 `503 ADMIN_UNAVAILABLE`을 반환하고 아무것도 바꾸지 않는다. 회수하면 다음 요청부터 403이고, 공급자를 조회하던 요청도 주소를 돌려주기 전에 다시 확인한다.
+
+관리자 앱을 쓸 수 없는 로컬 개발 DB에는 아래 SQL을 사용한다.
+
 1. 대상 계정이 인증된 브라우저의 `GET /api/v1/auth/session`에서 `userId`를 확인한다. 관리자가 대상 DB에서 `SELECT id FROM users WHERE id = '<확인한 UUID>'::uuid;`로 계정을 확인한다.
 2. 승인된 DB와 권한을 사용해 기존 [psql 스크립트](../../deploy/local/exercise-video-access.sql)를 `-X -v user_id=<확인한 UUID> -v grant_access=true -f deploy/local/exercise-video-access.sql`로 실행한다. 회수는 `grant_access=false`다. 스크립트가 트랜잭션에서 현재 행과 변경 결과를 출력한다. TEST에는 부여가 거절된다.
 3. 같은 브라우저에서 세션 조회와 영상 요청을 다시 확인한다. 부여나 회수는 DB 트랜잭션 커밋 후 새 요청에 반영된다. 이미 반환된 CDN 주소의 만료는 공급자가 제어한다.
