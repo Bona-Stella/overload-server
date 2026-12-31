@@ -1,6 +1,6 @@
 # Overload ERD
 
-관계도 본체의 읽기 전용 대조는 2026-12-02 공통 4175의 PostgreSQL 18.6·Flyway V55에서 수행했다. 이후 V62 로그인 보호는 아래 추가 관계에 기록하며, 현행 누적 스키마와 실제 적용 이력은 DB 설계서에서 확인한다. 컬럼·제약 이름·인덱스와 최신 변경 이력은 [DB 설계서](schema.md)를 사용한다. 과거 적용·복원 기록은 해당 시점을 기준으로 읽는다.
+Flyway V91 기준의 테이블 관계입니다. 컬럼, 제약조건, 인덱스는 [DB 설계서](schema.md)에서 확인합니다.
 
 - 상세 관계도의 선은 PostgreSQL FK이며, 관계 이름은 자식의 FK 컬럼 순서다. 상위 개요는 이 중 대표 관계를 표시한다.
 - 부모 쪽 `||`는 자식 행의 참조가 필수이고 `|o`는 일부 FK 컬럼이 NULL일 수 있음을 뜻한다. 자식 쪽 `o|`는 FK가 자식의 PK 또는 UNIQUE 조합을 포함해 부모당 최대 한 행이라는 뜻이며, `o{`는 최대 여러 행을 뜻한다. 부분 인덱스나 특정 상태로 제한된 유일성은 [설계서](schema.md)에서 확인한다.
@@ -14,6 +14,7 @@ erDiagram
     direction LR
     users ||..o{ auth_identities : "인증 식별자"
     users ||..o| user_workout_settings : "휴식 설정"
+    users ||--o| user_guide_states : "가이드 상태 (CASCADE)"
     users ||--o| exercise_video_access : "PLUS 시연 영상 허용 (CASCADE)"
     users ||--o| exercise_video_usage : "일·월 호출 시도 (CASCADE)"
     users ||..o{ auth_device_sessions : "로그인 기기 (CASCADE)"
@@ -56,14 +57,11 @@ erDiagram
 
 ### 1. 계정·인증·휴식 설정
 
-데이터 세대가 필요한 참조는 `users(id, data_generation)`을 사용한다. `user_reauthentication_emails`와 `reauth_email_candidates`의 직접 계정 FK에 삭제 연쇄가 있다.
+로그인 이메일은 계정마다 반드시 1개입니다(`users.required_provider`의 지연 FK). Google은 최대 1개이며, 가입을 마치지 않은 시도는 익명 세션에 묶입니다.
 
-예약 developer·demo UUID는 TEST로 판정한다. 다른 계정에 `exercise_video_access` 행이 있으면 PLUS, 없으면 FREE다. V73은 디로딩 날짜 보호 함수만 변경한다.
+예약 developer·demo 계정은 TEST입니다. 다른 계정은 `exercise_video_access` 행이 있으면 PLUS, 없으면 FREE입니다.
 
-V72의 EMAIL 인증 식별자는 기존 유일 키의 `subject`에 검색 HMAC, `email_ciphertext`에 암호문을
-저장한다. 연락처와 후보에는 검색값·암호문·표시 마스크를 둔다. OTP에는 수신 주소의 HMAC으로
-파생한 제한 키만 두고 수신 주소를 보존하지 않는다. `email_key_configuration`의 키 확인 암호문은
-단일 행이며 다른 테이블에 FK가 없다. [스키마](schema.md#email_key_configuration)
+이메일은 원문 대신 검색용 HMAC, 암호문, 표시용 마스크로 저장합니다. `email_key_configuration`은 키 확인용 암호문 한 행이며 다른 테이블과 FK가 없습니다.
 
 ```mermaid
 erDiagram
@@ -75,14 +73,10 @@ erDiagram
         uuid id PK
         uuid user_id FK
     }
-    user_reauthentication_emails {
-        uuid user_id PK, FK
-        uuid id UK
-    }
-    reauth_email_candidates {
+    google_signup_attempts {
         uuid id PK
-        uuid user_id FK
-        uuid google_identity_id FK
+        uuid owner_id FK
+        string session_primary_id UK, FK
     }
     google_identity_change_versions {
         uuid user_id PK, FK
@@ -91,14 +85,26 @@ erDiagram
         uuid user_id PK, FK
         bigint data_generation FK
         jsonb rest_intervals
+        text rest_mode
+        integer uniform_rest_seconds
         bigint version
     }
-    users ||..o{ auth_identities : "user_id"
+    user_guide_states {
+        uuid user_id PK, FK
+        varchar home_state
+        varchar routine_state
+        varchar workout_state
+        varchar records_state
+        boolean replay_hint_claimed
+    }
+    users ||..|{ auth_identities : "user_id"
+    auth_identities ||..o| users : "id, required_provider"
+    users ||--o| account_signup_documents : "user_id (CASCADE)"
+    users |o..o{ google_signup_attempts : "owner_id (CASCADE)"
+    spring_session ||..o| google_signup_attempts : "session_primary_id (CASCADE)"
     users ||--o| google_identity_change_versions : "user_id"
-    auth_identities |o..o{ reauth_email_candidates : "user_id, google_identity_id"
-    users ||..o{ reauth_email_candidates : "user_id (CASCADE)"
-    users ||--o| user_reauthentication_emails : "user_id (CASCADE)"
     users ||..o| user_workout_settings : "user_id, data_generation"
+    users ||--o| user_guide_states : "user_id (CASCADE)"
 ```
 
 ### 2. OTP·로그인 세션
@@ -137,7 +143,7 @@ erDiagram
         varchar(200) attribute_name PK
     }
     email_otp_limits ||..o{ email_otp_challenges : "email_key, purpose"
-    user_reauthentication_emails |o..o{ email_otp_challenges : "reauth_user_id, reauth_contact_id"
+    auth_identities |o..o{ email_otp_challenges : "reauth_user_id, reauth_contact_id"
     auth_identities |o..o{ email_otp_challenges : "reauth_user_id, reauth_identity_id"
     users |o..o{ email_otp_challenges : "reauth_user_id"
     email_otp_challenges |o..o| email_otp_limits : "email_key, purpose, active_challenge_id"
@@ -366,7 +372,7 @@ erDiagram
 
 ### 6. 디로딩 분석·기간·임시 계획
 
-분석 버전의 자기 참조가 epoch의 시작 버전을 보장한다. 완료한 기간은 분석 재개 버전에 연결된다. 세션의 임시 계획 참조는 운동 세션 관계도에 표시했다. V74 수치 설정은 계정·운동 세대당 최대 한 행으로, 분석 버전 및 기간과 독립이다.
+분석 버전의 자기 참조가 epoch의 시작 버전을 보장한다. 완료한 기간은 분석 재개 버전에 연결된다. 세션의 임시 계획 참조는 운동 세션 관계도에 표시했다. 수치 설정(`deload_policies`)은 계정·운동 세대당 최대 한 행으로, 분석 버전 및 기간과 독립이다.
 
 ```mermaid
 erDiagram
@@ -410,6 +416,8 @@ erDiagram
     users ||--o| deload_policies : "user_id, data_generation"
     users ||..o{ deload_periods : "user_id, data_generation"
     deload_periods ||..o{ deload_temporary_plans : "user_id, data_generation, period_id"
+    users ||..o{ deload_routines : "user_id, data_generation"
+    deload_routines |o..o{ deload_temporary_plans : "user_id, data_generation, routine_id"
     deload_analysis_versions ||--o{ deload_weekly_assessments : "user_id, data_generation, epoch"
 ```
 
@@ -425,7 +433,7 @@ erDiagram
     }
 ```
 
-### 8. V39·V49·V51·V53/V54 추가 관계
+### 8. 기기·영상·메모·평가·공지·문의·제조사 선택
 
 ```mermaid
 erDiagram
@@ -433,6 +441,13 @@ erDiagram
     spring_session ||..o| auth_device_sessions : "spring_session_primary_id (UNIQUE, CASCADE)"
     users ||--o| exercise_video_access : "user_id (CASCADE)"
     users ||--o| exercise_video_usage : "user_id (CASCADE)"
+    users ||--o{ account_notice_reads : "user_id (CASCADE)"
+    notices ||--o{ account_notice_reads : "notice_id (CASCADE)"
+    users ||..o{ support_inquiries : "user_id (CASCADE)"
+    users ||--o| user_manufacturer_preferences : "user_id (CASCADE)"
+    user_manufacturer_preferences ||--o{ user_selected_manufacturers : "user_id (CASCADE)"
+    manufacturer ||--o{ user_selected_manufacturers : "manufacturer_id"
+    users ||--o| public_demo_baseline : "user_id (CASCADE)"
     users ||..o{ exercise_combination_memos : "user_id, data_generation"
     standard_exercise ||..o{ exercise_combination_memos : "exercise_id"
     manufacturer |o..o{ exercise_combination_memos : "manufacturer_id"
@@ -441,9 +456,7 @@ erDiagram
     session_exercises ||..o| workout_assessment_benchmarks : "session_id, session_exercise_id, kind"
 ```
 
-V58은 가변 휴식 구간을 `user_workout_settings.rest_intervals`에 순서가 있는 배열로 저장한다. 계정 알림과 버전은 같은 행에 있다. V55는 V24 초기화 함수를 제거하며 일정·일별 판단의 저장 관계는 유지한다. [운동 설정 스키마](schema.md#user_workout_settings) · [V38~V55 이력](schema.md#v38v55-적용-이력)
-
-### 9. V62 회원 탈퇴와 로그인 경계
+### 9. 회원 탈퇴와 로그인 경계
 
 익명 Google Pending과 `email_otp_challenges.login_generation`은 시작 세대를 저장한다. 기존 신원 로그인에서는 `auth_identities.login_generation`과, 새 가입에서는 `account_login_boundary.generation`과 비교한다. 단일 세대 행에는 계정 FK가 없다. JDBC 세션의 UUID principal은 논리 관계다. 물리 삭제는 사용자의 기기 멤버십 FK와 principal 양쪽으로 세션을 찾고, OTP 제한↔챌린지 참조를 먼저 정리한다. [삭제 순서와 FK](schema.md#account-withdrawal-data)
 
@@ -457,17 +470,13 @@ V58은 가변 휴식 구간을 `user_workout_settings.rest_intervals`에 순서�
 | 루틴 계획 이력, 세션의 최초·적용·평가 계획, 디로딩 임시 계획 JSON | 배치·운동·목표·수행 근거 | 스냅샷 내부의 식별자와 당시 값은 API와 서버가 검증·보존한다. JSON 내부 필드에는 FK가 없다. |
 | `record_change_events.record_kind` / `record_id` | `performed_sets` 또는 `cardio_results` | 종류에 따라 해석되는 UUID다. 감사 행의 세션 FK만 존재한다. |
 | `spring_session.principal_name` | 로그인 계정 | Spring Session의 검색 키이며 계정 FK는 없다. |
-| `email_otp_challenges.retired_reauth_identity_id`, `reauth_email_candidates.retired_google_identity_id` | 퇴역 인증 식별자의 과거 UUID | 교체 후에도 참조 근거를 보존하는 값이다. 활성 식별자의 복합 FK와 구분한다. |
-| `deload_analysis_contexts` | `deload_analysis_versions`, `deload_periods` | V29 조회 뷰다. 분석 버전의 epoch 시작 행을 찾아 그 행이 연결한 완료 기간에서 재개일을 읽는다. |
+| `email_otp_challenges.retired_reauth_identity_id` | 퇴역 인증 식별자의 과거 UUID | 교체 후에도 참조 근거를 보존하는 값이다. 활성 식별자의 복합 FK와 구분한다. |
+| `deload_analysis_contexts` | `deload_analysis_versions`, `deload_periods` | 조회 뷰다. 분석 버전의 epoch 시작 행을 찾아 그 행이 연결한 완료 기간에서 재개일을 읽는다. |
 
 주간 통계와 승인 중량 성장 응답은 당시 일정, 최초 계획, 종료·수행 기록과 승인 사건을 읽어 계산한다. 영속화하는 일별 판단과 디로딩 주간 분석은 각 기능의 입력·판단 근거다. [통계와 디로딩 보존 규칙](schema.md#통계와-디로딩)
 
-## 일반 운동 연결 후 관계 확인 — 2026-11-13
+디로딩 루틴 정의를 지우면 배정의 `routine_id`만 비고, 날짜별 배정과 세션의 ID는 남습니다.
 
-당시 V35 ERD는 일반 운동 코드 a56103e와 일치했다. 이후 `732e0c3` 당시의 V36·V37은 위 기존 엔티티에 JSON 2개·boolean 1개를 추가하며 새 FK/테이블은 없다. [저장 모델·불변 제약](schema.md#1차-개발의-저장-모델--v36v37)을 따른다. 표준 운동과 독립 manufacturer를 루틴 배치/수행 장비가 참조하며 제조사별 표준 운동 복제를 요구하지 않는다. assessment의 weightReview와 ACTIVE progress-assessment는 읽기 계산 결과라 관계/테이블을 추가하지 않는다. 메모 서버 저장·장비 모델 테이블도 구현하지 않았다. [스키마 확인](schema.md#일반-운동-uiapi-연결에-따른-스키마-확인--2026-11-13) · [API](../api/workout-sessions.md)
-
-V71에서 `deload_routines`는 계정·운동 세대 소속이며 `retained`를 저장한다. 날짜별 배정과 세션의 ID는 유지하고, 루틴 정의를 삭제하면 배정의 선택적 `routine_id`만 비운다. 별도의 휴식 행은 사용하지 않는다.
-
-## 관리자 데이터 관계 · V84/V85
+## 관리자 데이터
 
 관리자 역할 및 상태는 users에 속하고, auth_device_sessions.admin_scope는 현재 인증 경로를 나타낸다. admin_activity, admin_delete_receipt, admin_invitation, admin_demo_reset은 운영 증적에 필요한 UUID를 보존하며 사용자 계정 삭제에 따라 증적이 연쇄 삭제되지 않는다. 기존 exercise_video_access는 PLUS를 판정하고, notices와 account_notice_reads는 기존 관계 및 revision을 유지한다. [스키마](schema.md)

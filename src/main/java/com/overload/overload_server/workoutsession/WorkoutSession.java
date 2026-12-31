@@ -53,13 +53,23 @@ public class WorkoutSession {
     boolean deload(){return deloadPeriodId!=null;}
     protected WorkoutSession() { }
 
-    boolean expireIfDue(Instant now) {
-        if (!status.equals("ACTIVE") || now.isBefore(lastWorkoutSyncedAt.plus(com.overload.overload_server.account.PublicDemoAccount.idleTimeout(userId)))) return false;
+    boolean autoClose(Instant now) {
+        if (!status.equals("ACTIVE")) return false;
         if (version == Long.MAX_VALUE) throw new WorkoutSessionFailure(WRITE_CONFLICT);
         now=now.truncatedTo(ChronoUnit.MICROS);
         status = "AUTO_CLOSED"; closedAt = now; updatedAt = now; version++;
         return true;
     }
+
+    /** The user discarded a workout in progress. Closing and deleting it at one instant is the durable mark of that choice. */
+    void cancel(Instant at) {
+        status = "AUTO_CLOSED";
+        closedAt = at;
+        deletedAt = at;
+        updatedAt = at.isBefore(updatedAt) ? updatedAt : at;
+        version++;
+    }
+    boolean cancelled() { return status.equals("AUTO_CLOSED") && deletedAt != null && deletedAt.equals(closedAt); }
 
     void markDeloadAbandoned(Instant at) {
         if (status.equals("ACTIVE")) {

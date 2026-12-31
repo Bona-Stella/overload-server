@@ -52,7 +52,7 @@ class WorkoutSessionIntegrationTests {
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
                         "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
-                        "--GOOGLE_REAUTH_ENABLED=false", "--overload.workout.review.enabled=false",
+                        "--overload.workout.review.enabled=false",
                         "--overload.workout.expiry.enabled=false", "--spring.session.jdbc.cleanup-cron=-", "--logging.level.root=WARN", "--spring.main.banner-mode=off");
         jdbc = app.getBean(JdbcTemplate.class); MixedPersistenceAssertions.verify(app);
         // Account creation anchors analysis history. Keep it before the scenario despite host/VM clock adjustments.
@@ -85,23 +85,20 @@ class WorkoutSessionIntegrationTests {
     @Test void noticeOperatorSeedsIdempotentlyAndUpdatesRevisionOnlyWhenRequested(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
         var input = directory.resolve("notice.json");
-        var keys = List.of("public-testbed", "public-v1", "legal-v1", "about-and-guide");
-        var titles = List.of("OVERLOAD 공개 테스트베드 운영 안내", "OVERLOAD v1.0 공개 안내",
-                "이용약관 및 개인정보 처리방침 안내", "OVERLOAD 소개 및 사용법 안내");
-        var types = List.of("GENERAL", "UPDATE", "POLICY", "GUIDE");
-        var batch = new ArrayList<Map<String, Object>>();
-        for (int i = 0; i < keys.size(); i++) {
-            var row = new HashMap<String, Object>(Map.of("key", keys.get(i), "title", titles.get(i), "type", types.get(i),
-                    "publishedAt", "2026-12-20T00:00:00+09:00", "body", "Synthetic isolated notice fixture"));
-            if (i == 2) { row.put("termsVersion", "1.0"); row.put("privacyVersion", "1.0"); }
-            batch.add(row);
-        }
+        var approved = java.nio.file.Path.of("scripts/notice-data/APPROVED-INITIAL-NOTICES.json");
         try {
-            java.nio.file.Files.writeString(input, json(batch));
-            var first = noticeCommand("seed", input);
+            var first = noticeCommand("seed", approved);
             assertThat(first.lines().count()).isEqualTo(4);
-            assertThat(noticeCommand("seed", input)).isEqualTo(first);
+            assertThat(noticeCommand("seed", approved)).isEqualTo(first);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM notices", Long.class)).isEqualTo(4);
+            for (var notice : JSON.readTree(java.nio.file.Files.readString(approved))) {
+                assertThat(jdbc.queryForObject("""
+                        SELECT count(*) FROM notices WHERE notice_key = ? AND title = ? AND body = ? AND type = ? AND importance = ?
+                          AND status = 'PUBLISHED' AND published_at = ?::timestamptz AND effective_on IS NOT DISTINCT FROM ?::date
+                        """, Long.class, notice.path("key").asString(), notice.path("title").asString(), notice.path("body").asString(),
+                        notice.path("type").asString(), notice.path("importance").asString(), notice.path("publishedAt").asString(),
+                        notice.path("effectiveOn").asString(null))).isEqualTo(1);
+            }
 
             java.nio.file.Files.writeString(input, json(Map.of("key", "operator-draft", "title", "Draft",
                     "body", "Fixture", "type", "GENERAL")));
@@ -183,13 +180,13 @@ class WorkoutSessionIntegrationTests {
             assertThat(other.send("PUT", item + "/read", revisionOne, other.csrf()).statusCode()).isEqualTo(409);
 
             String demoEmail = UUID.randomUUID() + "@example.test";
-            var testAccount = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(demoEmail), null);
             var transaction = new org.springframework.transaction.support.TransactionTemplate(
                     app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
             transaction.executeWithoutResult(status -> BaselineAccountFixture.lockPublicDemo(app, 0));
-            UUID identity = jdbc.queryForObject("SELECT id FROM auth_identities WHERE user_id=?", UUID.class, testAccount.id());
+            var emails = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class);
             try {
-                jdbc.update("UPDATE auth_identities SET user_id=? WHERE id=?", PublicDemoAccount.ID, identity);
+                String lookup = emails.lookup(demoEmail);
+                jdbc.update("UPDATE auth_identities SET subject=?,email_ciphertext=? WHERE user_id=?",lookup,emails.encrypt(demoEmail,lookup),PublicDemoAccount.ID);
                 demo.login(demoEmail);
                 assertThat(node(demo.get(item)).at("/notice/read").asBoolean()).isFalse();
                 assertThat(demo.send("PUT", item + "/read", json(Map.of("expectedUserId", PublicDemoAccount.ID, "revision", 1)),
@@ -198,9 +195,8 @@ class WorkoutSessionIntegrationTests {
                         Long.class, PublicDemoAccount.ID)).isZero();
                 assertThat(demo.send("POST", "/api/v1/auth/logout", "{}", demo.csrf()).statusCode()).isEqualTo(204);
             } finally {
-                var lookup = app.getBean(com.overload.overload_server.auth.email.EmailProtection.class).lookup(demoEmail);
-                jdbc.update("DELETE FROM user_reauthentication_emails WHERE user_id=? AND email_lookup=?", PublicDemoAccount.ID, lookup);
-                jdbc.update("UPDATE auth_identities SET user_id=? WHERE id=?", testAccount.id(), identity);
+                String lookup=emails.lookup(PublicDemoAccount.EMAIL);
+                jdbc.update("UPDATE auth_identities SET subject=?,email_ciphertext=? WHERE user_id=?",lookup,emails.encrypt(PublicDemoAccount.EMAIL,lookup),PublicDemoAccount.ID);
             }
 
             jdbc.update("UPDATE notices SET body='Corrected spelling',updated_at=now() WHERE id=?", active);
@@ -230,7 +226,7 @@ class WorkoutSessionIntegrationTests {
         }
     }
 
-    @Test void publicDemoExpiresAtTenMinutesWithoutExtendingOnReadOrUnchangedSave() {
+    @Test void publicDemoExpiresAtThirtyMinutesWithoutExtendingOnReadOrUnchangedSave() {
         var transaction = new org.springframework.transaction.support.TransactionTemplate(
                 app.getBean(org.springframework.transaction.PlatformTransactionManager.class));
         var demo = transaction.execute(status -> BaselineAccountFixture.lockPublicDemo(app, 0)).id();
@@ -247,20 +243,29 @@ class WorkoutSessionIntegrationTests {
         var normal = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, routine, device, SCENARIO_START, date, "Asia/Seoul");
         service.start(owner.id(), normal);
         var first = service.start(demo, start).session();
-        setClock(SCENARIO_START.plusSeconds(599));
-        var unchanged = new WorkoutSnapshotData.Save(0, start.editorDeviceId(), 0, 1, first.snapshot().state());
-        assertThat(writes.save(demo, first.id(), unchanged).lastWorkoutSyncedAt()).isEqualTo(first.lastWorkoutSyncedAt());
+        setClock(SCENARIO_START.plusSeconds(1));
+        var base = first.snapshot().state();
+        var set = new SetValue(UUID.randomUUID(), base.appliedPlan().weightExercises().getFirst().sessionExerciseId(),
+                1, "10", 8, SCENARIO_START.plusSeconds(1), new Context("INITIAL_APPROVED", null), null, null);
+        var performed = state(base, List.of(set), List.of(), List.of(), List.of(), List.of());
+        var confirmed = writes.save(demo, first.id(), new Save(0, start.editorDeviceId(), 0, 1, performed));
+        setClock(SCENARIO_START.plusSeconds(1800));
+        var unchanged = new WorkoutSnapshotData.Save(0, start.editorDeviceId(), 0, 2, performed);
+        assertThat(writes.save(demo, first.id(), unchanged).lastWorkoutSyncedAt()).isEqualTo(confirmed.lastWorkoutSyncedAt());
         assertThat(service.active(demo).session().id()).isEqualTo(first.id());
-        setClock(SCENARIO_START.plusSeconds(600));
+        setClock(SCENARIO_START.plusSeconds(1801));
         var next = new WorkoutSessionRequests.Start(UUID.randomUUID(), 0, source, UUID.randomUUID(),
-                SCENARIO_START.plusSeconds(600), date, "Asia/Seoul");
+                SCENARIO_START.plusSeconds(1801), date, "Asia/Seoul");
         assertThat(service.start(demo, next).created()).isTrue();
-        assertThat(service.detail(demo, first.id()).status()).isEqualTo("AUTO_CLOSED");
+        var closed = service.detail(demo, first.id());
+        assertThat(closed.status()).isEqualTo("AUTO_CLOSED");
+        assertThat(closed.snapshot().state().performedSets()).containsExactly(set);
         assertThatThrownBy(() -> writes.save(demo, first.id(), unchanged))
                 .isInstanceOf(WorkoutSessionFailure.class).hasMessage("SESSION_AUTO_CLOSED");
         assertThat(service.active(owner.id()).session().id()).isEqualTo(normal.id());
         setClock(SCENARIO_START.plus(Duration.ofHours(24)));
         assertThat(service.active(owner.id()).session()).isNull();
+        assertThat(service.active(demo).session()).isNull();
     }
 
     @Test void otpSessionFollowsTheScenarioClockAndRejectsRequestsBeforeLogin() throws Exception {
@@ -295,6 +300,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void closedListIsOwnerGenerationBoundedStableAndReadOnly() throws Exception {
+        var guideBefore = saveGuide();
         String allPath = BASE + "/closed?view=ALL";
         assertThat(node(browser.get(allPath)).get("sessions").size()).isZero();
         var state = initialState();
@@ -328,6 +334,7 @@ class WorkoutSessionIntegrationTests {
         error(browser.get(BASE + "/closed"), 400, "INVALID_REQUEST");
         error(browser.send("GET", allPath, "{}", null), 400, "INVALID_REQUEST");
         node(browser.send("DELETE", path(), json(Map.of("dataGeneration", "0", "expectedVersion", row().get("version").toString())), csrf));
+        assertThat(guideRow()).isEqualTo(guideBefore);
         assertThat(node(browser.get(allPath)).at("/sessions/0/id").asString()).isEqualTo(first.toString());
         session = first;
         assertThat(row()).isEqualTo(before);
@@ -574,6 +581,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void routineRenameApprovalAndDeletionNeverRewriteStartedPlanOrPreventStartRetry() throws Exception {
+        var guideBefore = saveGuide();
         var original = node(start(startBody())).get("initialPlan");
         var update = updateRoutine(); update.put("name", "changed");
         update.put("weightApprovals", List.of(Map.of("placementId", placement, "nextApprovedWeightKg", "65", "occurredAt", "2026-10-31T10:00:00Z")));
@@ -582,6 +590,7 @@ class WorkoutSessionIntegrationTests {
         error(browser.send("DELETE",routinePath(),json(Map.of("dataGeneration","0","expectedVersion","1")),csrf),409,"ACTIVE_SESSION_EXISTS");
         node(finish(1,initialState()));
         assertThat(browser.send("DELETE", routinePath(), json(Map.of("dataGeneration", "0", "expectedVersion", "1")), csrf).statusCode()).isEqualTo(204);
+        assertThat(guideRow()).isEqualTo(guideBefore);
         assertThat(node(browser.get(path())).get("initialPlan")).isEqualTo(original);
         assertThat(node(start(startBody())).get("initialPlan")).isEqualTo(original);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM progress_change_events WHERE routine_id=?", Integer.class, routine)).isEqualTo(1);
@@ -893,6 +902,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void activeSourceAndScheduleNoopsKeepVersionsAndStaleVersionsStillFail() throws Exception {
+        var guideBefore = saveGuide();
         var assigned=List.of(Map.of("dayOfWeek",1,"routineId",routine));
         node(browser.send("PUT",schedulePath(),json(scheduleBody("0",assigned)),csrf));
         initialState();var original=row();var input=updateRoutine();input.put("name","session source");
@@ -905,6 +915,7 @@ class WorkoutSessionIntegrationTests {
         assertThat(row()).isEqualTo(original);
         node(finish(1,initialState()));
         assertThat(node(browser.send("PUT",schedulePath(),json(scheduleBody("1",List.of())),csrf)).get("presets").get(0).get("assignments").isEmpty()).isTrue();
+        assertThat(guideRow()).isEqualTo(guideBefore);
     }
 
     @Test void activeSourceDoesNotBlockManagingAnUnrelatedRoutine() throws Exception {
@@ -948,7 +959,9 @@ class WorkoutSessionIntegrationTests {
     }
     Map<String,Object> daily(String day){return jdbc.queryForMap("SELECT * FROM daily_training_assessments WHERE user_id=? AND workout_date=?::date",owner.id(),day);}
     State startOn(String day) throws Exception {
-        var body=startBody();body.put("startedAt",day+"T03:00:00Z");body.put("workoutDate",day);
+        // The server refuses a start that lies ahead of its own clock.
+        var at=Instant.parse(day+"T03:00:00Z");if(EmailOtpFixtures.CLOCK.instant().isBefore(at))setClock(at);
+        var body=startBody();body.put("startedAt",at.toString());body.put("workoutDate",day);
         return JSON.treeToValue(node(start(body)).get("snapshot").get("state"),State.class);
     }
     SetValue calendarSet(State base,String day,int ordinal){return new SetValue(UUID.randomUUID(),base.appliedPlan().weightExercises().getFirst().sessionExerciseId(),ordinal,"60",8,Instant.parse(day+"T03:01:00Z"),new Context("INITIAL_APPROVED",null),null,null);}
@@ -995,6 +1008,42 @@ class WorkoutSessionIntegrationTests {
             assertThat(result.get("timeZone").asString()).isEqualTo(status==200?"UTC":"Asia/Seoul");assertThat(row().get("started_time_zone")).isEqualTo("Asia/Seoul");
         } finally {go.countDown();}
     }
+    @Test void initialAnalysisZoneAndScheduleApplicationRespectTheWinningWrite() throws Exception {
+        String analysisPath = "/api/v1/deload-analysis";
+        var initial = node(browser.get(analysisPath));
+        var settings = json(Map.of("dataGeneration", "0", "expectedVersion", "0", "enabled", true, "timeZone", "America/Los_Angeles"));
+        String schedulePath = schedulePath();
+        var schedule = json(scheduleBody("0", List.of(Map.of("dayOfWeek", 1, "routineId", routine))));
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var autoZone = pool.submit(() -> {
+                start.await();
+                return browser.send("PUT", analysisPath + "/settings", settings, csrf);
+            });
+            var applySchedule = pool.submit(() -> {
+                start.await();
+                return browser.send("PUT", schedulePath, schedule, csrf);
+            });
+            start.countDown();
+            var savedAnalysis = autoZone.get(20, TimeUnit.SECONDS);
+            var savedSchedule = applySchedule.get(20, TimeUnit.SECONDS);
+            if (savedSchedule.statusCode() == 200) {
+                error(savedAnalysis, 409, "DELOAD_VERSION_CONFLICT");
+            } else {
+                node(savedAnalysis);
+                error(savedSchedule, 409, "SCHEDULE_TIME_ZONE_CONFLICT");
+            }
+            var current = node(browser.get(analysisPath));
+            assertThat(current.path("version").asString()).isEqualTo("1");
+            assertThat(current.path("epochStartedAt")).isEqualTo(initial.path("epochStartedAt"));
+            assertThat(current.path("epoch")).isEqualTo(initial.path("epoch"));
+            assertThat(current.path("timeZone").asString())
+                    .isEqualTo(savedSchedule.statusCode() == 200 ? "Asia/Seoul" : "America/Los_Angeles");
+            assertThat(node(browser.get("/api/v1/weekly-schedule")).path("timeZone")).isEqualTo(current.path("timeZone"));
+        } finally {
+            start.countDown();
+        }
+    }
     @Test void sameDayRestCreatesNoMissOrPermanentRestRowsAndRollbackCanCatchUp() throws Exception {
         calendarAt("2026-11-12T00:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",4,"routineId",routine)))),csrf));
         calendarAt("2026-11-12T06:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("1",List.of())),csrf));calendarAt("2026-11-12T19:00:00Z");
@@ -1014,6 +1063,90 @@ class WorkoutSessionIntegrationTests {
         calendarAt("2026-11-09T19:00:00Z");reviewDates();assertThat(daily("2026-11-09").get("state")).isEqualTo("PERFORMED");
         var revision=daily("2026-11-09").get("revision");node(sendFinish(finished));assertThat(daily("2026-11-09").get("revision")).isEqualTo(revision);assertThat(daily("2026-11-09").get("needs_recheck")).isEqualTo(false);
     }
+    @Test void cancellingErasesAWorkoutInProgressAsIfItNeverStarted() throws Exception {
+        calendarAt("2026-11-09T00:00:00Z");
+        node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
+        var before=plannedMonday();
+        var base=startOn("2026-11-09");
+        var recorded=state(base,List.of(calendarSet(base,"2026-11-09",1)),List.of(),List.of(),List.of(),List.of());
+        node(save(1,recorded));
+        assertThat(plannedMonday().get("achievement").get("displayStatus").asString()).isEqualTo("PENDING");
+
+        var body=cancelBody();
+        var stale=new LinkedHashMap<>(body);stale.put("localRevision","0");
+        error(cancel(stale),409,"REVISION_STALE");
+        var otherDevice=new LinkedHashMap<>(body);otherDevice.put("editorDeviceId",UUID.randomUUID().toString());
+        error(cancel(otherDevice),409,"EDITOR_OWNERSHIP_LOST");
+        assertThat(row().get("status")).isEqualTo("ACTIVE");
+
+        var cancelled=node(cancel(body));
+        assertThat(cancelled.get("status").asString()).isEqualTo("AUTO_CLOSED");
+        assertThat(cancelled.get("deletedAt").isNull()).isFalse();
+        assertThat(cancelled.get("snapshot").get("state").get("performedSets").size()).isZero();
+        assertThat(node(cancel(body))).isEqualTo(cancelled);
+        assertThat(row()).containsEntry("version",2L).containsEntry("abandoned_at",null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM performed_sets WHERE session_id=? AND deleted_at IS NULL",Integer.class,session)).isZero();
+
+        assertThat(node(browser.get(BASE+"/active")).get("session").isNull()).isTrue();
+        assertThat(node(browser.get(BASE+"/closed?view=MONTH&month=2026-11")).get("sessions").size()).isZero();
+        var after=plannedMonday();
+        assertThat(after.get("status")).isEqualTo(before.get("status"));
+        assertThat(after.get("plan")).isEqualTo(before.get("plan"));
+        assertThat(after.get("achievement")).isEqualTo(before.get("achievement"));
+        error(save(2,recorded),409,"SESSION_DELETED");
+        error(sendFinish(finishBody(2,recorded)),409,"SESSION_DELETED");
+
+        calendarAt("2026-11-09T19:00:00Z");reviewDates();
+        assertThat(daily("2026-11-09")).containsEntry("state","MISSED").containsEntry("first_session_id",null);
+    }
+    @Test void aWorkoutStartedAfterACancelledOneIsAssessedNormally() throws Exception {
+        calendarAt("2026-11-09T00:00:00Z");
+        node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
+        startOn("2026-11-09");node(cancel(cancelBody()));
+        session=UUID.randomUUID();var again=startOn("2026-11-09");
+        var sets=List.of(calendarSet(again,"2026-11-09",1),calendarSet(again,"2026-11-09",2),calendarSet(again,"2026-11-09",3));
+        finishOn(again,"2026-11-09",sets);
+        // The planned cardio is left out, so the second workout itself is a partial result.
+        assertThat(plannedMonday().get("achievement").get("displayStatus").asString()).isEqualTo("PARTIAL");
+        assertThat(daily("2026-11-09").get("first_session_id")).isEqualTo(session);
+        error(cancel(cancelBody()),409,"SESSION_NOT_ACTIVE");
+    }
+    @Test void growthStartsAtTheHeaviestSetOfAPlacementsFirstClosedWorkout() throws Exception {
+        String growth="/api/v1/statistics/growth/exercises",history=growth+"/"+exercise+"?period=all&timeZone=UTC";
+        calendarAt("2026-11-09T00:00:00Z");
+        startOn("2026-11-09");node(cancel(cancelBody()));
+        error(browser.get(history),404,"GROWTH_EXERCISE_NOT_FOUND");
+
+        session=UUID.randomUUID();var first=startOn("2026-11-09");
+        error(browser.get(history),404,"GROWTH_EXERCISE_NOT_FOUND");
+        var item=first.appliedPlan().weightExercises().getFirst().sessionExerciseId();
+        var heavier=new SetValue(UUID.randomUUID(),item,2,"62.5",8,Instant.parse("2026-11-09T03:05:00Z"),new Context("INITIAL_APPROVED",null),null,null);
+        finishOn(first,"2026-11-09",List.of(calendarSet(first,"2026-11-09",1),heavier));
+        var firstSession=session;
+        calendarAt("2026-11-10T00:00:00Z");session=UUID.randomUUID();var second=startOn("2026-11-10");
+        finishOn(second,"2026-11-10",List.of(calendarSet(second,"2026-11-10",1)));
+
+        var points=node(browser.get(history)).get("points");
+        assertThat(points.size()).isOne();
+        var start=points.get(0);
+        assertThat(start.get("source").asString()).isEqualTo("FIRST_WORKOUT");
+        assertThat(start.get("performedWeightKg").asString()).isEqualTo("62.5");
+        assertThat(start.get("previousWeightKg").isNull()&&start.get("approvedWeightKg").isNull()).isTrue();
+        assertThat(start.get("occurredAt").asString()).isEqualTo("2026-11-09T03:01:00Z");
+        assertThat(start.get("sessionId").asString()).isEqualTo(firstSession.toString());
+        var found=node(browser.get(growth+"?period=all&timeZone=UTC")).get("exercises");
+        assertThat(found.size()).isOne();
+        assertThat(found.get(0).get("lastApprovalAt").isNull()).isTrue();
+    }
+    private JsonNode plannedMonday() throws Exception {
+        return node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-09&toDateExclusive=2026-11-16")).get("plannedDays").get(0);
+    }
+    private Map<String,Object> cancelBody() {
+        var current=row();
+        return new LinkedHashMap<>(Map.of("dataGeneration","0","expectedVersion",current.get("version").toString(),"editorDeviceId",current.get("editor_device_id").toString(),
+                "writerEpoch",current.get("writer_epoch").toString(),"localRevision",current.get("local_revision").toString(),"confirm",true));
+    }
+    private HttpResponse<String> cancel(Map<String,Object> body) throws Exception { return browser.send("POST",path()+"/abandon",json(body),csrf); }
     @Test void swappingPastWeekdayKeepsTheCompletedFactsAndAddsOneAppliedVersion() throws Exception {
         calendarAt("2026-11-09T00:00:00Z");
         node(browser.send("PUT", schedulePath(), json(scheduleBody("0", List.of(
@@ -1090,12 +1223,12 @@ class WorkoutSessionIntegrationTests {
         calendarAt("2026-11-09T00:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
         startOn("2026-11-09");var frozen=row().get("initial_plan_snapshot");calendarAt("2026-11-09T19:00:00Z");reviewDates();
         assertThat(daily("2026-11-09").get("state")).isEqualTo("PENDING_ACTIVE");assertThat(daily("2026-11-09").get("first_missed_at")).isNull();
-        calendarAt("2026-11-10T00:00:00Z");app.getBean(WorkoutSessionService.class).expireBatch();reviewDates();assertThat(daily("2026-11-09").get("state")).isEqualTo("MISSED");assertThat(row().get("initial_plan_snapshot")).isEqualTo(frozen);
+        calendarAt("2026-11-10T03:00:00Z");app.getBean(WorkoutSessionService.class).expireBatch();reviewDates();assertThat(daily("2026-11-09").get("state")).isEqualTo("MISSED");assertThat(row().get("initial_plan_snapshot")).isEqualTo(frozen);
     }
     @Test void concurrentExpiryWaitsForTheReviewOwnerLockAndWakesTheDateAfterCommit() throws Exception {
         calendarAt("2026-11-09T00:00:00Z");node(browser.send("PUT",schedulePath(),json(scheduleBody("0",List.of(Map.of("dayOfWeek",1,"routineId",routine)))),csrf));
         var base=startOn("2026-11-09");node(save(1,state(base,List.of(calendarSet(base,"2026-11-09",1)),List.of(),List.of(),List.of(),List.of())));
-        calendarAt("2026-11-10T00:00:00Z");
+        calendarAt("2026-11-10T03:00:00Z");
         // Restrict this barrier to its own account in the disposable shared fixture DB.
         jdbc.update("UPDATE workout_calendar_control SET reviewed_through=greatest(reviewed_through,'2026-11-10'::date) WHERE user_id<>?",owner.id());
         jdbc.update("UPDATE daily_training_assessments SET needs_recheck=false WHERE user_id<>?",owner.id());
@@ -1197,7 +1330,7 @@ class WorkoutSessionIntegrationTests {
         var key=new byte[32];new java.security.SecureRandom().nextBytes(key);
         try(var restarted=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,WorkoutReadFixtures.class).web(WebApplicationType.NONE)
             .run("--spring.profiles.active=local,integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
-                "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--overload.workout.review.enabled=true","--overload.workout.review.delay-ms=25","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off")){
+                "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false","--overload.workout.review.enabled=true","--overload.workout.review.delay-ms=25","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off")){
             long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(System.nanoTime()<end&&jdbc.queryForObject("SELECT count(*) FROM daily_training_assessments WHERE user_id=? AND state='MISSED'",Integer.class,owner.id())==0)Thread.sleep(20);
             assertThat(daily("2026-11-09").get("state")).isEqualTo("MISSED");
         }
@@ -1357,6 +1490,7 @@ class WorkoutSessionIntegrationTests {
     }
 
     @Test void snapshotMissingFactsIsRejectedAndExplicitDeletionCannotResurrect() throws Exception {
+        var guideBefore = saveGuide();
         var base = initialState(); var set = set(base, UUID.randomUUID(), 1, "60", 8, new Context("INITIAL_APPROVED", null));
         var cardioResult = completedCardio(base, UUID.randomUUID());
         var full = state(base, List.of(set), List.of(cardioResult), List.of(), List.of(), List.of()); node(save(1, full));
@@ -1366,6 +1500,7 @@ class WorkoutSessionIntegrationTests {
         error(save(2, stillPerformed), 422, "PERFORMED_EXERCISE_IN_USE");
         var deleted = new State(base.sessionExercises(), removedPlan, List.of(), List.of(), List.of(set.id()), List.of(cardioResult.id()), List.of());
         node(save(2, deleted)); assertThat(count("record_change_events")).isEqualTo(2);
+        assertThat(guideRow()).isEqualTo(guideBefore);
         var tombstones = node(browser.get(path())).get("snapshot").get("state");
         assertThat(tombstones.get("deletedPerformedSetIds").get(0).asString()).isEqualTo(set.id().toString());
         error(save(3, full), 422, "RECORD_DELETED");
@@ -1982,7 +2117,7 @@ class WorkoutSessionIntegrationTests {
         var key=new byte[32];new java.security.SecureRandom().nextBytes(key);
         try(var restarted=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class).web(WebApplicationType.NONE)
                 .run("--spring.profiles.active=integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
-                        "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false",
+                        "--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false","--GOOGLE_OIDC_ENABLED=false",
                         "--overload.workout.expiry.enabled=true","--overload.workout.expiry.delay-ms=20","--logging.level.root=WARN","--spring.main.banner-mode=off")) {
             MixedPersistenceAssertions.verify(restarted);
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
@@ -2056,6 +2191,43 @@ class WorkoutSessionIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT timer_ms FROM cardio_results WHERE id=?",Long.class,cardioId)).isNull();
         assertThat(jdbc.queryForObject("SELECT weight FROM performed_sets WHERE id=?",BigDecimal.class,first.id())).isZero();
         assertThat(node(browser.get(path())).get("snapshot").get("state").get("performedSets").size()).isEqualTo(2);
+    }
+
+    @Test void correctedMarkCountsOnlyValuesThatDifferFromTheEndedWorkout() throws Exception {
+        var base = initialState();
+        var context = new Context("INITIAL_APPROVED", null);
+        var kept = set(base, UUID.randomUUID(), 1, "60", 8, context);
+        var undone = set(base, UUID.randomUUID(), 2, "60", 8, context);
+        var cardio = completedCardio(base, UUID.randomUUID());
+        node(save(1, state(base, List.of(kept, undone), List.of(cardio), List.of(), List.of(), List.of())));
+        var adjusted = new Cardio(cardio.id(), cardio.sessionActivityId(), cardio.status(), cardio.startedAt(), cardio.occurredAt(),
+                new CardioValue(60000L, 55000L, true, null, null));
+        node(finish(2, state(base, List.of(kept), List.of(adjusted), List.of(undone.id()), List.of(), List.of())));
+        assertThat(count("record_change_events")).isEqualTo(2);
+        assertCorrected(false);
+
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(kept.id(), "62.5", 8)), List.of(), List.of(), List.of()));
+        assertCorrected(true);
+        node(patchRecords(List.of(new WorkoutRecordData.SetCorrection(kept.id(), "60", 8)), List.of(), List.of(), List.of()));
+        assertCorrected(false);
+
+        var changed = new LinkedHashMap<String, Object>(Map.of("id", cardio.id(), "activeMs", 60000, "corrected", false));
+        changed.put("distanceKm", null);
+        changed.put("averageBpm", null);
+        node(patchRecords(List.of(), List.of(changed), List.of(), List.of()));
+        assertCorrected(true);
+        changed.put("activeMs", 55000);
+        changed.put("corrected", true);
+        node(patchRecords(List.of(), List.of(changed), List.of(), List.of()));
+        assertCorrected(false);
+
+        node(patchRecords(List.of(), List.of(), List.of(), List.of(cardio.id())));
+        assertCorrected(true);
+    }
+
+    private void assertCorrected(boolean expected) throws Exception {
+        assertThat(node(browser.get(path())).get("recordCorrected").asBoolean()).isEqualTo(expected);
+        assertThat(node(browser.get(BASE + "/closed?view=ALL&limit=1")).at("/sessions/0/recordCorrected").asBoolean()).isEqualTo(expected);
     }
 
     @Test void correctionsKeepOriginalOfficialAssessmentAndReview() throws Exception {
@@ -2732,6 +2904,7 @@ class WorkoutSessionIntegrationTests {
         var growth = node(browser.get("/api/v1/statistics/growth/exercises/"+assisted+"?period=all&timeZone=Asia%2FSeoul"));
         assertThat(growth.get("loadSemantics").asString()).isEqualTo("ASSISTANCE");
         assertThat(growth.at("/points/0/approvedWeightKg").asString()).isEqualTo("45");
+        assertThat(growth.at("/points/1/performedWeightKg").asString()).isEqualTo("50");
         var totals = node(browser.get("/api/v1/statistics/overview?fromDate=2026-11-01&toDateExclusive=2026-11-02")).at("/statistics/summary");
         assertThat(totals.get("completedSets").asString()).isEqualTo("3");
         assertThat(totals.get("volumeLoadKg").asString()).isEqualTo("0");
@@ -3016,7 +3189,7 @@ class WorkoutSessionIntegrationTests {
     @Test
     void weightTimingRejectsFutureIntervalsOutsideTheClockSkewLimit() throws Exception {
         var serverNow = SCENARIO_START.plusSeconds(30);
-        var intervalEnd = serverNow.plusMillis(5001);
+        var intervalEnd = serverNow.plusMillis(120_001);
         var value = measuredSetAt(serverNow, intervalEnd);
 
         error(save(1, value), 422, "CLOCK_CONTEXT_INVALID");
@@ -3026,6 +3199,23 @@ class WorkoutSessionIntegrationTests {
         assertThat(row().get("local_revision")).isEqualTo(0L);
         assertThat(row().get("status")).isEqualTo("ACTIVE");
         assertThat(count("performed_sets")).isZero();
+    }
+
+    @Test
+    void startAcceptsASmallClockDifferenceAndRefusesOneThatCouldNeverBeSaved() throws Exception {
+        setClock(SCENARIO_START);
+        var body = startBody();
+        body.put("workoutDate", "2026-11-08");
+        body.put("startedAt", SCENARIO_START.plusMillis(120_001).toString());
+        error(start(body), 422, "CLOCK_CONTEXT_INVALID");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM workout_sessions WHERE user_id=?", Integer.class, owner.id())).isZero();
+
+        var ahead = SCENARIO_START.plusSeconds(60);
+        body.put("startedAt", ahead.toString());
+        var started = start(body);
+        assertThat(started.statusCode()).isEqualTo(201);
+        var base = JSON.treeToValue(node(started).get("snapshot").get("state"), State.class);
+        assertThat(save(1, base).statusCode()).isEqualTo(200);
     }
 
     private State measuredSetAt(Instant serverNow, Instant intervalEnd) throws Exception {
@@ -3289,7 +3479,19 @@ class WorkoutSessionIntegrationTests {
     private static final String MEMOS = "/api/v1/exercise-combination-memos/";
     private static final String IMPORT = "/api/v1/routines/import";
 
+    private Map<String, Object> guideRow() {
+        return jdbc.queryForMap("SELECT *,xmin::text AS revision FROM user_guide_states WHERE user_id=?", owner.id());
+    }
+
+    private Map<String, Object> saveGuide() throws Exception {
+        var guide = node(browser.send("PATCH", "/api/v1/guide-states", json(Map.of("expectedUserId", owner.id(),
+                "guide", "workout", "state", "COMPLETED", "source", "AUTO")), csrf));
+        assertThat(guide.get("showReplayHint").asBoolean()).isTrue();
+        return guideRow();
+    }
+
     @Test void workoutResetDeletesPhysicalHistoryAndKeepsTheAccountAndBothSessions() throws Exception {
+        var guideBefore = saveGuide();
         String manufacturerSettings = SETTINGS + "/manufacturers";
         UUID preferredMaker = CatalogFixtures.manufacturer(jdbc);
         var preference = node(browser.send("PUT", manufacturerSettings,
@@ -3363,7 +3565,7 @@ class WorkoutSessionIntegrationTests {
                     json(Map.of("executionEnvironment", "STANDALONE")), secondDevice.csrf()).statusCode()).isEqualTo(204);
             var currentDevices = jdbc.queryForList("SELECT * FROM auth_device_sessions WHERE user_id=? ORDER BY device_id", owner.id());
             var identities = jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id());
-            var contact = jdbc.queryForMap("SELECT to_jsonb(contact) FROM user_reauthentication_emails contact WHERE user_id=?", owner.id());
+            var contact = jdbc.queryForMap("SELECT to_jsonb(contact) FROM auth_identities contact WHERE provider='email' AND user_id=?", owner.id());
             var account = jdbc.queryForMap("SELECT id,nickname,created_at,updated_at FROM users WHERE id=?", owner.id());
             var catalog = jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise);
             var usage = jdbc.queryForMap("SELECT * FROM exercise_video_usage WHERE user_id=?", owner.id());
@@ -3411,6 +3613,8 @@ class WorkoutSessionIntegrationTests {
             assertThat(resetSettings.get("alerts")).isEqualTo(otherSettings.get("alerts"));
             assertThat(resetSettings.get("version").asString()).isEqualTo("0");
             assertThat(node(browser.get("/api/v1/routines")).get("routines")).isEmpty();
+            assertThat(guideRow()).isEqualTo(guideBefore);
+            assertThat(node(browser.get("/api/v1/guide-states")).at("/states/workout").asString()).isEqualTo("COMPLETED");
             assertThat(node(browser.get(BASE + "/active")).get("session").isNull()).isTrue();
             var schedule = node(browser.get("/api/v1/weekly-schedule"));
             assertThat(schedule.get("presets")).hasSize(1);
@@ -3426,7 +3630,7 @@ class WorkoutSessionIntegrationTests {
             assertThat(jdbc.queryForMap("SELECT id,nickname,created_at,updated_at FROM users WHERE id=?", owner.id())).isEqualTo(account);
             assertThat(jdbc.queryForList("SELECT * FROM auth_identities WHERE user_id=? ORDER BY id", owner.id()))
                     .usingRecursiveComparison().isEqualTo(identities);
-            assertThat(jdbc.queryForMap("SELECT to_jsonb(contact) FROM user_reauthentication_emails contact WHERE user_id=?", owner.id())).isEqualTo(contact);
+            assertThat(jdbc.queryForMap("SELECT to_jsonb(contact) FROM auth_identities contact WHERE provider='email' AND user_id=?", owner.id())).isEqualTo(contact);
             assertThat(jdbc.queryForMap("SELECT * FROM standard_exercise WHERE id=?", exercise)).isEqualTo(catalog);
             assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_usage WHERE user_id=?", owner.id())).isEqualTo(usage);
             assertThat(jdbc.queryForMap("SELECT * FROM exercise_video_access WHERE user_id=?", owner.id())).isEqualTo(access);
@@ -3614,13 +3818,6 @@ class WorkoutSessionIntegrationTests {
         jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google','https://accounts.google.com',?)",
                 googleId, owner.id(), UUID.randomUUID().toString());
         jdbc.update("INSERT INTO google_identity_change_versions VALUES (?,1)", owner.id());
-        jdbc.update("""
-                INSERT INTO reauth_email_candidates(id,user_id,google_identity_id,google_subject,email_lookup,
-                    email_ciphertext,masked_email,binding_hash,expires_at)
-                SELECT ?,user_id,?,'synthetic',email_lookup,email_ciphertext,masked_email,repeat('a',64),
-                    CURRENT_TIMESTAMP + INTERVAL '5 minutes'
-                FROM user_reauthentication_emails WHERE user_id=?
-                """, UUID.randomUUID(), googleId, owner.id());
         jdbc.update("INSERT INTO exercise_video_access(user_id) VALUES (?)", owner.id());
         jdbc.update("INSERT INTO exercise_video_usage(user_id,usage_date,daily_attempts,monthly_attempts) VALUES (?,CURRENT_DATE,2,3)", owner.id());
         var contactChallenge = browser.send("POST", "/api/v1/auth/reauth/email/request", "{}", csrf);
@@ -3666,7 +3863,7 @@ class WorkoutSessionIntegrationTests {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Long.class, owner.id())).isZero();
             for (var table : List.of("routines", "workout_sessions", "progress_change_events", "daily_training_assessments",
                     "exercise_combination_memos", "user_workout_settings", "auth_identities", "google_identity_change_versions",
-                    "user_reauthentication_emails", "reauth_email_candidates", "auth_device_sessions", "exercise_video_access", "exercise_video_usage")) {
+                    "auth_device_sessions", "exercise_video_access", "exercise_video_usage")) {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=?", Long.class, owner.id())).as(table).isZero();
             }
             for (var primary : oldPrimaryKeys) {
@@ -3689,7 +3886,7 @@ class WorkoutSessionIntegrationTests {
             assertThat(fresh).isNotEqualTo(owner.id().toString());
             var settings = node(browser.get(SETTINGS));
             assertThat(settings.get("dataGeneration").asString()).isEqualTo("0");
-            assertThat(settings.get("rest").findValues("seconds").stream().map(JsonNode::asInt)).containsExactly(210, 180, 120, 90);
+            assertThat(settings.get("rest").findValues("seconds").stream().map(JsonNode::asInt)).containsExactly(180, 150, 120, 90);
             assertThat(node(browser.get(BASE + "/active")).get("session").isNull()).isTrue();
             assertThat(node(browser.get("/api/v1/routines")).get("routines")).isEmpty();
             var newCsrf = browser.csrf();
@@ -3712,8 +3909,6 @@ class WorkoutSessionIntegrationTests {
                 400, "INVALID_REQUEST");
         EmailOtpFixtures.CLOCK.advance(Duration.ofMinutes(10).plusSeconds(1));
         error(withdraw(browser, csrf, "0"), 403, "EMAIL_OWNERSHIP_PROOF_REQUIRED");
-        jdbc.update("DELETE FROM user_reauthentication_emails WHERE user_id=?", owner.id());
-        error(withdraw(browser, csrf, "0"), 409, "REAUTH_EMAIL_REQUIRED");
         EmailOtpFixtures.CLOCK.advance(Duration.ofSeconds(61));
         assertThat(browser.send("POST", "/api/v1/auth/logout", null, csrf).statusCode()).isEqualTo(204);
         browser.login(email);
@@ -3777,7 +3972,7 @@ class WorkoutSessionIntegrationTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"snapshot", "finish", "start", "correction", "routine", "schedule", "memo",
-            "settings", "reset", "reauth", "identity", "duplicate", "login"})
+            "settings", "reset", "reauth", "contact-change", "google-unlink", "duplicate", "login"})
     void queuedMutationCannotRestoreAWithdrawnAccount(String action) throws Exception {
         var active = List.of("snapshot", "finish", "correction").contains(action) ? initialState() : null;
         var recorded = action.equals("correction") ? confirmed(active, new int[]{8}, new Context("INITIAL_APPROVED", null)) : null;
@@ -3827,7 +4022,16 @@ class WorkoutSessionIntegrationTests {
                             """;
                 }
                 case "reset" -> { method = "POST"; route = RESET; body = json(Map.of("expectedDataGeneration", "0")); }
-                case "identity" -> { method = "POST"; route = "/api/v1/auth/identities/email/link"; body = "{}"; }
+                case "contact-change" -> {
+                    method = "POST";
+                    route = "/api/v1/auth/reauth/email/change/verify";
+                    body = json(Map.of("email", UUID.randomUUID() + "@example.test", "challengeId", UUID.randomUUID(), "code", "000000"));
+                }
+                case "google-unlink" -> {
+                    method = "POST";
+                    route = "/api/v1/auth/identities/google/unlink";
+                    body = json(Map.of("identityId", UUID.randomUUID()));
+                }
                 case "reauth" -> {
                     method = "POST";
                     route = "/api/v1/auth/reauth/email/verify";
@@ -3848,8 +4052,8 @@ class WorkoutSessionIntegrationTests {
             }
             var token = otherToken;
             var waitSql = switch (action) {
-                case "duplicate" -> "UPDATE account_login_boundary";
-                case "identity" -> "SELECT generation FROM account_login_boundary";
+                case "duplicate", "google-unlink" -> "UPDATE account_login_boundary";
+                case "contact-change" -> "SELECT generation FROM account_login_boundary";
                 default -> "SELECT";
             };
             WorkoutReadFixtures.observer = event -> {

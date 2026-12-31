@@ -26,7 +26,6 @@ public class WorkoutReviewService {
     public record Frozen(int schemaVersion,String sessionVersion,Instant assessedAt,List<Item> exercises) { }
     public record Applied(UUID id,UUID eventId,UUID sessionExerciseId,UUID sourcePlacementId,String previousWeightKg,
                           String nextWeightKg,Instant occurredAt,Instant recordedAt,String source) { }
-    private record CurrentPlacement(BigDecimal weight,int sets,int min,int max) { }
     public record Current(UUID sessionExerciseId,String approvedWeightKg,UUID approvalEventId,boolean available) { }
     public record View(UUID userId,String dataGeneration,UUID sessionId,String version,Frozen frozen,
                        String routineVersion,List<Current> current,List<Applied> approvals,
@@ -131,11 +130,12 @@ public class WorkoutReviewService {
     private View view(WorkoutSession session){
         var frozen=frozenReview(session);
         var versions=jdbc.query("SELECT version FROM routines WHERE id=? AND user_id=? AND data_generation=? AND deleted_at IS NULL",(r,i)->r.getLong(1),session.sourceRoutineId,session.userId,session.dataGeneration);
+        var placements=routines.currentPlacements(session.userId,session.dataGeneration,session.sourceRoutineId);
         var current=new ArrayList<Current>();
         for(var p:InitialPlan.read(session.initialPlan).weightExercises()){
-            var weights=jdbc.query("SELECT approved_weight,set_count,min_reps,max_reps FROM routine_weight_placements WHERE id=? AND routine_id=? AND deleted_at IS NULL AND standard_exercise_id=? AND manufacturer_id IS NOT DISTINCT FROM ? AND load_type IS NOT DISTINCT FROM ?",(r,i)->new CurrentPlacement(r.getBigDecimal(1),r.getInt(2),r.getInt(3),r.getInt(4)),p.sourcePlacementId(),session.sourceRoutineId,p.standardExerciseId(),p.manufacturerId(),p.loadType());
-            var placement=weights.isEmpty()?null:weights.getFirst();
-            var eventId=placement==null?null:routines.approvalEventId(session.userId,session.dataGeneration,session.sourceRoutineId,p.sourcePlacementId());
+            var placement=placements.get(p.sourcePlacementId());
+            if(placement!=null&&!placement.matchesCombination(p.standardExerciseId(),p.manufacturerId(),p.loadType()))placement=null;
+            var eventId=placement==null?null:placement.approvalEventId();
             var saved=frozen==null?null:frozen.exercises().stream().filter(i->i.sessionExerciseId().equals(p.sessionExerciseId())).findFirst().orElse(null);
             current.add(new Current(p.sessionExerciseId(),placement==null?null:decimal(placement.weight()),eventId,
                     !versions.isEmpty()&&placement!=null&&placement.sets()==p.setCount()&&placement.min()==p.minReps()&&placement.max()==p.maxReps()&&!session.deload()&&session.deletedAt==null

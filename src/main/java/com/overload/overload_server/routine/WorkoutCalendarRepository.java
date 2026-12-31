@@ -29,13 +29,10 @@ public class WorkoutCalendarRepository {
     void requireOpenTime(UUID owner,long generation,Instant at){
         control(owner,generation).ifPresent(c->{if(!at.atZone(ZoneId.of(c.timeZone())).toLocalDate().isAfter(c.reviewedThrough()))throw new RoutineFailure(RoutineFailure.Reason.WRITE_CONFLICT);});
     }
-    public Long origin(UUID owner,long generation,Instant at,LocalDate day) {
-        var calendar=control(owner,generation);if(calendar.isEmpty())return null;
-        var c=calendar.get();
-        var rows=at.isBefore(c.boundary())
-            ?jdbc.query("SELECT version FROM weekly_schedule_versions WHERE user_id=? AND data_generation=? AND version<? AND effective_from<=? ORDER BY effective_from DESC,version DESC LIMIT 1",(r,i)->r.getLong(1),owner,generation,c.baselineVersion(),day)
-            :jdbc.query("SELECT version FROM weekly_schedule_versions WHERE user_id=? AND data_generation=? AND version>=? AND recorded_at<=? ORDER BY recorded_at DESC,version DESC LIMIT 1",(r,i)->r.getLong(1),owner,generation,c.baselineVersion(),java.sql.Timestamp.from(at));
-        return rows.isEmpty()?null:rows.getFirst();
+    /** The schedule in effect when the workout started. */
+    public Long origin(UUID owner,long generation,Instant at) {
+        return jdbc.query("SELECT version FROM weekly_schedule_versions WHERE user_id=? AND data_generation=? AND recorded_at<=? ORDER BY recorded_at DESC,version DESC LIMIT 1",
+                (r,i)->r.getLong(1),owner,generation,java.sql.Timestamp.from(at)).stream().findFirst().orElse(null);
     }
     public void recordStart(UUID owner,long generation,UUID session,Long version,LocalDate day,UUID routine) {
         // A new START wakes a previously reviewed date, but is never counted as performance.

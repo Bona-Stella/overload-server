@@ -3,6 +3,7 @@ package com.overload.overload_server.workout;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.overload.overload_server.workoutsettings.UserWorkoutSettings.Alerts;
 import com.overload.overload_server.workoutsettings.UserWorkoutSettings.RestInterval;
+import com.overload.overload_server.workoutsettings.UserWorkoutSettings.RestMode;
 import com.overload.overload_server.workoutsettings.UserWorkoutSettings.Visual;
 import tools.jackson.databind.JsonNode;
 
@@ -14,20 +15,25 @@ public final class WorkoutWriteRequests {
 
 	private WorkoutWriteRequests() { }
 
-	public record ChangeSettings(long dataGeneration, long expectedVersion, List<RestInterval> rest, JsonNode alerts) {
+	public record ChangeSettings(long dataGeneration, long expectedVersion, List<RestInterval> rest,
+			RestMode restMode, Integer uniformRestSeconds, JsonNode alerts) {
 		@JsonCreator(mode = JsonCreator.Mode.DELEGATING)
 		public static ChangeSettings from(JsonNode body) {
-			fields(body, Set.of("dataGeneration", "expectedVersion", "rest", "alerts"));
+			fields(body, Set.of("dataGeneration", "expectedVersion", "rest", "restMode", "uniformRestSeconds", "alerts"));
 			var rest = body.get("rest");
+			var mode = body.get("restMode");
+			boolean uniform = body.has("uniformRestSeconds");
 			var alerts = body.get("alerts");
 			if (alerts != null) {
 				fields(alerts, Set.of("visual", "top", "bottom", "thresholdSeconds",
 						"endSound", "middleSound", "middleAtSeconds", "volume"));
 			}
-			if (rest == null && (alerts == null || alerts.isEmpty())) throw invalid();
+			if (mode != null && !mode.isString()) throw invalid();
+			if (rest == null && mode == null && !uniform && (alerts == null || alerts.isEmpty())) throw invalid();
 
 			var request = new ChangeSettings(counter(body, "dataGeneration"), counter(body, "expectedVersion"),
-					rest == null ? null : restIntervals(rest), alerts);
+					rest == null ? null : restIntervals(rest), mode == null ? null : RestMode.valueOf(mode.asString()),
+					uniform ? restDuration(body, "uniformRestSeconds") : null, alerts);
 			// Validate supplied values before taking any database locks.
 			request.mergeAlerts(new Alerts(Visual.OFF, false, false, 5, false, false, 30, 0));
 			return request;
@@ -54,9 +60,9 @@ public final class WorkoutWriteRequests {
 			var interval = rest.get(index);
 			fields(interval, Set.of("minReps", "maxReps", "seconds"));
 			int min = integer(interval, "minReps", 0, Integer.MAX_VALUE);
-			int seconds = integer(interval, "seconds", -1, WorkoutInputLimits.MAX_REST_SECONDS);
+			int seconds = restDuration(interval, "seconds");
 			var end = interval.get("maxReps");
-			if (min != nextMin || seconds < 0 || end == null || end.isNull() != (index == rest.size() - 1)) {
+			if (min != nextMin || end == null || end.isNull() != (index == rest.size() - 1)) {
 				throw invalid();
 			}
 			Integer max = end.isNull() ? null : integer(interval, "maxReps", 0, Integer.MAX_VALUE);
@@ -67,6 +73,12 @@ public final class WorkoutWriteRequests {
 			intervals.add(new RestInterval(min, max, seconds));
 		}
 		return List.copyOf(intervals);
+	}
+
+	private static int restDuration(JsonNode body, String name) {
+		int seconds = integer(body, name, -1, WorkoutInputLimits.MAX_REST_SECONDS);
+		if (seconds < 0) throw invalid();
+		return seconds;
 	}
 
 	private static void fields(JsonNode body, Set<String> names) {

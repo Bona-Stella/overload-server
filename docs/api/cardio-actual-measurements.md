@@ -1,6 +1,4 @@
-# Actual Cardio Speed and Distance — Phase 2D
-
-<a id="2026-11-16-달성-정책-보완과-구현-차이"></a>
+# 유산소 실제 속도와 거리
 
 ## 완료 판정과 실제값
 
@@ -8,7 +6,7 @@
 
 ## 선택적인 수행 결과 확장
 
-Snapshot/FINISH의 COMPLETED 유산소 `result`, PATCH records의 유산소 correction에 다음 **선택 필드**를 추가한다. 기존 필수 필드·endpoint·인증/CSRF·version/epoch/revision은 유지한다.
+Snapshot/FINISH의 COMPLETED 유산소 `result`, PATCH records의 유산소 correction에 다음 **선택 필드**를 보낼 수 있다.
 
 ```json
 {
@@ -31,13 +29,9 @@ Snapshot/FINISH의 COMPLETED 유산소 `result`, PATCH records의 유산소 corr
 
 기존 JSON의 measurement 생략/null은 계속 수용한다. CardioValue의 null measurement는 JSON에서 **필드 자체를 생략**하여 과거5필드 직렬화/lastSnapshotHash를 유지한다. 기존 고정 snapshot/finish 바이트·schemaVersion2·최초/봉인 계획을 재작성하지 않는다. 동일 요청 재전송/낮은 revision/충돌 계약은 그대로다.
 
-<a id="저장-구조--v21"></a>
+## 저장 구조
 
-## 저장 구조 — V21과 V40
-
-`cardio_results.measurement JSONB NULL` 한 컬럼만 추가한다. V40 이후 DB는 위 키·형식·COMPLETED 여부, 평균 심박 20~250, 500 km 거리 상한, CALCULATED 수식·0 허용, 트레드밀의 실제 경사도를 검증한다.
-
-**백필/과거 행 UPDATE는 없다.** V1~V20 SQL·세션 JSON·승인 사건·수행/정정 이력·고정 hash를 보존한다. populated V20→V21 검증은 새 NULL 컬럼을 제외한 기존 모든 행과 migration 이력의 동일성을 검사한다. 이 검증은 임의 포트의 일회성 Testcontainers DB뿐이며 개인 DB 적용 승인이 아니다.
+`cardio_results.measurement`(JSONB, NULL 가능) 한 컬럼에 저장한다. DB는 위 키·형식·COMPLETED 여부, 평균 심박 20~250, 500 km 거리 상한, CALCULATED 수식·0 허용, 트레드밀의 실제 경사도를 검증한다.
 
 ## 사후 정정·생략 필드의 보호
 
@@ -55,7 +49,7 @@ Frontend CardioResult/RecordEdit에 optional measurement, CardioTimer에 optiona
 
 ## 실제 통계와 계획 비교
 
-현재 endpoint는 `GET /api/v1/statistics/overview`다. 제거된 `GET /api/v1/statistics`를 호출하지 않는다. 응답의 `statistics.cardio`는 kind+당시 name별 실제 내역이고, 최상위 `cardioByKind`는 이름이 달라도 같은 kind의 실제 시간·거리·출처를 합친 배열이다. Frontend의 종류별 표시는 `cardioByKind`를 사용하며 이전 배열로 대체하지 않는다.
+`GET /api/v1/statistics/overview`를 사용한다. 응답의 `statistics.cardio`는 kind+당시 name별 실제 내역이고, 최상위 `cardioByKind`는 이름이 달라도 같은 kind의 실제 시간·거리·출처를 합친 배열이다. Frontend의 종류별 표시는 `cardioByKind`를 사용하며 이전 배열로 대체하지 않는다.
 
 `{kind,activeMs,distanceKm,manualDistanceKm,calculatedDistanceKm,unknownSourceDistanceKm,manualRecords,calculatedRecords,unknownSourceRecords,recordsWithoutDistance}`
 
@@ -84,4 +78,4 @@ ST-48의 활동 상세 시간 비교는 같은 조회 기간의 `statistics.card
 
 Snapshot·FINISH·기록 정정 PATCH는 같은 계약을 검사한다. 유효하지 않은 시간은 HTTP 400 `INVALID_REQUEST`로 거부한다. PATCH는 생략한 필드를 현재 기록에서 가져온 뒤 검사한다. 명시적 원복은 원본을 반올림하고 `corrected=false`를 적용한다. 계산 거리는 확정된 `activeMs`를 사용한다.
 
-V57은 기존 행까지 검사한다. 위반 행이 있으면 마이그레이션 트랜잭션이 실패한다. 실제 데이터 변경은 대상과 영향을 확인하고 별도 승인받는다. [V57 제약](../../src/main/resources/db/migration/V57__enforce_whole_second_cardio_time.sql) · [PWA 시간 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#b02-cardio-time)
+DB도 정수 초를 검사한다. [제약](../../src/main/resources/db/migration/V57__enforce_whole_second_cardio_time.sql) · [PWA 시간 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#b02-cardio-time)

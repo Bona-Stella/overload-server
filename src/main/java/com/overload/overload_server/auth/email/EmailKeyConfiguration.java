@@ -31,8 +31,7 @@ public final class EmailKeyConfiguration implements InitializingBean {
 		jdbc.update("""
 				INSERT INTO email_key_configuration (key_check)
 				SELECT ? WHERE NOT EXISTS (SELECT FROM auth_identities WHERE provider = 'email')
-				AND NOT EXISTS (SELECT FROM user_reauthentication_emails)
-				AND NOT EXISTS (SELECT FROM reauth_email_candidates)
+				AND NOT EXISTS (SELECT FROM google_signup_attempts)
 				AND NOT EXISTS (SELECT FROM email_otp_limits)
 				AND NOT EXISTS (SELECT FROM email_otp_rate_limits)
 				ON CONFLICT DO NOTHING

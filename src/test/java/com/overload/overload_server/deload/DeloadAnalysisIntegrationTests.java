@@ -37,7 +37,7 @@ class DeloadAnalysisIntegrationTests {
             .web(WebApplicationType.SERVLET).run("--spring.profiles.active=local,integration",
                 "--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
                 "--server.address=127.0.0.1","--server.port=0","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
-                "--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
+                "--GOOGLE_OIDC_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
         jdbc=app.getBean(JdbcTemplate.class);MixedPersistenceAssertions.verify(app);
     }
     @BeforeEach void login() throws Exception {
@@ -144,32 +144,6 @@ class DeloadAnalysisIntegrationTests {
         var before=jdbc.queryForMap("SELECT * FROM users WHERE id=?",owner);
         error(browser.get(PATH),500,"DELOAD_SETTINGS_MISSING");error(put("0",true,"UTC"),500,"DELOAD_SETTINGS_MISSING");
         assertThat(count()).isZero();assertThat(jdbc.queryForMap("SELECT * FROM users WHERE id=?",owner)).isEqualTo(before);
-    }
-    UUID legacy() {UUID id=UUID.randomUUID();jdbc.update("INSERT INTO users(id,created_at,updated_at) VALUES (?,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",id);return id;}
-    @Test void explicitAdoptionUsesOnlyFixedBoundaryAndPreservesAnyExistingChoice() {
-        UUID id=legacy();var at=Instant.parse("2026-02-01T00:00:00Z");
-        assertThat(service.adoptExisting(id,0,at)).isTrue();var first=repository().current(id,0);
-        assertThat(first.epochStartedAt()).isEqualTo(at);assertThat(first.reason()).isEqualTo("ADOPTED_INITIAL");
-        service.save(id,new DeloadAnalysisRequests.Save(0,0,false,"UTC"));var before=repository().current(id,0);
-        assertThat(service.adoptExisting(id,0,at)).isFalse();assertThat(repository().current(id,0)).isEqualTo(before);
-        assertThatThrownBy(()->service.adoptExisting(legacy(),0,null)).hasMessage("INVALID_REQUEST");
-        assertThatThrownBy(()->service.adoptExisting(legacy(),0,Instant.parse("2025-01-01T00:00:00Z"))).hasMessage("INVALID_REQUEST");
-        assertThatThrownBy(()->service.adoptExisting(legacy(),0,Instant.parse("9999-01-01T00:00:00Z"))).hasMessage("INVALID_REQUEST");
-    }
-    @Test void adoptedScheduleTimeZoneIsReusedWithoutChangingSchedule()throws Exception {
-        node(browser.send("PUT",schedulePath(),"{\"dataGeneration\":\"0\",\"expectedStateVersion\":\"0\",\"expectedPresetVersion\":\"0\",\"timeZone\":\"Asia/Seoul\",\"assignments\":[]}",browser.csrf()));
-        var before=jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=?",owner);
-        jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);
-        assertThat(service.adoptExisting(owner,0,jdbc.queryForObject("SELECT clock_timestamp()",java.sql.Timestamp.class).toInstant())).isTrue();
-        assertThat(repository().current(owner,0).timeZone()).isEqualTo("Asia/Seoul");assertThat(jdbc.queryForList("SELECT * FROM weekly_schedule_versions WHERE user_id=?",owner)).isEqualTo(before);
-    }
-    @Test void concurrentExplicitAdoptionCreatesOnlyOneInitialEpoch()throws Exception {
-        UUID id=legacy();var at=Instant.parse("2026-02-01T00:00:00Z");var go=new CountDownLatch(1);
-        try(var pool=Executors.newFixedThreadPool(2)) {
-            var a=pool.submit(()->{go.await();return service.adoptExisting(id,0,at);});var b=pool.submit(()->{go.await();return service.adoptExisting(id,0,at);});go.countDown();
-            assertThat(List.of(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(true,false);
-        } finally {go.countDown();}
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM deload_analysis_versions WHERE user_id=?",Long.class,id)).isEqualTo(1);
     }
     String schedulePath() {
         return "/api/v1/weekly-schedule/presets/"+jdbc.queryForObject("SELECT active_preset_id FROM weekly_schedule_state WHERE user_id=?",UUID.class,owner)+"/assignments";

@@ -12,8 +12,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
 import static com.overload.overload_server.workout.CombinationMemoRequests.*;
 import static com.overload.overload_server.workout.WorkoutWriteFailure.Reason.*;
@@ -51,11 +50,19 @@ public class CombinationMemoService {
         return text != null && CombinationMemoRequests.validText(text) && !CombinationMemoRequests.blank(text);
     }
 
-    /** The caller owns the read snapshot and has obtained the combination from its own routine. */
+    /** The caller owns the read snapshot and has obtained the combinations from its own routines. */
     @Transactional(transactionManager = "workoutTransactionManager", propagation = Propagation.MANDATORY)
-    public Optional<String> confirmedText(UUID user, long generation, Combination combination) {
-        return jdbc.query("SELECT text FROM exercise_combination_memos WHERE " + KEY + " AND text IS NOT NULL",
-                (row, index) -> row.getString(1), key(user, generation, combination)).stream().findFirst();
+    public Map<Combination, String> confirmedTexts(UUID user, long generation, Set<Combination> combinations) {
+        if (combinations.isEmpty()) return Map.of();
+        var texts = new HashMap<Combination, String>();
+        jdbc.query("""
+                SELECT exercise_id, manufacturer_id, load_type, text FROM exercise_combination_memos
+                WHERE user_id = ? AND data_generation = ? AND exercise_id = ANY(?) AND text IS NOT NULL
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+            var combination = new Combination(row.getObject(1, UUID.class), row.getObject(2, UUID.class), row.getString(3));
+            if (combinations.contains(combination)) texts.put(combination, row.getString(4));
+        }, user, generation, combinations.stream().map(Combination::exerciseId).distinct().toArray(UUID[]::new));
+        return texts;
     }
 
     /** The caller holds the account lock and has validated the combination as part of a new routine. */

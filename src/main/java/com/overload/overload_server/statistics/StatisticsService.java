@@ -87,22 +87,19 @@ public class StatisticsService {
                 Long.toString(counts.total()), plannedDays.size(), counts.planDimensions(muscles), counts.plannedMuscleSubtotals(muscles));
     }
 
-    // General actuals keep completed deload sets and use the canonical performed-set rows as their source.
-    ClassifiedSets.Counts classifiedActualSets(UUID owner, StatisticsQuery period) {
-        var sets = repository.classifiedActualSetCounts(owner, repository.generation(owner), period);
-        return ClassifiedSets.count(sets, catalog.classifications(sets.keySet()));
-    }
     StatisticsOverview overview(UUID owner,StatisticsQuery period) {
         return overview(owner, period, ActivityQuery.SessionScope.ALL);
     }
 
     StatisticsOverview overview(UUID owner, StatisticsQuery period, ActivityQuery.SessionScope sessionScope) {
         long generation = repository.generation(owner);
-        var range = repository.read(owner, generation, period, sessionScope);
-        var facts = range.facts();
-        var plan = sessionScope == ActivityQuery.SessionScope.DELOAD
-                ? planning.deload(owner, generation, period, facts)
-                : PlanningCalculator.calculate(owner, generation, period, facts, planning.read(owner, generation, period, range));
+        boolean deload = sessionScope == ActivityQuery.SessionScope.DELOAD;
+        // Another day of the same week can make up a planned date, so read whole weeks and total only the period.
+        var weeks = deload ? period : period.wholeWeeks();
+        var range = repository.read(owner, generation, weeks, sessionScope);
+        var facts = range.facts().within(period);
+        var plan = deload ? planning.deload(owner, generation, period, facts)
+                : PlanningCalculator.calculate(owner, generation, period, range.facts(), planning.read(owner, generation, weeks, range));
         var weights=plan.days().stream().filter(d->d.plan()!=null).flatMap(d->d.plan().weightPlacements().stream()
                 .map(w->new StatisticsCalculator.PlannedWeight(d.date(),w.standardExerciseId(),w.exerciseName(),w.setCount()))).toList();
         boolean known=plan.unknownDays()==0,verifiable=known&&plan.unverifiableDays()==0;
@@ -127,9 +124,14 @@ public class StatisticsService {
         String plannedCardioMs = known ? Long.toString(plan.days().stream().filter(day -> day.plan() != null)
                 .flatMap(day -> day.plan().cardioPlacements().stream())
                 .mapToLong(placement -> placement.plan().targetSeconds() * 1000L).sum()) : null;
+        int completedSessions = facts.sessions().size();
+        boolean hasCompletedWorkout = completedSessions > 0 || repository.hasCompletedWorkout(owner, generation);
+        // Days before the first registered schedule have no plan. Gaps in a registered schedule remain unknown.
+        boolean noPlannedWorkouts = known && plan.knownPlannedDays() == 0;
         return new StatisticsOverview(statistics, verifiable ? plan.effective().decimal() : null, plan.unknownDays(),
                 plan.unverifiableDays(), plan.days(), StatisticsCalculator.cardioByKind(facts), StatisticsCalculator.cardioByCategory(facts),
                 plannedCardioMs, new ClassifiedSets.PlannedGroups(planned.plannedDimensions(muscles), planned.unknown()),
-                new ClassifiedSets.ActualGroups(actual.actualDimensions(muscles), actual.unknown()));
+                new ClassifiedSets.ActualGroups(actual.actualDimensions(muscles), actual.unknown()),
+                hasCompletedWorkout, completedSessions, noPlannedWorkouts);
     }
 }

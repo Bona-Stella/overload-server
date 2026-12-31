@@ -1,4 +1,4 @@
--- Render with preview.mjs. Execute inside an explicit transaction.
+-- Fill the CATALOG_JSON, REUSE_JSON, REGIONS_JSON and APPROVE placeholders first. Execute inside an explicit transaction.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 SET LOCAL standard_conforming_strings = on;

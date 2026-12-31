@@ -18,6 +18,7 @@ import java.util.UUID;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class RepresentativeEmailChange {
 	private final OtpChallenges challenges;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 	private final ReauthenticationEmails contacts;
 	private final IdentityChangeAuthorization authorization;
 	private final SessionReauthentication sessions;
@@ -28,7 +29,8 @@ class RepresentativeEmailChange {
 
 	RepresentativeEmailChange(EmailOtpService otp, ReauthenticationEmails contacts, IdentityChangeAuthorization authorization,
 			SessionReauthentication sessions, EmailProtection protection, OtpClientAddress address, OtpEmailSender sender,
-			PlatformTransactionManager manager) {
+			PlatformTransactionManager manager, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
 		this.challenges = otp.challenges();
 		this.contacts = contacts;
 		this.authorization = authorization;
@@ -56,9 +58,13 @@ class RepresentativeEmailChange {
 		var context = context(snapshot, contact, lookup);
 		var requestDetails = AuthEmailRequest.from(request, address.resolve(request));
 		var rotation = challenges.consume(context, challengeId, code, requestDetails.ip(),
-				() -> validate(snapshot, contact, lookup), (now, ignored) -> {
+				() -> {
+                    jdbc.queryForObject("SELECT generation FROM account_login_boundary WHERE singleton FOR UPDATE", Long.class);
+                    validate(snapshot, contact, lookup);
+                }, (now, ignored) -> {
 					// The owner and source session are still locked; check the old proof immediately before replacing it.
 					var oldProof = authorization.validateRecentEmailOwnership(snapshot).proof();
+					jdbc.update("UPDATE account_login_boundary SET generation=generation+1 WHERE singleton");
 					var updated = contacts.replace(owner, contact, email, lookup, now);
 					var rotated = sessions.rotateWithEmailProof(snapshot, com.overload.overload_server.security.EmailOwnershipProof.verified(
 							updated, lookup, now, com.overload.overload_server.security.EmailOwnershipProof.Source.CONTACT_CHANGE));
@@ -112,5 +118,8 @@ class RepresentativeEmailChange {
 		var current = authorization.validateRecentEmailOwnership(snapshot).contact();
 		if (!expected.proofId().equals(current.proofId())) throw new EmailProofRequired();
 		if (lookup.equals(current.lookup())) throw new OtpFailure(409, "EMAIL_UNCHANGED");
+        if (Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT FROM auth_identities WHERE provider='email' AND subject=?)",Boolean.class,lookup)))
+            throw new OtpFailure(409, "EMAIL_UNAVAILABLE");
 	}
 }

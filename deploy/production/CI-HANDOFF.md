@@ -1,73 +1,146 @@
-# HOMELAB CI 이미지 인수 계약
+# HOMELAB 배포 인수 계약
 
-## HOMELAB 운영 후보와 이미지 계약
+2차 배포는 1차를 이어받지 않고 **새로 배포한다**(2026-12-28 소유자 결정). 1차의 DB, 백업, 복원 원장, 앱 데이터는 쓰지 않으며 1차로 되돌리는 절차도 두지 않는다. 정식 V1 출시가 아니라 테스트 배포다. 앱 2차 개발은 v0.17.0으로 [마감했고](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision) 아래 순서는 아직 시작하지 않았다. 배포 실행과 HOMELAB의 기존 데이터를 지우는 작업은 각각 [사전 승인](../../AGENTS.md#15-git-and-change-management)을 받는다.
 
-이 절은 HOMELAB의 `OVERLOAD-SERVER-CONTRACT-FINAL.zip`에 포함된 `CI-BUILD.md`, Compose, Caddyfile, Worker 승인 계약과 `FIRST-PRODUCTION.md`를 기준으로 한다. ZIP의 외부 SHA256은 `500b7dc2248c5ea46e435de98bfa903b15e80e68a191e45a4ba8996964a7c867`이며 내부 26개 파일의 체크섬을 대조했다. 아래의 최초 GHCR 이미지와 당시 검증은 과거 이력이다.
+<a id="addresses"></a>
 
-- BACKEND는 Temurin 25 JRE Noble과 UID/GID `10891:10891`로 `/srv/overload-server.jar`를 실행한다. `/srv/runtime-notices.zip`과 `/srv/data/catalog`를 함께 제공한다. HOMELAB Compose가 `production` 프로필, 전용 ingress IP의 TCP 8080, FRONTEND 프록시 IP, 로그 마운트와 DB 설정을 주입한다. 운영자 마이그레이션과 독립 원장 등록을 거친 새 V86 DB에 연결하며 실행 앱의 Flyway는 비활성화한다.
+## 주소
+
+2026-12-31 소유자 결정이다. 1차에서 앱이 쓰던 `overload.comma.my`는 소개 웹의 주소가 된다.
+
+| 용도 | 주소 | 접속 |
+| --- | --- | --- |
+| 회원용 앱과 API | `https://app.overload.comma.my` | Cloudflare DNS only |
+| 소개 웹 | `https://overload.comma.my` | Cloudflare 프록시. API와 로그인은 제공하지 않는다 |
+| 관리자 앱 | `https://overload.vpn.comma.my` | VPN 전용 |
+
+| 서버 환경 변수 | 값 |
+| --- | --- |
+| `GOOGLE_REDIRECT_URI` | `https://app.overload.comma.my/login/oauth2/code/google` |
+| `AUTH_FRONTEND_RETURN_URI` | `https://app.overload.comma.my/auth/complete` |
+| `AUTH_LINK_FRONTEND_RETURN_URI` | `https://app.overload.comma.my/account/link/complete` |
+| `OVERLOAD_ADMIN_ORIGIN` | `https://overload.vpn.comma.my` |
+| `OVERLOAD_ADMIN_SIGNUP_URL` | `https://app.overload.comma.my/` |
+
+`GOOGLE_REDIRECT_URI`는 Google Console에도 같은 값으로 등록한다. 앱의 주소가 바뀌었으므로 1차에서 설치한 앱은 새 앱으로 이어지지 않는다. 1차 이용자가 없어 이동 안내는 두지 않으며, 1차 앱을 열어 본 기기에서는 설치한 앱과 `overload.comma.my`의 사이트 데이터를 지운다.
+
+## 새 배포의 순서
+
+배포할 커밋과 이미지, 열기 전 필수 확인, 통합 검수는 [2차 테스트 배포 점검표](RELEASE-2-CHECKLIST.md)에 적는다.
+
+| 순서 | 할 일 | 기준 |
+| --- | --- | --- |
+| 1 | 빈 PostgreSQL 18.7 앱 DB와 별도의 빈 복원 제어 DB를 만든다 | [최초 등록](../../docs/engineering/database-recovery.md#최초-등록) |
+| 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V91)까지 적용하고 표준 카탈로그 6판과 초기 공지를 넣는다 | 실행 앱의 Flyway는 꺼 둔다. [초기 데이터](RELEASE-2-CHECKLIST.md#빈-db의-초기-데이터) |
+| 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V91만 다룬다 |
+| 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`과 `OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION`은 둘 다 FRONTEND 이미지의 버전과 같게 한다 | [주소](#addresses) · [버전 대조](#version-check) |
+| 5 | Public Caddy에 [보안 헤더](#script-src)와 허용 API 경로를 맞춘다 | 회원용 주소에서 관리자 경로는 404 |
+| 6 | HOMELAB의 `Caddyfile.frontend`를 PWA 저장소의 [`deploy/Caddyfile`](../../../overload-pwa/deploy/Caddyfile)과 같게 맞춘다 | [파일 압축](#static-compression) |
+| 7 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
+| 8 | [열기 전 필수 확인](RELEASE-2-CHECKLIST.md#앱을-열기-전-필수-확인)을 마치고 게이트웨이를 연다 | 하나라도 확인하지 못하면 열지 않는다 |
+| 9 | 운영자가 가입해 [최고 관리자](RELEASE-2-CHECKLIST.md#관리자-계정)를 지정한다 | 최고 관리자는 두 계정을 둔다 |
+| 10 | [배포 뒤 확인](#after-deploy)과 [통합 검수](RELEASE-2-CHECKLIST.md#통합-검수)를 마친다 | 소개 웹 관련 항목은 다음 순서 뒤에 본다 |
+| 11 | `overload.comma.my`에 소개 웹을 연다 | 웹의 “앱 열기”가 앱 주소로 연결되므로 앱을 먼저 연다. [WEB 배포 안내](../../../overload-web/docs/deployment.md) |
+
+사용 가이드는 로그인한 회원에게 열리며 V88의 `user_guide_states`를 쓴다. 위 순서대로 DB와 서버를 먼저 올리면 따로 설정할 것은 없다. 회원 문의도 별도 설정이 없으며 정리 작업 `inquiry-retention`의 지표를 감시에 더한다.
+
+## 관리자 앱
+
+관리자 앱은 2차 배포에 함께 열며 VPN에서만 접속하는 주소를 쓴다(2026-12-26 소유자 결정). 주소는 [위 표](#addresses)와 같고, 이미지와 프록시 설정은 [관리자 앱 배포 안내](../../../overload-admin/docs/deployment.md)를 따른다. `OVERLOAD_ADMIN_ORIGIN`을 비워 두면 서버가 관리자 요청을 모두 거절하므로 회원용 배포에는 영향이 없다.
+
+| 환경 변수 | 뜻 | 설정하지 않으면 |
+| --- | --- | --- |
+| `OVERLOAD_ADMIN_ORIGIN` | 관리자 앱의 정확한 HTTPS 주소 | 관리자 요청을 모두 거절 |
+| `OVERLOAD_ADMIN_SIGNUP_URL` | 회원 초대 메일에 넣을 가입 주소 | 회원 초대를 보낼 수 없음 |
+| `OVERLOAD_ADMIN_GOOGLE_ENABLED` | Google로 관리자 로그인. 콜백을 따로 등록한다 | 이메일 인증번호만 사용 |
+| `OVERLOAD_ADMIN_DEMO_RESET_ENABLED` | 관리자 앱에서 공개 체험 초기화 요청 | 요청을 받지 않음 |
+| `OVERLOAD_ADMIN_RETENTION_ENABLED` | 관리 기록의 자체 정리 작업 | 기록을 지우지 않음 |
+
+켜고 끄는 세 값은 빈칸 대신 `true`나 `false`로 적는다. [예시](server.env.example)
+
+최초 관리자는 [이미지 안에서 실행하는 명령](../../docs/api/admin.md#최초-관리자와-이관)으로 지정한다. [관리자 전용 호스트](../../docs/engineering/auth-deployment.md#관리자-전용-호스트)
+
+## 이미지와 실행 계약
+
+HOMELAB의 `OVERLOAD-SERVER-CONTRACT-FINAL.zip`에 포함된 `CI-BUILD.md`, Compose, Caddyfile, Worker 승인 계약과 `FIRST-PRODUCTION.md`를 기준으로 한다. 운영 허용 경로, 서비스와 망, 파일 마운트 및 image-pair Worker의 모델 해시는 HOMELAB에서 승인한 세대를 따른다.
+
+- BACKEND는 Temurin 25 JRE Noble과 UID/GID `10891:10891`로 `/srv/overload-server.jar`를 실행한다. `/srv/runtime-notices.zip`과 `/srv/data/catalog`를 함께 제공한다. HOMELAB Compose가 `production` 프로필, 전용 ingress IP의 TCP 8080, FRONTEND 프록시 IP, 로그 마운트와 DB 설정을 주입한다. 운영자 마이그레이션과 독립 원장 등록을 거친 새 DB에 연결하며 실행 앱의 Flyway는 비활성화한다.
 - FRONTEND는 Caddy 소스 `5e8b49ad6fd12e6509f48b92b66b8c1416917f09`를 Go 1.27.5로 빌드하고 SHA256 `3a86097a8d890e71f284a34446633664f899c5e17c7e1050aacf95b0e6417914`를 확인한다. `scratch` 실행층은 Caddy·CA·설정·PWA 자산만 포함한다. UID/GID는 `10891:10891`, 정적 루트는 `/srv/pwa`, 정적 검사와 운영의 내부 포트는 TCP 8081이다. HOMELAB이 마운트하는 `Caddyfile.frontend`는 Public Caddy 피어의 요청을 받고 허용된 API를 `backend:8080`으로 전달한다. 정식 최초 조합은 검수 자산 없이 구성한다.
 - 두 앱 컨테이너는 읽기 전용이다. FRONTEND만 `proxy_net`에 연결하고 BACKEND와는 `overload_ingress`를 공유한다. BACKEND와 PostgreSQL은 내부 `overload_db`를 사용하며 PostgreSQL은 독립 `overload_recovery`에도 연결한다.
-- 저장소의 [Compose 샘플](compose.yaml)과 [기존 Caddy 라우팅 조각](Caddyfile.images)은 아래 과거 이미지 검증을 위한 자료다. 운영 허용 경로, 서비스와 망, 파일 마운트 및 image-pair Worker의 모델 해시는 HOMELAB에서 승인한 세대를 따른다.
+- <a id="script-src"></a>`Caddyfile.app`과 `Caddyfile.images`의 Content-Security-Policy에 `script-src`가 있다. HOMELAB의 실제 Public Caddy 설정에도 같은 값을 넣어야 운영에 적용된다. 해시는 PWA `index.html`의 인라인 스크립트에서 계산하므로 스크립트가 바뀐 PWA를 배포할 때 함께 갱신한다. PWA의 `tests/production-csp.test.mjs`가 저장소 설정과의 일치를 확인하며 HOMELAB 설정은 별도로 대조한다.
+- <a id="static-compression"></a>HOMELAB은 `Caddyfile.frontend`를 PWA 컨테이너의 `/etc/caddy/Caddyfile`에 마운트해 이미지 안의 설정을 덮어쓴다. 그래서 PWA의 `deploy/Caddyfile`을 고치면 이 파일에도 같은 내용을 넣어야 운영에 적용된다. HTML·JS·CSS는 `encode zstd gzip`으로 PWA 컨테이너가 압축하고 Public Caddy는 그대로 전달한다. 공개 주소는 DNS only라 다른 곳에서 압축하지 않는다.
+- <a id="schema-label"></a>BACKEND 이미지의 `com.overload.schema.version` 라벨과 게시 요약의 Schema는 이미지에 담긴 가장 높은 Flyway migration 번호다. HOMELAB 승인 계약이 버전을 고정값으로 비교한다면 새 이미지의 라벨에 맞춰 갱신해야 한다.
+- <a id="version-check"></a>컨테이너를 교체하기 전에 [verify-app-version.sh](verify-app-version.sh)를 실행한다. 실제로 실행할 Compose 설정의 `OVERLOAD_APP_LATEST_VERSION`과 FRONTEND 이미지의 `release.json` 버전을 비교하고, 다르거나 확인할 수 없으면 1로 종료한다. 두 값이 다르면 모든 클라이언트가 업데이트를 보류하기 때문이다. `docker compose`에 넘기는 옵션을 그대로 받으며 설정값은 출력하지 않는다. 예: `bash verify-app-version.sh --env-file compose.env -f compose.yaml`. 수동 CD는 승인 번호만 전달하므로 이 두 값을 볼 수 없다. HOMELAB Pair Worker와 수동 배포 절차에서 교체 직전에 호출하고 실패하면 배포를 중단해야 적용된다.
 - 최종 Compose와 Worker는 `SPRING_DATASOURCE_PASSWORD`를 `/run/secrets/spring.datasource.password`로, `ROUTINE_SHARE_HMAC_KEY`를 동일 이름의 읽기 전용 파일로 마운트한다. 루틴 메모 출처 서명 키는 표준 Base64로 인코딩한 최소 32바이트의 신규 키이며 BACKEND 파일은 `root:10891`, `0440`이다.
-- 최초 운영은 `FIRST-PRODUCTION.md`의 별도 관리자 절차로 빈 PostgreSQL 18.7, V86, 카탈로그 6판, 신규 독립 원장과 분리 복원을 검증하고 첫 `active`를 등록한다. Pair Worker의 수동 CD는 이후 정식 이미지 조합 교체에 사용한다. BACKEND의 수동 워크플로는 보호 `main`과 `production` 환경으로 제한한다. DEMO는 번들의 별도 비특권 systemd 런처로 같은 정식 BACKEND 커밋에서 운영하며 관리자 재설정은 꺼 둔다.
+- 첫 `active`는 `FIRST-PRODUCTION.md`의 별도 관리자 절차로 등록한다. Pair Worker의 수동 CD는 그 뒤 정식 이미지 조합을 교체할 때 쓴다. BACKEND의 수동 워크플로는 보호 `main`과 `production` 환경으로 제한한다. DEMO는 번들의 별도 비특권 systemd 런처로 같은 정식 BACKEND 커밋에서 운영한다.
+
+저장소의 [Compose 샘플](compose.yaml), [Compose 변수](compose.env.example), [Caddy 라우팅 조각](Caddyfile.images)은 격리 검증에 쓰는 참고 자료다. `OVERLOAD_RETAINED_ASSETS_DIRECTORY`에는 앞 배포의 PWA 해시 파일을 읽기 전용으로 연결한다. 새 배포에서는 비어 있다.
+
+## CI와 이미지 게시
+
+CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL 취약점 검사가 성공하면 보호된 `main`의 Push에서 `publish-main`이 검증된 이미지 파일의 SHA-256과 커밋 라벨을 대조한 뒤 `sha-<전체 커밋>` 정식 태그로 게시한다. 테스트 태그 `test-<전체 커밋>`은 워크플로에 적은 작업 브랜치에서만 게시한다. HOMELAB은 게시 작업의 Digest와 레지스트리 Manifest를 대조해 `ghcr.io/...@sha256:...` 형식으로 고정한다.
+
 - 두 저장소에서 필수 `verify`를 유지한다. 최종 이미지에서 Trivy 0.77.0 `vuln,secret` HIGH/CRITICAL 감사를 수행하며 감사 증거와 게시한 이미지의 식별 정보를 연결한다. 승인된 작업 브랜치는 테스트 태그만, 보호 `main`은 정식 태그만 게시한다.
-- 빈 PostgreSQL 18.7에서 V86을 적용하고 HOMELAB 후보 Caddyfile을 사용했다. 원본 Compose secret 매핑에서는 백엔드의 DB 초기화가 실패했다. 격리 Compose 복사본에 DB 비밀번호 mount target과 신규 시험용 루틴 파일 키를 추가한 뒤 독립 원장 등록 전 Health 503, 등록 후 Health 200, PWA 0.15.48, 익명 세션 401, CSRF 200 및 Google 로그인 시작 302를 확인했다. 실제 공급자 교환·메일 전송과 운영 DB 역할·시크릿 파일 권한은 HOMELAB 검증 항목이다.
+- YEOBAEK의 `main-protection`은 PR을 요구하고 브랜치 삭제와 강제 푸시를 차단한다. 필수 체크는 GitHub Actions 앱에서 보고해야 하고, 병합 전에 기본 브랜치 최신 상태를 요구한다. OVERLOAD의 필수 체크 컨텍스트는 양쪽 모두 `verify`다. 2026-12-20 소유자 승인에 따라 기본 브랜치 보호 규칙을 활성화했다. [BACKEND main-protection](https://github.com/Bona-Stella/overload-server/rules/30038473) · [FRONTEND main-protection](https://github.com/Bona-Stella/overload-pwa/rules/30038474)
 
-## 최초 검증용 테스트 이미지 (2026-12-20)
+## 실행 환경
 
-| 항목 | BACKEND | FRONTEND |
-| --- | --- | --- |
-| 검증 커밋 | `8b00df94238561c3be1cd3da09e42f20db8fda53` | `fcc664c8bcbe1c1e35b304eac41894825a8c9018` |
-| 테스트 태그 | `test-8b00df94238561c3be1cd3da09e42f20db8fda53` | `test-fcc664c8bcbe1c1e35b304eac41894825a8c9018` |
-| GHCR 고정 이미지 | `ghcr.io/bona-stella/overload-server@sha256:3c7aee226221a73e07e667457b4c69935374360e8168727a66b0571a91f90cd3` | `ghcr.io/bona-stella/overload-pwa@sha256:8fb22d7eadc4ee95ef2be9421e2f82a8e3d3639a0ad40c6dc5119dc557f71acb` |
-| Linux amd64 Manifest | `sha256:7b5f4374e062bd6c82bdf7057e19871c800a6543d2674b29c6b8a97fbcbff12f` | `sha256:6560ff3cbb633b5db1bf3f8ff9eb0f98cd2bb539f8cd49166e44d2f39075d15e` |
-| Push CI·게시 | [성공](https://github.com/Bona-Stella/overload-server/actions/runs/50589873968) | [성공, 게시 작업 재실행 2회차](https://github.com/Bona-Stella/overload-pwa/actions/runs/50603348281/attempts/2) |
-| Draft PR CI | [성공](https://github.com/Bona-Stella/overload-server/actions/runs/50589877597) | [성공](https://github.com/Bona-Stella/overload-pwa/actions/runs/50603353181) |
-| 이미지 보안 감사 | HIGH/CRITICAL 0건 | HIGH/CRITICAL 0건 |
-
-두 GHCR OCI index Digest는 게시 로그와 별도 레지스트리 조회에서 일치했다. FRONTEND는 npm audit 0건, FAST 769/769, HEAVY 934/934 실행건(보관본 필요 조건부 검사 10건 제외), 운영 빌드 및 정적 파일 39개를 통과했다. 게시 첫 시도에서 GHCR가 `denied`를 반환했으며, 동일 검증 Artifact의 게시 작업만 재실행하여 성공했다. 게시된 PWA는 `0.15.48`, Worker `3bdbe3a7591a1924ca0d72c1`이다.
-
-두 이미지는 작업 브랜치의 테스트 게시 산출물이다. 소유자가 정식 main 이미지 게시를 승인했으며 실제 HOMELAB 운영 배포는 별도 승인 대상이다.
-
-## 최초 이미지의 검증 기준
-
-| 항목 | BACKEND | FRONTEND |
-| --- | --- | --- |
-| 원격 main 기준 | `f3f023e56c3c0c85595eb69311cd80f68c2a0b2c` | `a71e4aa5ffc20275f5b4ed43f315f3d4e30a6f8e` |
-| 테스트 이미지 | `ghcr.io/bona-stella/overload-server:test-<commit>` | `ghcr.io/bona-stella/overload-pwa:test-<commit>` |
-| 실행 버전 | `0.0.1-SNAPSHOT`, Flyway V86 | PWA `0.15.48` |
-| 런타임 | Java 25, 내부 TCP 8080 | Nginx, 내부 TCP 8080 |
-| 테스트 | Gradle 단위, 일회용 PostgreSQL 통합 및 이미지 감사 | npm 감사, lint, FAST, HEAVY, build, Worker 해시 및 이미지 감사 |
-| main 필수 체크 | `verify` (Backend CI, GitHub Actions 15368) | `verify` (Frontend CI, GitHub Actions 15368) |
-
-CI는 각 저장소에서 독립 실행한다. HIGH/CRITICAL 취약점 검사와 전체 검증이 성공한 `codex/initial-ci-cd` Push에서 별도 테스트 게시 작업이 `test-<전체 커밋>` 태그를 부여한다. 보호된 `main`의 Push에서 전체 `verify`가 성공하면 `publish-main`이 검증된 이미지 파일의 SHA-256 및 커밋 라벨을 대조한 후 `sha-<전체 커밋>`의 정식 태그로 게시한다. HOMELAB 인수에서는 게시 작업의 Digest와 레지스트리 Manifest를 대조해 Digest를 고정한다.
-
-## 최초 이미지 검증 환경
-
-- [first-ci.env](first-ci.env)의 일반 인증 정책이 적용된다. 예약 developer 계정의 신규 세션·기존 세션은 운영 프로필에서 차단되고, 공개 DEMO는 당일 V86 기준 이력 준비와 독립 복원 원장 개방 이후 이용할 수 있다. 일반 Google OAuth와 이메일 OTP의 자격은 [인증 배포 계약](../../docs/engineering/auth-deployment.md)을 따른다.
-- 공개 Caddy 사이트에서 [이미지 라우팅 조각](Caddyfile.images)을 가져온다. `SPRING_UPSTREAM`, `PWA_UPSTREAM`은 전용 내부 주소를 사용하며 컨테이너 포트, DB 및 원장을 외부에 노출하지 않는다. `AUTH_TRUSTED_PROXY_IPS`는 실제 Spring에 연결하는 Caddy 피어를 사용한다.
+- [first-ci.env](first-ci.env)의 일반 인증 정책을 적용한다. 예약 developer 계정은 운영 프로필에서 차단된다. 공개 DEMO는 당일 기준 이력을 준비하고 복원 원장을 연 뒤 이용할 수 있다. 일반 Google OAuth와 이메일 OTP의 자격은 [인증 배포 계약](../../docs/engineering/auth-deployment.md)을 따른다.
+- 공개 Caddy 사이트에서 [이미지 라우팅 조각](Caddyfile.images)을 가져온다. `SPRING_UPSTREAM`, `PWA_UPSTREAM`은 전용 내부 주소를 사용하며 컨테이너 포트, DB 및 원장을 외부에 노출하지 않는다. `AUTH_TRUSTED_PROXY_IPS`는 실제 Spring에 연결하는 Caddy 피어를 사용한다. 이 값으로 구한 이용자 IP마다 공개 체험 로그인을 15분에 20회로 제한한다.
+- 운영 프로필은 DB 연결마다 `lock_timeout` 5초, `statement_timeout` 30초, `idle_in_transaction_session_timeout` 60초를 설정한다. 운영 프로필로 migration을 실행하면 같은 제한이 적용된다.
 - `OVERLOAD_PUBLIC_DEMO_DATABASE`, `SPRING_DATASOURCE_*`, `OTP_HMAC_KEY`, `EMAIL_AES_KEY`, `EMAIL_AES_KEY_VERSION`, `EMAIL_SEARCH_HMAC_KEY`, `ROUTINE_SHARE_HMAC_KEY`, `OVERLOAD_RESEND_API_KEY`, `OVERLOAD_RESEND_FROM_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, Google HTTPS 콜백 및 PWA 복귀 주소는 기존 운영 비밀 설정에서 주입한다. 컨테이너 이미지는 비밀과 실제 DB를 포함하지 않는다. Backend 로그 디렉터리는 서비스 계정이 쓸 수 있는 별도 경로를 사용한다.
-- 독립 운영자 작업 `baselineTraining maintain-production-demo`는 Backend와 같은 소스 커밋, 별도 실행 권한 및 기존 전용 설정을 준비한다. [DEMO 일일 재생과 복구](PRIVACY-AND-RECOVERY.md#demo)
-- [production Compose](compose.yaml)는 기존 Caddy 업스트림 네트워크, 기존 DB 네트워크 및 기존 비밀·로그·이전 PWA 해시 파일 경로를 참조한다. [Compose 변수](compose.env.example)와 [서버 환경 변수](server.env.example)를 운영 설정에 맞춰 채운다. 비밀은 전용 디렉터리의 파일을 읽기 전용 마운트해 Spring configtree로 전달한다. DB 비밀번호 파일명은 `spring.datasource.password`를 사용한다. 실행 앱의 Flyway는 비활성화하고 전용 스키마 소유/마이그레이션 역할로 V86까지 검증한 DB만 연결한다. 기존 Caddy의 `SPRING_UPSTREAM=overload-server:8080`과 `PWA_UPSTREAM=overload-pwa:8080`은 외부 edge 네트워크의 별칭을 사용한다.
-- 이전 PWA 해시 파일은 전환 기간 동안 `/srv/retained/assets/`에 읽기 전용으로 연결한다. `OVERLOAD_APP_LATEST_VERSION=0.15.48`은 현재 이미지의 `release.json`과 함께 공개하고 최소 지원 버전은 기존 확정 정책을 적용한다. 격리 호환 검증은 0.15.47에서 0.15.48로 선택 업데이트를 확인한다.
+- 비밀은 전용 디렉터리의 파일을 읽기 전용으로 마운트해 Spring configtree로 전달한다. DB 비밀번호 파일명은 `spring.datasource.password`다.
 
-## 최초 이미지 인수 당시의 확인 항목
+<a id="demo-video"></a>
 
-두 GitHub Actions 실행의 게시 단계가 성공한 뒤 `ghcr.io/...@sha256:...` 형식으로 고정한다. 공개 HTTPS에서 Spring Health, `/api/v1/app-version`, 정적 `release.json`, Worker 및 이전 해시 자산, Google OAuth 콜백, 이메일 OTP, developer 차단, 공개 DEMO 세션과 일반 회원 데이터 격리를 확인한다. [PWA 배포 순서](../../../overload-pwa/docs/engineering/pwa-updates.md#배포-순서)
+## 시연 영상
 
-YEOBAEK의 `main-protection`은 PR을 요구하고 브랜치 삭제와 강제 푸시를 차단한다. 필수 체크는 GitHub Actions 앱에서 보고해야 하고, 병합 전에 기본 브랜치 최신 상태를 요구한다. OVERLOAD의 필수 체크 컨텍스트는 양쪽 모두 `verify`다. `publish-test` 및 `publish-main`은 별도 게시 작업이다. [YEOBAEK main-protection](https://github.com/Bona-Stella/yeobaek-app/rules/29833776)
+이번 배포에서는 켜되 PLUS는 우선 소유자 본인 계정에만 준다(2026-12-31 소유자 결정). 영상을 재생하면 이용자의 IP가 제공사로 바로 전달되는데 처리 국가와 보관 기간을 확인하지 못했고, 앱에 재생 전 동의 화면이 없다. 제공사의 답을 받거나 동의 화면을 넣은 뒤에 다른 회원에게 준다. 서버의 기본값은 꺼짐이며, 끈 채로 배포해도 다른 기능은 그대로 쓴다. 최고 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
 
-2026-12-20 소유자 승인에 따라 기본 브랜치 보호 규칙을 활성화했다. [BACKEND main-protection](https://github.com/Bona-Stella/overload-server/rules/30038473) · [FRONTEND main-protection](https://github.com/Bona-Stella/overload-pwa/rules/30038474)
+켜기 전에 아래를 확인한다.
 
-## 최초 이미지 검증 기록
+- 이용 조건: 2026-12-31에 [API 페이지](https://rapidapi.com/ascendapi/api/edb-with-videos-and-images-by-ascendapi)의 약관을 읽었다. 구독 기간에 데이터와 영상을 쓰는 것을 허락하고, 저장·재배포·재판매와 1시간을 넘는 캐시를 금지한다. 앱 이용자에게 재생해 주는 것을 따로 다룬 조항은 없다. 서버는 요청마다 새로 조회하고 응답은 `no-store`이며 Service Worker도 영상을 저장하지 않는다. 서버나 Caddy에 영상 응답을 저장하는 설정을 더하지 않는다
+- 호출 한도와 초과 요금: 같은 날 [요금 페이지](https://rapidapi.com/ascendapi/api/edb-with-videos-and-images-by-ascendapi/pricing)의 Basic은 무료이고 월 2,000회에서 더 부를 수 없다. 응답 용량은 월 10,240MB를 넘으면 1MB에 $0.001이 붙는다. 쓰려는 키의 구독이 Basic인지 확인한다. 한 달 내내 같은 세 계정이 PLUS일 때 앱의 요청은 3명 × 월 200회로 600회까지이고, 검색으로 찾는 영상은 요청마다 공급자를 두 번 부르므로 공급자 호출은 1,200회까지로 추정한다
+  - 이 숫자는 서버가 보장하는 상한이 아니다. 동시에 PLUS일 수 있는 계정은 세 개로 막지만 사용량은 계정마다 따로 세고, 서버 전체 합계를 막는 한도는 없다
+  - 같은 달에 한 계정의 PLUS를 회수하고 다른 계정에 주면 새 계정은 자기 몫 200회를 새로 쓴다. PLUS를 받은 계정이 하나 늘 때마다 추정치는 요청 200회, 공급자 호출 400회까지 커진다. 공급자 쪽 한도와 요금 알림을 함께 정한다
+- 처리방침에 적은 공급자와 전달 항목이 실제 계약과 같은지. [공개 전 점검](../../../overload-pwa/docs/product/legal/public-release-checklist.md)
 
-- 기존 검증 이미지 두 개로 새 production Compose를 별도 edge·DB 네트워크에서 실행했다. V86 사전 적용과 독립 원장 등록 후 실행 앱의 Flyway 비활성화, 읽기 전용 Spring configtree 비밀 주입, 공개 애플리케이션 포트 0개, Health 200 및 Google 시작 302, 익명 세션 401과 관리자 경로 404를 확인했다. DB 비밀번호는 정규 프로퍼티 파일명 `spring.datasource.password`로 공급했다.
-- 위 두 GHCR 고정 Digest를 새 일회용 PostgreSQL 18.7 애플리케이션 DB·독립 통제 DB와 Caddy에 연결해 실행했다. 원장 등록 전 Health 503 및 V86 적용, 등록 후 Spring Health 200, 앱 셸·`release.json`·Worker·해시 자산, 익명 세션 401, 검수 및 관리자 공개 경로 404, Google의 승인 URL로 302 응답을 확인했다. PWA 0.15.1 요청은 격리 최소 지원 버전 0.13.0에서 선택 업데이트(`updateRequired=false`)로 확인했다. 실제 HOMELAB의 최소 지원 버전 확정은 별도 운영 정책을 따른다.
-- 격리 Docker에서 두 이미지와 Caddy를 연결해 Spring Health, PWA 셸과 OAuth 복귀 경로, `release.json`과 서버 최신·최소 버전의 일치, 익명 세션 401과 검수·관리 경로 404를 확인했다. 버전 조합은 PWA `0.15.48`, 검증용 최소 지원 `0.15.47`, Flyway V86이다.
-- 격리 PostgreSQL에서 이전 developer 세션 무효화, 검수 경로 거절, 일반 이메일 OTP, 예약 DEMO와 일반 루틴의 양방향 접근 격리, 오래된 DEMO 기준 이력의 세션 차단을 확인했다. Google OAuth 시작의 외부 Google 리디렉션(302)은 격리 이미지에서 확인했고, 토큰 교환·콜백·세션 생성은 대역 OIDC 공급자로 검증했다. 실제 Google 계정 로그인과 Resend 수신에는 등록된 HTTPS 콜백과 공급자 설정이 필요하다.
-- PostgreSQL 18.7에서 V83 이력과 사용자·루틴을 생성한 뒤 V84–V86을 순서대로 적용했다. V86 백업을 원본과 독립된 새 컨테이너에 복원해 V83 체크섬과 사용자·루틴이 유지됨을 확인했다. 복구 CLI의 백업·서비스 재개 기준은 V86이며 이전 백업은 격리 복원 후 마이그레이션을 수행한다. 기존 세션 무효화, 운동 세대 변경 및 이미 삭제한 기록의 재노출 방지도 검증했다.
-- 별도 원장에 등록한 격리 V86 DB에서 실제 `reset-production-demo` 명령으로 카탈로그 6판의 DEMO 기준 기록을 생성했다. 작업 전에는 DEMO 로그인이 503을 반환했고, 작업 후 예약 계정으로 로그인해 기준 루틴을 읽었다. 일반 계정 루틴과 DEMO 루틴의 양방향 접근 격리를 확인했다. 자정 상시 실행과 HOMELAB 서비스 감독은 별도 검수 범위다.
-- 원본 PWA 0.15.1 검수 번들(Worker `94182fefd51400228027b9ca`)에서 0.15.48로 직접 전환하는 격리 Chromium 검증을 통과했다. 실제 GHCR FRONTEND 고정 Digest에서 복사한 정적 번들(Worker `3bdbe3a7591a1924ca0d72c1`)로도 두 시나리오를 확인했다. 업데이트가 필요한 테스트에서는 IndexedDB v5의 기기 ID·세트·초안·미전송 요청 본문이 보존됐고 두 번째 앱 창이 열려 있으면 전환이 대기했다. 선택 업데이트에서도 저장된 운동 문서가 유지됐다. 운영 최소 지원 버전은 기존 운영 정책을 적용한다. [업데이트 검증](../../../overload-pwa/tests/settings-reload.test.mjs)
-- 원격 CI의 독립 검증 및 보안 감사와 GHCR 게시를 모두 완료했다. 위의 이미지 커밋·Digest·CI 실행을 HOMELAB 인수 기준으로 사용한다.
+| 값 | 두는 곳 | 뜻 |
+| --- | --- | --- |
+| `OVERLOAD_EXERCISE_DEMO_ENABLED=true` | 서버 환경 파일 | 기능을 켠다 |
+| `OVERLOAD_EXERCISE_DEMO_CONFIRMED_FREE_PLAN=true` | 서버 환경 파일 | 위 조건을 확인했다는 표시. 둘 중 하나라도 `false`면 공급자를 부르지 않는다 |
+| `OVERLOAD_EXERCISE_DEMO_REPRESENTATIVES` | 서버 환경 파일 | [대표 영상 연결](../../docs/engineering/standard-exercise-handoff.md#대표-영상-매핑)의 한 줄 JSON. 형식이 틀리면 서버가 시작하지 않는다 |
+| `OVERLOAD_EXERCISE_DEMO_RAPIDAPI_KEY` | 비밀 디렉터리의 같은 이름 파일 | 공급자 키. 환경 파일에 적지 않는다 |
 
-[BACKEND Draft PR](https://github.com/Bona-Stella/overload-server/pull/1) · [FRONTEND Draft PR](https://github.com/Bona-Stella/overload-pwa/pull/1)
+서버에서 `edb-with-videos-and-images-by-ascendapi.p.rapidapi.com`으로 나가는 HTTPS가 열려 있어야 한다. 브라우저는 `cdn.exercisedb.dev`에서 재생하며 보안 헤더의 `media-src`에 이미 들어 있다. 하루 20회·월 200회는 기본값이라 따로 적지 않는다.
+
+켠 뒤에는 PLUS 계정에서 영상이 보이는지, FREE 계정에는 시연 카드가 없는지, 등급을 회수하면 다음 요청이 막히는지 확인한다.
+
+<a id="after-deploy"></a>
+
+## 배포 뒤 확인
+
+공개 HTTPS에서 확인한다.
+
+- Spring Health, `/api/v1/app-version`과 정적 `release.json`의 버전 일치, Worker와 해시 자산
+- 이메일 OTP와 Google 로그인, developer 차단, 공개 DEMO 세션과 일반 회원 데이터의 격리
+- 회원 문의 접수, 회원용 주소의 관리자·관리 경로 404
+- 관리자 앱을 열었다면 관리자 로그인, 문의 처리, 활동 기록
+- HTML·JS·CSS의 `Content-Encoding`과 `script-src`가 있는 보안 헤더
+- PC Chrome, iPhone Safari, iPhone 홈 화면 앱에서 새 주소의 앱이 열리고 설치되는지. 저장소가 서로 달라 각각 본다
+- PC에서 시작한 운동을 iPhone에서 이어받고, 끝낸 기록이 양쪽에 같게 보이는지
+
+[PWA 배포 순서](../../../overload-pwa/docs/engineering/pwa-updates.md#배포-순서)
+
+<a id="recovery-after-deploy"></a>
+
+## 문제가 생겼을 때
+
+게이트웨이를 닫아 이용을 멈추고 어디의 문제인지 먼저 나눈다. 1차 배포로는 되돌리지 않는다.
+
+| 문제가 생긴 곳 | 할 일 |
+| --- | --- |
+| 게이트웨이를 열기 전 | 닫아 둔 채 고치고 해당 순서부터 다시 한다. 이용 기록이 없으므로 DB를 새로 만들어도 된다 |
+| 앱 화면 | 고친 앱을 더 높은 PATCH 버전으로 배포한다. 새 버전을 한 번 연 기기는 서버의 버전을 낮춰도 이전 앱으로 돌아가지 않는다 |
+| 서버 | 스키마와 앱 버전이 같은 직전 2차 이미지가 있으면 그 이미지로 바꾼다. 없으면 고친 이미지를 배포한다 |
+| DB | V91 백업을 새 DB에 [복원](../../docs/engineering/database-recovery.md#복원)한다. 백업 뒤에 남긴 일반 기록은 사라질 수 있다 |

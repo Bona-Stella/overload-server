@@ -19,17 +19,15 @@ import java.time.temporal.ChronoUnit;
 class TemporaryAuthCleanupJob {
 	private final JdbcTemplate jdbc;
 	private final EmailOtpRepository otp;
-	private final ReauthenticationEmails contacts;
 	private final GooglePendingInvalidation google;
 	private final Clock clock;
 	private final JobObservability jobs;
 	private final TransactionTemplate transaction;
 
-	TemporaryAuthCleanupJob(JdbcTemplate jdbc, ReauthenticationEmails contacts, GooglePendingInvalidation google,
+	TemporaryAuthCleanupJob(JdbcTemplate jdbc, GooglePendingInvalidation google,
 			Clock clock, PlatformTransactionManager manager, JobObservability jobs) {
 		this.jdbc = jdbc;
 		this.otp = new EmailOtpRepository(jdbc);
-		this.contacts = contacts;
 		this.google = google;
 		this.clock = clock;
 		this.jobs = jobs;
@@ -43,7 +41,7 @@ class TemporaryAuthCleanupJob {
 				var now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
 				return transaction.execute(status -> {
 					jdbc.execute("SET LOCAL lock_timeout = '250ms'");
-					return (long) contacts.deleteFinishedCandidates(now) + otp.deleteExpiredChallenges(now)
+					return (long) jdbc.update("DELETE FROM google_signup_attempts WHERE expires_at <= ?", java.sql.Timestamp.from(now)) + otp.deleteExpiredChallenges(now)
 							+ otp.deleteExpiredLimits(now) + otp.deleteExpiredRateLimits(now) + google.deleteExpired(now);
 				});
 			});

@@ -60,7 +60,7 @@ class WorkoutWriteIntegrationTests {
 						"--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
 						"--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
 						"--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false",
-						"--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
+						"--GOOGLE_OIDC_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
 						"--logging.level.root=WARN", "--spring.main.banner-mode=off");
 		jdbc = app.getBean(JdbcTemplate.class);
 		MixedPersistenceAssertions.verify(app);
@@ -209,8 +209,8 @@ class WorkoutWriteIntegrationTests {
 		var before = snapshot(owner.id());
 		var defaults = JSON.readTree(browser.get(SETTINGS).body());
 		assertThat(defaults.get("rest")).isEqualTo(JSON.valueToTree(List.of(
-				new RestInterval(1, 5, 210), new RestInterval(6, 10, 180),
-				new RestInterval(11, 15, 120), new RestInterval(16, null, 90))));
+				new RestInterval(1, 10, 180), new RestInterval(11, 12, 150),
+				new RestInterval(13, 15, 120), new RestInterval(16, null, 90))));
 		String body = """
 				{"dataGeneration":"0","expectedVersion":"0","rest":[
 				 {"minReps":1,"maxReps":2,"seconds":0},{"minReps":3,"maxReps":null,"seconds":3600}],
@@ -219,7 +219,7 @@ class WorkoutWriteIntegrationTests {
 		var response = browser.send("PATCH", SETTINGS, body, csrf);
 		assertThat(response.statusCode()).isEqualTo(200); headers(response);
 		var saved = JSON.readTree(response.body());
-		assertThat(saved.size()).isEqualTo(5);
+		assertThat(saved.size()).isEqualTo(7);
 		assertThat(saved.get("version").asString()).isEqualTo("1");
 		assertThat(saved.get("rest")).isEqualTo(JSON.valueToTree(List.of(
 				new RestInterval(1, 2, 0), new RestInterval(3, null, 3600))));
@@ -241,6 +241,37 @@ class WorkoutWriteIntegrationTests {
 				""", csrf);
 		assertThat(alertsOnly.statusCode()).isEqualTo(200);
 		assertThat(JSON.readTree(alertsOnly.body()).get("rest")).isEqualTo(saved.get("rest"));
+	}
+
+	@Test void keepsBothRestTimesWhileTheModeChoosesTheOneInUse() throws Exception {
+		var defaults = JSON.readTree(browser.get(SETTINGS).body());
+		assertThat(defaults.get("restMode").asString()).isEqualTo("INTERVALS");
+		assertThat(defaults.get("uniformRestSeconds").asInt()).isEqualTo(120);
+
+		var uniform = JSON.readTree(browser.send("PATCH", SETTINGS, """
+				{"dataGeneration":"0","expectedVersion":"0","restMode":"UNIFORM","uniformRestSeconds":0}
+				""", csrf).body());
+		assertThat(uniform.get("version").asString()).isEqualTo("1");
+		assertThat(uniform.get("restMode").asString()).isEqualTo("UNIFORM");
+		assertThat(uniform.get("uniformRestSeconds").asInt()).isZero();
+		assertThat(uniform.get("rest")).isEqualTo(defaults.get("rest"));
+		assertThat(uniform.get("alerts")).isEqualTo(defaults.get("alerts"));
+
+		var intervals = JSON.readTree(browser.send("PATCH", SETTINGS, """
+				{"dataGeneration":"0","expectedVersion":"1","restMode":"INTERVALS"}
+				""", csrf).body());
+		assertThat(intervals.get("restMode").asString()).isEqualTo("INTERVALS");
+		assertThat(intervals.get("uniformRestSeconds").asInt()).isZero();
+		var repeated = browser.send("PATCH", SETTINGS, """
+				{"dataGeneration":"0","expectedVersion":"2","restMode":"INTERVALS","uniformRestSeconds":0}
+				""", csrf);
+		assertThat(JSON.readTree(repeated.body())).isEqualTo(intervals);
+		assertThat(JSON.readTree(browser.get(SETTINGS).body())).isEqualTo(intervals);
+
+		assertThatThrownBy(() -> jdbc.update("UPDATE user_workout_settings SET uniform_rest_seconds=3601 WHERE user_id=?", owner.id()))
+				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> jdbc.update("UPDATE user_workout_settings SET rest_mode='OFF' WHERE user_id=?", owner.id()))
+				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
 	}
 
 	@Test void savesWholeListsAfterSplittingEditingAndRemovingEachKindOfInterval() throws Exception {
@@ -298,10 +329,10 @@ class WorkoutWriteIntegrationTests {
 	@Test
 	void authenticatedSessionCannotRecreateAMissingOwner() throws Exception {
 		jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?",owner.id());
-		jdbc.update("DELETE FROM auth_identities WHERE user_id=?",owner.id());
+
 		jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner.id());
 		WeeklyPresetFixtures.clear(jdbc, owner.id());
-		jdbc.update("DELETE FROM users WHERE id=?",owner.id());
+		jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)",owner.id());
 		error(changeSettings(),401,"AUTHENTICATION_REQUIRED");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?",Integer.class,owner.id())).isZero();
 	}

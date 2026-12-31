@@ -26,6 +26,15 @@ public class EmailOtpFixtures {
 				Map.of("termsVersion", "1.0", "privacyNoticeVersion", "1.0"));
 	}
 
+    public static void insertMember(org.springframework.context.ApplicationContext app, java.util.UUID id) {
+        var jdbc = app.getBean(JdbcTemplate.class);
+        new org.springframework.transaction.support.TransactionTemplate(app.getBean(org.springframework.transaction.PlatformTransactionManager.class))
+                .executeWithoutResult(status -> {
+                    if (jdbc.update("INSERT INTO users (id) VALUES (?) ON CONFLICT DO NOTHING",id) == 1)
+                        insertEmailIdentity(jdbc,app.getBean(com.overload.overload_server.auth.email.EmailProtection.class),id,id+"@example.test");
+                });
+    }
+
 	public static java.util.UUID insertEmailIdentity(JdbcTemplate jdbc,
 			com.overload.overload_server.auth.email.EmailProtection protection, java.util.UUID user, String email) {
 		return insertEmailIdentity(jdbc, protection, java.util.UUID.randomUUID(), user, email);

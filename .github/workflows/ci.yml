@@ -29,9 +29,12 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:test-${GITHUB_SHA}"
           echo "IMAGE=$image" >> "$GITHUB_ENV"
+          # The newest migration packaged in this image is the schema it needs.
+          schema=$(find src/main/resources/db/migration -name 'V*__*.sql' | sed -E 's|.*/V([0-9]+)__.*|\1|' | sort -n | tail -1)
+          [[ "$schema" =~ ^[0-9]+$ ]]
           docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=0.0.1-SNAPSHOT" \
-            --label "com.overload.schema.version=86" --tag "$image" .
+            --label "com.overload.schema.version=$schema" --tag "$image" .
           test "$(docker image inspect --format '{{.Config.User}}' "$image")" = "10891:10891"
           docker run --rm --network none --read-only --cap-drop ALL --entrypoint sh "$image" -ec '
             test -r /srv/overload-server.jar
@@ -101,9 +104,10 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          SCHEMA=$(docker image inspect --format '{{index .Config.Labels "com.overload.schema.version"}}' "$IMAGE")
           # Backticks are literal Markdown formatting.
           # shellcheck disable=SC2016
-          printf '### Test image\n\n- Commit: `%s`\n- Digest: `%s`\n- Schema: V86\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Test image\n\n- Commit: `%s`\n- Digest: `%s`\n- Schema: `V%s`\n' "$GITHUB_SHA" "$digest" "$SCHEMA" >> "$GITHUB_STEP_SUMMARY"
 
   publish-main:
     needs: verify
@@ -130,6 +134,7 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          SCHEMA=$(docker image inspect --format '{{index .Config.Labels "com.overload.schema.version"}}' "$IMAGE")
           # Backticks are literal Markdown formatting.
           # shellcheck disable=SC2016
-          printf '### Main image\n\n- Commit: `%s`\n- Digest: `%s`\n- Schema: V86\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Main image\n\n- Commit: `%s`\n- Digest: `%s`\n- Schema: `V%s`\n' "$GITHUB_SHA" "$digest" "$SCHEMA" >> "$GITHUB_STEP_SUMMARY"

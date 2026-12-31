@@ -68,7 +68,7 @@ class EmailReauthenticationIntegrationTests {
 		// Only the disposable container created by this test class. No Compose DB connections.
 		jdbc.update("DELETE FROM spring_session"); jdbc.update("DELETE FROM email_otp_login_claims");
 		jdbc.update("UPDATE email_otp_limits SET active_challenge_id = NULL");
-		for (var table : List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits", "deload_weekly_assessments", "deload_analysis_versions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) { jdbc.update("DELETE FROM " + table); }
+		jdbc.execute("TRUNCATE " + String.join(",", List.of("email_otp_challenges", "email_otp_limits", "email_otp_rate_limits", "deload_weekly_assessments", "deload_analysis_versions", "user_workout_settings", "weekly_schedule_state", "weekly_schedule_presets", "auth_identities", "users")) + " CASCADE");
 		browser = new Browser();
 	}
 	@AfterEach void close() { ReauthenticationFixtures.reset(); browser.close(); }
@@ -100,6 +100,15 @@ class EmailReauthenticationIntegrationTests {
 			assertThat(browser.post(reauth(path), Map.of(), null).statusCode()).isEqualTo(403);
 		}
 		assertThat(sender.messages).hasSize(1);
+	}
+
+	@Test void cancellingAnEmailChallengeInvalidatesOnlyThatChallenge() throws Exception {
+		login(browser, "owner@example.test");
+		var message = issue(browser);
+		var body = Map.of("challengeId", message.issuanceId());
+		assertThat(browser.post(reauth("cancel"), body, null).statusCode()).isEqualTo(403);
+		assertThat(browser.post(reauth("cancel"), body, browser.csrf()).statusCode()).isEqualTo(204);
+		assertThat(verify(browser, message.issuanceId(), message.code()).statusCode()).isEqualTo(401);
 	}
 
 	@Test void successRotatesPrimaryKeyCookieAndCsrfPreservingOriginalUserDeadlineAndData() throws Exception {
@@ -431,13 +440,12 @@ class EmailReauthenticationIntegrationTests {
 		assertThat(verify(browser,message.issuanceId(),message.code()).statusCode()).isEqualTo(204);
 	}
 
-	@Test void missingRepresentativeEmailRejectsIssuanceWithoutSending() throws Exception {
-		login(browser,"owner@example.test");int sent=sender.messages.size();
-		jdbc.update("DELETE FROM user_reauthentication_emails WHERE user_id=?",metadata(browser).userId());
-		var response=request(browser);assertThat(response.statusCode()).isEqualTo(409);
-		assertThat(JSON.readTree(response.body()).get("code").asString()).isEqualTo("REAUTH_EMAIL_REQUIRED");
-		assertThat(sender.messages.size()).isEqualTo(sent);
-	}
+	@Test void cannotDeleteTheOnlyLoginAddress() throws Exception {
+        login(browser,"owner@example.test");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            jdbc.update("DELETE FROM auth_identities WHERE user_id=?",metadata(browser).userId()))
+            .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
 
 	@Test void representativeChangeDuringDeliveryCannotActivateProof() throws Exception {
 		login(browser,"owner@example.test");var owner=metadata(browser).userId();var original=metadata(browser);
@@ -458,7 +466,7 @@ class EmailReauthenticationIntegrationTests {
 		login(browser,"owner@example.test");
 		var owner = metadata(browser).userId();
 		jdbc.update("""
-				UPDATE user_reauthentication_emails
+				UPDATE auth_identities
 				SET email_ciphertext = set_byte(email_ciphertext, octet_length(email_ciphertext) - 1,
 					get_byte(email_ciphertext, octet_length(email_ciphertext) - 1) # 1)
 				WHERE user_id = ?
@@ -474,7 +482,7 @@ class EmailReauthenticationIntegrationTests {
 		var protection = app.getBean(EmailProtection.class);
 		var email = "changed@example.test";
 		var lookup = protection.lookup(email);
-		jdbc.update("UPDATE user_reauthentication_emails SET email_lookup=?,email_ciphertext=?,masked_email=? WHERE user_id=?",
+		jdbc.update("UPDATE auth_identities SET subject=?,email_ciphertext=?,masked_email=? WHERE user_id=?",
 				lookup, protection.encrypt(email, lookup), ReauthenticationEmails.mask(email), user);
 	}
 	private static String reauth(String suffix) { return "/api/v1/auth/reauth/email/" + suffix; }

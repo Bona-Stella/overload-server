@@ -20,6 +20,8 @@ public class DeloadTemporaryPlans {
     public record Content(String label,List<RoutineResponses.Weight> weights,List<RoutineResponses.Cardio> cardio,String tag) { }
     public record Executable(UUID periodId,UUID planId,String version,LocalDate date,String timeZone,Content content,JsonNode initialSource) { }
     record Write(long generation, long version, UUID request) { }
+    record DeleteTarget(UUID id, long expectedVersion) { }
+    record BulkDelete(Write write, List<DeleteTarget> routines) { }
     record Create(Write write, List<UUID> sourceRoutineIds, RoutineRequests.Create content, boolean automatic) { }
     record Edit(Write write, UUID routine, RoutineRequests.Create content) { }
     record Retain(Write write, UUID routine, boolean retained) { }
@@ -132,15 +134,38 @@ public class DeloadTemporaryPlans {
         var period = lock(owner, write.generation(), id);
         var hash = DeloadPeriodService.hash(List.of("DELETE_ROUTINE", routineId, write));
         if (retry(period, write, hash)) return view(owner, write.generation());
-        var routine = periods.routine(owner, write.generation(), routineId);
+        periods.routine(owner, write.generation(), routineId);
+        deleteRoutine(id, routineId, today(period), Timestamp.from(clock.instant()));
+        finish(period, write.request(), hash);
+        return view(owner, write.generation());
+    }
+
+    @Transactional(transactionManager="workoutTransactionManager",isolation=Isolation.READ_COMMITTED,readOnly=false)
+    Object bulkDelete(UUID owner, UUID id, BulkDelete input) {
+        var write = input.write();
+        var period = lock(owner, write.generation(), id);
+        var hash = DeloadPeriodService.hash(List.of("DELETE_ROUTINES", input));
+        if (retry(period, write, hash)) return view(owner, write.generation());
+        for (var target : input.routines()) {
+            var routine = periods.routine(owner, write.generation(), target.id());
+            if (!routine.version().equals(Long.toString(target.expectedVersion()))) {
+                throw DeloadPeriodFailure.conflict("DELOAD_ROUTINE_VERSION_CONFLICT");
+            }
+        }
+        var today = today(period);
+        var at = Timestamp.from(clock.instant());
+        for (var target : input.routines()) deleteRoutine(id, target.id(), today, at);
+        finish(period, write.request(), hash);
+        return view(owner, write.generation());
+    }
+
+    private void deleteRoutine(UUID period, UUID routine, LocalDate today, Timestamp at) {
         jdbc.update("""
             UPDATE deload_temporary_plans p SET deleted_at=?,version=version+1
             WHERE p.period_id=? AND p.routine_id=? AND p.deleted_at IS NULL AND p.planned_date>=?
               AND NOT EXISTS (SELECT 1 FROM workout_sessions s WHERE s.deload_plan_id=p.id AND s.abandoned_at IS NULL)
-            """, Timestamp.from(clock.instant()), id, routine.id(), today(period));
-        jdbc.update("DELETE FROM deload_routines WHERE id=?", routine.id());
-        finish(period, write.request(), hash);
-        return view(owner, write.generation());
+            """, at, period, routine, today);
+        jdbc.update("DELETE FROM deload_routines WHERE id=?", routine);
     }
 
     private Content requestedContent(RoutineRequests.Create r,Content priorContent) {

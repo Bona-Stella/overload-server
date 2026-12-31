@@ -52,6 +52,8 @@ public final class RoutineRequests {
 	public record Update(long dataGeneration, long expectedVersion, String name, List<Weight> weightPlacements,
 			List<Cardio> cardioPlacements, List<Approval> weightApprovals, String tag, boolean tagProvided) { public Update(long g,long v,String n,List<Weight>w,List<Cardio>c,List<Approval>a){this(g,v,n,w,c,a,null,false);} }
 	public record Delete(long dataGeneration, long expectedVersion) { }
+	public record DeleteTarget(UUID id, long expectedVersion) { }
+	public record BulkDelete(long dataGeneration, List<DeleteTarget> routines) { }
 
 	public static Create create(String raw) {
 		var body = parse(raw);
@@ -86,6 +88,21 @@ public final class RoutineRequests {
 	public static Delete delete(String raw) {
 		var body = parse(raw); fields(body, "dataGeneration", "expectedVersion");
 		return new Delete(counter(body, "dataGeneration"), counter(body, "expectedVersion"));
+	}
+	static BulkDelete bulkDelete(String raw) {
+		var body = parse(raw);
+		fields(body, "dataGeneration", "routines");
+		var targets = new ArrayList<DeleteTarget>();
+		var seen = new HashSet<UUID>();
+		for (var item : array(body, "routines")) {
+			fields(item, "id", "expectedVersion");
+			var id = uuid(text(item, "id"));
+			if (!seen.add(id)) throw invalid();
+			targets.add(new DeleteTarget(id, counter(item, "expectedVersion")));
+		}
+		if (targets.isEmpty()) throw invalid();
+		targets.sort(Comparator.comparing(DeleteTarget::id));
+		return new BulkDelete(counter(body, "dataGeneration"), List.copyOf(targets));
 	}
 	public static UUID uuid(String value) {
 		try {

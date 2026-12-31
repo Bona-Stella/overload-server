@@ -7,7 +7,8 @@ import java.util.UUID;
 public final class PublicDemoAccount {
     public static final String EMAIL = "demo@overload.test";
     public static final UUID ID = UUID.fromString("19ba717d-5187-4386-bdaa-89945b66be68");
-    public static final Duration IDLE_TIMEOUT = Duration.ofMinutes(10);
+    public static final Duration IDLE_TIMEOUT = Duration.ofMinutes(30);
+    public static final Duration LOGIN_LIFETIME = Duration.ofHours(2);
     public static final Duration NORMAL_IDLE_TIMEOUT = Duration.ofHours(24);
 
     private PublicDemoAccount() { }

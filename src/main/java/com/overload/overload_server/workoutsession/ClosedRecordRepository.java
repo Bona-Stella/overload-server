@@ -101,7 +101,7 @@ class ClosedRecordRepository {
 
     List<RoutineCandidate> routineCandidates(UUID owner, long generation, ClosedRecordQuery.Routines query,
                                              String term, ClosedRecordQuery.Position cursor) {
-        var args = new ArrayList<Object>(List.of(term, owner, generation));
+        var args = new ArrayList<Object>(List.of(term, term, owner, generation));
         if (cursor != null) {
             args.add(Timestamp.from(cursor.orderAt()));
             args.add(cursor.id());
@@ -110,18 +110,18 @@ class ClosedRecordRepository {
         String eligible = query.sessionScope() == ClosedRecordQuery.SessionScope.ALL ? "TRUE" : "EXISTS (SELECT 1 " + PERFORMED + ")";
         return jdbc.query("""
                 WITH ranked AS (
-                    SELECT ws.id, %s AS order_at, ws.initial_plan_snapshot->>'routineName' AS name,
+                    SELECT ws.id, %s AS order_at, ws.initial_plan_snapshot AS plan,
                         coalesce(ws.source_routine_id, ws.deload_plan_id) AS source_id,
                         ws.source_routine_id IS NULL AS deload,
                         row_number() OVER (source ORDER BY %s DESC, ws.id DESC) AS rank,
-                        bool_or(strpos(normalize_workout_record_name(ws.initial_plan_snapshot->>'routineName'), ?) > 0)
+                        bool_or(? = '' OR strpos(normalize_workout_record_name(ws.initial_plan_snapshot->>'routineName'), ?) > 0)
                             OVER source AS matched,
                         bool_or(%s) OVER source AS performed
                     FROM workout_sessions ws %s
                       AND (ws.source_routine_id IS NOT NULL OR ws.deload_plan_id IS NOT NULL)
                     WINDOW source AS (PARTITION BY ws.source_routine_id, ws.deload_plan_id)
                 )
-                SELECT id, order_at, name, source_id, deload FROM ranked WHERE rank = 1 AND matched AND performed
+                SELECT id, order_at, plan->>'routineName' AS name, source_id, deload FROM ranked WHERE rank = 1 AND matched AND performed
                 """.formatted(ORDER_AT, ORDER_AT, eligible, SCOPE + query.sessionScope().predicate())
                 + (cursor == null ? "" : " AND (order_at, id) < (?, ?)")
                 + " ORDER BY order_at DESC, id DESC LIMIT ?", (row, index) -> {

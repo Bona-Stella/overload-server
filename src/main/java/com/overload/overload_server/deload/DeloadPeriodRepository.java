@@ -72,11 +72,9 @@ class DeloadPeriodRepository {
         String zone=eligibility.timeZone();if(zone==null)throw DeloadPeriodFailure.conflict("AWAITING_TIME_ZONE");
         var schedule=schedules.sourcePreset(owner,generation,selectedPreset)
                 .orElseThrow(()->new DeloadPeriodFailure(404,"DELOAD_SOURCE_PRESET_NOT_FOUND"));
-        var plans=new HashMap<UUID,RoutineResponses.Detail>();
-        for(var id:schedule.assignments().stream().map(WeeklySchedule.Assignment::routineId).distinct().sorted().toList()) {
-            if(lock)routineData.planForWorkoutStart(owner,generation,id).orElseThrow(()->DeloadPeriodFailure.conflict("DELOAD_SOURCE_CHANGED"));
-            plans.put(id,routines.detail(owner,id,false));
-        }
+        var routineIds=schedule.assignments().stream().map(WeeklySchedule.Assignment::routineId).distinct().sorted().toList();
+        if(lock)for(var id:routineIds)routineData.planForWorkoutStart(owner,generation,id).orElseThrow(()->DeloadPeriodFailure.conflict("DELOAD_SOURCE_CHANGED"));
+        var plans=routines.details(owner,routineIds);
         var days=schedule.assignments().stream().sorted(Comparator.comparingInt(WeeklySchedule.Assignment::dayOfWeek)).map(a->new Day(a.dayOfWeek(),plans.get(a.routineId()))).toList();
         var ids=new TreeSet<UUID>();days.forEach(d->d.routine().weightPlacements().forEach(w->ids.add(w.standardExerciseId())));var classes=new ArrayList<Classification>();
         if(!ids.isEmpty()) {

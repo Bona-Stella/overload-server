@@ -56,9 +56,8 @@ public class AdminInvitations {
                 return String.valueOf(old.getFirst().get("result"));
             }
             if (Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM auth_identities WHERE provider='email' AND subject=?
-                    UNION ALL SELECT 1 FROM user_reauthentication_emails WHERE email_lookup=?)
-                """,Boolean.class,lookup,lookup))) throw new AdminFailure(409,"ALREADY_REGISTERED");
+                SELECT EXISTS(SELECT 1 FROM auth_identities WHERE provider='email' AND subject=?)
+                """,Boolean.class,lookup))) throw new AdminFailure(409,"ALREADY_REGISTERED");
             if (jdbc.queryForObject("""
                 SELECT count(*) FROM admin_invitation WHERE created_at>statement_timestamp()-interval '1 day'
                 AND (email_lookup=? OR actor_id=?)

@@ -25,8 +25,8 @@ public final class BaselineAccountFixture {
         var jdbc = app.getBean(JdbcTemplate.class);
         var account = app.getBean(AccountRepository.class).findByIdentity(VerifiedIdentity.email(email), null).orElseThrow();
         if (!account.id().equals(id) || !Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM user_reauthentication_emails
-                    WHERE user_id=? AND email_lookup=? AND verification_source='LOCAL_TEST')
+                SELECT EXISTS(SELECT 1 FROM auth_identities
+                    WHERE user_id=? AND subject=? AND local_test)
                 """, Boolean.class, id, app.getBean(EmailProtection.class).lookup(email)))) {
             throw new IllegalArgumentException("The selected account does not match the designated local test identity");
         }
@@ -57,9 +57,8 @@ public final class BaselineAccountFixture {
         var account = existing.orElseThrow();
         if (!PublicDemoAccount.is(account.id()) || !Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT (SELECT count(*) FROM auth_identities WHERE user_id=?)=1
-                    AND NOT EXISTS (SELECT 1 FROM user_reauthentication_emails WHERE user_id=?)
                     AND NOT EXISTS (SELECT 1 FROM exercise_video_access WHERE user_id=?)
-                """, Boolean.class, account.id(), account.id(), account.id()))) {
+                """, Boolean.class, account.id(), account.id()))) {
             throw new IllegalArgumentException("Public demo identity or permissions differ from policy");
         }
         return account;
@@ -68,9 +67,8 @@ public final class BaselineAccountFixture {
     public static List<String> protectedRows(JdbcTemplate jdbc, UUID id) {
         return jdbc.queryForList("""
                 SELECT to_jsonb(a)::text AS value FROM auth_identities a WHERE user_id=?
-                UNION ALL SELECT to_jsonb(e)::text FROM user_reauthentication_emails e WHERE user_id=?
                 UNION ALL SELECT to_jsonb(v)::text FROM exercise_video_access v WHERE user_id=?
                 ORDER BY value
-                """, String.class, id, id, id);
+                """, String.class, id, id);
     }
 }

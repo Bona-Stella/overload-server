@@ -3,6 +3,7 @@
 
 # Log file
 *.log
+/logs/
 .local-backups/
 *.dump
 *.pgdump

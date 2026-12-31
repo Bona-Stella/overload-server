@@ -36,7 +36,7 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 
 	@Override
 	public boolean ready() {
-		return enabled && !apiKey.isBlank() && !from.isBlank();
+		return enabled && !apiKey.isBlank() && from.matches("[^\\s<>@\"]+@[^\\s<>@\"]+");
 	}
 
 	@Override
@@ -45,7 +45,6 @@ final class ResendOtpEmailSender implements OtpEmailSender {
 		var intent = switch (message.purpose()) {
 			case LOGIN -> "email-otp/";
 			case REAUTH -> "email-otp/reauth/";
-			case CONTACT_ENROLL -> "email-otp/contact-enroll/";
 			case CONTACT_CHANGE -> "email-otp/contact-change/";
 		};
 		send(message.recipient(), intent + message.issuanceId(), AuthEmailTemplate.otp(message));

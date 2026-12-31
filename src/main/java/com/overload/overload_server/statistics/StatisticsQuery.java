@@ -3,6 +3,7 @@ package com.overload.overload_server.statistics;
 import org.springframework.util.MultiValueMap;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.Set;
 
 record StatisticsQuery(LocalDate fromDate, LocalDate toDateExclusive) {
@@ -18,6 +19,11 @@ record StatisticsQuery(LocalDate fromDate, LocalDate toDateExclusive) {
         if (days < 1 || days > 366) throw invalid();
         return new StatisticsQuery(from, to);
     }
+    StatisticsQuery wholeWeeks() {
+        return new StatisticsQuery(fromDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
+                toDateExclusive.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)));
+    }
+    boolean contains(LocalDate date) { return !date.isBefore(fromDate) && date.isBefore(toDateExclusive); }
     private static LocalDate date(String value) {
         if (value == null || !value.matches("(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}")) throw invalid();
         try { return LocalDate.parse(value); } catch (DateTimeException failure) { throw invalid(); }

@@ -17,15 +17,15 @@ class PlanningCalculatorTests {
     RoutineResponses.Detail plan(int sets,String version) {
         return new RoutineResponses.Detail(owner,"0",routine,version,"routine",placements.stream().map(id->new RoutineResponses.Weight(id,standard,"lift",null,null,sets,6,10,"80","80",null)).toList(),List.of());
     }
-    WeeklySchedule.Version schedule(){return new WeeklySchedule.Version("1",monday,"Asia/Seoul",monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),List.of(1,2,4,5).stream().map(day->new WeeklySchedule.Assignment(day,routine)).toList());}
+    WeeklySchedule.Version schedule(){return new WeeklySchedule.Version("1",monday,"Asia/Seoul",monday.atStartOfDay(ZoneOffset.UTC).toInstant(),List.of(1,2,4,5).stream().map(day->new WeeklySchedule.Assignment(day,routine)).toList());}
     Session session(int weekday,int sets){return new Session(UUID.randomUUID(),monday.plusDays(weekday-1),new InitialPlan(2,routine,"routine","0",placements.stream().map(id->new InitialPlan.Weight(UUID.randomUUID(),id,standard,"lift",null,null,sets,6,10,"80","80")).toList(),List.of()),new WorkoutSnapshotData.Plan(2,List.of(),List.of()));}
     List<SetFact> completed(Session session,int count,int sets){var result=new ArrayList<SetFact>();for(int n=0;n<count;n++)for(int s=0;s<sets;s++)result.add(new SetFact(UUID.randomUUID(),session.id(),session.initial().weightExercises().get(n).sessionExerciseId(),standard,"lift",BigDecimal.TEN,8,null));return result;}
     PlanningCalculator.Evidence evidence(List<Session> sessions,List<PlanningCalculator.Revision> revisions) {
-        return scheduleEvidence(List.of(schedule()),revisions,sessions.stream().map(s->new PlanningCalculator.Anchor(s.id(),s.date(),s.date().atTime(10,0).toInstant(ZoneOffset.UTC),s.initial(),null)).toList());
+        return scheduleEvidence(List.of(schedule()),revisions,sessions.stream().map(s->new PlanningCalculator.Anchor(s.id(),s.date(),s.date().atTime(10,0).toInstant(ZoneOffset.UTC),s.initial(),1L)).toList());
     }
     private static PlanningCalculator.Evidence scheduleEvidence(List<WeeklySchedule.Version> schedules,
             List<PlanningCalculator.Revision> revisions, List<PlanningCalculator.Anchor> anchors) {
-        return new PlanningCalculator.Evidence(schedules, revisions, anchors, null, null, Map.of(), Set.of(), Set.of());
+        return new PlanningCalculator.Evidence(schedules, revisions, anchors, Map.of(), Set.of(), Set.of());
     }
     List<PlanningCalculator.Revision> baseline(){return List.of(new PlanningCalculator.Revision(monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),false,plan(1,"0")));}
     PlanningCalculator.Result calc(List<Session> sessions,List<SetFact> sets,PlanningCalculator.Evidence evidence){return PlanningCalculator.calculate(owner,0,period,new Input(sessions,sets,List.of()),evidence);}
@@ -44,11 +44,26 @@ class PlanningCalculatorTests {
         assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().achievement().selectedSessionId()).isNull();
         assertThat(StatisticsCalculator.calculate(owner,0,period,facts,List.of()).summary().volumeLoadKg()).isEqualTo("320");
     }
+    @Test void deloadMissRequiresDueAssignedDateWithoutWorkoutAndUsesCommonCompletion() {
+        var full = session(1, 1);
+        var partial = session(2, 1);
+        var sessions = List.of(full, partial).stream()
+                .map(row -> new Session(row.id(), row.date(), row.initial(), row.applied(), false, 0L, routine)).toList();
+        var sets = new ArrayList<>(completed(full, 4, 1));
+        sets.addAll(completed(partial, 2, 1));
+        var assigned = Map.of(monday, plan(1,"0"), monday.plusDays(1), plan(1,"0"),
+                monday.plusDays(2), plan(1,"0"), monday.plusDays(3), plan(1,"0"), monday.plusDays(4), plan(1,"0"));
+        var result = PlanningCalculator.deload(period, new Input(sessions, sets, List.of()), assigned,
+                Set.of(monday, monday.plusDays(1), monday.plusDays(2), monday.plusDays(3)), Set.of(monday.plusDays(3)));
+        assertThat(result.days()).extracting(day -> day.achievement().displayStatus())
+                .containsExactly("FULL", "PARTIAL", "MISSED", "PENDING", "SCHEDULED", "REST", "REST");
+        assertThat(result.effective().decimal()).isEqualTo("1.5");
+    }
     @Test void deloadManualReturnExcludesOnlyItsRestDateFromTheGeneralDenominator() {
         var actual = session(1, 1);
         var evidence = evidence(List.of(actual), baseline());
         var returned = new PlanningCalculator.Evidence(evidence.schedules(), evidence.plans(), evidence.anchors(),
-            null, null, Map.of(), Set.of(), Set.of(monday.plusDays(1)));
+            Map.of(), Set.of(), Set.of(monday.plusDays(1)));
         var result = calc(List.of(actual), completed(actual, 4, 1), returned);
         assertThat(result.knownPlannedDays()).isEqualTo(3);
         assertThat(result.effective().percent(3)).isEqualTo("33.333333");
@@ -62,17 +77,71 @@ class PlanningCalculatorTests {
         assertThat(result.effective().decimal()).isEqualTo("0");assertThat(result.days().getFirst().achievement().completedExercises()).isZero();
         assertThat(result.days().getFirst().plan().weightPlacements()).allSatisfy(w->assertThat(w.setCount()).isEqualTo(4));
     }
-    @Test void bestSingleSessionWinsWithoutCombiningDisjointHalfSessionsAndRestDayDoesNotFillPlan() {
+    @Test void bestSingleSessionWinsWithoutCombiningDisjointHalfSessionsAndRestDayFillsOneMissingDay() {
         var a=session(1,1);var b=session(1,1);var rest=session(3,1);var sets=new ArrayList<>(completed(a,2,1));
         for(int n=2;n<4;n++)sets.add(new SetFact(UUID.randomUUID(),b.id(),b.initial().weightExercises().get(n).sessionExerciseId(),standard,"lift",BigDecimal.TEN,8,null));
         sets.addAll(completed(rest,4,1));
         var result=calc(List.of(a,b,rest),sets,evidence(List.of(a,b,rest),baseline()));
-        assertThat(result.effective().decimal()).isEqualTo("0.5");assertThat(result.days().get(2).status()).isEqualTo("REST");
-        assertThat(result.days().get(2).achievement().officialFraction()).isNull();
+        assertThat(result.effective().decimal()).isEqualTo("1.5");assertThat(result.days().get(2).status()).isEqualTo("REST");
+        assertThat(result.days().get(2).plan()).isNull();
+        assertThat(result.days().get(2).achievement().displayStatus()).isEqualTo("FULL");
+        assertThat(result.days().get(2).achievement().performedRoutine().id()).isEqualTo(routine);
     }
-    @Test void withoutScheduleEvidenceThePastIsUnknownNotAnInventedZeroDaySchedule() {
+    final UUID legs=UUID.randomUUID();
+    /** Monday: routine, Wednesday: legs, Friday: routine. */
+    WeeklySchedule.Version mixed(){return new WeeklySchedule.Version("1",monday,"Asia/Seoul",monday.atStartOfDay(ZoneOffset.UTC).toInstant(),
+            List.of(new WeeklySchedule.Assignment(1,routine),new WeeklySchedule.Assignment(3,legs),new WeeklySchedule.Assignment(5,routine)));}
+    Session of(UUID id,int weekday){var s=session(weekday,1);var p=s.initial();return new Session(s.id(),s.date(),new InitialPlan(2,id,"other","0",p.weightExercises(),p.cardioActivities()),s.applied());}
+    PlanningCalculator.Result mixedWeek(StatisticsQuery query,List<Session> sessions,List<SetFact> sets,Set<Integer> missed) {
+        var plan=plan(1,"0");
+        var revisions=new ArrayList<>(baseline());
+        revisions.add(new PlanningCalculator.Revision(monday.minusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),false,
+                new RoutineResponses.Detail(owner,"0",legs,"0","legs",plan.weightPlacements(),List.of(),"LEGS",null)));
+        var daily=new HashMap<LocalDate,PlanningCalculator.Daily>();
+        missed.forEach(day->daily.put(monday.plusDays(day-1),new PlanningCalculator.Daily(null,Instant.EPOCH,"1",day==3?legs:routine,"0","MISSED",1,false)));
+        var anchors=sessions.stream().map(s->new PlanningCalculator.Anchor(s.id(),s.date(),s.date().atTime(10,0).toInstant(ZoneOffset.UTC),s.initial(),1L)).toList();
+        return PlanningCalculator.calculate(owner,0,query,new Input(sessions,sets,List.of()),
+                new PlanningCalculator.Evidence(List.of(mixed()),revisions,anchors,daily,Set.of(),Set.of()));
+    }
+    @Test void anotherScheduledRoutineCompletesThePlannedDayAndKeepsTheAssignedPlan() {
+        var first=session(1,1);var swapped=session(3,1);
+        var sets=new ArrayList<>(completed(first,4,1));sets.addAll(completed(swapped,2,1));
+        var result=mixedWeek(period,List.of(first,swapped),sets,Set.of());
+        var wednesday=result.days().get(2);
+        assertThat(wednesday.plan().id()).isEqualTo(legs);
+        assertThat(wednesday.achievement().displayStatus()).isEqualTo("PARTIAL");
+        assertThat(wednesday.achievement().performedRoutine().id()).isEqualTo(routine);
+        assertThat(result.effective().decimal()).isEqualTo("1.5");
+    }
+    @Test void restDayWorkoutReplacesOneMissedDayAndTheOtherMissedDayRemains() {
+        var thursday=of(legs,4);var result=mixedWeek(period,List.of(thursday),completed(thursday,4,1),Set.of(1,3));
+        assertThat(result.days()).extracting(d->d.achievement().displayStatus())
+                .containsExactly("MADE_UP","REST","MISSED","FULL","SCHEDULED","REST","REST");
+        assertThat(result.days().get(3).achievement().performedRoutine().tag()).isEqualTo("LEGS");
+        assertThat(result.knownPlannedDays()).isEqualTo(3);assertThat(result.effective().decimal()).isEqualTo("1");
+        // A range that ends before the make-up reports the same day result.
+        var monthEnd=mixedWeek(new StatisticsQuery(monday.minusDays(3),monday.plusDays(1)),List.of(thursday),completed(thursday,4,1),Set.of(1,3));
+        assertThat(monthEnd.days()).hasSize(4);assertThat(monthEnd.days().getLast().achievement().displayStatus()).isEqualTo("MADE_UP");
+        assertThat(monthEnd.effective().decimal()).isEqualTo("1");
+    }
+    @Test void extraRestWorkoutsNeverExceedThePlannedDays() {
+        var sessions=List.of(session(1,1),of(legs,2),session(4,1),session(5,1),session(6,1));
+        var sets=sessions.stream().flatMap(s->completed(s,4,1).stream()).toList();
+        var result=mixedWeek(period,sessions,sets,Set.of(3));
+        assertThat(result.effective().decimal()).isEqualTo("3");assertThat(result.days().get(2).achievement().displayStatus()).isEqualTo("MADE_UP");
+    }
+    @Test void unscheduledRoutineAndRestWorkoutBelowThePartialStandardAreOnlyRecords() {
+        var unscheduled=of(UUID.randomUUID(),3);var tooShort=session(4,1);
+        var sets=new ArrayList<>(completed(unscheduled,4,1));sets.addAll(completed(tooShort,1,1));
+        var result=mixedWeek(period,List.of(unscheduled,tooShort),sets,Set.of());
+        assertThat(result.effective().decimal()).isEqualTo("0");
+        assertThat(result.days().get(2).achievement().selectedSessionId()).isNull();
+        assertThat(result.days().get(3).achievement().displayStatus()).isEqualTo("REST");
+    }
+    @Test void neverRegisteredScheduleHasNoPlanInsteadOfUnknownEvidence() {
         var a=session(1,1);var result=calc(List.of(a),completed(a,4,1),scheduleEvidence(List.of(),baseline(),List.of()));
-        assertThat(result.unknownDays()).isEqualTo(7);assertThat(result.days()).allSatisfy(d->assertThat(d.status()).isEqualTo("UNKNOWN"));
+        assertThat(result.unknownDays()).isZero();assertThat(result.knownPlannedDays()).isZero();
+        assertThat(result.days()).allSatisfy(d->{assertThat(d.status()).isEqualTo("BEFORE_REGISTRATION");assertThat(d.plan()).isNull();});
     }
     @Test void thursdayFirstRegistrationExcludesEarlierDaysAndCountsOnlyThreeRemainingPlannedDays() {
         var thursday=monday.plusDays(3);
@@ -87,10 +156,16 @@ class PlanningCalculatorTests {
         var next=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.plusDays(7),monday.plusDays(14)),new Input(List.of(),List.of(),List.of()),proof);
         assertThat(next.knownPlannedDays()).isEqualTo(4);assertThat(next.unknownDays()).isZero();
         var past=PlanningCalculator.calculate(owner,0,new StatisticsQuery(monday.minusDays(7),monday),new Input(List.of(),List.of(),List.of()),proof);
-        assertThat(past.unknownDays()).isEqualTo(7);
+        assertThat(past.unknownDays()).isZero();assertThat(past.knownPlannedDays()).isZero();
+        assertThat(past.days()).allSatisfy(d->assertThat(d.status()).isEqualTo("BEFORE_REGISTRATION"));
+    }
+    @Test void missingPlanHistoryAfterRegistrationRemainsUnknown() {
+        var result=calc(List.of(),List.of(),scheduleEvidence(List.of(schedule()),List.of(),List.of()));
+        assertThat(result.unknownDays()).isEqualTo(4);assertThat(result.knownPlannedDays()).isZero();
+        assertThat(result.days().getFirst().status()).isEqualTo("UNKNOWN");
     }
     @Test void sundayRegistrationWithNoRemainingWorkoutDayHasKnownZeroDenominator() {
-        var first=new WeeklySchedule.Version("1",monday.plusDays(6),"Asia/Seoul",Instant.EPOCH,List.of(new WeeklySchedule.Assignment(1,routine)));
+        var first=new WeeklySchedule.Version("1",monday.plusDays(6),"Asia/Seoul",monday.plusDays(6).atStartOfDay(ZoneOffset.UTC).toInstant(),List.of(new WeeklySchedule.Assignment(1,routine)));
         var result=calc(List.of(),List.of(),scheduleEvidence(List.of(first),baseline(),List.of()));
         assertThat(result.knownPlannedDays()).isZero();assertThat(result.unknownDays()).isZero();assertThat(result.effective().decimal()).isEqualTo("0");
         assertThat(result.days().getLast().status()).isEqualTo("REST");
@@ -106,7 +181,7 @@ class PlanningCalculatorTests {
         assertThat(result.effective().decimal()).isEqualTo("0");
     }
     @Test void explicitRestScheduleIsKnownAndScheduleChangesDoNotRewriteEarlierWeek() {
-        var newer=new WeeklySchedule.Version("2",monday.plusDays(7),"Asia/Seoul",monday.atStartOfDay(ZoneOffset.UTC).toInstant(),List.of());
+        var newer=new WeeklySchedule.Version("2",monday.plusDays(7),"Asia/Seoul",monday.plusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant(),List.of());
         var result=calc(List.of(),List.of(),scheduleEvidence(List.of(schedule(),newer),baseline(),List.of()));
         assertThat(result.knownPlannedDays()).isEqualTo(4);assertThat(result.unknownDays()).isZero();
     }
@@ -130,7 +205,7 @@ class PlanningCalculatorTests {
         UUID activity=UUID.randomUUID();var target=new RoutineResponses.Plan("TREADMILL","run",100,"1",null,null,null);
         var initial=new InitialPlan(2,routine,"r","0",List.of(),List.of(new InitialPlan.Cardio(activity,UUID.randomUUID(),target)));
         var s=new Session(UUID.randomUUID(),monday,initial,new WorkoutSnapshotData.Plan(2,List.of(),List.of()));
-        var proof=scheduleEvidence(List.of(schedule()),baseline(),List.of(new PlanningCalculator.Anchor(s.id(),monday,monday.atStartOfDay(ZoneOffset.UTC).toInstant(),initial,null)));
+        var proof=scheduleEvidence(List.of(schedule()),baseline(),List.of(new PlanningCalculator.Anchor(s.id(),monday,monday.atStartOfDay(ZoneOffset.UTC).toInstant(),initial,1L)));
         var facts=new Input(List.of(s),List.of(),List.of(new CardioFact(s.id(),activity,100000,new BigDecimal("1"))));
         var result=PlanningCalculator.calculate(owner,0,period,facts,proof);assertThat(result.effective().decimal()).isEqualTo("1");
         var speed=new RoutineResponses.Plan("TREADMILL","run",100,null,new RoutineResponses.Intensity("SPEED","8"),null,null);

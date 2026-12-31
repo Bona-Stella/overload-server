@@ -71,7 +71,7 @@ class WorkoutReadIntegrationTests {
 						"--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
 						"--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
 						"--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false",
-						"--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
+						"--GOOGLE_OIDC_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
 						"--logging.level.root=WARN", "--spring.main.banner-mode=off");
 		jdbc = app.getBean(JdbcTemplate.class);
 		MixedPersistenceAssertions.verify(app);
@@ -101,9 +101,9 @@ class WorkoutReadIntegrationTests {
 			missing.login(UUID.randomUUID() + "@example.test");
 			var id = UUID.fromString(JSON.readTree(missing.get("/api/v1/auth/session").body()).get("userId").asString());
 			jdbc.update("DELETE FROM user_workout_settings WHERE user_id=?", id);
-			jdbc.update("DELETE FROM auth_identities WHERE user_id=?", id);
+
 			WeeklyPresetFixtures.clear(jdbc, id);
-			jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", id); jdbc.update("DELETE FROM users WHERE id=?", id);
+			jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?", id); jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)", id);
 			error(missing.get(path), 401, "AUTHENTICATION_REQUIRED");
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Integer.class, id)).isZero();
 		}
@@ -118,7 +118,7 @@ class WorkoutReadIntegrationTests {
 		var settingsResponse = browser.get(SETTINGS);
 		reporter.publishEntry("actualSettingsResponse", settingsResponse.body());
 		var settings = success(settingsResponse);
-		assertThat(settings.size()).isEqualTo(5);
+		assertThat(settings.size()).isEqualTo(7);
 		assertThat(settings.get("userId").asString()).isEqualTo(owner.id().toString());
 		assertThat(settings.get("dataGeneration").asString()).isEqualTo("0");
 		assertThat(settings.get("rest").get(0).get("seconds").asInt()).isEqualTo(17);

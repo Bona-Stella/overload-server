@@ -48,7 +48,7 @@ class RoutineIntegrationTests {
 						"--spring.datasource.password=" + POSTGRES.getPassword(), "--server.address=127.0.0.1", "--server.port=0",
 						"--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key),
 						"--ROUTINE_SHARE_HMAC_KEY=" + Base64.getEncoder().encodeToString(routineFileKey), "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
-						"--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-", "--logging.level.root=WARN", "--spring.main.banner-mode=off");
+						"--spring.session.jdbc.cleanup-cron=-", "--logging.level.root=WARN", "--spring.main.banner-mode=off");
 		jdbc = app.getBean(JdbcTemplate.class); MixedPersistenceAssertions.verify(app);
 	}
 	@BeforeEach void prepare() throws Exception {
@@ -779,8 +779,8 @@ class RoutineIntegrationTests {
 				.isEqualTo("1");
 
 		clearFileFixtureWorkoutData();
-		jdbc.update("DELETE FROM auth_identities WHERE user_id=?", owner.id());
-		jdbc.update("DELETE FROM users WHERE id=?", owner.id());
+
+		jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)", owner.id());
 		jdbc.update("DELETE FROM email_otp_rate_limits");
 		var replacement = app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null);
 		assertThat(replacement.id()).isNotEqualTo(owner.id());

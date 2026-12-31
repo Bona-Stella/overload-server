@@ -34,6 +34,8 @@ public class WorkoutWriteService {
 				throw new WorkoutWriteFailure(WorkoutWriteFailure.Reason.WRITE_CONFLICT);
 			}
 			value.change(request.rest() == null ? value.getRest() : request.rest(),
+					request.restMode() == null ? value.getRestMode() : request.restMode(),
+					request.uniformRestSeconds() == null ? value.getUniformRestSeconds() : request.uniformRestSeconds(),
 					request.mergeAlerts(value.getAlerts()), Instant.now());
 			settings.flush();
 			return WorkoutSettingsResponse.from(value);

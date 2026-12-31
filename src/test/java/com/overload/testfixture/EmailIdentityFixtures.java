@@ -2,7 +2,6 @@ package com.overload.testfixture;
 
 import com.overload.overload_server.security.SessionPrincipal;
 import com.overload.overload_server.security.SessionReauthentication;
-import com.overload.overload_server.security.SessionPolicy;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -19,15 +18,14 @@ public class EmailIdentityFixtures {
     @RestController
     public static class RotationProbe {
         private final SessionReauthentication sessions;
-        private final SessionPolicy policy;
         private final TransactionTemplate transaction;
-        public RotationProbe(SessionReauthentication sessions,SessionPolicy policy,PlatformTransactionManager manager){
-            this.sessions=sessions;this.policy=policy;this.transaction=new TransactionTemplate(manager);
+        public RotationProbe(SessionReauthentication sessions,PlatformTransactionManager manager){
+            this.sessions=sessions;this.transaction=new TransactionTemplate(manager);
         }
         @PostMapping("/__email_identity_test__/rotate")
         ResponseEntity<Void> rotate(@AuthenticationPrincipal SessionPrincipal principal,HttpServletRequest request,HttpServletResponse response){
             var snapshot=sessions.capture(request,principal.userId());
-            var rotation=transaction.execute(status->sessions.rotate(snapshot,policy.now()));
+            var rotation=transaction.execute(status->sessions.rotate(snapshot));
             sessions.complete(request,response,rotation);
             return ResponseEntity.noContent().build();
         }

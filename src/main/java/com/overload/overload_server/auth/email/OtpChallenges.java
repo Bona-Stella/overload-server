@@ -25,6 +25,7 @@ final class OtpChallenges {
 	private static final Duration VERIFICATION_WINDOW = Duration.ofMinutes(15);
 	private static final int IP_VERIFICATION_LIMIT = 100;
 	private static final int ACCOUNT_VERIFICATION_LIMIT = 20;
+	private static final int PUBLIC_DEMO_LOGIN_LIMIT = 20;
 	private final EmailOtpRepository repository;
 	private final TransactionTemplate transaction;
 	private final OtpCrypto crypto;
@@ -86,7 +87,8 @@ final class OtpChallenges {
 		if (reservation.message() == null) {
 			throw new OtpFailure(429, "OTP_RATE_LIMITED", reservation.waitAt(now()));
 		}
-		try { sender.send(reservation.message()); }
+		// No recipient: the challenge spends the same limits, but its code is never disclosed.
+		try { if (reservation.message().recipient() != null) sender.send(reservation.message()); }
 		catch (RuntimeException exception) {
 			transaction.executeWithoutResult(status -> repository.deliveryFailed(reservation.message().issuanceId(), context.purpose()));
 			throw new OtpFailure(503, "OTP_UNAVAILABLE", reservation.waitAt(now()));
@@ -166,15 +168,13 @@ final class OtpChallenges {
 		return result.value();
 	}
 
-	void limitPublicDemoLogin(String remoteIp, String lookup) {
+	/** Every visitor shares the demo account, so only the visitor's own address can be limited. */
+	void limitPublicDemoLogin(String remoteIp) {
 		var delay = transaction.execute(status -> {
 			var now = now();
 			var ip = repository.rate(OtpPurpose.LOGIN, OtpCrypto.identifier("public-demo-verify-ip", remoteIp),
-					IP_VERIFICATION_LIMIT, VERIFICATION_WINDOW, now);
-			if (ip.blocked()) return EmailOtpRepository.secondsUntil(now, ip.until());
-			var account = repository.rate(OtpPurpose.LOGIN, protection.digest("public-demo-verify-account", lookup),
-					ACCOUNT_VERIFICATION_LIMIT, VERIFICATION_WINDOW, now);
-			return account.blocked() ? EmailOtpRepository.secondsUntil(now, account.until()) : 0L;
+					PUBLIC_DEMO_LOGIN_LIMIT, VERIFICATION_WINDOW, now);
+			return ip.blocked() ? EmailOtpRepository.secondsUntil(now, ip.until()) : 0L;
 		});
 		if (delay > 0) throw new OtpFailure(429, "OTP_RATE_LIMITED", delay);
 	}

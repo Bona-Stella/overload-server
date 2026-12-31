@@ -1,14 +1,14 @@
-# 디로딩 분석 설정·epoch·확정 누적 API — G4
+# 디로딩 분석 설정·epoch·확정 누적 API
 
 **공통 완료 입력.** 현행 디로딩 예상 산정은 최초 계획과 인정된 원슬롯 대체 근거를 사용한다. 유산소 실제 거리 미입력에는 [ST-19](../product/Overload_Statistics_and_Tracking_Design_Specification_v1.4.md#31-하루-종목-완료-기준)의 시간 비교를 적용한다. E/N·월요일 확정·epoch·일일 상한·단일 최고 등 G4 산식은 이 완료 정책과 독립적이다.
 
-> **DL-08 대체 슬롯 · 현재 서버 연결:** V46 대체 증거를 `StatisticsRepository.completionFacts`가 읽고, `DeloadWeeklyCandidates`와 `DeloadCandidateCalculator`가 `InitialPlanCompletion`에 전달한다. 인정된 대체는 원계획 슬롯 한 개를 채운다. 3/3=1, 4/5=0.8과 동일 날짜 최고 단일 후보·E/N은 유지되며 해당 세션의 공식 증감 평가 제외는 독립적이다. [DL-08](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#22-하루-유효-운동일과-후보)
+인정된 대체 운동은 원래 계획의 슬롯 한 개를 채운다. 3/3=1, 4/5=0.8과 같이 계산하고 같은 날짜에서는 최고 단일 후보를 쓴다. 대체한 세션을 공식 증감 평가에서 제외하는 규칙은 따로 적용한다. [DL-08](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md#22-하루-유효-운동일과-후보)
 
-G4 도입은 2026-11-08 기준이다. 현재 분석 정책은 [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) DL-05~14를 적용한다. 설정과 epoch, 공통 판정·후보·E/N, 주간 확정·재계산 및 조회를 제공한다. [G5 기간 계약](deload-periods.md)에 따라 종료 후 분석을 재개한다. [디로딩 세션](workout-sessions.md#g5-2-디로딩-세션)은 일반 G3/G4 후보에 들어가지 않는다. 실제 DB 적용과 G6 PWA 연결은 별도다.
+분석 정책은 [제품 v1.8](../../../overload-pwa/docs/product/Overload_Deloading_Design_Specification_v1.8.md) DL-05~14를 적용한다. 설정과 epoch, 공통 판정·후보·E/N, 주간 확정·재계산 및 조회를 제공한다. [G5 기간 계약](deload-periods.md)에 따라 종료 후 분석을 재개한다. [디로딩 세션](workout-sessions.md#g5-2-디로딩-세션)은 일반 G3/G4 후보에 들어가지 않는다.
 
 ## GET /api/v1/deload-analysis
 
-인증 principal의 사용자/현재 dataGeneration만 조회한다. query와 본문은 받지 않는다. read-only REPEATABLE_READ의 한 snapshot이며 누락 설정을 자동 생성하지 않는다. 성공200·no-store, 오류는 기존 code-only/no-store 관례다. GET은 분석 설정·주간 결과·dirty·G3 cursor·운동 원본을 쓰지 않고 owner 잠금도 잡지 않는다. HTTP 세션 저장 등 기존 인증 인프라와 분석 도메인 쓰기를 구분한다.
+인증 principal의 사용자/현재 dataGeneration만 조회한다. query와 본문은 받지 않는다. read-only REPEATABLE_READ의 한 snapshot이며 누락 설정을 자동 생성하지 않는다. 성공 200·no-store, 오류는 기존 code-only/no-store 관례다. GET은 분석 설정·주간 결과·dirty·G3 cursor·운동 원본을 쓰지 않고 owner 잠금도 잡지 않는다. HTTP 세션 저장 등 기존 인증 인프라와 분석 도메인 쓰기를 구분한다.
 
 다음은 격리 fixture의 RESET→ADD 정정 후4.75주 응답 예시이며 userId만 예시 값이다.
 
@@ -82,7 +82,7 @@ GET은 저장 입력의 날짜7개 revision 벡터와 rule/hash 형식을 최신
 
 정확히 네 필드를 받는다. Counter는 정규화된 음이 아닌 long 십진 문자열이며 boolean/숫자형 Counter·선행0·중복 JSON 키·null·미지원 필드를 거절한다. enabled는 boolean, timeZone은 명시적 IANA ZoneId다. userId/epoch/누적/기준 시각은 받지 않는다.
 
-owner FOR UPDATE·READ_COMMITTED에서 현재 세대→설정 존재→expectedVersion→일정/분석 고정 시간대→실제 전이를 검사한다. version 검사가 no-op보다 먼저다. 성공200은 GET과 같은 응답·no-store다.
+owner FOR UPDATE·READ_COMMITTED에서 현재 세대→설정 존재→expectedVersion→일정/분석 고정 시간대→실제 전이를 검사한다. version 검사가 no-op보다 먼저다. 성공 200은 GET과 같은 응답·no-store다.
 
 | 전이 | 결과 |
 |---|---|
@@ -98,7 +98,7 @@ owner FOR UPDATE·READ_COMMITTED에서 현재 세대→설정 존재→expectedV
 
 ## PUT /api/v1/deload-analysis/policy
 
-WORK 09의 계정별 수치 네 개를 한 번에 저장한다. 세션 쿠키·`X-CSRF-TOKEN`·application/json이 필요하고 query는 받지 않는다.
+계정별 수치 네 개를 한 번에 저장한다. 세션 쿠키·`X-CSRF-TOKEN`·application/json이 필요하고 query는 받지 않는다.
 
 ```json
 {"dataGeneration":"0","expectedVersion":"0","targetWeeks":8,"weightPercent":85,"cardioTimePercent":50,"cardioSpeedPercent":85}
@@ -108,13 +108,13 @@ WORK 09의 계정별 수치 네 개를 한 번에 저장한다. 세션 쿠키·`
 
 쓰기 트랜잭션은 사용자 행 잠금과 세대를 확인한다. 이전 세대는 `409 DATA_GENERATION_MISMATCH`, 다른 버전은 `409 DELOAD_POLICY_VERSION_CONFLICT`다. 동일 버전·동일 값은 저장 행과 버전을 바꾸지 않는다. 성공 시 GET과 동일한 응답을 `200/no-store`로 반환한다. 추천 목표는 같은 응답에서 바로 바뀌며 분석 ON/OFF·epoch·주간 평가를 갱신하지 않는다. 저장 응답을 잃으면 GET으로 현재 확정값을 확인한다.
 
-V74 `deload_policies`에 현재 계정·운동 세대별 변경 행을 저장한다. 행이 없으면 버전 0과 기본값을 읽으며 최초 실제 변경에 버전 1을 쓴다. 이 구조로 신규 가입과 기존 DB에서 같은 기본값을 제공한다. 운동 세대 정리·회원 탈퇴·공개 체험 복원에서 기존 세대 행을 정리한다. 일반 로그인과 앱 업데이트는 저장값을 유지한다. [기간의 감량 적용](deload-periods.md#자동-편성-경계)
+`deload_policies`에 현재 계정·운동 세대별 변경 행을 저장한다. 행이 없으면 버전 0과 기본값을 읽으며 최초 실제 변경에 버전 1을 쓴다. 운동 세대 정리·회원 탈퇴·공개 체험 복원에서 기존 세대 행을 정리한다. 일반 로그인과 앱 업데이트는 저장값을 유지한다. [기간의 감량 적용](deload-periods.md#자동-편성-경계)
 
 ## 시간대와 기존 쓰기 경계
 
 가입 계약에는 시간대가 없으므로 초기 ON·epoch 시각·초기0만 확정하고 timeZone=null을 허용한다. JVM 기본 시간대는 쓰지 않는다. 현재 일정의 고정 시간대가 있으면 그 값과 일치해야 한다.
 
-새 일반 START와 일정 저장은 기존 owner 잠금 트랜잭션에서 최초 분석 시간대를 함께 확정한다. 실패하면 설정 변경도 함께 rollback한다. 중복 START ACK는 초기화/시간대 변경을 반복하지 않는다. 이미 확정된 분석 시간대와 START의 여행/수행 문맥 시간대는 별개다. 후속 START의 startedTimeZone/workoutDate는 그대로 보존하고 분석 시간대를 덮지 않는다. 일정은 고정 분석 시간대와 충돌하면409다. 설정 쓰기·최초 START·일정 저장의 경쟁은 같은 owner 잠금으로 직렬화한다. 직접 완료 당일 수동 복귀 후 일반 START는 허용되며, 해당 날짜의 분석 제외와 새 epoch 평가 시작 경계는 유지한다. [기간 계약](deload-periods.md#완료취소자동-종료--g5-3)
+새 일반 START와 일정 저장은 기존 owner 잠금 트랜잭션에서 최초 분석 시간대를 함께 확정한다. 실패하면 설정 변경도 함께 rollback한다. 중복 START ACK는 초기화/시간대 변경을 반복하지 않는다. 이미 확정된 분석 시간대와 START의 여행/수행 문맥 시간대는 별개다. 후속 START의 startedTimeZone/workoutDate는 그대로 보존하고 분석 시간대를 덮지 않는다. 일정은 고정 분석 시간대와 충돌하면 409다. 설정 쓰기·최초 START·일정 저장의 경쟁은 같은 owner 잠금으로 직렬화한다. 직접 완료 당일 수동 복귀 후 일반 START는 허용되며, 해당 날짜의 분석 제외와 새 epoch 평가 시작 경계는 유지한다. [기간 계약](deload-periods.md#완료취소자동-종료--g5-3)
 
 ## 오류
 
@@ -131,12 +131,10 @@ V74 `deload_policies`에 현재 계정·운동 세대별 변경 행을 저장한
 
 누락 설정은 무결성 또는 이행 부재를 뜻한다. 분석 GET·PUT과 기간 자격 조회, 시간대를 바인딩하는 새 일반 START·일정 저장은 `DELOAD_SETTINGS_MISSING`을 반환한다. 신규 START·일정 저장과 시간대 바인딩은 함께 롤백된다. DB 세부 오류와 자격 정보는 응답이나 로그에 노출하지 않는다.
 
-## V25/V26와 명시적 기존 계정 이행
+## 저장과 재계산
 
-V25는 `deload_analysis_versions`와 `deload_weekly_assessments` 및 scope/FK/CHECK/전이 제약만 추가한다. 기존 V1~V24·운동/계획/수행/승인 JSON·hash는 변경하지 않는다. versions는 현재값과 설정 이력의 단일 저장소이고 epoch는 그 시작 version을 참조한다. 별도 current 설정·누적 캐시·일별 점수·이벤트 표는 없다. 주간 표는 정확 E/N·RESET/ADD·기여·상태/ruleVersion/revision·시각을 저장한다. input_revision은 canonical 계산 SHA-256과 날짜별 source revision 전체 벡터를 담은 JSON TEXT다. 기존 G3 tick 뒤에 분석 배치를 실행한다. G3 dirty 해제와 같은 트랜잭션에서 주간 needs_recheck를 보존하고, 가장 이른 영향 주부터 같은 epoch의 후속 주를 재평가한다.
-
-V26의 EXCLUDED는 E/N·operation·contribution을 NULL로 저장하며 판정 시각·입력 식별·revision을 유지한다. ON 구간 밖의 여행 주에 후보가 없어졌거나, G5-3의 보호 날짜로 인해 RESET을 억제해야 하고 나머지 근거가 해결됐을 때 사용한다. 같은 입력을 두 번 확인한 뒤 CAS로 확정한다. EXCLUDED도 입력이 바뀌면 다시 평가한다. V29는 완료 기간을 참조하는 `DELOAD_COMPLETED` epoch, 종료 메타데이터 및 재개 날짜 조회를 추가한다. [완료와 취소 후 재개](#g5-3-완료와-취소-후-분석-재개)
-
-**스키마 migration은 기존 계정을 채우지 않는다.** 내부 `DeloadAnalysisService.adoptExisting(owner,generation,T_adopt)`만 명시적 경계로 이행할 수 있도록 준비했다. HTTP·scheduler·startup hook·자동 T_adopt는 없다. owner 잠금·현재세대 확인 후 설정이 없을 때만 ADOPTED_INITIAL·ON·version0/epoch0을 삽입한다. T_adopt는 필수 마이크로초 시각이고 users.created_at 이전/서버 미래를 거부한다. 기존 일정 시간대는 재사용한다. 이미 설정이 있으면 선택을 보존하며 재실행/동시 호출은 한 번만 생성한다. 과거 users.created_at으로 소급하지 않는다. 실제 기록의 ON/epoch 구간 필터는 G4-3 내부 계산에서 사용하며 주간 확정/내부 fold는 G4-4, 과거 정정 재계산/최종 조회는 G4-5~6 범위다.
-
-실제 적용은 대상·전환 시각 확정, 가입/관리 쓰기 정지, 영구 백업·격리 복원, 스키마 적용·명시적 이행 검증 및 별도 승인이 선행되어야 한다. **V25/V26은 Testcontainers에서만 검증했으며 기존 검토 DB(V24), 개인/운영 DB에는 migration/이행을 실행하지 않는다.** 기존 검토 서버를 새 빌드로 재시작하지 않는다.
+- `deload_analysis_versions`는 현재 설정과 설정 이력의 단일 저장소이고, epoch는 그 시작 version을 참조한다. 현재값·누적 캐시·일별 점수를 따로 저장하지 않는다. 가입과 운동 데이터 초기화에서 INITIAL 설정을 함께 저장한다.
+- `deload_weekly_assessments`는 정확한 E/N, RESET/ADD, 기여, 상태, ruleVersion, revision과 시각을 저장한다. input_revision은 계산 입력의 SHA-256과 날짜별 source revision을 담는다.
+- 일별 검사가 dirty를 해제하는 트랜잭션에서 주간 needs_recheck를 남기고, 가장 이른 영향 주부터 같은 epoch의 후속 주를 다시 평가한다.
+- EXCLUDED는 E/N·operation·contribution을 NULL로 저장한다. ON 구간 밖의 여행 주에 후보가 없어졌거나 디로딩 보호 날짜 때문에 RESET을 억제해야 할 때 사용한다. 같은 입력을 두 번 확인한 뒤 확정하며, 입력이 바뀌면 다시 평가한다.
+- 완료한 기간은 `DELOAD_COMPLETED` epoch로 이어진다. [완료와 취소 후 재개](#g5-3-완료와-취소-후-분석-재개)

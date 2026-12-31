@@ -158,7 +158,7 @@ public final class V22BrowserEnvironment implements AutoCloseable {
                         "--EMAIL_AES_KEY=" + Base64.getEncoder().encodeToString(emailAesKey),
                         "--EMAIL_SEARCH_HMAC_KEY=" + Base64.getEncoder().encodeToString(emailSearchKey),
                         "--ROUTINE_SHARE_HMAC_KEY=" + Base64.getEncoder().encodeToString(routineFileKey), "--OTP_EMAIL_ENABLED=false",
-                        "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
+                        "--GOOGLE_OIDC_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=OFF", "--spring.main.banner-mode=off", "--spring.main.log-startup-info=false");
         MixedPersistenceAssertions.verify(app);
         var jdbc = app.getBean(JdbcTemplate.class);

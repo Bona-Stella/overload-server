@@ -57,7 +57,8 @@ class AccountRepository {
 				WHERE a.provider = ? AND a.issuer = ? AND a.subject = ?
 				FOR UPDATE OF u
 				""", (row, index) -> {
-					if (row.getBoolean("recovery_auth_locked") || row.getBoolean("suspended")) throw new AccountProvisioningService.LoginAttemptSuperseded();
+					if (row.getBoolean("recovery_auth_locked")) throw new AccountProvisioningService.LoginAttemptSuperseded();
+					if (row.getBoolean("suspended")) throw new AccountProvisioningService.AccountSuspended(suspensionReason(row.getObject("id", UUID.class)));
 					return new Account(row.getObject("id", UUID.class), row.getLong("data_generation"), row.getString("nickname"));
 				},
 				identity.provider().databaseValue(), identity.issuer(), subject).stream().findFirst();
@@ -84,6 +85,17 @@ class AccountRepository {
 				documents.versions().privacyNoticeVersion(), java.sql.Timestamp.from(documents.presentedAt()));
 	}
 
+	/** Internal categories and expired records are shown to the member as an operational restriction. */
+	private String suspensionReason(UUID owner) {
+		return jdbc.queryForList("""
+				SELECT coalesce(reason, '') FROM admin_activity
+				WHERE target_id = ? AND action = 'USER_STATUS' AND result = 'SUCCESS' AND after_value = 'SUSPENDED'
+				ORDER BY occurred_at DESC LIMIT 1
+				""", String.class, owner).stream()
+				.filter(reason -> reason.equals("POLICY_VIOLATION") || reason.equals("USER_REQUEST"))
+				.findFirst().orElse("OPERATIONS");
+	}
+
 	Account createUser(String nickname) {
 		return createUser(UUID.randomUUID(), nickname);
 	}
@@ -100,11 +112,14 @@ class AccountRepository {
 		boolean email = identity.provider() == VerifiedIdentity.Provider.EMAIL;
 		var subject = email ? emails.lookup(identity.subject()) : identity.subject();
 		return jdbc.update("""
-				INSERT INTO auth_identities (id, user_id, provider, issuer, subject, login_generation, email_ciphertext)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT ON CONSTRAINT auth_identities_credential_unique DO NOTHING
+				INSERT INTO auth_identities (id, user_id, provider, issuer, subject, login_generation, email_ciphertext, masked_email, verified_at, local_test)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT DO NOTHING
 				""", UUID.randomUUID(), account.id(), identity.provider().databaseValue(),
-				identity.issuer(), subject, loginGeneration, email ? emails.encrypt(identity.subject(), subject) : null) == 1;
+				identity.issuer(), subject, loginGeneration, email ? emails.encrypt(identity.subject(), subject) : null,
+                email ? com.overload.overload_server.auth.email.ReauthenticationEmails.mask(identity.subject()) : null,
+                email ? java.sql.Timestamp.from(java.time.Instant.now()) : null,
+                email && InternalTestAccount.is(account.id())) == 1;
 	}
 
 	Optional<Long> lockWorkoutGeneration(UUID userId) {
@@ -120,10 +135,16 @@ class AccountRepository {
 				""", Long.class, userId, generation);
 	}
 
+	/** Starting values for a new account and for a full workout reset; saved values are never rewritten. */
+	private static final String DEFAULT_REST = """
+			[{"minReps": 1, "maxReps": 10, "seconds": 180}, {"minReps": 11, "maxReps": 12, "seconds": 150},
+			 {"minReps": 13, "maxReps": 15, "seconds": 120}, {"minReps": 16, "maxReps": null, "seconds": 90}]
+			""";
+
 	void insertInitialWorkoutData(UUID userId, long generation) {
 		jdbc.update("""
-				INSERT INTO user_workout_settings (user_id, data_generation) VALUES (?, ?)
-				""", userId, generation);
+				INSERT INTO user_workout_settings (user_id, data_generation, rest_intervals) VALUES (?, ?, ?::jsonb)
+				""", userId, generation, DEFAULT_REST);
 		analysis.initializeWorkoutGeneration(userId, generation);
 		var presetId = UUID.randomUUID();
 		jdbc.update("""
@@ -137,7 +158,6 @@ class AccountRepository {
 	}
 
 	void deleteAccount(UUID owner) {
-		jdbc.update("DELETE FROM reauth_email_candidates WHERE user_id = ?", owner);
 		jdbc.update("DELETE FROM google_identity_change_versions WHERE user_id = ?", owner);
 		jdbc.update("DELETE FROM auth_identities WHERE user_id = ?", owner);
 		// Principal ownership covers sessions without a device membership, including expired rows.

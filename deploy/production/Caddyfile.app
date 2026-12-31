@@ -6,11 +6,11 @@ header {
     X-Frame-Options "DENY"
     Referrer-Policy "no-referrer"
     Permissions-Policy "camera=(), microphone=(), geolocation=()"
-    Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; media-src 'self' https://cdn.exercisedb.dev"
+    Content-Security-Policy "script-src 'self' 'sha256-kEzKN0M3OVGMsOlD/lT1qBzcJiNh819FuDq3i8q5HuA=' 'sha256-QQVnDalJz5+wN++HcnHVwkhGaCJE7WQ1TKfgSTvmPsY=' 'sha256-0TlT9mVexAqbymg/TI0b4tWl1JLWB7LNqZucgtfB6eo='; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; media-src 'self' https://cdn.exercisedb.dev"
     -Server
 }
 
-@private path /actuator /actuator/* /_ops /_ops/* /api/v1/admin /api/v1/admin/* /api/v1/auth/private-review/* /.* /*/.*
+@private path /actuator /actuator/* /_ops /_ops/* /api/v1/admin /api/v1/admin/* /.* /*/.*
 handle @private {
     header Cache-Control "no-store"
     respond 404
@@ -27,8 +27,6 @@ handle @backend {
         header_up -X-Real-IP
         header_up -Forwarded
         header_up -X-Overload-Management-Key
-        header_up -X-Overload-Review-Key
-        header_up -X-Overload-Review-Email
         header_down Cache-Control "no-store"
     }
 }

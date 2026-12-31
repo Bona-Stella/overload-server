@@ -1,11 +1,13 @@
 package com.overload.overload_server.routine;
 
+import com.overload.overload_server.account.PublicDemoAccount;
 import com.overload.overload_server.persistence.TransactionExecution;
 import com.overload.overload_server.catalog.StandardExercise;
 import com.overload.overload_server.workout.CombinationMemoService;
 import com.overload.overload_server.workout.CombinationMemoService.Combination;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -49,6 +51,10 @@ public class RoutineService {
 			return response(routine, removed);
 		});
 	}
+	/** Reads several active routines together; the result keeps the requested order. */
+	public Map<UUID, RoutineResponses.Detail> details(UUID user, Collection<UUID> ids) {
+		return TransactionExecution.execute(reads, () -> details(user, repository.generation(user, false), ids));
+	}
 	public RoutineResponses.Detail create(UUID user, RoutineRequests.Create request) {
 		return TransactionExecution.execute(writes, () -> {
 			owner(user, request.dataGeneration());repository.requireGeneralWrite(user,request.dataGeneration());
@@ -70,12 +76,13 @@ public class RoutineService {
 	}
 
 	byte[] exportFile(UUID user, RoutineFile.Export request) {
+		// The demo file carries the sample routines only. Its equipment memos stay in the app.
+		if (request.includeEquipmentMemos() && PublicDemoAccount.is(user)) throw new AccessDeniedException("ACCESS_DENIED");
 		var file = TransactionExecution.execute(reads, () -> {
 			long generation = repository.generation(user, false);
 			if (generation != request.generation()) throw new RoutineFailure(DATA_GENERATION_MISMATCH);
-			var entries = request.routineIds().stream()
-					.map(id -> RoutineFile.Entry.from(response(active(repository.find(user, generation, id, false)), false)))
-					.toList();
+			var entries = details(user, generation, request.routineIds()).values().stream()
+					.map(RoutineFile.Entry::from).toList();
 			List<RoutineFile.Memo> equipmentMemos = request.includeEquipmentMemos()
 					? exportMemos(user, generation, entries) : null;
 			return new RoutineFile(RoutineFile.FORMAT, RoutineFile.VERSION, entries, equipmentMemos, null);
@@ -87,17 +94,11 @@ public class RoutineService {
 	}
 
 	private List<RoutineFile.Memo> exportMemos(UUID user, long generation, List<RoutineFile.Entry> entries) {
-		var result = new ArrayList<RoutineFile.Memo>();
-		var seen = new HashSet<Combination>();
-		for (var entry : entries) {
-			for (var weight : entry.weightPlacements()) {
-				var combination = weight.combination();
-				if (!seen.add(combination)) continue;
-				memos.confirmedText(user, generation, combination).ifPresent(text -> result.add(new RoutineFile.Memo(
-						combination.exerciseId(), combination.manufacturerId(), combination.loadType(), text)));
-			}
-		}
-		return List.copyOf(result);
+		var combinations = new LinkedHashSet<Combination>();
+		for (var entry : entries) entry.weightPlacements().forEach(weight -> combinations.add(weight.combination()));
+		var texts = memos.confirmedTexts(user, generation, combinations);
+		return combinations.stream().filter(texts::containsKey).map(combination -> new RoutineFile.Memo(
+				combination.exerciseId(), combination.manufacturerId(), combination.loadType(), texts.get(combination))).toList();
 	}
 
 	RoutineFile.Imported importFile(UUID user, RoutineFile.Import request) {
@@ -162,13 +163,42 @@ public class RoutineService {
 			if (routine.deletedAt == null) {
 				version(routine, request.expectedVersion());
 				repository.requireEditableSource(user,request.dataGeneration(),id);
-				Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS); routine.deletedAt = now; routine.changed(now);
-				repository.flush();
-				history.record(response(routine, false), now, true);
-				schedules.removeRoutine(user,request.dataGeneration(),id,now);
+				deleteValidated(user, request.dataGeneration(), List.of(routine));
 			}
 			return null;
 		});
+	}
+	public void bulkDelete(UUID user, RoutineRequests.BulkDelete request) {
+		TransactionExecution.execute(writes, () -> {
+			long generation = request.dataGeneration();
+			owner(user, generation);
+			var live = new ArrayList<Routine>();
+			for (var target : request.routines()) {
+				var routine = repository.find(user, generation, target.id(), true);
+				if (routine.deletedAt == null) {
+					version(routine, target.expectedVersion());
+					live.add(routine);
+				} else if (routine.version - 1 != target.expectedVersion()) {
+					throw new RoutineFailure(ROUTINE_VERSION_CONFLICT);
+				}
+			}
+			if (live.isEmpty()) return null; // The requested versions have already been deleted.
+			if (live.size() != request.routines().size()) throw new RoutineFailure(ROUTINE_VERSION_CONFLICT);
+			repository.requireGeneralWrite(user, generation);
+			for (var routine : live) repository.requireEditableSource(user, generation, routine.id);
+			deleteValidated(user, generation, live);
+			return null;
+		});
+	}
+	private void deleteValidated(UUID user, long generation, List<Routine> routines) {
+		var now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+		for (var routine : routines) {
+			routine.deletedAt = now;
+			routine.changed(now);
+		}
+		repository.flush();
+		for (var routine : routines) history.record(response(routine, false), now, true);
+		schedules.removeRoutines(user, generation, routines.stream().map(routine -> routine.id).collect(Collectors.toSet()), now);
 	}
 	private void owner(UUID user, long expected) {
 		if (repository.lockOwnerForScheduleChange(user) != expected) throw new RoutineFailure(DATA_GENERATION_MISMATCH);
@@ -282,11 +312,29 @@ public class RoutineService {
 		int next = temporaryBase(active.stream().mapToInt(value -> value.position).max().orElse(-1), desiredCount, active.size());
 		for (var value : active) value.position = next++;
 	}
+	private Map<UUID, RoutineResponses.Detail> details(UUID user, long generation, Collection<UUID> ids) {
+		var routines = repository.findAll(user, generation, ids);
+		var weights = repository.activeWeights(user, generation, ids);
+		var cardio = repository.activeCardio(user, generation, ids);
+		var definitions = definitions(user, generation, weights.values().stream().flatMap(List::stream).toList());
+		var result = new LinkedHashMap<UUID, RoutineResponses.Detail>();
+		for (var id : ids) {
+			var routine = routines.get(id);
+			if (routine == null) throw new RoutineFailure(ROUTINE_NOT_FOUND);
+			result.put(id, response(active(routine), weights.getOrDefault(id, List.of()), cardio.getOrDefault(id, List.of()), definitions));
+		}
+		return result;
+	}
+	private Map<UUID, StandardExercise> definitions(UUID user, long generation, List<RoutineWeightPlacement> weights) {
+		return repository.exercises(user, generation, weights.stream().map(value -> value.standardExerciseId).collect(Collectors.toSet()), false);
+	}
 	private RoutineResponses.Detail response(Routine routine, boolean removed) {
 		var weights = repository.weights(routine).stream().filter(value -> (value.deletedAt != null) == removed).toList();
 		var cardio = repository.cardio(routine).stream().filter(value -> (value.deletedAt != null) == removed).toList();
-		var ids = weights.stream().map(value -> value.standardExerciseId).collect(Collectors.toSet());
-		Map<UUID, StandardExercise> definitions = repository.exercises(routine.userId, routine.dataGeneration, ids, false);
+		return response(routine, weights, cardio, definitions(routine.userId, routine.dataGeneration, weights));
+	}
+	private static RoutineResponses.Detail response(Routine routine, List<RoutineWeightPlacement> weights,
+			List<RoutineCardioPlacement> cardio, Map<UUID, StandardExercise> definitions) {
 		var weightResponses = weights.stream().map(value -> new RoutineResponses.Weight(value.id, value.standardExerciseId,
 				definitions.get(value.standardExerciseId).getName(), value.manufacturerId, value.loadType, value.setCount, value.minReps, value.maxReps,
 				RoutineResponses.decimal(value.initialWeight), RoutineResponses.decimal(value.approvedWeight), value.deletedAt, definitions.get(value.standardExerciseId).getLoadSemantics())).toList();

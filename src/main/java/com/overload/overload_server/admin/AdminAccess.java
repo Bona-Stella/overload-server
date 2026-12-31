@@ -103,6 +103,24 @@ public class AdminAccess {
         separate.executeWithoutResult(status -> record(request,actor,target,action,result,null,null,null));
     }
 
+    public void recordLogin(HttpServletRequest request, UUID actor, String method) {
+        record(request,actor,actor,"ADMIN_LOGIN","SUCCESS",null,null,method);
+    }
+
+    /** Only for an address that belongs to an active operator. Unknown addresses are never stored. */
+    public void recordLoginFailure(HttpServletRequest request, UUID operator) {
+        failed(request,operator,operator,"ADMIN_LOGIN","FAILED");
+    }
+
+    /** The session is already revoked. A storage failure must not turn a completed logout into an error. */
+    public void recordLogout(HttpServletRequest request, UUID actor) {
+        try {
+            separate.executeWithoutResult(status -> record(request,actor,actor,"ADMIN_LOGOUT","SUCCESS",null,null,null));
+        } catch (RuntimeException unavailable) {
+            com.overload.overload_server.observability.OperationalLog.failure("admin","admin.logout.audit_failed","ADMIN_UNAVAILABLE",unavailable,org.slf4j.event.Level.WARN);
+        }
+    }
+
     public OncePerRequestFilter filter() {
         return new OncePerRequestFilter() {
             @Override

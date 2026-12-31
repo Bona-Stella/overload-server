@@ -9,7 +9,6 @@ import com.overload.overload_server.auth.email.EmailProtection;
 import com.overload.overload_server.catalog.BaselineCatalogFixture;
 import com.overload.overload_server.workoutsession.BaselineTrainingCommand;
 import com.overload.testfixture.EmailOtpFixtures;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -104,7 +103,13 @@ class BackupRecoveryIntegrationTests {
                 assertThat(ordinaryBrowser.trusted("GET", ROUTINES, null, null).body())
                         .contains(ordinaryRoutine.toString()).doesNotContain(demoRoutine.toString());
                 jdbc(source).update("UPDATE public_demo_baseline SET baseline_date=baseline_date-1 WHERE user_id=?", PublicDemoAccount.ID);
-                assertThat(demo.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(503);
+                var closed = demo.trusted("GET", SESSION, null, null);
+                assertThat(closed.statusCode()).isEqualTo(401);
+                assertThat(JSON.readTree(closed.body()).get("code").asString()).isEqualTo("PUBLIC_DEMO_UNAVAILABLE");
+                // The ended login no longer blocks the anonymous requests needed to sign in again.
+                assertThat(JSON.readTree(demo.trusted("GET", SESSION, null, null).body()).get("code").asString())
+                        .isEqualTo("AUTHENTICATION_REQUIRED");
+                assertThat(demo.trusted("GET", "/api/v1/auth/csrf", null, null).statusCode()).isEqualTo(200);
                 assertThat(ordinaryBrowser.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(200);
             }
         }
@@ -122,18 +127,11 @@ class BackupRecoveryIntegrationTests {
             first.start();
             second.start();
             var sourceJdbc = jdbc(source);
-            Flyway.configure().dataSource(sourceJdbc.getDataSource()).target("83").load().migrate();
-            var originalMigrations = sourceJdbc.queryForList(
-                    "SELECT version, checksum FROM flyway_schema_history ORDER BY installed_rank");
-            UUID legacyOwner = UUID.randomUUID();
-            sourceJdbc.update("INSERT INTO users(id,nickname) VALUES (?, 'V83 member')", legacyOwner);
-            UUID legacyRoutine = routine(sourceJdbc, legacyOwner);
             try (var application = app(source); var browser = new Browser(application)) {
                 assertThat(browser.get(HEALTH).statusCode()).isEqualTo(503);
             }
-            assertThat(sourceJdbc.queryForList(
-                    "SELECT version FROM flyway_schema_history WHERE version::int > 83 ORDER BY installed_rank", String.class))
-                    .containsExactly("84", "85", "86");
+            String migrations = "SELECT version, checksum, success FROM flyway_schema_history ORDER BY installed_rank";
+            var originalMigrations = sourceJdbc.queryForList(migrations);
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
             try (var production = app(source, "--spring.profiles.active=production",
@@ -165,6 +163,16 @@ class BackupRecoveryIntegrationTests {
                  var withdrawing = new Browser(application); var resetting = new Browser(application);
                  var stale = new Browser(application); var revoked = new Browser(application); var pendingLogin = new Browser(application)) {
                 var jdbc = jdbc(source);
+                for (int i = 0; i < 3; i++) assertThat(stale.get(HEALTH).statusCode()).isEqualTo(200);
+                var control = jdbc(guard);
+                assertThat(control.queryForList("""
+                        SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='overload_recovery_link'
+                        """)).isNotEmpty();
+                // Every pooled connection that kept a control connection replaces it without refusing a request.
+                for (int i = 0; i < 12; i++) assertThat(stale.get(HEALTH).statusCode()).isEqualTo(200);
+                control.update("UPDATE recovery_guard.state SET open=false");
+                assertThat(stale.get(HEALTH).statusCode()).isEqualTo(503);
+                control.update("UPDATE recovery_guard.state SET open=true");
                 assertThat(stale.get(HEALTH).statusCode()).isEqualTo(200);
                 withdrawn = addUser(application, "withdrawn@example.test");
                 reset = addUser(application, "reset@example.test");
@@ -294,13 +302,7 @@ class BackupRecoveryIntegrationTests {
             }
             command(true, "resume", guard, first.getContainerId(), job);
             var firstDb = jdbc(first);
-            assertThat(firstDb.queryForList(
-                    "SELECT version, checksum FROM flyway_schema_history WHERE version::int <= 83 ORDER BY installed_rank"))
-                    .isEqualTo(originalMigrations);
-            assertThat(firstDb.queryForObject(
-                    "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class)).isEqualTo(86);
-            assertThat(firstDb.queryForObject("SELECT nickname FROM users WHERE id=?", String.class, legacyOwner)).isEqualTo("V83 member");
-            assertThat(firstDb.queryForObject("SELECT user_id FROM routines WHERE id=?", UUID.class, legacyRoutine)).isEqualTo(legacyOwner);
+            assertThat(firstDb.queryForList(migrations)).isEqualTo(originalMigrations);
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,formerOperator)).isTrue();
             assertThat(firstDb.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?",Boolean.class,suspendedAfterBackup)).isTrue();
             assertThat(firstDb.queryForObject("SELECT result FROM admin_demo_reset WHERE request_id=?",String.class,demoRequest)).isEqualTo("STALE");
@@ -394,12 +396,8 @@ class BackupRecoveryIntegrationTests {
         String next = "new-address@example.test";
         String lookup = emails.lookup(next);
         jdbc.update("DELETE FROM auth_identities WHERE user_id=? AND provider='google'", owner);
-        jdbc.update("UPDATE auth_identities SET subject=?, email_ciphertext=? WHERE user_id=? AND provider='email'",
-                lookup, emails.encrypt(next, lookup), owner);
-        jdbc.update("""
-                UPDATE user_reauthentication_emails SET proof_id=gen_random_uuid(), email_lookup=?, email_ciphertext=?,
-                masked_email='n•••@e•••', verification_source='CONTACT_CHANGE_OTP' WHERE user_id=?
-                """, lookup, emails.encrypt(next, lookup), owner);
+        jdbc.update("UPDATE auth_identities SET subject=?,email_ciphertext=?,proof_id=gen_random_uuid(),masked_email='n•••@e•••' WHERE user_id=? AND provider='email'",
+                lookup,emails.encrypt(next,lookup),owner);
     }
 
     private long assertRestored(JdbcTemplate jdbc, UUID withdrawn, UUID reset, UUID changed, UUID kept, UUID routine, UUID session, UUID editor) {
@@ -461,7 +459,7 @@ class BackupRecoveryIntegrationTests {
                         "--spring.datasource.username=" + database.getUsername(), "--spring.datasource.password=" + database.getPassword(),
                         "--server.address=127.0.0.1", "--server.port=0", "--OTP_HMAC_KEY=" + otpKey,
                         "--ROUTINE_SHARE_HMAC_KEY=" + routineKey, "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false",
-                        "--GOOGLE_REAUTH_ENABLED=false", "--OVERLOAD_RECOVERY_REQUIRED=true",
+                        "--OVERLOAD_RECOVERY_REQUIRED=true",
                         "--overload.recovery.settlement-delay-ms=60000", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
         if (overrides.length == 0) settings.add("--spring.profiles.active=local,integration");

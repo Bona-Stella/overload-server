@@ -113,10 +113,9 @@ tasks.register('baselineTraining', JavaExec) {
 // Ship individual notices with the executable JAR using the actual runtime inputs.
 tasks.register('runtimeNotices', Zip) {
     group = 'distribution'
-    description = 'Archives the application license and runtime dependency license/notice files.'
+    description = 'Archives the runtime dependency license/notice files.'
     archiveBaseName = 'overload-server-runtime-notices'
     destinationDirectory = layout.buildDirectory.dir('distributions')
-    from('LICENSE')
     configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts.each { artifact ->
         from(zipTree(artifact.file)) {
             include { entry ->

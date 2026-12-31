@@ -27,7 +27,9 @@ class AuthenticationSessionService {
 
 	void establishAfterVerification(HttpServletRequest request, HttpServletResponse response, UUID userId) {
 		var now = policy.now();
-		var metadata = new SessionMetadata(userId, now, now.plus(SessionPolicy.ABSOLUTE_LIFETIME), now);
+		var lifetime = com.overload.overload_server.admin.AdminScope.isAdmin(request)
+				? SessionPolicy.ADMIN_LIFETIME : SessionPolicy.lifetime(userId);
+		var metadata = new SessionMetadata(userId, now, now.plus(lifetime), now);
 		var authentication = UsernamePasswordAuthenticationToken.authenticated(new SessionPrincipal(userId), null,
 				List.of(new SimpleGrantedAuthority("ROLE_USER")));
 		request.getSession();

@@ -26,7 +26,7 @@ class AuthDeviceSessionsTests {
 
         assertThatThrownBy(() -> devices.validateLogin(InternalTestAccount.ID, false))
                 .isInstanceOf(SessionReauthentication.SessionChanged.class);
-        assertThat(devices.authenticates("previous-review-session", InternalTestAccount.ID)).isFalse();
+        assertThat(devices.access("previous-review-session", InternalTestAccount.ID, false)).isEqualTo(AuthDeviceSessions.Access.DENIED);
         assertThat(devices.hasMembership("previous-review-session", InternalTestAccount.ID)).isFalse();
         verifyNoInteractions(jdbc);
     }

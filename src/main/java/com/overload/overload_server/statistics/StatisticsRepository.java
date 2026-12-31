@@ -20,6 +20,8 @@ import static com.overload.overload_server.statistics.StatisticsCalculator.*;
 public class StatisticsRepository {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String OWNER_RANGE = " ws.user_id=? AND ws.data_generation=? AND ws.workout_date>=? AND ws.workout_date<? ";
+    /** A cancelled workout was closed and deleted at one instant and counts as never started. */
+    private static final String NOT_CANCELLED = " AND (ws.status<>'AUTO_CLOSED' OR ws.deleted_at IS DISTINCT FROM ws.closed_at)";
     private static final String OWNER_DATES = OWNER_RANGE + " AND ws.deleted_at IS NULL ";
     private static final String SCOPE = OWNER_RANGE + " AND " + PerformedFacts.CLOSED + " ";
     private static final String SET_ROWS = """
@@ -49,13 +51,18 @@ public class StatisticsRepository {
             EXISTS (SELECT 1 FROM exercise_muscle em JOIN muscle m ON m.id=em.muscle_id AND m.is_active
                     WHERE em.standard_exercise_id=e.id)
             """;
+    // The performed name lives in the stored plan. Unpack the plan only when the name is searched or shown.
     private static final String WEIGHT_CANDIDATES = """
-            SELECT 'WEIGHT' kind, se.standard_exercise_id, %s AS name,
+            SELECT 'WEIGHT' kind, se.standard_exercise_id,
+                CASE WHEN b.term<>'' OR se.standard_exercise_id IS NULL THEN %s END AS name,
                 CASE WHEN b.combination THEN ps.manufacturer_id END AS manufacturer_id,
                 CASE WHEN b.combination THEN ps.load_type END AS load_type,
                 NULL::uuid AS activity_id, NULL::text AS cardio_kind, ps.completed_at AS performed_at
             FROM scoped ws JOIN session_exercises se ON %s
-            JOIN performed_sets ps ON %s AND %s
+            JOIN LATERAL (
+                SELECT ps.manufacturer_id, ps.load_type, max(ps.completed_at) AS completed_at
+                FROM performed_sets ps WHERE %s AND %s GROUP BY ps.manufacturer_id, ps.load_type
+            ) ps ON true
             CROSS JOIN bounds b
             """.formatted(PerformedFacts.WEIGHT_LABEL, PerformedFacts.EXERCISE_SESSION, PerformedFacts.WEIGHT_EXERCISE, PerformedFacts.WEIGHT);
     private static final String CARDIO_CANDIDATES = """
@@ -75,6 +82,11 @@ public class StatisticsRepository {
         var rows = jdbc.query("SELECT data_generation FROM users WHERE id=?", (r, i) -> r.getLong(1), owner);
         if (rows.isEmpty()) throw new StatisticsFailure(401, "AUTHENTICATION_REQUIRED");
         return rows.getFirst();
+    }
+    boolean hasCompletedWorkout(UUID owner, long generation) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.user_id=? AND ws.data_generation=? AND "
+                        + PerformedFacts.CLOSED + ")", Boolean.class, owner, generation));
     }
     String normalizeSearch(String query) {
         return query.isEmpty() ? query : jdbc.queryForObject("SELECT normalize_workout_record_name(?)", String.class, query);
@@ -230,15 +242,6 @@ public class StatisticsRepository {
                 owner, generation, presetId);
     }
 
-    Map<UUID, Long> classifiedActualSetCounts(UUID owner, long generation, StatisticsQuery period) {
-        return jdbc.query("SELECT se.standard_exercise_id, count(*) " + SET_SOURCE + WEIGHT_SET + SCOPE
-                + " GROUP BY se.standard_exercise_id", rows -> {
-            var counts = new HashMap<UUID, Long>();
-            while (rows.next()) counts.put(rows.getObject(1, UUID.class), rows.getLong(2));
-            return counts;
-        }, owner, generation, period.fromDate(), period.toDateExclusive());
-    }
-
     record PeriodRead(Input facts, List<PlanningCalculator.Anchor> anchors, Set<LocalDate> activeDates) { }
 
     PeriodRead read(UUID owner, long generation, StatisticsQuery period, boolean generalOnly) {
@@ -256,7 +259,8 @@ public class StatisticsRepository {
                        ws.deload_period_id IS NULL AS general, ws.workout_timeline::text, ws.status, ws.ended_at,
                        ws.timing_completed_at_checkpoint, ws.started_at, ws.schedule_version_at_start, ws.deload_plan_id,
                 """ + PerformedFacts.CLOSED + " AS closed FROM workout_sessions ws WHERE " + OWNER_RANGE
-                + sessionScope.predicate() + " AND (ws.deload_period_id IS NULL OR (" + PerformedFacts.CLOSED + "))", row -> {
+                + sessionScope.predicate() + " AND (ws.deload_period_id IS NULL OR (" + PerformedFacts.CLOSED + "))"
+                + NOT_CANCELLED, row -> {
             var id = row.getObject(1, UUID.class);
             var day = row.getObject(2, LocalDate.class);
             var initial = JSON.readValue(row.getString(3), InitialPlan.class);

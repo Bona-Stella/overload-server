@@ -18,7 +18,6 @@ services:
       EMAIL_LOGIN_ENABLED: "true"
       OTP_EMAIL_ENABLED: "true"
       GOOGLE_OIDC_ENABLED: "true"
-      GOOGLE_REAUTH_ENABLED: "false"
     networks:
       edge:
         aliases: [overload-server]

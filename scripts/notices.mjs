@@ -5,7 +5,7 @@ const [action, container, database, file] = process.argv.slice(2)
 const actions = new Set(['list', 'seed', 'create', 'edit', 'publish'])
 const initialNotices = new Map([
   ['public-testbed', ['OVERLOAD 공개 테스트베드 운영 안내', 'GENERAL']],
-  ['public-v1', ['OVERLOAD v1.0 공개 안내', 'UPDATE']],
+  ['public-v1', ['OVERLOAD 테스트 버전 공개 안내', 'UPDATE']],
   ['legal-v1', ['이용약관 및 개인정보 처리방침 안내', 'POLICY']],
   ['about-and-guide', ['OVERLOAD 소개 및 사용법 안내', 'GUIDE']],
 ])
@@ -41,7 +41,7 @@ function validate(input, operation) {
   if (operation === 'seed') {
     const [title, type] = initialNotices.get(input.key)
     requireThat(input.title === title && input.type === type, 'Initial notice title or type does not match ' + input.key)
-    requireThat(koreanDate.format(Date.parse(input.publishedAt)) === '2026-12-20', 'Initial publication date must be 2026-12-20 KST')
+    requireThat(koreanDate.format(Date.parse(input.publishedAt)) === '2027-01-02', 'Initial publication date must be 2027-01-02 KST')
     if (input.key === 'legal-v1') {
       requireThat(input.termsVersion === '1.0' && input.privacyVersion === '1.0', 'Initial legal notice must link both v1.0 documents')
     }
@@ -103,7 +103,7 @@ function run() {
     SET LOCAL lock_timeout = '3s';
     DO $gate$ BEGIN
       IF (SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1)
-          IS DISTINCT FROM '86' THEN RAISE EXCEPTION 'Expected Overload Flyway V86'; END IF;
+          IS DISTINCT FROM '91' THEN RAISE EXCEPTION 'Expected Overload Flyway V91'; END IF;
     END $gate$;
     ${operation}
     ${list}

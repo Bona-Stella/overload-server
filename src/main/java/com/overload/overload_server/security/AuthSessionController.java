@@ -36,10 +36,11 @@ public class AuthSessionController {
 		var user = principal.userId();
 		var tier = tiers.forUser(user);
 		if (!PublicDemoAccount.is(user)) return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("userId", user, "tier", tier));
-		var device = devices.currentDevice(user, request.getSession(false).getId());
-		if (device == null) throw new SessionReauthentication.SessionChanged();
+		var window = devices.demoWindow(request.getSession(false).getId());
+		if (window == null) throw new SessionReauthentication.SessionChanged();
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-				.body(Map.of("userId", user, "tier", tier, "publicDemo", true, "deviceId", device));
+				.body(Map.of("userId", user, "tier", tier, "publicDemo", true, "deviceId", window.deviceId(),
+                        "checkedAt", window.checkedAt(), "expiresAt", window.expiresAt()));
 	}
 
 	@GetMapping("/api/v1/auth/devices")

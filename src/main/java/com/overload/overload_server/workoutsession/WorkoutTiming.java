@@ -13,7 +13,8 @@ import static com.overload.overload_server.workoutsession.WorkoutSnapshotData.*;
 
 public final class WorkoutTiming {
     static final int MAX_INTERVALS = 10_000;
-    static final Duration CLOCK_SKEW = Duration.ofSeconds(5);
+    /** Device clocks may run this far ahead of the server. START and every later save share the limit. */
+    static final Duration CLOCK_SKEW = Duration.ofMinutes(2);
 
     public enum Phase { PREPARE_OR_MOVE, WEIGHT, REST, CARDIO, COMPLETED_WAIT }
     public record Interval(Phase phase, Instant startedAt, Instant endedAt, UUID sessionExerciseId) { }

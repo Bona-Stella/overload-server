@@ -13,7 +13,6 @@ class GoogleLinkFrontendReturnTests {
         assertThat(target.linkSuccess()).isEqualTo("/api/v1/auth/identities");
         assertThat(target.linkFailure()).isEqualTo("/auth/google/link/failure");
         assertThat(target.linkConfigured()).isFalse();
-        assertThat(target.contactSuccess()).isEqualTo("/api/v1/auth/reauth/email/contact");
         assertThat(target.success()).isEqualTo("/api/v1/auth/session");
     }
     @Test void linkOptInDoesNotChangeLoginOrContact() {
@@ -21,7 +20,6 @@ class GoogleLinkFrontendReturnTests {
         var target=new GoogleFrontendReturn(env);
         assertThat(target.linkSuccess()).isEqualTo(SUCCESS);assertThat(target.linkFailure()).isEqualTo("http://localhost:3000/account/link/failed");
         assertThat(target.linkConfigured()).isTrue();assertThat(target.success()).isEqualTo("/api/v1/auth/session");
-        assertThat(target.contactFailure()).isEqualTo("/auth/google/contact/failure");
     }
     @ParameterizedTest @ValueSource(strings={"/account/link/complete","//evil.example/account/link/complete","http://127.0.0.1:3000/account/link/complete","http://localhost:3001/account/link/complete","http://localhost:3000/account/contact/complete","http://localhost:3000/account/link/complete?next=external","http://localhost:3000/account/link/complete#token","http://user@localhost:3000/account/link/complete","http://localhost:3000/account/link/%63omplete","http://localhost:3000/x/../account/link/complete","http://localhost:3000/account/link/complete\r\nX-Injected:yes"})
     void rejectsLocalRedirectAndInjection(String value) {

@@ -1,6 +1,7 @@
 package com.overload.overload_server.security;
 
 import com.overload.overload_server.account.InternalTestAccount;
+import com.overload.overload_server.account.PublicDemoAccount;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -24,6 +26,7 @@ import java.util.UUID;
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AuthDeviceSessions {
+	private static final Duration ACTIVITY_INTERVAL = Duration.ofMinutes(1);
 	private final JdbcTemplate jdbc;
 	private final SessionPolicy policy;
 	private final TransactionTemplate transaction;
@@ -65,13 +68,6 @@ public class AuthDeviceSessions {
 		}
 	}
 
-	public boolean matchesScope(String sessionId, boolean adminScope) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM auth_device_sessions d JOIN spring_session s
-                    ON s.primary_id=d.spring_session_primary_id WHERE s.session_id=? AND d.admin_scope=?)
-                """, Boolean.class, sessionId, adminScope));
-    }
-
     public void validateLogin(UUID userId, boolean adminScope) {
         if (production && InternalTestAccount.is(userId)) throw new SessionReauthentication.SessionChanged();
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
@@ -80,25 +76,56 @@ public class AuthDeviceSessions {
             """, Boolean.class, userId, adminScope))) throw new SessionReauthentication.SessionChanged();
     }
 
-    public boolean authenticates(String sessionId, UUID userId) {
-		if (production && InternalTestAccount.is(userId)) return false;
-		var now = Timestamp.from(policy.now().truncatedTo(ChronoUnit.MICROS));
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
+    enum Access { DENIED, OTHER_SCOPE, ALLOWED }
+
+    /** Checks the login of every signed-in request. A member's activity time only needs minutes, so most
+     * requests write nothing. An administrator login ends 30 minutes after its last request, so each one is stored. */
+    Access access(String sessionId, UUID userId, boolean adminScope) {
+		if (production && InternalTestAccount.is(userId)) return Access.DENIED;
+		if (PublicDemoAccount.is(userId)) {
+			return demoWindow(sessionId) == null ? Access.DENIED : adminScope ? Access.OTHER_SCOPE : Access.ALLOWED;
+		}
+		var now = policy.now().truncatedTo(ChronoUnit.MICROS);
+		return jdbc.queryForList("""
 				WITH current_membership AS (
-					SELECT d.id FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
+					SELECT d.id, d.admin_scope FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?
+					AND (NOT d.admin_scope OR d.login_started_at > ? AND d.last_authenticated_at > ?)
                     AND EXISTS (SELECT 1 FROM users u WHERE u.id=d.user_id AND NOT u.suspended AND NOT u.recovery_auth_locked)
 				), activity AS (
 					UPDATE auth_device_sessions SET last_authenticated_at = ?
-					WHERE id IN (SELECT id FROM current_membership) AND last_authenticated_at < ?
+					WHERE id IN (SELECT id FROM current_membership) AND (admin_scope OR last_authenticated_at <= ?)
 				)
-				SELECT EXISTS (SELECT FROM current_membership)
+				SELECT admin_scope FROM current_membership
 				""", Boolean.class, sessionId, userId, userId.toString(), System.currentTimeMillis(),
-				now, now));
+				Timestamp.from(now.minus(SessionPolicy.ADMIN_LIFETIME)), Timestamp.from(now.minus(SessionPolicy.ADMIN_IDLE_TIMEOUT)),
+				Timestamp.from(now), Timestamp.from(now.minus(ACTIVITY_INTERVAL))).stream().findFirst()
+				.map(scope -> scope == adminScope ? Access.ALLOWED : Access.OTHER_SCOPE).orElse(Access.DENIED);
 	}
 
-	boolean hasMembership(String sessionId, UUID userId) {
+    // Every DEMO login ends at one moment, two hours after it started. Nothing the visitor does moves it.
+    record DemoWindow(UUID deviceId, Instant checkedAt, Instant expiresAt) { }
+
+    DemoWindow demoWindow(String sessionId) {
+        var now = policy.now();
+        return jdbc.query("""
+                SELECT d.device_id, d.login_started_at
+                FROM auth_device_sessions d JOIN spring_session s ON s.primary_id=d.spring_session_primary_id
+                JOIN users u ON u.id=d.user_id
+                WHERE s.session_id=? AND d.user_id=? AND s.principal_name=? AND s.expiry_time>?
+                    AND NOT u.suspended AND NOT u.recovery_auth_locked AND NOT d.admin_scope
+                """, (row, index) -> {
+            var started = row.getTimestamp("login_started_at").toInstant();
+            var expires = started.plus(PublicDemoAccount.LOGIN_LIFETIME);
+            if (started.isAfter(now) || !now.isBefore(expires)) return null;
+            return new DemoWindow(row.getObject("device_id", UUID.class), now, expires);
+        }, sessionId, PublicDemoAccount.ID, PublicDemoAccount.ID.toString(), System.currentTimeMillis())
+                .stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
+	public boolean hasMembership(String sessionId, UUID userId) {
 		if (production && InternalTestAccount.is(userId)) return false;
+		if (PublicDemoAccount.is(userId)) return demoWindow(sessionId) != null;
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT FROM auth_device_sessions d JOIN spring_session s ON s.primary_id = d.spring_session_primary_id
 					WHERE s.session_id = ? AND d.user_id = ? AND s.principal_name = ? AND s.expiry_time > ?

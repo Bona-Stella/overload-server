@@ -45,8 +45,7 @@ final class PublicDemoMaintenance {
                         (app, url) -> date.equals(LocalDate.now(now))
                                 ? restoreIfDue(app, source, plan, url)
                                 : Map.of("result", "ROLLOVER", "generation", "-"));
-                System.out.println("event=public_demo.baseline outcome=" + result.get("result") + " date=" + date
-                        + " generation=" + result.get("generation"));
+                reportRestored(result, date);
                 deadline = date.plusDays(1).atStartOfDay(KST).toInstant();
             } catch (Exception failure) {
                 System.err.println("event=public_demo.baseline outcome=FAILED date=" + date + " reason="
@@ -57,6 +56,11 @@ final class PublicDemoMaintenance {
                 Thread.sleep(Math.min(remaining, RETRY.toMillis()));
             }
         }
+    }
+
+    private static void reportRestored(Map<String, ?> result, LocalDate date) {
+        System.out.println("event=public_demo.baseline outcome=" + result.get("result") + " date=" + date
+                + " generation=" + result.get("generation"));
     }
 
     static Map<String, Object> restoreIfDue(ConfigurableApplicationContext app, BaselineTrainingPlan source,
@@ -82,7 +86,7 @@ final class PublicDemoMaintenance {
                     .web(WebApplicationType.NONE)
                     .run("--spring.profiles.active=production", "--spring.profiles.include=", "--spring.flyway.enabled=false",
                          "--overload.workout.review.enabled=false", "--overload.workout.expiry.enabled=false",
-                         "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false")) {
+                         "--OTP_EMAIL_ENABLED=false", "--GOOGLE_OIDC_ENABLED=false")) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(database.equals(app.getEnvironment().getProperty("OVERLOAD_PUBLIC_DEMO_DATABASE"))
                         && database.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Production demo database mismatch");
@@ -91,6 +95,7 @@ final class PublicDemoMaintenance {
                 Map<String,Object> result;
                 try { result=restore(app,source,plan,null,generation); }
                 catch (RuntimeException failure) { if(workerRequests)markWorker(jdbc,"FAILED"); throw failure; }
+                reportRestored(result, date);
                 if (workerRequests && !manual) {
                     markWorker(jdbc, "SUCCESS");
                     // Keep the separate replay JVM alive for manual requests, rebuilding the
@@ -102,7 +107,7 @@ final class PublicDemoMaintenance {
                         if (!today.equals(date) || pending) {
                             var current=source.generate(today);
                             BaselineTrainingReplay.clock(current.days().getFirst().date().atStartOfDay(KST).toInstant());
-                            try { restore(app,source,current,null,null); }
+                            try { reportRestored(restore(app,source,current,null,null), today); }
                             catch (RuntimeException failure) { markWorker(jdbc,"FAILED"); throw failure; }
                             date=today;
                         }
@@ -110,8 +115,6 @@ final class PublicDemoMaintenance {
                     }
                     return;
                 }
-                System.out.println("event=public_demo.baseline outcome=" + result.get("result") + " date=" + date
-                        + " generation=" + result.get("generation"));
                 if (manual) return;
                 deadline = date.plusDays(1).atStartOfDay(KST).toInstant();
             } catch (Exception failure) {
@@ -172,7 +175,7 @@ final class PublicDemoMaintenance {
                 }
             }
             var result=BaselineCatalogDevApply.replace(app,source,plan,localUrl,demo,
-                    localUrl==null?List.of("83","84","85","86"):List.of("78","81","82","83","84","85","86"));
+                    List.of("91"));
             if (requested) {
                 jdbc.update("UPDATE admin_demo_reset SET result='SUCCESS',completed_at=clock_timestamp(),applied_generation=? WHERE request_id=?",
                     result.get("generation"),pendingId);

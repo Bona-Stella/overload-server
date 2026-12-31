@@ -37,7 +37,7 @@ public class DailyTrainingReviewService {
                OR EXISTS(SELECT 1 FROM daily_training_assessments d WHERE d.user_id=c.user_id AND d.data_generation=c.data_generation
                  AND d.needs_recheck AND(d.next_check_at IS NULL OR d.next_check_at<=?)
                  AND d.workout_date<=((?::timestamptz AT TIME ZONE c.time_zone)-interval '4 hours')::date-1 AND %s )
-            ORDER BY c.reviewed_through,c.user_id LIMIT 20
+            ORDER BY c.reviewed_through,c.user_id LIMIT 100
             """.formatted(UNSTOPPED),(r,i)->new Owner(r.getObject(1,UUID.class),r.getLong(2)),at,at,at);
         int reviewed=0;
         for(var owner:owners)try{reviewed+=Objects.requireNonNull(writes.execute(tx->review(owner.id(),owner.generation(),now)));}

@@ -6,6 +6,7 @@ import com.overload.overload_server.observability.OperationalLog;
 import org.slf4j.event.Level;
 import com.overload.overload_server.account.AccountProvisioningService;
 import com.overload.overload_server.account.VerifiedIdentity;
+import com.overload.overload_server.security.SessionReauthentication;
 import com.overload.overload_server.security.VerifiedSessionLogin;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -50,6 +51,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -67,22 +69,20 @@ public class GoogleOidcSecurity {
 	private final AccountProvisioningService accounts;
 	private final VerifiedSessionLogin sessions;
 	private final HttpClient tokenHttpClient;
-	private final org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication;
-	private final GoogleContactSecurity contact;
+	private final com.overload.overload_server.auth.email.GoogleSignup signup;
 	private final GoogleLinkSecurity linking;
 	private final GoogleFrontendReturn frontend;
     private final String adminOrigin;
 
 	public GoogleOidcSecurity(ClientRegistrationRepository clients, JdbcTemplate jdbc, PlatformTransactionManager manager,
 			SessionRepository<? extends Session> repository, AccountProvisioningService accounts, VerifiedSessionLogin sessions,
-			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, org.springframework.beans.factory.ObjectProvider<GoogleReauthenticationSecurity> reauthentication, GoogleContactSecurity contact,GoogleLinkSecurity linking, GoogleFrontendReturn frontend, @org.springframework.beans.factory.annotation.Value("${OVERLOAD_ADMIN_ORIGIN:}") String adminOrigin) {
+			@Qualifier("googleTokenHttpClient") HttpClient tokenHttpClient, com.overload.overload_server.auth.email.GoogleSignup signup,GoogleLinkSecurity linking, GoogleFrontendReturn frontend, @org.springframework.beans.factory.annotation.Value("${OVERLOAD_ADMIN_ORIGIN:}") String adminOrigin) {
 		this.clients = clients;
 		this.pending = new JdbcAuthorizationRequestRepository(jdbc, manager, repository);
 		this.accounts = accounts;
 		this.sessions = sessions;
 		this.tokenHttpClient = tokenHttpClient;
-		this.reauthentication = reauthentication;
-		this.contact=contact;
+		this.signup=signup;
 		this.linking=linking;
 		this.frontend=frontend; this.adminOrigin=adminOrigin;
 	}
@@ -149,19 +149,26 @@ public class GoogleOidcSecurity {
 						SecurityContextHolder.clearContext();
 						var presented = request.getAttribute(SignupDocuments.ATTEMPT_ATTRIBUTE);
 						var account = exactGet(request,ADMIN_CALLBACK) ? accounts.confirmOperatorLogin(identity,loginGeneration)
-                                : accounts.provisionForLogin(identity, loginGeneration,
-								presented instanceof SignupDocuments.Presented documents ? documents : null);
-						sessions.establish(request, response, account.id(), deviceId, null);
+								: signup.begin(request, user.getIdToken(), identity, deviceId, loginGeneration,
+                                    presented instanceof SignupDocuments.Presented documents ? documents : null);
+                        if (account == null) {
+                            redirect(request,response,frontend.pending());
+                            return;
+                        }
+						sessions.establish(request, response, account.id(), deviceId, null,
+                                () -> accounts.requireCurrentGoogleLogin(account.id(), identity, loginGeneration));
 						OperationalLog.event(Level.INFO, "auth", "auth-oidc", "auth.oidc.session_established", "SUCCESS")
 								.log("Google login session established");
 						redirect(request,response,exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/":frontend.success());
+					} catch (AccountProvisioningService.AccountSuspended suspended) {
+						fail(request, response, exactGet(request,ADMIN_CALLBACK) ? failure(request) : frontend.suspended(suspended.reason()));
 					} catch (RuntimeException exception) {
 						OperationalLog.failure("auth-oidc", "auth.oidc.session_failed", "SESSION_ESTABLISHMENT", exception, Level.WARN);
 						fail(request, response);
 					}
 				})
 				.failureHandler((request, response, exception) -> {
-					GoogleBoundOidcSecurity.recordCallbackFailure(exception);
+					recordCallbackFailure(exception);
 					fail(request, response);
 				})
 				.withObjectPostProcessor(new ObjectPostProcessor<OAuth2LoginAuthenticationFilter>() {
@@ -184,9 +191,6 @@ public class GoogleOidcSecurity {
 					}
 				}));
 		http.addFilterBefore(new BrowserBoundary(), OAuth2AuthorizationRequestRedirectFilter.class);
-		var experimental=reauthentication.getIfAvailable();
-		if(experimental!=null){experimental.configure(http,tokenClient,users);}
-		contact.configure(http,tokenClient,users);
 		linking.configure(http,tokenClient,users);
 	}
 
@@ -216,6 +220,14 @@ public class GoogleOidcSecurity {
 				}).build();
 	}
 
+	/** Expected user outcomes stay out of the operational log; everything else is recorded without details. */
+	static void recordCallbackFailure(RuntimeException failure) {
+		if (failure instanceof SessionReauthentication.SessionChanged) return;
+		if (failure instanceof OAuth2AuthorizationException oauth && Set.of("access_denied", "authorization_request_not_found",
+				"invalid_state_parameter", "invalid_grant", "google_exchange_failed").contains(oauth.getError().getErrorCode())) return;
+		OperationalLog.failure("auth-oidc", "auth.oidc.callback_failed", "CALLBACK_FAILED", failure, Level.WARN);
+	}
+
 	private static boolean exactGet(HttpServletRequest request, String path) {
 		return "GET".equals(request.getMethod()) && (request.getContextPath() + path).equals(request.getRequestURI());
 	}
@@ -227,7 +239,13 @@ public class GoogleOidcSecurity {
 		response.setHeader("Location", path.startsWith("/") ? request.getContextPath() + path : path);
 	}
 
-	private void fail(HttpServletRequest request, HttpServletResponse response) {
+	private String failure(HttpServletRequest request) {
+		return exactGet(request,ADMIN_START)||exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/?login=failed":frontend.failure();
+	}
+
+	private void fail(HttpServletRequest request, HttpServletResponse response) { fail(request, response, failure(request)); }
+
+	private void fail(HttpServletRequest request, HttpServletResponse response, String destination) {
 		SecurityContextHolder.clearContext();
 		try {
 			if (request.getSession(false) != null) {
@@ -236,7 +254,7 @@ public class GoogleOidcSecurity {
 		} catch (RuntimeException cleanupFailure) {
 			// Store failure must not turn into a success redirect or leak provider/request details.
 		}
-		redirect(request,response,exactGet(request,ADMIN_START)||exactGet(request,ADMIN_CALLBACK)?adminOrigin+"/?login=failed":frontend.failure());
+		redirect(request,response,destination);
 	}
 
 	private final class BrowserBoundary extends OncePerRequestFilter {

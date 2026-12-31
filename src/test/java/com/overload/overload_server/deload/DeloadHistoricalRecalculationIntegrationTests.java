@@ -46,7 +46,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
         app=new SpringApplicationBuilder(OverloadServerApplication.class,EmailOtpFixtures.class,WorkoutReadFixtures.class).web(WebApplicationType.SERVLET).run(
             "--spring.profiles.active=local,integration","--spring.datasource.url="+POSTGRES.getJdbcUrl(),"--spring.datasource.username="+POSTGRES.getUsername(),"--spring.datasource.password="+POSTGRES.getPassword(),
             "--server.address=127.0.0.1","--server.port=0","--OTP_HMAC_KEY="+Base64.getEncoder().encodeToString(key),"--OTP_EMAIL_ENABLED=false",
-            "--GOOGLE_OIDC_ENABLED=false","--GOOGLE_REAUTH_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
+            "--GOOGLE_OIDC_ENABLED=false","--spring.session.jdbc.cleanup-cron=-","--logging.level.root=WARN","--spring.main.banner-mode=off");
         jdbc=app.getBean(JdbcTemplate.class);
     }
     @AfterAll static void stop() {if(app!=null)app.close();}
@@ -60,7 +60,7 @@ class DeloadHistoricalRecalculationIntegrationTests {
         clock("2026-11-01T19:00:00Z");jdbc.update("DELETE FROM email_otp_rate_limits");app.getBean(EmailOtpFixtures.FakeSender.class).reset();
         browser=new Browser();browser.login();owner=UUID.fromString(JSON.readTree(browser.get("/__otp_test__/me").body()).get("id").asString());
         jdbc.update("DELETE FROM deload_analysis_versions WHERE user_id=?",owner);jdbc.update("UPDATE users SET created_at='2026-01-01T00:00:00Z' WHERE id=?",owner);
-        app.getBean(DeloadAnalysisService.class).adoptExisting(owner,0,from);append(owner,0,1,true,0,from,"TIME_ZONE_SET");finalizer=app.getBean(DeloadWeeklyFinalization.class);
+        DeloadAnalysisFixtures.begin(app,owner,0,from);append(owner,0,1,true,0,from,"TIME_ZONE_SET");finalizer=app.getBean(DeloadWeeklyFinalization.class);
     }
     @AfterEach void resetObserver() {WorkoutReadFixtures.observer=null;if(browser!=null)browser.close();}
     static void clock(String value) {EmailOtpFixtures.CLOCK.advance(Duration.between(EmailOtpFixtures.CLOCK.instant(),Instant.parse(value)));}

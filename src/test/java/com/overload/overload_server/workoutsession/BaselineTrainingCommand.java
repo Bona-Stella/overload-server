@@ -98,7 +98,7 @@ public final class BaselineTrainingCommand {
             try (var app = start(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword(), true)) {
                 var jdbc = app.getBean(JdbcTemplate.class);
                 require(DATABASE.equals(jdbc.queryForObject("SELECT current_database()", String.class)), "Wrong fixture database");
-                require("86".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
+                require("91".equals(jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
                         String.class)), "Wrong schema version");
                 var accountCreated = plan.days().getFirst().date().atStartOfDay(source.zone).toInstant();
                 jdbc.execute("""
@@ -163,7 +163,7 @@ public final class BaselineTrainingCommand {
                         "--server.address=127.0.0.1", "--server.port=0", "--overload.exercise-demo.enabled=false",
                         "--overload.workout.review.enabled=false", "--overload.workout.expiry.enabled=false", "--overload.auth.cleanup.cron=-",
                         "--OTP_HMAC_KEY=" + Base64.getEncoder().encodeToString(key), "--OTP_EMAIL_ENABLED=false",
-                        "--GOOGLE_OIDC_ENABLED=false", "--GOOGLE_REAUTH_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
+                        "--GOOGLE_OIDC_ENABLED=false", "--spring.session.jdbc.cleanup-cron=-",
                         "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
         return new SpringApplicationBuilder(OverloadServerApplication.class, EmailOtpFixtures.class)
                 .web(migrate ? WebApplicationType.SERVLET : WebApplicationType.NONE)
@@ -198,9 +198,10 @@ public final class BaselineTrainingCommand {
 
     private static void verifyGrowth(tools.jackson.databind.JsonNode history, boolean assistance) {
         var points = history.path("points");
-        require(points.isArray() && points.size() >= 3, "Missing official approval milestones");
+        require(points.isArray() && growthWeights(history).size() >= 4, "Missing official approval milestones");
         boolean improving = false, regression = false;
         for (var point : points) {
+            if (point.path("source").asString().equals("FIRST_WORKOUT")) continue;
             var next = new BigDecimal(point.path("approvedWeightKg").asString());
             var previous = new BigDecimal(point.path("previousWeightKg").asString());
             int change = next.compareTo(previous);
@@ -211,7 +212,8 @@ public final class BaselineTrainingCommand {
     }
 
     private static List<String> growthWeights(tools.jackson.databind.JsonNode growth) {
-        var points = List.copyOf(growth.path("points").values());
+        var points = growth.path("points").values().stream()
+                .filter(point -> !point.path("source").asString().equals("FIRST_WORKOUT")).toList();
         var result = new ArrayList<String>();
         result.add(points.getLast().path("previousWeightKg").asString());
         for (var p : points.reversed()) result.add(p.path("approvedWeightKg").asString());

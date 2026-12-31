@@ -34,6 +34,13 @@ final class StatisticsCalculator {
         Input(List<Session> sessions, List<SetFact> sets, List<CardioFact> cardio) {
             this(sessions, sets, cardio, Map.of(), Map.of());
         }
+        Input within(StatisticsQuery period) {
+            var kept = sessions.stream().filter(s -> period.contains(s.date())).toList();
+            if (kept.size() == sessions.size()) return this;
+            var ids = kept.stream().map(Session::id).collect(java.util.stream.Collectors.toSet());
+            return new Input(kept, sets.stream().filter(s -> ids.contains(s.sessionId())).toList(),
+                    cardio.stream().filter(c -> ids.contains(c.sessionId())).toList(), cardioCategories, replacements);
+        }
     }
     record PlannedWeight(LocalDate date, UUID standardId, String name, int sets) { }
     private record CardioKey(String kind, String name) { }

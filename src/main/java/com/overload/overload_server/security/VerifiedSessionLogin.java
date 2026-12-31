@@ -1,5 +1,7 @@
 package com.overload.overload_server.security;
 
+import com.overload.overload_server.admin.AdminAccess;
+import com.overload.overload_server.admin.AdminScope;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -23,14 +25,16 @@ public class VerifiedSessionLogin {
 	private final SessionRepository<? extends Session> storedSessions;
 	private final SessionPolicy policy;
 	private final AuthDeviceSessions devices;
+	private final AdminAccess admins;
 	private final TransactionTemplate transaction;
 
 	public VerifiedSessionLogin(AuthenticationSessionService sessions, SessionRepository<? extends Session> storedSessions,
-			SessionPolicy policy, AuthDeviceSessions devices, PlatformTransactionManager manager) {
+			SessionPolicy policy, AuthDeviceSessions devices, AdminAccess admins, PlatformTransactionManager manager) {
 		this.sessions = sessions;
 		this.storedSessions = storedSessions;
 		this.policy = policy;
 		this.devices = devices;
+		this.admins = admins;
 		this.transaction = new TransactionTemplate(manager);
 	}
 
@@ -49,7 +53,8 @@ public class VerifiedSessionLogin {
 			transaction.executeWithoutResult(status -> {
 				devices.lockAccount(verifiedUserId);
 				validateCredential.run();
-                devices.validateLogin(verifiedUserId, com.overload.overload_server.admin.AdminScope.isAdmin(request));
+				boolean admin = AdminScope.isAdmin(request);
+				devices.validateLogin(verifiedUserId, admin);
 				sessions.establishAfterVerification(request, response, verifiedUserId);
 				var proof=emailVerification==null?null:emailVerification.bind(verifiedUserId,request.getSession().getId());
 				if(proof!=null){request.getSession().setAttribute(EmailOwnershipProof.ATTRIBUTE,proof);}
@@ -66,7 +71,9 @@ public class VerifiedSessionLogin {
 						|| !java.util.Objects.equals(proof,stored.getAttribute(EmailOwnershipProof.ATTRIBUTE))) {
 					throw new IllegalStateException();
 				}
-				devices.register(stored.getId(), expected, deviceId, request.getHeader("User-Agent"), com.overload.overload_server.admin.AdminScope.isAdmin(request));
+				devices.register(stored.getId(), expected, deviceId, request.getHeader("User-Agent"), admin);
+				// An administrator session exists only together with its access record.
+				if (admin) admins.recordLogin(request, verifiedUserId, emailVerification == null ? "GOOGLE" : "EMAIL_OTP");
 			});
 		} catch (RuntimeException exception) {
 			SecurityContextHolder.clearContext();

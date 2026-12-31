@@ -41,11 +41,9 @@ import java.util.List;
 public class SecurityConfiguration {
 
 	private final ObjectProvider<GoogleOidcSecurity> google;
-	private final ObjectProvider<PrivateReviewAccess> privateReview;
 
-	public SecurityConfiguration(ObjectProvider<GoogleOidcSecurity> google, ObjectProvider<PrivateReviewAccess> privateReview) {
+	public SecurityConfiguration(ObjectProvider<GoogleOidcSecurity> google) {
 		this.google = google;
-		this.privateReview = privateReview;
 	}
 
 	@Bean
@@ -101,9 +99,10 @@ public class SecurityConfiguration {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionPolicy policy,
 			HttpSessionCsrfTokenRepository csrf, HttpSessionSecurityContextRepository contexts, AuthDeviceSessions devices,
-			Environment environment, LocalCatalogLogin demo, ObjectProvider<com.overload.overload_server.admin.AdminAccess> adminAccess) throws Exception {
+			Environment environment, LocalCatalogLogin demo, ObjectProvider<com.overload.overload_server.admin.AdminAccess> adminAccess,
+            com.overload.overload_server.workoutsession.WorkoutSessionService workouts) throws Exception {
 		boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
-		boolean publicDemo = environment.getProperty("OVERLOAD_PUBLIC_DEMO_LOGIN_ENABLED", Boolean.class, false);
+		var expiry = new SessionExpiryFilter(policy, devices, workouts);
 		AccessDeniedHandler denied = (request, response, exception) -> {
 			var authentication = SecurityContextHolder.getContext().getAuthentication();
 			boolean anonymous = authentication == null || !authentication.isAuthenticated()
@@ -118,17 +117,17 @@ public class SecurityConfiguration {
 						"POST".equals(request.getMethod())
 								&& (request.getContextPath() + "/api/v1/health").equals(request.getRequestURI())))
 				.authorizeHttpRequests(authorize -> authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-						.requestMatchers(request -> production && PrivateReviewAccess.LOGIN_PATH.equals(request.getServletPath())).denyAll()
 						.requestMatchers(request -> adminAccess.getIfAvailable()==null && com.overload.overload_server.admin.AdminScope.isAdmin(request)).denyAll()
                         .requestMatchers("/api/v1/health").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/app-version").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/csrf", "/api/v1/admin/auth/csrf", "/api/v1/admin/auth/options", "/api/v1/admin/auth/google/admin-google", "/api/v1/admin/auth/google/callback").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/admin/auth/email-otp/request", "/api/v1/admin/auth/email-otp/verify").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/oauth2/authorization/google",
-								"/login/oauth2/code/google", "/auth/google/failure", "/auth/google/reauth/failure", "/auth/google/contact/failure", "/auth/google/link/failure").permitAll()
+								"/login/oauth2/code/google", "/auth/google/failure", "/api/v1/auth/google/signup", "/auth/google/link/failure").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST,
+								"/api/v1/auth/google/signup/request", "/api/v1/auth/google/signup/verify", "/api/v1/auth/google/signup/cancel",
 								"/api/v1/auth/email-otp/request", "/api/v1/auth/email-otp/verify",
-								"/api/v1/auth/public-demo/login", PrivateReviewAccess.LOGIN_PATH).permitAll()
+								"/api/v1/auth/public-demo/login").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/exercises").denyAll()
 						.requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/exercises/*").denyAll()
 						.anyRequest().authenticated())
@@ -138,18 +137,23 @@ public class SecurityConfiguration {
 						.addLogoutHandler((request, response, authentication) -> {
 							var session = request.getSession(false);
 							if (session != null && authentication != null && authentication.getPrincipal() instanceof SessionPrincipal principal) {
-								devices.revokeCurrent(principal.userId(), session.getId());
+								var device = com.overload.overload_server.account.PublicDemoAccount.is(principal.userId())
+                                        ? devices.currentDevice(principal.userId(), session.getId()) : null;
+                                devices.revokeCurrent(principal.userId(), session.getId());
+                                if (device != null) workouts.expireDemoDevice(device);
+								var operators = adminAccess.getIfAvailable();
+								if (operators != null && com.overload.overload_server.admin.AdminScope.isAdmin(request)) {
+									operators.recordLogout(request, principal.userId());
+								}
 							}
 						})
 						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)))
-				.addFilterAfter(new SessionExpiryFilter(policy, devices), SecurityContextHolderFilter.class)
-			.addFilterAfter(new PublicDemoRestrictions(() -> !production || publicDemo && demo.demoReady()),
+				.addFilterAfter(expiry, SecurityContextHolderFilter.class)
+			.addFilterAfter(new PublicDemoRestrictions(() -> production ? demo.demoState() : LocalCatalogLogin.DemoState.READY, expiry::endLogin),
 					org.springframework.security.web.csrf.CsrfFilter.class)
 				.addFilterAfter(new ReauthenticationResponseFilter(), SessionExpiryFilter.class);
         var admin = adminAccess.getIfAvailable();
         if(admin != null) http.addFilterAfter(admin.filter(), SessionExpiryFilter.class);
-		var review = privateReview.getIfAvailable();
-		if (review != null) http.addFilterAfter(review.filter(), SessionExpiryFilter.class);
 		var oidc = google.getIfAvailable();
 		if (oidc != null) {
 			oidc.configure(http);

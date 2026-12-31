@@ -68,6 +68,23 @@ final class DeloadPeriodRequests {
         return write(body);
     }
 
+    static DeloadTemporaryPlans.BulkDelete bulkDelete(String raw) {
+        var body = parse(raw);
+        fields(body, "dataGeneration", "expectedVersion", "requestId", "routines");
+        var routines = body.get("routines");
+        if (!routines.isArray() || routines.isEmpty()) throw invalid();
+        var seen = new HashSet<UUID>();
+        var targets = new ArrayList<DeloadTemporaryPlans.DeleteTarget>();
+        for (var item : routines) {
+            fields(item, "id", "expectedVersion");
+            var id = id(text(item, "id"));
+            if (!seen.add(id)) throw invalid();
+            targets.add(new DeloadTemporaryPlans.DeleteTarget(id, counter(item.get("expectedVersion"))));
+        }
+        targets.sort(Comparator.comparing(DeloadTemporaryPlans.DeleteTarget::id));
+        return new DeloadTemporaryPlans.BulkDelete(write(body), List.copyOf(targets));
+    }
+
     static DeloadTemporaryPlans.ScheduleChange schedule(String raw) {
         var body = parse(raw);
         boolean swap = body.has("swap");

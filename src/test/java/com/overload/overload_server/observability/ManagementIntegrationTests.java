@@ -42,8 +42,10 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "management.server.port=0",
                 "spring.datasource.hikari.maximum-pool-size=3", "spring.datasource.hikari.minimum-idle=0",
                 "spring.datasource.hikari.connection-timeout=4000", "GOOGLE_OIDC_ENABLED=false",
-                "GOOGLE_REAUTH_ENABLED=false", "OTP_EMAIL_ENABLED=false",
+                "OTP_EMAIL_ENABLED=false",
                 "overload.workout.expiry.enabled=false", "overload.workout.review.enabled=false",
+                // Leaves the readiness check as the only background reader, so waiting connections count its checks alone.
+                "overload.recovery.settlement-delay-ms=3600000",
                 "spring.session.jdbc.cleanup-cron=-", "overload.diagnostics.enabled=true",
                 "overload.diagnostics.origins=http://fixture.invalid"
         })
@@ -97,7 +99,7 @@ class ManagementIntegrationTests {
             assertThat(waitReadiness(http, 200)).isLessThan(Duration.ofSeconds(15));
             assertThat(ops(http, "/health/liveness").body()).isEqualTo("{\"status\":\"UP\"}");
             assertThat(jdbc.queryForObject("SELECT max(installed_rank) FROM flyway_schema_history WHERE success", Integer.class))
-                    .isEqualTo(86);
+                    .isEqualTo(91);
 
             for (int i = 0; i < 12; i++) {
                 var response = authenticated(http, product, "/api/v1/health/fixture/" + UUID.randomUUID(), session);
@@ -185,7 +187,7 @@ class ManagementIntegrationTests {
     }
 
     private String login(HttpClient http, int port) throws Exception {
-        jdbc.update("INSERT INTO users(id) VALUES (?) ON CONFLICT DO NOTHING", SecurityFixtures.USER_ID);
+        com.overload.testfixture.EmailOtpFixtures.insertMember(application, SecurityFixtures.USER_ID);
         var csrf = send(http, port, "GET", "/api/v1/auth/csrf", null, false);
         var anonymous = csrf.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/__test__/login"))

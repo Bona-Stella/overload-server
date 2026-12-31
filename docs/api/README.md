@@ -1,8 +1,6 @@
 # Overload HTTP API 인덱스
 
-2026-12-14 KST 기준 `overload-server` 소스의 제품 HTTP 경로는 **114개**다. 메서드와 전체 경로를 한 건으로 센다. 23개 Controller의 112개 매핑에 Security 로그아웃과 진단 수집 필터의 2개 매핑을 포함한다. `/api/v1` 102개와 Google OAuth 브라우저 플로우 12개로 구성된다. OAuth의 활성 필터와 비활성 시 fallback Controller는 같은 HTTP 경로이므로 한 번 센다. 인벤토리는 경로 목록이며 각 표의 계약 문서가 요청·응답과 정책을 설명한다.
-
-**WORK 11 API Docs 감사 COMPLETE.** 제품 경로 114/114의 문서와 인덱스 연결을 확인했다. 별도 루프백 관리 경로 5개도 아래에 기록했다. Backend `534ab07`의 소스와 문서를 정적으로 대조했다. 전체 API 요청·응답을 실제 서버에 재전송하는 검증은 감사 범위에서 제외했다. 감사에서 Swagger/OpenAPI 의존성과 런타임 엔드포인트는 발견되지 않았다. [감사 결과와 검증 범위](../../../overload-pwa/docs/engineering/reports/WORK11-TECHNICAL-CLOSEOUT.md#backend-api-docs-감사)
+제품 HTTP 경로의 목록이다. 요청·응답과 정책은 각 표의 계약 문서가 설명한다. 관리자 경로는 [관리자 API](admin.md)에 따로 있다.
 
 ## 공통 HTTP 계약
 
@@ -12,6 +10,14 @@
 - 백엔드 응답의 `Retry-After`는 이메일 OTP 계열의 초 단위 제한과 진단 수집의 `429`에서 제공한다. 업스트림이나 게이트웨이 오류는 자체 HTTP 상태와 헤더를 가질 수 있다. 운동 요청의 재확인 및 동일 쓰기 ID 재사용은 해당 업무 계약에서 허용하는 경우에만 적용한다. [이메일 OTP](../engineering/email-otp.md#http-계약) · [운동 세션](workout-sessions.md)
 
 ## 제품 경로
+
+### 회원 문의 (1)
+
+[문의 접수](support-inquiries.md) · [관리자 문의 관리](admin.md#문의-관리). 로그인한 회원만 쓰며 공개 체험 계정은 거절한다.
+
+| 메서드 | HTTP 경로 |
+| --- | --- |
+| `POST` | `/api/v1/support/inquiries` |
 
 ### 상태·버전·진단 (3)
 
@@ -23,42 +29,49 @@
 | `POST` | `/api/v1/diagnostics/client` |
 | `GET` | `/api/v1/health` |
 
-### 인증·세션 및 OAuth (30)
+### 사용 가이드 (2)
 
-[인증·세션 HTTP 계약](authentication.md) · [PWA 인증 호출](../../../overload-pwa/src/features/auth/api.ts). OAuth 콜백은 공급자 응답과 브라우저 탐색으로 유입된다.
+[계정별 가이드 상태](guide-states.md). 로그인한 회원만 쓰며 공개 체험 계정은 두 요청 모두 거절한다.
+
+| 메서드 | HTTP 경로 |
+| --- | --- |
+| `GET` | `/api/v1/guide-states` |
+| `PATCH` | `/api/v1/guide-states` |
+
+### 인증·세션 및 OAuth (32)
+
+[인증·세션 HTTP 계약](authentication.md) · [PWA 인증 호출](../../../overload-pwa/src/features/auth/api.ts). OAuth 콜백 조건은 개별 계약을 따른다.
 
 | 메서드 | HTTP 경로 |
 | --- | --- |
 | `GET` | `/api/v1/auth/csrf` |
+| `GET` | `/api/v1/auth/session` |
 | `GET` | `/api/v1/auth/devices` |
 | `PATCH` | `/api/v1/auth/devices/current` |
 | `POST` | `/api/v1/auth/devices/logout` |
+| `POST` | `/api/v1/auth/logout` |
+| `POST` | `/api/v1/auth/public-demo/login` |
 | `POST` | `/api/v1/auth/email-otp/request` |
 | `POST` | `/api/v1/auth/email-otp/verify` |
 | `GET` | `/api/v1/auth/identities` |
-| `POST` | `/api/v1/auth/identities/email/link` |
-| `POST` | `/api/v1/auth/identities/email/unlink` |
 | `POST` | `/api/v1/auth/identities/google/unlink` |
-| `POST` | `/api/v1/auth/logout` |
 | `GET` | `/api/v1/auth/reauth/email/contact` |
-| `POST` | `/api/v1/auth/reauth/email/registration/cancel` |
-| `POST` | `/api/v1/auth/reauth/email/registration/request` |
-| `POST` | `/api/v1/auth/reauth/email/registration/verify` |
 | `POST` | `/api/v1/auth/reauth/email/request` |
 | `POST` | `/api/v1/auth/reauth/email/verify` |
-| `GET` | `/api/v1/auth/session` |
-| `GET` | `/auth/google/contact/failure` |
+| `POST` | `/api/v1/auth/reauth/email/cancel` |
+| `POST` | `/api/v1/auth/reauth/email/change/request` |
+| `POST` | `/api/v1/auth/reauth/email/change/verify` |
+| `POST` | `/api/v1/auth/reauth/email/change/cancel` |
+| `GET` | `/api/v1/auth/google/signup` |
+| `POST` | `/api/v1/auth/google/signup/request` |
+| `POST` | `/api/v1/auth/google/signup/verify` |
+| `POST` | `/api/v1/auth/google/signup/cancel` |
 | `GET` | `/auth/google/failure` |
 | `GET` | `/auth/google/link/failure` |
-| `GET` | `/auth/google/reauth/failure` |
 | `GET` | `/login/oauth2/code/google` |
-| `GET` | `/login/oauth2/code/google-contact` |
 | `GET` | `/login/oauth2/code/google-link` |
-| `GET` | `/login/oauth2/code/google-reauth` |
 | `GET` | `/oauth2/authorization/google` |
-| `POST` | `/oauth2/contact/google` |
 | `POST` | `/oauth2/link/google` |
-| `POST` | `/oauth2/reauth/google` |
 
 ### 운동 세션·설정·활성 세션 조회 (24)
 
@@ -91,7 +104,7 @@
 | `GET` | `/api/v1/workout-settings` |
 | `PATCH` | `/api/v1/workout-settings` |
 
-### 루틴·조합 메모·장비 선호 (12)
+### 루틴·조합 메모·장비 선호 (13)
 
 [루틴, 조합 메모 및 제조사 선호](routine-management.md) · [PWA 운동·루틴 호출](../../../overload-pwa/src/features/workout-online/api.ts).
 
@@ -101,6 +114,7 @@
 | `PUT` | `/api/v1/exercise-combination-memos/{exerciseId}` |
 | `GET` | `/api/v1/routines` |
 | `POST` | `/api/v1/routines` |
+| `DELETE` | `/api/v1/routines` |
 | `DELETE` | `/api/v1/routines/{id}` |
 | `GET` | `/api/v1/routines/{id}` |
 | `PUT` | `/api/v1/routines/{id}` |
@@ -112,7 +126,7 @@
 
 ### 표준 운동·시연 (7)
 
-[표준 운동 카탈로그와 시연](standard-exercise-catalog.md) · [PWA 운동·루틴 호출](../../../overload-pwa/src/features/workout-online/api.ts). 고정 시연 PoC 경로를 포함한다.
+[표준 운동 카탈로그와 시연](standard-exercise-catalog.md) · [PWA 운동·루틴 호출](../../../overload-pwa/src/features/workout-online/api.ts). 고정 대상 시연 확인 경로를 포함한다.
 
 | 메서드 | HTTP 경로 |
 | --- | --- |
@@ -152,9 +166,9 @@
 | `PUT` | `/api/v1/weekly-schedule/presets/{id}/name` |
 | `PUT` | `/api/v1/weekly-schedule/rotation` |
 
-### 디로딩 (22)
+### 디로딩 (23)
 
-[분석·추천·자격](deload-analysis.md) · [디로딩 기간과 임시 계획](deload-periods.md) · [G5 디로딩 세션](workout-sessions.md#g5-2-디로딩-세션) · [PWA 디로딩 호출](../../../overload-pwa/src/features/deload/api.ts).
+[분석·추천·자격](deload-analysis.md) · [디로딩 기간과 임시 계획](deload-periods.md) · [디로딩 세션](workout-sessions.md#g5-2-디로딩-세션) · [PWA 디로딩 호출](../../../overload-pwa/src/features/deload/api.ts).
 
 | 메서드 | HTTP 경로 |
 | --- | --- |
@@ -171,6 +185,7 @@
 | `POST` | `/api/v1/deload-periods/{period}/method/preview` |
 | `PUT` | `/api/v1/deload-periods/{period}/return-to-general` |
 | `POST` | `/api/v1/deload-periods/{period}/routines` |
+| `DELETE` | `/api/v1/deload-periods/{period}/routines` |
 | `DELETE` | `/api/v1/deload-periods/{period}/routines/{routine}` |
 | `PUT` | `/api/v1/deload-periods/{period}/routines/{routine}` |
 | `PUT` | `/api/v1/deload-periods/{period}/routines/{routine}/retention` |
@@ -190,6 +205,16 @@
 | `DELETE` | `/api/v1/account` |
 | `POST` | `/api/v1/account/workout-reset` |
 
+### 공지 (3)
+
+[공지사항과 계정별 읽음](notices.md)
+
+| 메서드 | HTTP 경로 |
+| --- | --- |
+| `GET` | `/api/v1/notices` |
+| `GET` | `/api/v1/notices/{id}` |
+| `PUT` | `/api/v1/notices/{id}/read` |
+
 ## 별도 관리 리스너
 
 관리 기능 활성화 시 전용 루프백 포트에서 다음 5개 GET을 허용한다. 검증된 관리 헤더가 필수이며 Origin, Cookie, Authorization을 받지 않는다. Health 계열은 query를 받지 않는다. 기본 배포 설정에서는 관리 리스너가 비활성이다. 공용 게이트웨이는 관리 경로를 차단한다. [Health와 내부 지표](../../../overload-pwa/docs/engineering/observability.md#일반-health와-내부-지표)
@@ -202,10 +227,10 @@
 | `GET` | `/actuator/metrics` |
 | `GET` | `/actuator/metrics/{metricName}` |
 
-프레임워크의 암묵적 HEAD/OPTIONS, 오류 dispatch의 `/error`, PWA 정적 복귀 화면 및 외부 공급자 URL은 제품 매핑 합계에서 제외한다.
+프레임워크의 암묵적 HEAD/OPTIONS, 오류 dispatch의 `/error`, PWA 정적 복귀 화면과 외부 공급자 URL은 목록에 넣지 않는다.
 
 ## 문서 갱신 기준
 
 Controller 매핑, Security와 필터, 요청·응답 DTO, 오류 처리에서 현재 동작을 대조한다. 각 API 계약은 메서드와 경로, 변수와 query, 필수·선택·기본값, 요청 및 응답 형태와 nullable 조건, 성공·실패 상태, 인증·권한·CSRF, 적용되는 오류 코드와 재시도·멱등성·동시성 조건을 설명한다. 예제는 같은 DTO 및 상태를 사용한다. 공통 규칙은 이 문서에 두고 API별 예외는 각 계약에 기록한다.
 
-API 변경 작업에서 이 인덱스와 영향받는 계약 및 PWA 호출을 함께 점검한다. 변경된 경로와 계약은 같은 작업에서 갱신한다. 출시 계획이나 과거 단계의 검증 결과는 현재 HTTP 계약과 구분해 해당 설계서 또는 단계 보고서에 기록한다.
+API 변경 작업에서 이 인덱스와 영향받는 계약 및 PWA 호출을 함께 점검한다. 변경된 경로와 계약은 같은 작업에서 갱신한다. 과거 단계의 검증 결과는 계약에 적지 않는다.

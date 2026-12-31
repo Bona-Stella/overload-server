@@ -50,8 +50,7 @@ public final class EmailKeyRotation {
 			if (!previous.keyCheck().equals(next.keyCheck())) retireExpiredOtpState(jdbc, now);
 
 			int updated = rewrite(jdbc, "auth_identities", "subject", " WHERE provider = 'email'", previous, next);
-			updated += rewrite(jdbc, "user_reauthentication_emails", "email_lookup", "", previous, next);
-			updated += rewrite(jdbc, "reauth_email_candidates", "email_lookup", "", previous, next);
+			jdbc.update("DELETE FROM google_signup_attempts");
 			var check = next.keyCheck();
 			jdbc.update("UPDATE email_key_configuration SET key_check = ? WHERE singleton", next.encrypt(check, check));
 			EmailKeyConfiguration.verify(next, jdbc.queryForObject(KEY_CHECK, byte[].class));
@@ -65,8 +64,7 @@ public final class EmailKeyRotation {
 				SELECT EXISTS (SELECT FROM email_otp_challenges WHERE expires_at > ?)
 				    OR EXISTS (SELECT FROM email_otp_limits WHERE failure_window_end > ? OR last_issued_at > ?)
 				    OR EXISTS (SELECT FROM email_otp_rate_limits WHERE window_started_at > ?)
-				    OR EXISTS (SELECT FROM reauth_email_candidates WHERE consumed_at IS NULL
-				               AND invalidated_at IS NULL AND expires_at > ?)
+				    OR EXISTS (SELECT FROM google_signup_attempts WHERE expires_at > ?)
 				""", Boolean.class, cut, cut, Timestamp.from(now.minus(OtpChallenges.RESEND_DELAY)),
 				Timestamp.from(now.minus(OtpChallenges.REQUEST_WINDOW)), cut))) {
 			throw new IllegalStateException("Wait for outstanding authentication windows to expire");

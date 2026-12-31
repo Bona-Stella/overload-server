@@ -75,7 +75,7 @@ class SecuritySessionIntegrationTests {
 		CLOCK.reset();
 		application = startApplication(true, false);
 		jdbc = application.getBean(JdbcTemplate.class);
-		jdbc.update("INSERT INTO users (id) VALUES (?)", SecurityFixtures.USER_ID);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,SecurityFixtures.USER_ID);
 	}
 
 	@BeforeEach
@@ -185,6 +185,30 @@ class SecuritySessionIntegrationTests {
 	}
 
 	@Test
+	void repeatedReadsStoreTheLoginAtMostOncePerMinute() throws Exception {
+		login();
+		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		var stored = "SELECT s.xmin::text || ' ' || d.xmin::text FROM spring_session s JOIN auth_device_sessions d ON d.spring_session_primary_id = s.primary_id";
+		var expiry = "SELECT expiry_time FROM spring_session";
+		var before = jdbc.queryForObject(stored, String.class);
+		long deadline = jdbc.queryForObject(expiry, Long.class);
+		for (int i = 0; i < 3; i++) assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		CLOCK.advance(Duration.ofSeconds(30));
+		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		assertThat(jdbc.queryForObject(stored, String.class)).isEqualTo(before);
+
+		CLOCK.advance(Duration.ofSeconds(31));
+		jdbc.update("UPDATE spring_session SET last_access_time = last_access_time - 61000");
+		assertThat(request("GET", "/__test__/me", null).statusCode()).isEqualTo(200);
+		assertThat(jdbc.queryForObject("SELECT last_authenticated_at FROM auth_device_sessions", java.sql.Timestamp.class).toInstant())
+				.isEqualTo(CLOCK.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+		assertThat(jdbc.queryForObject("SELECT last_access_time FROM spring_session", Long.class))
+				.isGreaterThan(System.currentTimeMillis() - 60_000);
+		// Activity never moves the stored deadline later.
+		assertThat(jdbc.queryForObject(expiry, Long.class)).isBetween(deadline - 65_000, deadline);
+	}
+
+	@Test
 	void recentReauthenticationUsesTheTenMinuteBoundaryWithoutChangingLoginDeadline() throws Exception {
 		login();
 		CLOCK.advance(Duration.ofMinutes(10));
@@ -235,7 +259,7 @@ class SecuritySessionIntegrationTests {
 
 	@Test
 	void productionRejectsPersistedDeveloperSessionAndForgedReviewLogin() throws Exception {
-		jdbc.update("INSERT INTO users (id) VALUES (?)", InternalTestAccount.ID);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,InternalTestAccount.ID);
 		assertThat(request("POST", "/__test__/login?userId=" + InternalTestAccount.ID, token()).statusCode()).isEqualTo(204);
 		String developerCookie = sessionId();
 		assertThat(request("GET", "/api/v1/auth/session", null).statusCode()).isEqualTo(200);
@@ -253,21 +277,9 @@ class SecuritySessionIntegrationTests {
 			assertThat(session.statusCode()).isEqualTo(401);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?",
 					Integer.class, InternalTestAccount.ID.toString())).isZero();
-			var csrf = browser.send(HttpRequest.newBuilder(uri(production, false, "/api/v1/auth/csrf"))
-					.header("X-Overload-Client-IP", "192.0.2.20").GET().build(), HttpResponse.BodyHandlers.ofString());
-			assertThat(csrf.statusCode()).isEqualTo(200);
-			var cookie = csrf.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
-			var forged = browser.send(HttpRequest.newBuilder(uri(production, false, PrivateReviewAccess.LOGIN_PATH))
-					.header("X-Overload-Client-IP", "192.0.2.20").header("Cookie", cookie)
-					.header("X-CSRF-TOKEN", JSON.readTree(csrf.body()).get("token").asString())
-					.header("X-Overload-Review-Email", InternalTestAccount.EMAIL)
-					.header("X-Overload-Review-Key", "a".repeat(64)).header("Content-Type", "application/json")
-					.POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"developer@overload.test\",\"deviceId\":\"" + UUID.randomUUID() + "\"}"))
-					.build(), HttpResponse.BodyHandlers.ofString());
-			assertThat(forged.statusCode()).isEqualTo(401);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE id=?", Integer.class, InternalTestAccount.ID)).isEqualTo(1);
 		} finally {
-			jdbc.update("DELETE FROM users WHERE id=?", InternalTestAccount.ID);
+			jdbc.update("WITH removed AS (DELETE FROM auth_identities WHERE user_id=? RETURNING user_id) DELETE FROM users WHERE id IN(SELECT user_id FROM removed)", InternalTestAccount.ID);
 		}
 	}
 
@@ -337,7 +349,7 @@ class SecuritySessionIntegrationTests {
 		var current = UUID.randomUUID();
 		var remote = UUID.randomUUID();
 		var otherAccount = UUID.randomUUID();
-		jdbc.update("INSERT INTO users (id) VALUES (?)", otherAccount);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,otherAccount);
 		try (var second = browser(); var third = browser(); var fourth = browser(); var outsider = browser()) {
 			loginDevice(client, current, SecurityFixtures.USER_ID);
 			CLOCK.advance(Duration.ofSeconds(1));
@@ -390,7 +402,7 @@ class SecuritySessionIntegrationTests {
 		var current = UUID.randomUUID();
 		var other = UUID.randomUUID();
 		var outsideUser = UUID.randomUUID();
-		jdbc.update("INSERT INTO users (id) VALUES (?)", outsideUser);
+		com.overload.testfixture.EmailOtpFixtures.insertMember(application,outsideUser);
 		String endpoint = "/api/v1/auth/devices/current";
 		String standalone = "{\"executionEnvironment\":\"STANDALONE\"}";
 		try (var second = browser(); var outsider = browser()) {

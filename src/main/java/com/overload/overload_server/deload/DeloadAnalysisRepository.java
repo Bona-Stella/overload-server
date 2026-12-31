@@ -59,7 +59,6 @@ public class DeloadAnalysisRepository {
         return jdbc.query("SELECT time_zone FROM workout_calendar_control WHERE user_id=? AND data_generation=?",(r,i)->r.getString(1),owner,generation).stream().findFirst().orElse(null);
     }
     Instant now() { return jdbc.queryForObject("SELECT clock_timestamp()",Timestamp.class).toInstant(); }
-    Instant createdAt(UUID owner) { return jdbc.queryForObject("SELECT created_at FROM users WHERE id=?",Timestamp.class,owner).toInstant(); }
     void resetAfterCompletion(UUID owner, long generation, UUID period, Instant closedAt, Instant processedAt) {
         var state=current(owner,generation);
         if(!state.enabled())return;

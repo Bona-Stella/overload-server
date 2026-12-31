@@ -19,7 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(HealthController.class)
 @Import(SecurityConfiguration.class)
-@MockitoBean(types = {AuthDeviceSessions.class, PlatformTransactionManager.class, com.overload.overload_server.auth.email.LocalCatalogLogin.class})
+@MockitoBean(types = {AuthDeviceSessions.class, PlatformTransactionManager.class, com.overload.overload_server.auth.email.LocalCatalogLogin.class,
+        com.overload.overload_server.workoutsession.WorkoutSessionService.class})
 class HealthControllerTests {
 
 	private final MockMvc mockMvc;
