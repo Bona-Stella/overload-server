@@ -47,8 +47,12 @@ class BackupRecoveryIntegrationTests {
     private static final String SESSION = "/api/v1/auth/session";
     private static final String CSRF = "/api/v1/auth/csrf";
     private static final String ROUTINES = "/api/v1/routines";
+    private static final String SCHEDULE = "/api/v1/weekly-schedule";
+    private static final String WORKOUTS = "/api/v1/workout-sessions";
     private static final String LOGIN = "/api/v1/auth/email-otp/";
     private static final String REAUTH = "/api/v1/auth/reauth/email/";
+    private static final java.util.List<String> TRAINING = java.util.List.of("workout_calendar_control", "weekly_schedule_versions",
+            "workout_sessions", "routines");
     private final String otpKey = Base64.getEncoder().encodeToString(randomBytes());
     private final String routineKey = Base64.getEncoder().encodeToString(randomBytes());
     @TempDir Path files;
@@ -56,8 +60,12 @@ class BackupRecoveryIntegrationTests {
     @Test void productionDemoAndEmailSessionsUseTheSameProtectedApiAndSeparateOwners() throws Exception {
         try (var network = Network.newNetwork();
              var guard = database(network, UUID.randomUUID().toString()).withNetworkAliases("overload-guard");
-             var source = database(network, guard.getEnvMap().get("RECOVERY_LINK_PASSWORD"))) {
-            guard.start(); source.start();
+             var source = database(network, guard.getEnvMap().get("RECOVERY_LINK_PASSWORD"));
+             var target = database(network, guard.getEnvMap().get("RECOVERY_LINK_PASSWORD"))) {
+            guard.start(); source.start(); target.start();
+            var archive = files.resolve("demo.ovpg");
+            var key = Files.writeString(files.resolve("demo.key"), HexFormat.of().formatHex(randomBytes()));
+            String backupId;
             try (var application = app(source)) { /* Apply the current schema before enrolling. */ }
             command(true, "init-control", guard);
             command(true, "enroll", guard, source.getContainerId());
@@ -75,7 +83,8 @@ class BackupRecoveryIntegrationTests {
                  var demo = new Browser(production); var ordinaryBrowser = new Browser(production)) {
                 var demoBody = Map.<String, Object>of("email", PublicDemoAccount.EMAIL);
                 assertThat(demo.trustedPost("/api/v1/auth/public-demo/login", demoBody).statusCode()).isEqualTo(503);
-                runProductionDemoReset(source);
+                runProductionDemoReset(source, 0);
+                backupId = field(command(true, "backup", guard, source.getContainerId(), archive.toString(), key.toString()), "backup");
                 var demoDb = jdbc(source);
                 assertThat(demoDb.queryForObject("""
                         SELECT count(*) FROM public_demo_baseline WHERE user_id=?
@@ -112,6 +121,21 @@ class BackupRecoveryIntegrationTests {
                 assertThat(demo.trusted("GET", "/api/v1/auth/csrf", null, null).statusCode()).isEqualTo(200);
                 assertThat(ordinaryBrowser.trusted("GET", SESSION, null, null).statusCode()).isEqualTo(200);
             }
+            // The daily refresh replaces the backed-up demo generation, including its applied weekly schedule.
+            var sourceDb = jdbc(source);
+            var backedUp = generation(sourceDb, PublicDemoAccount.ID);
+            assertThat(count(sourceDb, "workout_calendar_control", PublicDemoAccount.ID)).isOne();
+            runProductionDemoReset(source, backedUp);
+            assertThat(generation(sourceDb, PublicDemoAccount.ID)).isEqualTo(backedUp + 1);
+            var job = field(command(true, "close", guard), "job");
+            sourceDb.queryForList("SELECT recovery_settle()");
+            command(true, "restore", guard, target.getContainerId(), job, backupId, archive.toString(), key.toString(), "-");
+            command(true, "resume", guard, target.getContainerId(), job);
+            var restored = jdbc(target);
+            assertThat(restored.queryForObject("SELECT recovery_reset_generation FROM users WHERE id=?", Long.class, PublicDemoAccount.ID))
+                    .isEqualTo(backedUp + 1);
+            for (String table : TRAINING) assertThat(count(restored, table, PublicDemoAccount.ID)).as(table).isZero();
+            assertThat(restored.queryForList("SELECT id FROM routines WHERE user_id=?", UUID.class, ordinary)).containsExactly(ordinaryRoutine);
         }
     }
 
@@ -182,15 +206,10 @@ class BackupRecoveryIntegrationTests {
                 suspendedAfterBackup=addUser(application,"suspended-after-backup@example.test");
                 jdbc.update("UPDATE users SET admin_role='SUPER_ADMIN' WHERE id=?",formerOperator);
                 jdbc.update("INSERT INTO admin_demo_reset(request_id,actor_id,expected_generation,reason) VALUES (?,?,0,'OPERATIONS')",demoRequest,formerOperator);
-                var withdrawnRoutine = routine(jdbc, withdrawn);
-                var resetRoutine = routine(jdbc, reset);
-                keptRoutine = UUID.randomUUID();
                 var exercise = com.overload.testfixture.CatalogFixtures.reviewedExercise(jdbc);
-                application.getBean(com.overload.overload_server.routine.RoutineService.class).create(kept,
-                        new com.overload.overload_server.routine.RoutineRequests.Create(keptRoutine, 0, "Recovery fixture",
-                                java.util.List.of(new com.overload.overload_server.routine.RoutineRequests.Weight(
-                                        com.overload.overload_server.routine.RoutineRequests.Mode.NEW, UUID.randomUUID(),
-                                        exercise, null, "STACK", 1, 5, 10, java.math.BigDecimal.TEN)), java.util.List.of()));
+                var withdrawnRoutine = trainingRoutine(application, withdrawn, exercise);
+                var resetRoutine = trainingRoutine(application, reset, exercise);
+                keptRoutine = trainingRoutine(application, kept, exercise);
                 session = UUID.randomUUID();
                 jdbc.update("INSERT INTO auth_identities(id,user_id,provider,issuer,subject) VALUES (?,?,'google','https://accounts.google.com','work17')",
                         UUID.randomUUID(), changed);
@@ -199,8 +218,13 @@ class BackupRecoveryIntegrationTests {
                 assertThat(resetting.login("reset@example.test")).isEqualTo(204);
                 assertThat(stale.login("changed@example.test")).isEqualTo(204);
                 assertThat(revoked.login("kept@example.test")).isEqualTo(204);
+                withdrawing.scheduleAndFinish(withdrawnRoutine);
+                resetting.scheduleAndFinish(resetRoutine);
+                for (UUID owner : java.util.List.of(withdrawn, reset)) {
+                    for (String table : TRAINING) assertThat(count(jdbc, table, owner)).as(table).isOne();
+                }
                 var startedAt = EmailOtpFixtures.CLOCK.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
-                var started = revoked.send("POST", "/api/v1/workout-sessions", Map.of(
+                var started = revoked.send("POST", WORKOUTS, Map.of(
                         "id", session, "dataGeneration", "0", "routineId", keptRoutine, "editorDeviceId", savedEditor,
                         "startedAt", startedAt.toString(), "workoutDate", java.time.LocalDate.ofInstant(startedAt, java.time.ZoneOffset.UTC).toString(),
                         "startedTimeZone", "UTC"), revoked.csrf(), true);
@@ -402,7 +426,9 @@ class BackupRecoveryIntegrationTests {
 
     private long assertRestored(JdbcTemplate jdbc, UUID withdrawn, UUID reset, UUID changed, UUID kept, UUID routine, UUID session, UUID editor) {
         assertThat(jdbc.queryForList("SELECT id FROM users WHERE id=?", UUID.class, withdrawn)).isEmpty();
-        assertThat(jdbc.queryForList("SELECT id FROM routines WHERE user_id=?", UUID.class, reset)).isEmpty();
+        for (UUID owner : java.util.List.of(withdrawn, reset)) {
+            for (String table : TRAINING) assertThat(count(jdbc, table, owner)).as(table).isZero();
+        }
         assertThat(jdbc.queryForObject("SELECT recovery_reset_generation FROM users WHERE id=?", Long.class, reset)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?", Boolean.class, changed)).isTrue();
         assertThat(jdbc.queryForObject("SELECT recovery_auth_locked FROM users WHERE id=?", Boolean.class, kept)).isFalse();
@@ -417,7 +443,7 @@ class BackupRecoveryIntegrationTests {
         return app.getBean(AccountProvisioningService.class).provision(VerifiedIdentity.email(email), null).id();
     }
 
-    private void runProductionDemoReset(PostgreSQLContainer db) throws Exception {
+    private void runProductionDemoReset(PostgreSQLContainer db, long expectedGeneration) throws Exception {
         var config = Map.of(
                 "spring.datasource.url", db.getJdbcUrl(),
                 "spring.datasource.username", db.getUsername(),
@@ -430,7 +456,7 @@ class BackupRecoveryIntegrationTests {
         try {
             config.forEach((name, value) -> previous.put(name, System.setProperty(name, value)));
             BaselineTrainingCommand.main(new String[]{"reset-production-demo", "--db=" + db.getDatabaseName(),
-                    "--owner=" + PublicDemoAccount.EMAIL, "--account-id=" + PublicDemoAccount.ID, "--expect-generation=0"});
+                    "--owner=" + PublicDemoAccount.EMAIL, "--account-id=" + PublicDemoAccount.ID, "--expect-generation=" + expectedGeneration});
         } finally {
             previous.forEach((name, value) -> {
                 if (value == null) System.clearProperty(name);
@@ -438,6 +464,24 @@ class BackupRecoveryIntegrationTests {
             });
             EmailOtpFixtures.CLOCK.reset();
         }
+    }
+
+    private static long count(JdbcTemplate jdbc, String table, UUID owner) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE user_id=?", Long.class, owner);
+    }
+
+    private static long generation(JdbcTemplate jdbc, UUID owner) {
+        return jdbc.queryForObject("SELECT data_generation FROM users WHERE id=?", Long.class, owner);
+    }
+
+    private static UUID trainingRoutine(ConfigurableApplicationContext app, UUID owner, UUID exercise) {
+        var id = UUID.randomUUID();
+        app.getBean(com.overload.overload_server.routine.RoutineService.class).create(owner,
+                new com.overload.overload_server.routine.RoutineRequests.Create(id, 0, "Recovery fixture",
+                        java.util.List.of(new com.overload.overload_server.routine.RoutineRequests.Weight(
+                                com.overload.overload_server.routine.RoutineRequests.Mode.NEW, UUID.randomUUID(),
+                                exercise, null, "STACK", 1, 5, 10, java.math.BigDecimal.TEN)), java.util.List.of()));
+        return id;
     }
 
     private static UUID routine(JdbcTemplate jdbc, UUID owner) {
@@ -510,6 +554,7 @@ class BackupRecoveryIntegrationTests {
         final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
         final ConfigurableApplicationContext app;
         final String base;
+        final UUID device = UUID.randomUUID();
         String trustedCookie;
         Browser(ConfigurableApplicationContext app) {
             this.app = app;
@@ -550,8 +595,32 @@ class BackupRecoveryIntegrationTests {
         int login(String email) throws Exception {
             var otp = issue(LOGIN, Map.of("email", email));
             return send("POST", LOGIN + "verify",
-                    Map.of("email", email, "challengeId", otp.issuanceId(), "code", otp.code(), "deviceId", UUID.randomUUID()),
+                    Map.of("email", email, "challengeId", otp.issuanceId(), "code", otp.code(), "deviceId", device),
                     csrf(), true).statusCode();
+        }
+        /** Applies a weekly schedule, then finishes one workout with a completed set. */
+        void scheduleAndFinish(UUID routine) throws Exception {
+            var view = JSON.readTree(get(SCHEDULE).body());
+            var applied = send("PUT", SCHEDULE + "/presets/" + view.get("activePresetId").asString() + "/assignments", Map.of(
+                    "dataGeneration", "0", "expectedStateVersion", view.get("stateVersion").asString(),
+                    "expectedPresetVersion", view.at("/presets/0/presetVersion").asString(), "timeZone", "UTC",
+                    "assignments", java.util.List.of(Map.of("dayOfWeek", 1, "routineId", routine))), csrf(), true);
+            assertThat(applied.statusCode()).as(applied.body()).isEqualTo(200);
+            var at = EmailOtpFixtures.CLOCK.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            var id = UUID.randomUUID();
+            var started = send("POST", WORKOUTS, Map.of("id", id, "dataGeneration", "0", "routineId", routine,
+                    "editorDeviceId", device, "startedAt", at.toString(), "startedTimeZone", "UTC",
+                    "workoutDate", java.time.LocalDate.ofInstant(at, java.time.ZoneOffset.UTC).toString()), csrf(), true);
+            assertThat(started.statusCode()).as(started.body()).isEqualTo(201);
+            var state = (tools.jackson.databind.node.ObjectNode) JSON.readTree(started.body()).at("/snapshot/state").deepCopy();
+            var set = ((tools.jackson.databind.node.ArrayNode) state.get("performedSets")).addObject();
+            set.put("id", UUID.randomUUID().toString()).put("ordinal", 1).put("weightKg", "10").put("reps", 8)
+                    .put("sessionExerciseId", state.at("/appliedPlan/weightExercises/0/sessionExerciseId").asString())
+                    .put("completedAt", at.toString()).putNull("manufacturerId").put("loadType", "STACK");
+            set.putObject("weightContext").put("kind", "INITIAL_APPROVED").putNull("requestId");
+            var finished = send("POST", WORKOUTS + "/" + id + "/finish", Map.of("dataGeneration", "0", "editorDeviceId", device,
+                    "writerEpoch", "0", "localRevision", "1", "snapshot", state, "endedAt", at.toString()), csrf(), true);
+            assertThat(finished.statusCode()).as(finished.body()).isEqualTo(200);
         }
         void reauthenticate() throws Exception {
             var otp = issue(REAUTH, Map.of());
