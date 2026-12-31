@@ -238,6 +238,14 @@ Spring을 기존 DB에 연결해 시작하면 적용되지 않은 migration이 �
 
 ---
 
+## ©️ 저작권
+
+© 2026 Bona Stella. All rights reserved.
+
+저장소를 공개했지만 코드의 복제, 수정, 배포를 허락하는 것은 아닙니다. 포함된 오픈소스에는 각자의 라이선스가 적용됩니다.
+
+---
+
 <div align="center">
   <strong>Overload — Track your lifts. Own your progress. 💪</strong>
 </div>
