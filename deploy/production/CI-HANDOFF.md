@@ -26,17 +26,21 @@
 
 ## 새 배포의 순서
 
+배포할 커밋과 이미지, 열기 전 필수 확인, 통합 검수는 [2차 테스트 배포 점검표](RELEASE-2-CHECKLIST.md)에 적는다.
+
 | 순서 | 할 일 | 기준 |
 | --- | --- | --- |
 | 1 | 빈 PostgreSQL 18.7 앱 DB와 별도의 빈 복원 제어 DB를 만든다 | [최초 등록](../../docs/engineering/database-recovery.md#최초-등록) |
-| 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V91)까지 적용하고 표준 카탈로그 6판을 넣는다 | 실행 앱의 Flyway는 꺼 둔다 |
+| 2 | 운영자 마이그레이션으로 이미지 [라벨](#schema-label)의 버전(V91)까지 적용하고 표준 카탈로그 6판과 초기 공지를 넣는다 | 실행 앱의 Flyway는 꺼 둔다. [초기 데이터](RELEASE-2-CHECKLIST.md#빈-db의-초기-데이터) |
 | 3 | 복원 원장에 등록하고 첫 백업과 분리 복원을 확인한다 | 현행 도구는 V91만 다룬다 |
 | 4 | 비밀과 [서버 환경 변수](server.env.example)를 채운다. `OVERLOAD_APP_LATEST_VERSION`과 `OVERLOAD_APP_MINIMUM_SUPPORTED_VERSION`은 둘 다 FRONTEND 이미지의 버전과 같게 한다 | [주소](#addresses) · [버전 대조](#version-check) |
 | 5 | Public Caddy에 [보안 헤더](#script-src)와 허용 API 경로를 맞춘다 | 회원용 주소에서 관리자 경로는 404 |
 | 6 | HOMELAB의 `Caddyfile.frontend`를 PWA 저장소의 [`deploy/Caddyfile`](../../../overload-pwa/deploy/Caddyfile)과 같게 맞춘다 | [파일 압축](#static-compression) |
 | 7 | 공개 체험 워커로 당일 기준 이력을 만든다 | [DEMO](PRIVACY-AND-RECOVERY.md#demo) |
-| 8 | 게이트웨이를 열고 [배포 뒤 확인](#after-deploy)을 마친다 | 확인이 끝난 뒤 이용을 시작한다 |
-| 9 | `overload.comma.my`에 소개 웹을 연다 | 웹의 “앱 열기”가 앱 주소로 연결되므로 앱을 먼저 연다. [WEB 배포 안내](../../../overload-web/docs/deployment.md) |
+| 8 | [열기 전 필수 확인](RELEASE-2-CHECKLIST.md#앱을-열기-전-필수-확인)을 마치고 게이트웨이를 연다 | 하나라도 확인하지 못하면 열지 않는다 |
+| 9 | 운영자가 가입해 [최고 관리자](RELEASE-2-CHECKLIST.md#관리자-계정)를 지정한다 | 최고 관리자는 두 계정을 둔다 |
+| 10 | [배포 뒤 확인](#after-deploy)과 [통합 검수](RELEASE-2-CHECKLIST.md#통합-검수)를 마친다 | 소개 웹 관련 항목은 다음 순서 뒤에 본다 |
+| 11 | `overload.comma.my`에 소개 웹을 연다 | 웹의 “앱 열기”가 앱 주소로 연결되므로 앱을 먼저 연다. [WEB 배포 안내](../../../overload-web/docs/deployment.md) |
 
 사용 가이드는 로그인한 회원에게 열리며 V88의 `user_guide_states`를 쓴다. 위 순서대로 DB와 서버를 먼저 올리면 따로 설정할 것은 없다. 회원 문의도 별도 설정이 없으며 정리 작업 `inquiry-retention`의 지표를 감시에 더한다.
 
@@ -91,12 +95,12 @@ CI는 각 저장소에서 독립 실행한다. 전체 검증과 HIGH/CRITICAL �
 
 ## 시연 영상
 
-기본값은 꺼짐이다. 끈 채로 배포해도 다른 기능은 그대로 쓴다. 최고 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
+이번 배포에서는 켠다(2026-12-31 소유자 결정). 서버의 기본값은 꺼짐이며, 끈 채로 배포해도 다른 기능은 그대로 쓴다. 최고 관리자가 PLUS로 지정한 계정에만 제공하며, 켜더라도 FREE·DEMO·developer 요청은 403이다. [제공 정책](../../../overload-pwa/docs/product/Overload_UI_Decision_Log_v0.9.md#release2-closing-decision)
 
-켜기 전에 아래를 확인한다. 이 배포를 위해 확인을 마친 항목은 아직 없다.
+켜기 전에 아래를 확인한다.
 
-- ExerciseDB V2(AscendAPI, RapidAPI)의 조건이 테스트 이용자에게 영상을 보여 주는 것을 허용하는지
-- 지금 구독의 호출 한도와 초과 요금. 한 달 내내 같은 세 계정이 PLUS일 때 앱의 요청은 3명 × 월 200회로 600회까지이고, 검색으로 찾는 영상은 요청마다 공급자를 두 번 부르므로 공급자 호출은 1,200회까지로 추정한다
+- 이용 조건: 2026-12-31에 [API 페이지](https://rapidapi.com/ascendapi/api/edb-with-videos-and-images-by-ascendapi)의 약관을 읽었다. 구독 기간에 데이터와 영상을 쓰는 것을 허락하고, 저장·재배포·재판매와 1시간을 넘는 캐시를 금지한다. 앱 이용자에게 재생해 주는 것을 따로 다룬 조항은 없다. 서버는 요청마다 새로 조회하고 응답은 `no-store`이며 Service Worker도 영상을 저장하지 않는다. 서버나 Caddy에 영상 응답을 저장하는 설정을 더하지 않는다
+- 호출 한도와 초과 요금: 같은 날 [요금 페이지](https://rapidapi.com/ascendapi/api/edb-with-videos-and-images-by-ascendapi/pricing)의 Basic은 무료이고 월 2,000회에서 더 부를 수 없다. 응답 용량은 월 10,240MB를 넘으면 1MB에 $0.001이 붙는다. 쓰려는 키의 구독이 Basic인지 확인한다. 한 달 내내 같은 세 계정이 PLUS일 때 앱의 요청은 3명 × 월 200회로 600회까지이고, 검색으로 찾는 영상은 요청마다 공급자를 두 번 부르므로 공급자 호출은 1,200회까지로 추정한다
   - 이 숫자는 서버가 보장하는 상한이 아니다. 동시에 PLUS일 수 있는 계정은 세 개로 막지만 사용량은 계정마다 따로 세고, 서버 전체 합계를 막는 한도는 없다
   - 같은 달에 한 계정의 PLUS를 회수하고 다른 계정에 주면 새 계정은 자기 몫 200회를 새로 쓴다. PLUS를 받은 계정이 하나 늘 때마다 추정치는 요청 200회, 공급자 호출 400회까지 커진다. 공급자 쪽 한도와 요금 알림을 함께 정한다
 - 처리방침에 적은 공급자와 전달 항목이 실제 계약과 같은지. [공개 전 점검](../../../overload-pwa/docs/product/legal/public-release-checklist.md)
